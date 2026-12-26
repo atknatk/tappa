@@ -188,10 +188,15 @@ var keyFieldExemptions = map[string]string{
 	"apikey.BudgetAlert.KeyID":           "a key's id, an audit-visible uuid in string form",
 	"apikey.BudgetAlert.KeyName":         "the name its owner gave a key",
 	"apikey.WriteRequest.IdempotencyKey": "the integrator's retry label, public by the API's contract",
-	"domain/tenant.RuleCondition.Key":    "a rule condition's name in a policy document",
-	"policy.Anomaly.Key":                 "a closed-set context name",
-	"policy.Context.Keys":                "context names to values, no secret in the closed set",
-	"mail.mailbox.key":                   "an HMAC digest of an address (RecipientCap's map key), not a key",
+	// M17-47 (choice 13): a week lock's audit detail names the credential by its id (api_keys.id or oauth_grants.id,
+	// the row's actor_id as a string), never its value.
+	"domain/worklock.lockDetail.Credential": "a credential's id (api_keys.id / oauth_grants.id), an audit-visible uuid in string form",
+	// M17-44b (choice 11): the plan write's audit detail names the credential by its id, as the week lock's does.
+	"domain/shifts.apiPlanDetail.Credential": "a credential's id (api_keys.id / oauth_grants.id), an audit-visible uuid in string form",
+	"domain/tenant.RuleCondition.Key":        "a rule condition's name in a policy document",
+	"policy.Anomaly.Key":                     "a closed-set context name",
+	"policy.Context.Keys":                    "context names to values, no secret in the closed set",
+	"mail.mailbox.key":                       "an HMAC digest of an address (RecipientCap's map key), not a key",
 	// M17-10 (00128): admin_preferences.key, the preference's NAME from a closed set of five (CHECK
 	// admin_preferences_key_known: shifts.unit, shifts.columns, workhours.unit, workhours.columns, panel.branch);
 	// T21 (00165) adds a sixth, announce.overtime; M17-46 (00168) a seventh, announce.feed-corrections.

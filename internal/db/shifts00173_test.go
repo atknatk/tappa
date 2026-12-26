@@ -195,18 +195,23 @@ func TestShiftsRead00173_TheScopeSetIsOneSet(t *testing.T) {
 // 00167 (55000 naming the rebase) and changes nothing; the Up again gives 00173's CHECKs and bodies back. 00175 (M17-45)
 // rewrites the four CHECKs and both functions on top of 00173's, so the run goes in goose's order: 00175's Down before
 // 00173's, 00173's Up and then 00175's after -- and HEAD is compared only once 00175's Up has run. The refusals are read
-// at HEAD: 00173's refusal block reads only shifts:read and stops before anything is changed.
+// at HEAD: 00173's refusal block reads only shifts:read and stops before anything is changed. 00176 (M17-47) rewrites the
+// same six places on top of 00175's, so its Down runs first and its Up last.
 func TestShiftsRead00173_TheDown(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, shiftsReadFile)
 	up167, _ := opMigrationSections(t, employmentFile)
 	up175, down175 := opMigrationSections(t, leaveReadFile)
-	tables := slices.Concat(downTables(down), downTables(down175))
+	up176, down176 := opMigrationSections(t, weekLockAPIFile)
+	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
+	tables := slices.Concat(downTables(down), downTables(down175), downTables(down176), downTables(down177))
 	slices.Sort(tables)
 	tables = slices.Compact(tables)
 	lockForDowns(t, ctx, tx, tables)
 	aiExec(t, ctx, tx, shiftsReadSetAsideSQL)
 	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
+	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
+	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
 
 	checks := func(q pgx.Tx) map[string]string {
 		t.Helper()
@@ -297,6 +302,8 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 		}
 	})
 
+	opRunSection(t, ctx, tx, down177, "00177's Down")
+	opRunSection(t, ctx, tx, down176, "00176's Down")
 	opRunSection(t, ctx, tx, down175, "00175's Down")
 	opRunSection(t, ctx, tx, down, "00173's Down")
 	if extra := strongTableLocksOutside(t, ctx, tx, tables); len(extra) > 0 {
@@ -381,6 +388,8 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 		}
 	}
 	opRunSection(t, ctx, tx, up175, "00175's Up again")
+	opRunSection(t, ctx, tx, up176, "00176's Up again")
+	opRunSection(t, ctx, tx, up177, "00177's Up again")
 	if got := checks(tx); !maps.Equal(got, headChecks) {
 		t.Errorf("after the Ups the scope CHECKs are %v, want HEAD's %v", got, headChecks)
 	}

@@ -78,10 +78,20 @@ func weekLockAnswer(err error, unit string) (int, string, string, bool) {
 	return 0, "", "", false
 }
 
-// The locked week's next step, by who can take it (M17-30 choice 6's two sentences).
+// The locked week's next step, by who can take it (M17-30 choice 6's two sentences; M17-47 choice 5's third).
 const (
 	weekHintHeadOffice = "Unlock it in Work Hours first."
 	weekHintBranch     = "Ask head office to unlock it."
+	// weekHintConnected is the step when the connected system made the lock and the business is connected: the panel
+	// cannot unlock it (M17-47 choice 5). USER-approved 2026-12-26 (text page).
+	weekHintConnected = "Ask the connected system to unlock it."
+)
+
+// The open week's band for a branch manager, who has no press: who locks the week. A connected business's weeks are its
+// connected system's (M17-47 choice 6); the connected sentence is USER-approved 2026-12-26 (text page).
+const (
+	weekBandBranch          = "This week is not locked yet. Head office locks it when the hours are final."
+	weekBandBranchConnected = "This week is not locked yet. The connected system locks it when the hours are final."
 )
 
 // weekLockProblem is the week lock's refusal as a full page, for a writer whose press is a form post rather than a

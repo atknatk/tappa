@@ -3753,9 +3753,16 @@ type Querier interface {
 	// table this statement reads names the tenant (section 4.5).
 	GetTenantPanelBrand(ctx context.Context, tenantID uuid.UUID) (GetTenantPanelBrandRow, error)
 	// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
-	// rms_connected_at). TWO READERS: /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen) and, since
-	// M17-44, GET /v1/shifts' `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own
-	// transaction, beside its rows; it gates nothing there, false answers authoritative true). For the gate:
+	// rms_connected_at). SEVEN READERS: the panel's (M17-55, and M17-54's drawing and early refusals;
+	// tenant.Staff.Connected), /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen), since M17-44 GET /v1/shifts'
+	// `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own transaction, beside its rows; it gates nothing
+	// there, false answers authoritative true), since M17-47 the week lock's writers (worklock: the panel's lock and unlock
+	// rules, and the /v1 venue lock, each in its own write's transaction; a row-less business is an error), the Work Hours
+	// grid (its presses) and the tap's week lock step (checkin, in a savepoint of the decision's transaction, only while
+	// the parity switch is on), and since M17-54 the panel's gate on the connected system's fields (tenant's
+	// rmsConnectedTx, in each write's own transaction: writeEmployment, SetPayType, Move and SaveVenue; a row-less business
+	// is an error, never "not connected"). M17-44b's closure of the panel's slices reads the mark with its own FOR SHARE
+	// statement (LockTenantRMSConnected), not this one. For the gate:
 	// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
 	// in its own bounded transaction, before the route's work: a mark cleared while a request is past
 	// this read lets that one request finish (the gate decides the next request, as the suspension gate
@@ -3793,6 +3800,12 @@ type Querier interface {
 	// one RLS hides, is no row: pgx.ErrNoRows, which the checkpoint answers as an outage (503), never
 	// as "not suspended".
 	GetTenantSuspended(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	// The business's zone and its first instant (00001's created_at): the range a connected system's week lock may name
+	// (M17-47 choice 1) -- from the week the business was created in, in its own zone, to the business's current week. Read
+	// in the /v1 week lock's own transaction, before any statement that carries the asked week (CLAUDE.md §7: the client's
+	// date is checked in Go, never sent to a query out of range). §4.5: `id = @tenant_id` is the explicit predicate and
+	// app.tenant_id is RLS's; a business with no row is pgx.ErrNoRows, an error, never "in range".
+	GetTenantWeekLockRange(ctx context.Context, tenantID uuid.UUID) (GetTenantWeekLockRangeRow, error)
 	// WHO decided this record, and how. Read ONLY after a unique violation, to answer
 	// the one question the refusal cannot answer on its own: was it you?
 	//
@@ -3855,6 +3868,23 @@ type Querier interface {
 	// so it writes no audit row either (TestApiKeyRevocation_ConcurrentAndBulkAreSafe).
 	// id and created_at are the table's defaults; tappa_app cannot write them (00051).
 	InsertAPIKey(ctx context.Context, arg InsertAPIKeyParams) (InsertAPIKeyRow, error)
+	// One worked slice from the connected system. THE UNIT PAIR IS CHECKED IN THE STATEMENT, as the panel's
+	// InsertPlannedShift does: with a department named, the row is written only when that department sits under the
+	// venue -- a mismatched pair writes NO ROW.
+	InsertAPIPlannedShift(ctx context.Context, arg InsertAPIPlannedShiftParams) (uuid.UUID, error)
+	// ---------------------------------------------- the plan write from the API (M17-44b) --
+	//
+	// THE CONNECTED SYSTEM'S REPLACE-DAY (docs/plan/m17-ik.md M17-44b choices 3, 4; migration 00178): the panel's three
+	// statements (shifts.sql's InsertReplaceDaysEntry, InsertShiftLogChild, InsertPlannedShift) with NO WRITER. They run
+	// only inside the /v1 runner's transaction (internal/apikey's Writes marks it 'api'), so every row's source DEFAULT is
+	// 'api' and 00178's CHECK takes the NULL writer; in an unmarked transaction the same rows are 'panel' with no writer,
+	// which the CHECK refuses. 00178's closure belt refuses them at a business that is not connected. §4.5: tenant_id is
+	// named in every statement and every subquery.
+	// The API write's parent entry (kind replace_days): its unit is the write's; every child names it again (00142's
+	// child belt -- its writer comparison holds NULL against NULL).
+	InsertAPIReplaceDaysEntry(ctx context.Context, arg InsertAPIReplaceDaysEntryParams) (uuid.UUID, error)
+	// A child of the API write's parent: 'created' for a slice it inserted, 'removed' for a live slice it replaced.
+	InsertAPIShiftLogChild(ctx context.Context, arg InsertAPIShiftLogChildParams) error
 	// id, created_at, used_at and cancelled_at are not tappa_app's to write (00077). The row is written
 	// FROM the inviter's own membership row: an active OWNER of this business (the panel's policy gate
 	// decided first; this is the belt -- no row, nothing written). tenant_id is the source row's own.
@@ -4190,7 +4220,8 @@ type Querier interface {
 	// stored here once, never logged and never copied into audit_log.
 	InsertPunchClaimDecision(ctx context.Context, arg InsertPunchClaimDecisionParams) (InsertPunchClaimDecisionRow, error)
 	// The write's parent log entry (kind replace_days). Its unit is the write's: every child names it again (00142's
-	// child belt).
+	// child belt). The panel's writer is named (the ::uuid keeps it a value: since 00178 the column is nullable, NULL
+	// exactly for an 'api' row, whose writer is apishifts.sql's).
 	InsertReplaceDaysEntry(ctx context.Context, arg InsertReplaceDaysEntryParams) (uuid.UUID, error)
 	// A child of a parent entry: 'created' for a row the write inserted, 'removed' for a live row it replaced.
 	InsertShiftLogChild(ctx context.Context, arg InsertShiftLogChildParams) error
@@ -4510,6 +4541,13 @@ type Querier interface {
 	// The creator's role rides along for one reason (T189): internal/apikey's mark of a creator who
 	// cannot sign in is the members page's rule, and that rule asks about active OWNER rows alone.
 	ListAPIKeys(ctx context.Context, tenantID uuid.UUID) ([]ListAPIKeysRow, error)
+	// The rows one API write created -- its parent entry's 'created' children -- in ListAPIShiftsPage's columns and order:
+	// PUT /v1/employees/{ref}/shifts' answer and its replay's (M17-44b choice 9, O1: the runner stores the parent's id
+	// alone). IT READS REPLACED ROWS ON PURPOSE: a later write may have removed a row this entry created, and the replay
+	// answers what the write did (Kabul 11) -- so this is the entry's history, never the live plan (internal/db's
+	// plannedShiftWriters names it). Only an API entry answers (kind replace_days, source 'api'); a panel entry's id
+	// answers no row. §4.5: tenant_id in every join and the WHERE.
+	ListAPIShiftsOfEntry(ctx context.Context, arg ListAPIShiftsOfEntryParams) ([]ListAPIShiftsOfEntryRow, error)
 	// THE SHIFT PLAN'S PERIOD READ (M17-44; docs/plan/m17-ik.md M17-44 choices 1, 2, 7, 8 and 12): GET /v1/shifts.
 	//
 	// A page of the business's LIVE planned slices whose work_date is in [from_date, to_date] -- the plan's own calendar
@@ -5252,7 +5290,8 @@ type Querier interface {
 	ListLivePersonLeave(ctx context.Context, arg ListLivePersonLeaveParams) ([]ListLivePersonLeaveRow, error)
 	// One person's live rows on the given days, at EVERY unit, with the unit's names: the write's ownership split (a
 	// row of the target unit is replaced, any other is kept) and its cross-unit clash (SH-12), whose sentence names
-	// the other unit, its date and its time (Q85 (a)). The person × day reader.
+	// the other unit, its date and its time (Q85 (a)). The person × day reader. location_external_ref is for /v1's clash
+	// answer alone (M17-44b choice 8 B8: the other unit's venue by its ref); the panel's sentence names the venue.
 	ListLivePersonShiftsOnDays(ctx context.Context, arg ListLivePersonShiftsOnDaysParams) ([]ListLivePersonShiftsOnDaysRow, error)
 	// The screens of one location, newest first (the panel's list, M16-20): when each was created,
 	// whether it is waiting for its code (paired_at NULL, until pairing_expires_at), paired, or revoked,
@@ -5263,7 +5302,7 @@ type Querier interface {
 	ListLiveShiftTemplates(ctx context.Context, arg ListLiveShiftTemplatesParams) ([]ListLiveShiftTemplatesRow, error)
 	// One unit's live rows of one week (Monday to Sunday, both inclusive): the unit × week reader -- the grid's (M17-16)
 	// and the write's own tests'. A venue unit (no department) is its own unit: a department's rows at the same venue
-	// are not its rows.
+	// are not its rows. created_by is NULL for a row the connected system wrote through /v1 (00178).
 	ListLiveUnitShiftsInWeek(ctx context.Context, arg ListLiveUnitShiftsInWeekParams) ([]ListLiveUnitShiftsInWeekRow, error)
 	// One unit's live rows of the given people on the given days: a bulk write's conflicts (a target day that already
 	// holds this unit's row of the person).
@@ -6486,9 +6525,13 @@ type Querier interface {
 	// writer's NAME (never an address -- CLAUDE.md §7), the unit's names, and what the entry did as two counts. Every
 	// entry belongs to one unit (M17-12), so the view's predicate on its venue is the whole scope rule: no "audit read"
 	// act is opened in the matrix. The filters are bare parameters (CLAUDE.md §6): the range is [@from_at, @until_at),
-	// the writer and the kind are optional.
+	// the writer and the kind are optional. THE WRITER IS A LEFT JOIN (M17-44b choice 15): an 'api' entry (00178) names
+	// no member, so it comes back with no name and its source, and the reader labels it; a writer filter selects members'
+	// entries alone.
 	ListShiftLogEntries(ctx context.Context, arg ListShiftLogEntriesParams) ([]ListShiftLogEntriesRow, error)
 	// The log's "User" filter (HR-REF §2.11): the panel members who wrote an entry in the view, by name -- names only.
+	// An INNER join on purpose (M17-44b): an 'api' entry (00178) names no member, and a NULL choice could select nothing
+	// (ListShiftLogEntries' writer filter is NULL for "every writer"), so the connected system is not offered here.
 	ListShiftLogWriters(ctx context.Context, arg ListShiftLogWritersParams) ([]ListShiftLogWritersRow, error)
 	// A template's slots, by person, day and start (a code slot after the worked ones of its day).
 	ListShiftTemplateSlots(ctx context.Context, arg ListShiftTemplateSlotsParams) ([]ListShiftTemplateSlotsRow, error)
@@ -7424,6 +7467,19 @@ type Querier interface {
 	// Only the e-mail mode takes it (internal/invite); the panel mode's issuing
 	// transaction is unchanged.
 	LockTenantForInviteLimits(ctx context.Context, tenantID uuid.UUID) error
+	// Whether the operator has marked this business connected to its RMS (00166's rms_connected_at), held FOR SHARE to the
+	// end of the plan write's transaction (M17-44b choice 6, K-b (i)): op_set_rms_connected's UPDATE waits for a write that
+	// read the mark, and a write waits for an UPDATE in flight -- so the mark the write decided on is the mark at its commit,
+	// which 00178's closure belt reads again. Both writers read it (the panel's slice arm, CopyWeek, ApplyTemplate; the
+	// /v1 replace). FOR SHARE needs UPDATE on a column of tenants (TestShiftsWrite_TheAppMayLockTheTenantRowForShare).
+	// §4.5: `id = @tenant_id` is the explicit predicate; no row (RLS hides it, or no such business) is pgx.ErrNoRows -- an
+	// outage, never "not connected".
+	// THE NAMED COST (GetTenantSuspended's API-4b measurement is the precedent): FOR SHARE conflicts with every UPDATE of
+	// the business's tenants row -- op_set_rms_connected, and the owner's own settings saves (UpdateTenantAccount, the
+	// staff switches) -- so they wait for the plan writes in flight, and share lockers that keep arriving can be granted
+	// past a waiting UPDATE. The card chose it (K-b (i)) so the mark cannot change under a write; the plan writes are
+	// short, panel- or RMS-paced, and the tap path never takes this lock.
+	LockTenantRMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// The lock and unlock transactions' one key (choice 10), EXCLUSIVE: it waits for every writer holding the unit shared,
 	// and every later writer queues behind it.
 	LockUnitForLocking(ctx context.Context, arg LockUnitForLockingParams) error
@@ -7825,6 +7881,16 @@ type Querier interface {
 	// (the LEFT JOIN carries the tenant), never a foreign read. The database re-reads all of it under the
 	// person's FOR SHARE in its triggers (00133, 00134): this read names the refusal, the trigger is the belt.
 	ReadMembershipOnPerson(ctx context.Context, arg ReadMembershipOnPersonParams) (ReadMembershipOnPersonRow, error)
+	// The tap's week lock facts (M17-47, ADR 0054 D6; the checkin decision's one read for its step after the verdict): the
+	// tap's candidate weeks -- the week of its local day and of the day before, in the business's zone (00161's
+	// tappa_hr_week_open, the belt's model; one row when both days are in one week) -- each with whether the person had a
+	// home unit on its Monday (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest
+	// created_at, then the largest id) and whether that unit-week's newest event is 'lock' -- of either source: the read does
+	// not ask work_week_locks.source, so a panel lock set before the business connected counts as well as the connected
+	// system's (more review, never less). A unit-less week is a row with homed false. A plain read: no row lock, no unit key, no function that raises -- the tap waits on nothing here, and a
+	// lock committed after it is the late counter's (M17-31). The location's own week is not read. The explicit tenant
+	// predicate is on every table it reads (§4.5).
+	ReadPersonWeekLockedForTap(ctx context.Context, arg ReadPersonWeekLockedForTapParams) ([]ReadPersonWeekLockedForTapRow, error)
 	// What the review's domain gates read about the record before the INSERT (M17-50): its person (whose
 	// link decides "own record"), its channel (tap or manual: the class), its writer (four eyes on a manual
 	// record), its verdict, and its direction and instant (a refused attempt's trail row names them -- ADR
@@ -7840,8 +7906,9 @@ type Querier interface {
 	ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error)
 	// Whether the unit is this business's: the venue, and the department under it (the pair read from departments, M17-08).
 	ReadUnitPair(ctx context.Context, arg ReadUnitPairParams) (bool, error)
-	// One unit-week's newest event (its state, its moment and its actor): the lock transaction's idempotent short-circuit
-	// and the page's state.
+	// One unit-week's newest event (its state, its moment, its actor and its source): the lock transaction's idempotent
+	// short-circuit, the unlock rule's source (M17-47 choice 5: 'panel' | 'api', 00176) and the page's state. actor_id is
+	// NULL exactly for an event from the connected system.
 	ReadUnitWeekEvent(ctx context.Context, arg ReadUnitWeekEventParams) (ReadUnitWeekEventRow, error)
 	// What the void's gates read about a record, under its decision key (M17-29 choice 3): its person, its venue and its
 	// business-day anchor (the scope's two facts), whether it is a holding peer's row, its verdict, channel, writer and

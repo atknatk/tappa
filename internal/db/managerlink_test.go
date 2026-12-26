@@ -1515,16 +1515,21 @@ const holdingWriterName = "m17-50 manual fixture writer"
 // as goose would take it. The caller locks employees and employee_pay_periods first (00132's Down LOCKs both).
 func mlWithoutTheBelt(t *testing.T, ctx context.Context, tx pgx.Tx) {
 	t.Helper()
+	// M17-54: 00179's belts name the same card columns in their UPDATE OF lists and are younger, so goose's order takes
+	// their Down first.
+	_, csDown := opMigrationSections(t, csFile)
+	opRunSection(t, ctx, tx, csDown, "00179 Down")
 	aiExec(t, ctx, tx, managerLinkSetAsideSQL)
 	_, down := opMigrationSections(t, mlBeltFile)
 	opRunSection(t, ctx, tx, down, "00132 Down")
 }
 
-// mlBeltDownTables are the tables 00132's Down locks.
+// mlBeltDownTables are the tables 00132's Down locks, with 00179's (mlWithoutTheBelt walks it first).
 func mlBeltDownTables(t *testing.T) []string {
 	t.Helper()
 	_, down := opMigrationSections(t, mlBeltFile)
-	return downTables(down)
+	_, csDown := opMigrationSections(t, csFile)
+	return append(downTables(down), downTables(csDown)...)
 }
 
 // TestOwnCardBelt00132_TheMaintenancePathDisablesOneTriggerAndChecksItIsBack: the named maintenance path

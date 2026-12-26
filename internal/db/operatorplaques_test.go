@@ -299,6 +299,8 @@ var opAtVersionSkips = map[int]string{
 		"tests commit",
 	174: "the shift plan's period index on planned_shifts (M17-44) -- no operator object; its Down's DROP INDEX takes " +
 		"ACCESS EXCLUSIVE on planned_shifts, which the venue domain's tests write",
+	178: "the plan's and the log's source, the narrowed actor belt and the closure's belt (M17-44b) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on planned_shifts and shift_log and refuses while a row is 'api'",
 	180: "the employee's own leave request: leave_records' requester column and CHECKs, and 00144's three belts (M17-56) " +
 		"-- no operator object; its Down takes ACCESS EXCLUSIVE on admin_users, leave_records and leave_steps and " +
 		"refuses while an employee's request exists -- rows the leave domain's request tests commit",
@@ -486,6 +488,23 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 			// transaction (its tables are held: its Down LOCKs them, leave_records among them), back with the rollback.
 			if _, err := tx.Exec(ctx, leaveReadSetAsideSQL); err != nil {
 				t.Fatalf("set aside the rows 00175's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == weekLockAPIMigration {
+			// M17-47: 00176 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries weeks:write or a week lock came from the connected system -- rows the
+			// /v1 week lock tests commit. Set aside inside the transaction (its tables are held: its Down LOCKs them,
+			// work_week_locks among them), back with the rollback.
+			if _, err := tx.Exec(ctx, weekLockAPISetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00176's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == shiftsWriteScopeMigration {
+			// M17-44b: 00177 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries shifts:write -- rows the /v1 plan write's tests commit. Set aside inside
+			// the transaction (its tables are held: its Down LOCKs them), back with the rollback.
+			if _, err := tx.Exec(ctx, shiftsWriteScopeSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00177's Down refuses over, inside the transaction: %v", err)
 			}
 		}
 		if f.n != opSuspensionMigration {

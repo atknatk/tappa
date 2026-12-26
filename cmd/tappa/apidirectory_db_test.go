@@ -68,7 +68,7 @@ func TestAPIWiring_TheDirectoryRunsThroughTheShippedSurface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	surface, err := openAPISurface(cfg, data, &noticed{}, venues, staff, nil, ledgerFor(t, data), nil, quiet, grantsFor(t, data))
+	surface, err := openAPISurface(cfg, data, &noticed{}, venues, staff, nil, ledgerFor(t, data), nil, nil, nil, quiet, grantsFor(t, data))
 	if err != nil || surface == nil {
 		t.Fatalf("openAPISurface: %v %v", surface, err)
 	}

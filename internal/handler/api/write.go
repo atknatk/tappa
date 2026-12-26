@@ -79,6 +79,16 @@ var errNoCheckpoint = errors.New("api: a write returned without passing the susp
 // write runs one write and reports its outcome, whether it was a replay, and ok=false when it has
 // already answered the request (a refusal). The caller renders the outcome on ok.
 func (s *Surface) write(w http.ResponseWriter, r *http.Request, body []byte, work Work) (out apikey.Outcome, replayed, ok bool) {
+	return s.writeWith(w, r, body, work, nil)
+}
+
+// WriteFailure answers an error the runner returned that is neither a *Problem of the work nor an Idempotency-Key
+// refusal -- its commit's among them (M17-44b: 00143's commit-time plan lock is a 409, not an outage). nil is write's
+// answer: 503 with the error logged.
+type WriteFailure func(w http.ResponseWriter, r *http.Request, err error)
+
+// writeWith is write with the write's own answer to a failure (WriteFailure).
+func (s *Surface) writeWith(w http.ResponseWriter, r *http.Request, body []byte, work Work, fail WriteFailure) (out apikey.Outcome, replayed, ok bool) {
 	p, authed := PrincipalOf(r)
 	if !authed {
 		s.unavailable(w, r, "a write reached the runner without a resolved key", errors.New("no principal"))
@@ -115,6 +125,9 @@ func (s *Surface) write(w http.ResponseWriter, r *http.Request, body []byte, wor
 		return apikey.Outcome{}, false, false
 	case errors.Is(err, apikey.ErrIdempotencyKeyShape):
 		writeProblem(w, problemIdempotencyKey)
+		return apikey.Outcome{}, false, false
+	case fail != nil:
+		fail(w, r, err)
 		return apikey.Outcome{}, false, false
 	default:
 		s.unavailable(w, r, "a write failed", err)

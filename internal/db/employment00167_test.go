@@ -269,18 +269,23 @@ func TestEmployment00167_OpensWithASecondsLockTimeout(t *testing.T) {
 // four CHECKs and both op_* scope functions on top of 00167's, so the run goes in goose's order: 00173's Down before
 // 00167's, 00167's Up and then 00173's after -- and HEAD is compared only once 00173's Up has run. The refusals are
 // read at HEAD: 00167's refusal block reads only its own three scopes and stops before anything is changed. Since 00175
-// (M17-45) rewrote the same six places on top of 00173's, its Down runs before 00173's and its Up after.
+// (M17-45) rewrote the same six places on top of 00173's, its Down runs before 00173's and its Up after; since 00176
+// (M17-47) did on top of 00175's, its Down runs first and its Up last.
 func TestEmployment00167_TheDown(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, employmentFile)
 	up173, down173 := opMigrationSections(t, shiftsReadFile)
 	up175, down175 := opMigrationSections(t, leaveReadFile)
-	tables := slices.Concat(downTables(down), downTables(down173), downTables(down175))
+	up176, down176 := opMigrationSections(t, weekLockAPIFile)
+	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
+	tables := slices.Concat(downTables(down), downTables(down173), downTables(down175), downTables(down176), downTables(down177))
 	slices.Sort(tables)
 	lockForDowns(t, ctx, tx, slices.Compact(tables))
 	aiExec(t, ctx, tx, employmentSetAsideSQL)
 	aiExec(t, ctx, tx, shiftsReadSetAsideSQL)
 	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
+	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
+	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
 	state := func() (source, def string) {
 		t.Helper()
 		source, _ = opConstraint(t, ctx, tx, "employee_unit_assignments", "employee_unit_assignments_source_known")
@@ -354,6 +359,8 @@ func TestEmployment00167_TheDown(t *testing.T) {
 	aiExec(t, ctx, tx, `ALTER TABLE public.operator_audit_log DISABLE TRIGGER operator_audit_log_append_only;
 DELETE FROM public.operator_audit_log WHERE kind = 'oauth_client_scopes_changed';
 ALTER TABLE public.operator_audit_log ENABLE TRIGGER operator_audit_log_append_only`)
+	opRunSection(t, ctx, tx, down177, "00177's Down")
+	opRunSection(t, ctx, tx, down176, "00176's Down")
 	opRunSection(t, ctx, tx, down175, "00175's Down")
 	opRunSection(t, ctx, tx, down173, "00173's Down")
 	opRunSection(t, ctx, tx, down, "00167's Down")
@@ -431,6 +438,8 @@ ALTER TABLE public.operator_audit_log ADD CONSTRAINT operator_audit_log_kind_che
 	}
 	opRunSection(t, ctx, tx, up173, "00173's Up again")
 	opRunSection(t, ctx, tx, up175, "00175's Up again")
+	opRunSection(t, ctx, tx, up176, "00176's Up again")
+	opRunSection(t, ctx, tx, up177, "00177's Up again")
 	if got := scopes(); !maps.Equal(got, headScopes) {
 		t.Errorf("after the Ups the scope CHECKs are %v, want HEAD's %v", got, headScopes)
 	}

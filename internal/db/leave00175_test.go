@@ -53,8 +53,8 @@ const leaveReadIndexDef = `SELECT coalesce((SELECT indexdef FROM pg_indexes WHER
 
 // TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit: 00175's op_register_oauth_client and op_set_oauth_client_scopes
 // are 00173's Up bodies with exactly the one edit; the Up's precondition names 00173's digests; the Down gives each body
-// back verbatim; and the live bodies are the newest migration's -- 00175's, until 00176 (M17-47) rewrites them and takes
-// this claim over.
+// back verbatim; and the live bodies are the newest migration's -- since 00176 (M17-47) rewrote them, 00176's, which
+// TestWeekLockAPI00176_TheBodiesAre00175sWithTheOneEdit claims.
 func TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, leaveReadFile)
@@ -77,8 +77,8 @@ func TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit(t *testing.T) {
 			t.Errorf("00175's Down does not give %s back verbatim", fn)
 		}
 		live, _ := shiftsReadLive(t, ctx, tx, f[1])
-		if live != opNewestUpBody(t, fn) || live != ours {
-			t.Errorf("the live %s is not 00175's body (or 00175 is not its newest definition)", fn)
+		if live != opNewestUpBody(t, fn) {
+			t.Errorf("the live %s is not its newest migration's body", fn)
 		}
 	}
 }
@@ -142,8 +142,8 @@ func TestLeaveRead00175_OpensWithASecondsLockTimeout(t *testing.T) {
 }
 
 // TestLeaveRead00175_TheScopeSetIsOneSet (Kabul 8): an app registers with leave:read, an app's set widens to it, a
-// grant carries it; the live subset tests of both functions name exactly the CHECKs' set (oauthScopeSet), leave:read
-// last.
+// grant carries it; the live subset tests of both functions name exactly the CHECKs' set (oauthScopeSet) -- leave:read
+// last until 00176 (M17-47) appended weeks:write.
 func TestLeaveRead00175_TheScopeSetIsOneSet(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := newOAuthWorld(t, ctx, tx)
@@ -159,8 +159,8 @@ func TestLeaveRead00175_TheScopeSetIsOneSet(t *testing.T) {
 		t.Errorf("the widened app holds %v, want [leave:read timesheets:read]", got)
 	}
 	w.grant(t, ctx, tx, []string{"leave:read"})
-	if oauthScopeSet[len(oauthScopeSet)-1] != "leave:read" {
-		t.Fatalf("PREMISE: oauthScopeSet does not end with leave:read: %v", oauthScopeSet)
+	if !slices.Contains(oauthScopeSet, "leave:read") {
+		t.Fatalf("PREMISE: oauthScopeSet does not hold leave:read: %v", oauthScopeSet)
 	}
 	for _, f := range shiftsReadFunctions {
 		src, _ := shiftsReadLive(t, ctx, tx, f[1])
@@ -174,16 +174,21 @@ func TestLeaveRead00175_TheScopeSetIsOneSet(t *testing.T) {
 // it refuses (55000) and changes nothing, the index included; as tappa_app it refuses at its runner guard (42501); run,
 // the index is gone, the four CHECKs are 00173's texts, VALID, and both functions 00173's bodies, owner and grants as
 // they were; the Up's precondition refuses a body or a CHECK that drifted after 00173 (55000 naming the rebase) and
-// changes nothing; the Up again gives HEAD's CHECKs, bodies and index back.
+// changes nothing; the Up again gives HEAD's CHECKs, bodies and index back. The refusals are read at HEAD; 00176
+// (M17-47) rewrites the same six places on top of 00175's, so its Down runs before 00175's and its Up after.
 func TestLeaveRead00175_TheDown(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, leaveReadFile)
 	up173, _ := opMigrationSections(t, shiftsReadFile)
-	tables := downTables(down)
+	up176, down176 := opMigrationSections(t, weekLockAPIFile)
+	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
+	tables := slices.Concat(downTables(down), downTables(down176), downTables(down177))
 	slices.Sort(tables)
 	tables = slices.Compact(tables)
 	lockForDowns(t, ctx, tx, tables)
 	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
+	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
+	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
 
 	checks := func(q pgx.Tx) map[string]string {
 		t.Helper()
@@ -216,7 +221,7 @@ func TestLeaveRead00175_TheDown(t *testing.T) {
 	}
 	headChecks, headBodies, headIndex := checks(tx), bodies(tx), index(tx)
 	for name, def := range headChecks {
-		if !strings.Contains(def, ",shifts:read,leave:read}'::text[]") {
+		if !strings.Contains(def, ",shifts:read,leave:read,weeks:write,shifts:write}'::text[]") {
 			t.Fatalf("PREMISE: at HEAD %s is %s", name, def)
 		}
 	}
@@ -300,6 +305,8 @@ func TestLeaveRead00175_TheDown(t *testing.T) {
 		}
 	})
 
+	opRunSection(t, ctx, tx, down177, "00177's Down")
+	opRunSection(t, ctx, tx, down176, "00176's Down")
 	opRunSection(t, ctx, tx, down, "00175's Down")
 	if extra := strongTableLocksOutside(t, ctx, tx, tables); len(extra) > 0 {
 		t.Errorf("the Down took a strong lock on %v, outside the tables it names", extra)
@@ -374,6 +381,8 @@ func TestLeaveRead00175_TheDown(t *testing.T) {
 	}
 
 	opRunSection(t, ctx, tx, up, "00175's Up again")
+	opRunSection(t, ctx, tx, up176, "00176's Up again")
+	opRunSection(t, ctx, tx, up177, "00177's Up again")
 	if got := checks(tx); !maps.Equal(got, headChecks) {
 		t.Errorf("after the Up the scope CHECKs are %v, want HEAD's %v", got, headChecks)
 	}

@@ -8,13 +8,15 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/planwire"
 )
 
 // The command's bounds (the card): the modal's seven day buttons are its one consumer (PAGES §A.7.1), and a bulk
 // write is M17-15's path; the slices are external input, so they are bounded too (CLAUDE.md §7).
+// They are planwire's, where the /v1 surface reads them (Q94: it may not import this package).
 const (
-	MaxDates  = 7
-	MaxSlices = 8
+	MaxDates  = planwire.MaxDates
+	MaxSlices = planwire.MaxSlices
 )
 
 // Unit is a plan row's unit: M17-08's pair, a venue and the department within it when there is one.
@@ -66,6 +68,15 @@ func (c ReplaceDays) Week() workweek.Week { return workweek.WeekOf(c.Dates[0]) }
 // command by hand meets the same rules.
 func (c ReplaceDays) check() error {
 	if c.EmployeeID == uuid.Nil || c.LocationID == uuid.Nil || (c.DepartmentID != nil && *c.DepartmentID == uuid.Nil) {
+		return ErrInvalid
+	}
+	return c.checkShape()
+}
+
+// checkShape is check without the ids: /v1 names the person and the venue by their refs (APIReplaceDays) and checks
+// the dates and slices before the transaction's first statement.
+func (c ReplaceDays) checkShape() error {
+	if c.DepartmentID != nil && *c.DepartmentID == uuid.Nil {
 		return ErrInvalid
 	}
 	if len(c.Dates) == 0 || len(c.Dates) > MaxDates || len(c.Slices) > MaxSlices {

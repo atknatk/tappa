@@ -53,6 +53,10 @@ var routeScopes = map[string]string{
 	http.MethodGet + " " + Prefix + shiftsPath: oauth.ScopeShiftsRead,
 	// M17-45: a scope of its own (00175) -- no other grant reaches the approved leave.
 	http.MethodGet + " " + Prefix + leavePath: oauth.ScopeLeaveRead,
+	// M17-47: the week lock has a scope of its own (00176); locations:write does not open it.
+	http.MethodPut + " " + Prefix + weeksPath: oauth.ScopeWeeksWrite,
+	// M17-44b: the plan write has a scope of its own (00177); shifts:read does not open it.
+	http.MethodPut + " " + Prefix + shiftsWritePath: oauth.ScopeShiftsWrite,
 }
 
 // RouteScope is the scope an OAuth token needs for the authenticated route method+pattern, and

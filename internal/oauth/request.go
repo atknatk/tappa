@@ -105,6 +105,8 @@ var scopeBits = []string{
 	ScopeManualRecordsRead, // 7
 	ScopeShiftsRead,        // 8 (00173, M17-44; position fixed by the coordinator, 2026-12-25)
 	ScopeLeaveRead,         // 9 (00175, M17-45; position fixed by the coordinator, 2026-12-25)
+	ScopeWeeksWrite,        // 10 (00176, M17-47; position fixed by the coordinator: shifts:write takes 11)
+	ScopeShiftsWrite,       // 11 (00177, M17-44b; the coordinator's position)
 }
 
 // scopeMaskOf is the bit set of a canonical scope list; false for an empty, non-canonical or unknown
@@ -311,6 +313,11 @@ func singleOrRepeated(q url.Values, name string) (string, bool, bool) {
 // known, no redirect); any other repeated parameter is invalid_request (after). An error is returned
 // only when the registry could not be read.
 func Authorize(ctx context.Context, rawQuery string, lookup ClientLookup) (Authorization, error) {
+	return authorize(ctx, rawQuery, lookup, pendingUserApproval)
+}
+
+// authorize is Authorize with the pending list as an argument (pendingIn).
+func authorize(ctx context.Context, rawQuery string, lookup ClientLookup, pending []string) (Authorization, error) {
 	q, err := url.ParseQuery(rawQuery)
 	if err != nil {
 		return Authorization{Verdict: VerdictFatal}, nil
@@ -377,7 +384,7 @@ func Authorize(ctx context.Context, rawQuery string, lookup ClientLookup) (Autho
 	// V6 -- the scope: not empty, every word known, the set within the client's allowed set, and no word waiting for the
 	// USER's approval of its consent sentence (pendingUserApproval: refused here, so the page never draws its sentence).
 	scopes, err := ParseScope(q.Get("scope"))
-	if err != nil || !SubsetOf(scopes, c.AllowedScopes) || anyPending(scopes) {
+	if err != nil || !SubsetOf(scopes, c.AllowedScopes) || pendingIn(scopes, pending) {
 		out.Error = ErrorInvalidScope
 		return out, nil
 	}
@@ -399,8 +406,13 @@ func Authorize(ctx context.Context, rawQuery string, lookup ClientLookup) (Autho
 // disabled the client in between). false: the request no longer stands; the caller treats it as V1/V2 (no redirect) when the
 // client or the URI went, and V6 when only the scopes did -- RecheckScopes tells which.
 func Recheck(c Client, r Request) (redirectOK, scopesOK bool) {
+	return recheck(c, r, pendingUserApproval)
+}
+
+// recheck is Recheck with the pending list as an argument (pendingIn).
+func recheck(c Client, r Request, pending []string) (redirectOK, scopesOK bool) {
 	redirectOK = !c.Disabled && c.ID == r.ClientID && slices.Contains(c.RedirectURIs, r.RedirectURI) && AuthorizeURIAllowed(r.RedirectURI)
-	scopesOK = len(r.Scopes) > 0 && SubsetOf(r.Scopes, c.AllowedScopes) && !anyPending(r.Scopes)
+	scopesOK = len(r.Scopes) > 0 && SubsetOf(r.Scopes, c.AllowedScopes) && !pendingIn(r.Scopes, pending)
 	return redirectOK, scopesOK
 }
 

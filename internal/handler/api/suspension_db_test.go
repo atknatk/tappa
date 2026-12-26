@@ -39,6 +39,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/test/dbenv"
 )
 
@@ -290,6 +291,25 @@ func (w *punchWorld) s47(b punchBiz) s47Fixture {
 	return f
 }
 
+// s47ThisMonday is the Monday of the fixtures' business's current week (Europe/Malta, the tenants' default zone).
+func s47ThisMonday() string {
+	zone, err := time.LoadLocation("Europe/Malta")
+	if err != nil {
+		panic(err)
+	}
+	return workweek.WeekAt(time.Now(), zone).Monday().String()
+}
+
+// planNextMonday is next week's Monday in the fixtures' zone (s47ThisMonday's): the first week whose plan is still
+// open (a week's plan locks when the week begins).
+func planNextMonday() string {
+	zone, err := time.LoadLocation("Europe/Malta")
+	if err != nil {
+		panic(err)
+	}
+	return workweek.WeekAt(time.Now(), zone).Monday().AddDays(7).String()
+}
+
 // s47Cell is one §4.7 cell for /v1: the request, and what it is answered when the business is NOT
 // suspended. open: answered the same while suspended.
 type s47Cell struct {
@@ -344,6 +364,18 @@ func s47Cells() []s47Cell {
 		{"PUT employment", http.MethodPut, "/v1/employees/{ref}/employment",
 			func(f s47Fixture) string { return employmentPathOf(f.job) },
 			func(s47Fixture) string { return `{"contractHours":"37.5","standardHoursPerDay":"7.5"}` }, 200, false},
+		// M17-47 choice 12: the week lock is a business write (WriteWeekLock), closed. The business's current week (its
+		// zone is the fixtures' Europe/Malta): in the range for a business created today.
+		{"PUT a week lock", http.MethodPut, "/v1/locations/{ref}/weeks/{monday}",
+			func(f s47Fixture) string { return "/v1/locations/" + f.venue + "/weeks/" + s47ThisMonday() },
+			func(s47Fixture) string { return `{"locked":true}` }, 200, false},
+		// M17-44b choice 10: the connected system's plan write is a business write (WriteShiftPlan), closed. Next week:
+		// the current week's plan is locked once it has begun.
+		{"PUT a person's planned shifts", http.MethodPut, "/v1/employees/{ref}/shifts",
+			func(f s47Fixture) string { return "/v1/employees/" + f.job + "/shifts" },
+			func(f s47Fixture) string {
+				return `{"location":"` + f.venue + `","department":null,"dates":["` + planNextMonday() + `"],"slices":[{"start":"09:00","end":"17:00"}]}`
+			}, 200, false},
 		{"an unclassified write", http.MethodPut, "",
 			func(s47Fixture) string { return "/v1/_unclassified/" + uuid.NewString() }, func(s47Fixture) string { return `{}` }, 201, false},
 	}

@@ -219,6 +219,8 @@ var (
 		"unarchive-email-taken", "unarchive-external-ref-taken",
 		// M17-31 (choices 6, 9): the week lock's three refusals of a move, produced by employeeMove.
 		"move-week-locked", "move-unit-changed", "move-unit-busy",
+		// M17-54 (choice 3): the connected system's placement, produced by employeeMove.
+		"rms-owned-move",
 	}
 )
 
@@ -967,6 +969,13 @@ func (a *AdminAuth) employeeMove(w http.ResponseWriter, r *http.Request) {
 		}
 		departmentID = &parsed
 	}
+	// M17-54: the connected system's placement is refused before the business-day review -- a move that cannot
+	// happen asks nothing first.
+	if a.rmsMoveRefused(r, employeeID, locationID) {
+		a.log.Info("panel move refused: the connected system's placement", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "rms-owned-move"))
+		return
+	}
 	// M15-07: a move that gives the person another business day says so first (ADR 0032
 	// §A.7 "Taşınma"); one that does not goes straight through, as it always did.
 	if a.moveNeedsCutoffReview(w, r, f, employeeID, locationID, departmentID) {
@@ -998,6 +1007,10 @@ func (a *AdminAuth) employeeMove(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("panel move: the placement was already the requested one",
 			"employee_id", employeeID)
 		a.redirect(w, rosterReturn(f, employeeID, "", "no-change"))
+	case errors.Is(err, tenant.ErrRMSOwned):
+		// M17-54: the domain's own refusal (or 00179's belt) of the connected system's placement.
+		a.log.Info("panel move refused: the connected system's placement", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "rms-owned-move"))
 	case errors.Is(err, tenant.ErrOwnLinkedRow):
 		// ADR 0037's self-decision rule (M17 Phase A audit): the row is linked to this manager's own login, so the
 		// owner moves it. Its own word: the deactivation's sentence names a different act.

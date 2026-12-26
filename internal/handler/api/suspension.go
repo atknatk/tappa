@@ -27,6 +27,8 @@ import (
 //	  PUT /v1/employees changing one (active:false WriteEmployeeChange
 //	  included)
 //	  DELETE /v1/employees                        WriteEmployeeDelete
+//	  PUT /v1/locations/{ref}/weeks/{monday}      WriteWeekLock (M17-47)
+//	  PUT /v1/employees/{ref}/shifts              WriteShiftPlan (M17-44b)
 //	  key creation; endpoint create/rotate/       the panel (OP-15's gate)
 //	  readdress; test ping; "resend" (webhook)
 //	  ANY OTHER M11 WRITE                         the zero WriteClass: closed by default
@@ -86,6 +88,12 @@ const (
 	WriteEmployeeDelete
 	// WriteResendActivation: POST /v1/employees/{ref}/resend-activation (API-6). Open.
 	WriteResendActivation
+	// WriteWeekLock: PUT /v1/locations/{ref}/weeks/{monday} (M17-47 choice 12). Closed: a lock freezes the week's
+	// hours, a business write.
+	WriteWeekLock
+	// WriteShiftPlan: PUT /v1/employees/{ref}/shifts (M17-44b choice 10). Closed: the plan is a business write; at a
+	// suspended connected business nobody writes the plan (the panel's slice arm is closed there too).
+	WriteShiftPlan
 )
 
 // openWhileSuspended is §4.7's left column as far as /v1 writes go. Everything else is closed.

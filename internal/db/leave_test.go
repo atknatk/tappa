@@ -1967,6 +1967,9 @@ var leaveNeverHere = []string{
 	"internal/handler/appactivate", "internal/handler/activate", "internal/handler/activation",
 	"internal/handler/api/", "internal/handler/oauthapi/", "internal/oauth/", "internal/apikey/", "internal/sandbox/",
 	"internal/punchwire/", "internal/webhook/", "internal/handler/operator/", "internal/operatorauth/",
+	// M17-44b: the /v1 plan write's wire -- the types the surface reaches the plan's writer by, so that it never imports
+	// internal/domain/shifts; the wire is closed too, or it would be the label scan's way round.
+	"internal/planwire/",
 	// The employee's own surfaces (the card: "Çalışanın kendisi: M17'de yüzey yok", Q72; 2026-12-26, U5: the one
 	// browser page internal/handler/myleave is opened by the user's decision and is on leavePlaces -- these stay closed,
 	// U5-c): the staff app (every

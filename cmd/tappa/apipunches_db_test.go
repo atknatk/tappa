@@ -71,7 +71,7 @@ func TestAPIWiring_ThePunchFeedRunsThroughTheShippedSurface(t *testing.T) {
 		t.Fatal(err)
 	}
 	work := &noticed{}
-	surface, err := openAPISurface(cfg, data, work, venues, staff, nil, ledgerFor(t, data), nil, quiet, grantsFor(t, data))
+	surface, err := openAPISurface(cfg, data, work, venues, staff, nil, ledgerFor(t, data), nil, nil, nil, quiet, grantsFor(t, data))
 	if err != nil || surface == nil {
 		t.Fatalf("openAPISurface: %v %v", surface, err)
 	}

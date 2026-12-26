@@ -592,8 +592,9 @@ type PlannedShift struct {
 	WorkDate     pgtype.Date
 	StartTime    pgtype.Time
 	EndTime      pgtype.Time
-	CreatedBy    uuid.UUID
+	CreatedBy    *uuid.UUID
 	CreatedAt    time.Time
+	Source       string
 }
 
 type PlatformAdmin struct {
@@ -742,8 +743,9 @@ type ShiftLog struct {
 	ShiftID      *uuid.UUID
 	TemplateID   *uuid.UUID
 	SourceMonday pgtype.Date
-	CreatedBy    uuid.UUID
+	CreatedBy    *uuid.UUID
 	CreatedAt    time.Time
+	Source       string
 }
 
 type ShiftTemplate struct {
@@ -949,9 +951,10 @@ type WorkWeekLock struct {
 	DepartmentID *uuid.UUID
 	WeekStart    pgtype.Date
 	Action       string
-	ActorID      uuid.UUID
+	ActorID      *uuid.UUID
 	CreatedAt    time.Time
 	TxID         interface{}
+	Source       string
 }
 
 type WorkWeekLockDay struct {

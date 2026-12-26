@@ -72,11 +72,37 @@ amaçlıdır · (b) iki sistem aynı eşleme ve iş günü tanımıyla hesaplar,
 **KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) RMS'ten salt okur itme · (b) Taptime'da düzenlenebilir. Seçilen: (a); bağlı işletmede
 replace-day yazma yolu kapanır.
 
+> **Not (2026-12-26, M17-44b; kullanıcı cevapları S1 (a), S2 ve S3, koordinatör aracılığıyla).** D5'in *"itme"*si
+> `PUT /v1/employees/{ref}/shifts`'tir (kapsam `shifts:write`, migration 00177; onay cümlesi USER onaylı, bekleyen listede değil):
+> bağlı sistem bir kişinin bir birimdeki tek haftalık günlerini replace-day olarak yazar, satırlar `source = 'api'` ve yazarsız doğar
+> (00178). Bağlı işletmede panelin vardiya yazması kapanır; gün etiketleri ve izin Taptime'da kalır, izinli güne vardiya yazılmaz
+> (`leave_on_day`). Planın haftası Pazartesi 00:00'da kilitlenir, `/v1` için de (`plan_week_begun`). Her başarılı yazma `audit_log`'a
+> `shift_plan.replaced` yazar. `/v1` yüzeyi gün etiketlerinin kapalı alanıdır (Q94): yazarına `internal/domain/shifts`'i import
+> etmeden, `internal/planwire`'ın tipleri (komut, kapalı ret ve arıza sınıfları) ve tüketici tarafı bir arayüzle ulaşır; tel paketi
+> de kapalı alandır.
+
 ### D6 — Kilit yayılımı
 
 **KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) RMS'in kilidi Taptime'daki panel yazmalarını durdurur; kilitli haftaya gelen geç dokunuş
 **yazılır** ve `flag` ile kuyruğa düşer (CLAUDE.md §4.6) · (b) hayır. Seçilen: (a). Kilit M17-31'in hafta kilidi yolunda uygulanır;
 tap karar motoruna girerse §5'in tablosu, `TestDecide_` vakası ve bu ADR'ye not gerekir — kart ölçüp seçer.
+
+> **Not (2026-12-26, M17-47; kullanıcı kararı U6 "evet", koordinatör aracılığıyla).** Kilit karar motoruna **politika motorunun
+> dışında tek bir adım** olarak girer (`internal/domain/tap/weeklock.go`, `lockedWeekReview`): RMS'ine bağlı ve parity anahtarı
+> açık işletmede, kişinin ev biriminin dokunuş günündeki ya da önceki gündeki haftası kilitliyse ve motorun sonucu `ok` ise
+> sonuç `flag`'dir — kilidin kaynağı (`work_week_locks.source`) sorulmaz: birim-haftanın en yeni olayı `lock` ise, işletme
+> bağlanmadan önce panelden konmuş kilit de sayılır (eğilim daha çok incelemedir); kayıt yazılır ve kuyruğa düşer (CLAUDE.md §4.6). Başka hiçbir sonuç değişmez — `reject` (işletmenin `deny`'ı
+> dahil), `ignored` (debounce önce gelir), `redirect` ve `flag` aynen kalır. Guardrail **değildir**: guardrail terminaldir, kanıt
+> notlarını düşürür ve işletmenin `deny`'ını `flag`'e çevirirdi (K2). Korunan: `MatchedSid`, `Layer`, politika sürümü,
+> `policy_context` (motorun girdisi; adım onun dışındadır), motorun notları ve güven puanı; kayıt notuna kilidin cümlesi eklenir
+> (USER-approved 2026-12-26 (text page)). Adlandırılmış bedel: izde kural `allow` derken kayıt `flag`'dir; açıklaması nottadır. Okuma
+> `checkin`'in karar işleminde, kişi kilidinin altında, işverenin bağlamında ve bir savepoint'tedir; düşerse sonuç motorunkidir
+> ve kayıt yazılır. Birim anahtarı alınmaz, hata yükselten kemer fonksiyonu çağrılmaz, kilit beklemesi 5 sn ile sınırlıdır (bir
+> migration'ın ACCESS EXCLUSIVE'i; 55P03 de düşen okumadır). Dokunuş yolu parity anahtarını yalnız bu adım için sorar, yön için asla
+> (ADR 0052 K1'in bekçisi `TestParityKey_OnlyTheClosedListAsks`'e adlı istisna); okumadan sonra commit eden kilit M17-31'in
+> geç sayacının işidir. Testler: `TestDecide_LockedWeekFlagsAnOkTapAndKeepsTheEngineTrail`,
+> `TestDecide_LockedWeekChangesNoOtherOutcome`, `TestDecide_TheWeekLockFacts`,
+> `TestCheckinDB_TheWeekLockStepReadsTheEmployersWeek`, `TestCheckinDB_AFailedWeekReadKeepsTheVerdictAndTheRecord`.
 
 ### K-6 — Düzeltmeler akışa girer mi (ADR 0028)
 
@@ -129,8 +155,10 @@ anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). Seç
 | M17-46 düzeltmelerin akışı | D3, K-6 | ADR 0028 notu |
 | M17-45 `/v1` izin | D2 | ~~`leave_records.origin` CHECK'ine `api`~~ — **2026-12-25:** onaylı iznin okuması; kapsam (ad önerisi `leave:read`, ad ve onay cümlesi kullanıcı onayına bağlı); RMS istek yazmaz (yukarıdaki not) |
 | M17-44 `/v1` vardiya | D5 | (a) ise yalnız okuma |
+| M17-44b `/v1` plan yazması | D5 | **2026-12-26:** bağlı sistemin replace-day'i, kapsam `shifts:write` (00177, 00178; D5'in notu) |
 | M17-47 ~~onay/ret ve~~ kilit | ~~D4,~~ D6 | §4.6: geç dokunuş `flag` — **2026-12-25:** yalnız kilit yayılımı; kapsam (ad önerisi `weeks:write`, ad ve onay cümlesi kullanıcı onayına bağlı); onay, ret ve iptal Taptime'da (yukarıdaki not) |
 | M17-48 kapanış | — | büyük koşu bir kez |
+| M17-54 panelin bağlı alanları | D1 (kullanıcı U8, 2026-12-26) | bağlı işletmede ref'li satırın `/v1`'in yazdığı alanları (istihdam alanları, ödeme tipi, ref'li başka şubeye taşıma, ref'li şubenin adı) panelde salt okur; Go kapıları + 00179'un DB kemeri (00132 kalıbı, yalnız `tappa_app`, `/v1` kaynağı ve migration geçer). Adlandırılmış bedeller: işaret yarışı (`FOR SHARE` yok — işaretten hemen önceki tek yazma geçer), `employee_unit_assignments` kemersiz (taşımanın profil satırı kemerlidir), sahip rolünün elle yazması kemersiz. Metin tek sabitte, USER-approved 2026-12-26 (text page) (U8-b) |
 
 ## 5. A–E'den devir (M17-41 satır 13'ün okuması, 2026-12-24)
 

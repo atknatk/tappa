@@ -32,6 +32,10 @@ var parityAskers = map[string][]string{
 		// M17-40's Overtime page (OvertimeDeps.On): the page draws the overtime reader's figures, so a business whose
 		// key is off gets the router's 404 and no tab rather than a page the reader would refuse (overtimeOn).
 		"OvertimeDeps.On: the Overtime page is the parity path's (the page answers 404 while the business's key is off)",
+		// M17-47's tap step (checkin's UseWeekLockSwitch, ADR 0054 D6): the tap engine's one step after the verdict reads
+		// the week lock only where the week lock can be written, so it asks the week lock's own switch -- never for the
+		// tap's direction (TestParityKey_OnlyTheClosedListAsks names weekFacts as checkin's one asker).
+		"checkins.UseWeekLockSwitch: the tap's week lock step is the parity path's (no week read while the business's key is off)",
 	},
 }
 

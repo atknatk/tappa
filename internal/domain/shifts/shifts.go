@@ -166,6 +166,10 @@ type ClashError struct {
 	// Venue is the other row's venue name; Department its department's, "" for a venue unit.
 	Venue, Department string
 	Shift             shiftplan.Shift
+	// Unit is the other row's unit and VenueRef its venue's external ref (nil when it has none): /v1's answer names
+	// the other unit by them (M17-44b choice 8 B8), the panel's sentence by the names.
+	Unit     Unit
+	VenueRef *string
 }
 
 func (e *ClashError) Error() string {

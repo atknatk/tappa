@@ -2031,10 +2031,10 @@ PASS `e94c7186..3f79c9a5` (2026-12-24; bir DÜŞÜK — T22 bloğunda zaman aş�
   birim anahtarlarından önce gelir (ADR 0028 §8); envanter testinde adıyla durur. ADR 0054'ün notu, o ADR bu ağaca
   geldiğinde yazılır.
 
-## Faz F kapandı (M17-48) — **taslak — USER kabulü bekler**
+## Faz F kapandı (M17-48) — **kabul edildi — USER 2026-12-26**
 
-> Taslak, 2026-12-25. Kapanış koşusu CI 51840300637 (`842f8c98`, ortak dal) yeşil; iki iş koştu, atlanan yok (M17-48 satır 1). Maddeler CI'da ya da adlı testle kanıtlandıkça doldurulur;
-> kullanıcının kabulü gelince başlıktaki *"taslak — USER kabulü bekler"* düşer. Kontrol listesi: [m17-ik.md](../plan/m17-ik.md) M17-48.
+> Taslak 2026-12-25; kabul USER 2026-12-26 (M17-48 satır 14). Kapanış koşusu CI 51840300637 (`842f8c98`, ortak dal) yeşil; iki iş koştu, atlanan yok (M17-48 satır 1). Maddeler CI'da ya da adlı testle kanıtlandıkça doldurulur;
+> kullanıcının kabulüyle başlıktaki *"taslak — USER kabulü bekler"* düştü. Kontrol listesi: [m17-ik.md](../plan/m17-ik.md) M17-48.
 
 Faz F, D6 hariç: M17-42 (00166), M17-43 (00167), M17-46 (00168), M17-53, M17-47q, M17-44 (00173, 00174) ve M17-45 (00175). M17-47'nin
 kodu (00176) ve 30 Aralık cevabına bağlı dört kart (M17-44b, M17-54, M17-55, M17-56) bu kapanışın dışındadır (M17-48 S1, S2). Son

@@ -77,8 +77,9 @@ type Day struct {
 // times are not times of day is ErrNotAShift, a label with a broken day or class -- or an annual label that is
 // not PaidLeave (Ç4) -- is ErrNotAMark.
 //
-// A day that holds both a slice and a label keeps both: the write path keeps a cell one or the other, and
-// this does not guess which one wins.
+// A day that holds both a slice and a label keeps both, and this does not guess which one wins. The two can
+// stand in one cell: a label confirmed as real leave keeps the slices beside it (the panel ends only a planned
+// label), and the connected system's /v1 write puts its slices beside a rest label (M17-44b N1).
 func PlannedDays(shifts []Planned, marks []Mark, window workweek.Range) ([]Day, error) {
 	byDate := make(map[workweek.Date]*Day)
 	at := func(d workweek.Date) *Day {

@@ -63,6 +63,10 @@ var leaveUnviewedReaders = map[string]string{
 	"internal/domain/leave/api.go:ApprovedForAPI": "the business's own read (M17-45 choices 1, 3): /v1's reader is the " +
 		"business itself (an API key or a grant) behind the RMS gate, so there is no panel view to ask; the class leaves, " +
 		"never the type",
+	"internal/domain/leave/plan.go:LeaveOnDays": "the business's own question (M17-44b choice 7): /v1's plan write asks " +
+		"which dates hold leave of the leave class for the business itself (the API identity is the whole business, " +
+		"behind the connection gate), so there is no panel view; only a date leaves it (422 leave_on_day), never the type " +
+		"or the record",
 	"internal/domain/leave/request.go:Request": "the person's own (M17-56, U5): the reader is the session's person and " +
 		"the records are their own -- the overlap and the gates read their own facts, so there is no panel view to ask " +
 		"(the person's own sentence tells them nothing of another's)",

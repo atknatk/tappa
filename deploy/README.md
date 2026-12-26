@@ -7186,8 +7186,9 @@ yeniden ölçülür.
 |---|---|---|
 | 00166–00168 | Faz F: M17-42 (00166), M17-43 (00167), M17-46 (00168) | ayrıldı |
 | 00169–00172 | M16 Faz H: bugünkü 00118–00121 (`m16-55-business-deletion` dördünü taşır; öteki Faz H dalları 00118–00120'yi), sırasıyla 00169–00172 | ayrıldı |
-| 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175, `leave:read` kapsamı ve `leave_records_tenant_start_idx` — `GET /v1/leave`'in dönem okuması, seçim 8; `leave_records` sıcak tablo değildir), M17-47 (00176), M17-44b (00177, `shifts:write` kapsamı). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
+| 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175, `leave:read` kapsamı ve `leave_records_tenant_start_idx` — `GET /v1/leave`'in dönem okuması, seçim 8; `leave_records` sıcak tablo değildir), M17-47 (00176, `weeks:write` kapsamı ve `work_week_locks.source` — `PUT /v1/locations/{ref}/weeks/{monday}`, seçim 7 (y)), M17-44b (00177, `shifts:write` kapsamı). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
 | 00178 | Faz F: M17-44b (plan kısmı — `planned_shifts` ve `shift_log`'un `source` sütunları ve kemerleri; sıcak tablo kuralıyla ayrı dosya). Koordinatör ayırdı, 2026-12-25 (M17-44b K-e) | ayrıldı |
+| 00179 | Faz F: M17-54 (bağlı sistemin alanlarının DB kemeri — `employees`, `employee_pay_periods` ve `locations` üzerinde üç INVOKER tetikleyici, 00132 kalıbı; S3). Koordinatör ayırdı, 2026-12-26. **Sıra bedeli:** goose `-allow-missing`'siz koştuğu için 00179 bir veritabanına ancak 00176 (M17-47) ve 00177–00178 (M17-44b) uygulandıktan sonra girebilir; o üç dosya 00179'dan önce birleşmezse 00179 onların üstüne yeniden numaralanır (tablonun kuralı) | ayrıldı; dosya `m17-54-code` dalında |
 | 00180 | M17-56 (U5, çalışanın kendi izin isteği — `leave_records`'a `origin='employee'`, `requester_link` sütunu, dört CHECK, 00144'ün üç kemer gövdesi; dal `m17-56-code`). Koordinatör ayırdı, 2026-12-26 (00179 M17-54'ündür). **Adlı bedel:** 00176–00179'dan **sonra** iner — goose `-allow-missing`'siz koştuğu için onlardan önce birleşemez; dördünden biri 00144'ün üç gövdesinden birini değiştirirse 00180'in Up'ı özet kontrolünde reddeder ve gövdeler o dosyanın üstünden yeniden üretilir | ayrıldı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
@@ -7445,6 +7446,9 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00173 | M17-44 | sıcak değil; ama dört OAuth tablosu tek ifadede AE (`00173:27`) — OAuth'lu her `/v1` isteği token tablosunu okur ve bekler | reddeder: `shifts:read` taşıyan uygulama, izin, kod ya da token (`:293-298`) |
 | 00174 | M17-44 | `planned_shifts` SHARE, işlem içinde, `CONCURRENTLY` yok (`00174:29`): replace-day yazmaları yapım boyunca bekler, dokunuş planı okumaz | reddetmez; `DROP INDEX` `planned_shifts`'e AE alır (`:33`) |
 | 00175 | M17-45 | sıcak değil; dört OAuth tablosu tek ifadede AE (`00175:37`) — 00173'ün biçimi; sonra `leave_records` SHARE, işlem içinde, `CONCURRENTLY` yok (`:275`): izin yazmaları yapım boyunca bekler, dokunuş izni okumaz | reddeder: `leave:read` taşıyan uygulama, izin, kod ya da token (`:309`); dört OAuth tablosuyla birlikte `leave_records`'a da AE alır (`:300`), `DROP INDEX` (`:316`) |
+| 00176 | M17-47 | sıcak değil; dört OAuth tablosu ve `work_week_locks` tek ifadede AE (`00176:39`) — 00175'in biçimi; panelin kilit yazması ve hafta durumunu okuyan her yazma (`work_week_locks`'u okur) bekler; Up'ta eski pod'lar tabloyu dokunuşta okumaz; Down'da (ve sonraki her `work_week_locks` AE'sinde) parity anahtarı açık işletmenin dokunuş karar işlemi de bekler — M17-47'nin motor adımı tabloyu kişi kilidinin altında, bir savepoint'te düz okur (`ReadPersonWeekLockedForTap`; bekleme 5 sn ile sınırlı, 55P03 düşen okumadır, kayıt yazılır); `ADD COLUMN source ... DEFAULT 'panel'` sabit varsayılanla yeniden yazmasız (`:299`), iki CHECK `NOT VALID` sonra `VALIDATE` | reddeder: `weeks:write` taşıyan uygulama, izin, kod ya da token (`:424`) ve bağlı sistemden gelen kilit olayı (`:431`); aynı beş tabloya AE alır (`:418`), `DROP COLUMN source` (`:488`) |
+| 00177 | M17-44b | sıcak değil; dört OAuth tablosu tek ifadede AE (`00177:23`) — 00176'nın biçimi; OAuth'lu her `/v1` isteği dosya süresince bekler; dört CHECK `NOT VALID` sonra `VALIDATE` (`:121-124`) | reddeder: `shifts:write` taşıyan uygulama, izin, kod ya da token (`:286`); dört OAuth tablosuna AE alır (`:277`) |
+| 00178 | M17-44b | **`planned_shifts` ve `shift_log` tek ifadede AE** (`00178:45`), commit'e dek; `ADD COLUMN source ... DEFAULT 'panel'` sabit varsayılanla yeniden yazmasız (`:77-78`); dört CHECK `NOT VALID` (`:86-90`), sonra `VALIDATE` **AE altında iki tabloyu bütün okur** (`:91-94`): her replace-day yazması ve her plan okuması (panelin Shifts sayfası, `GET /v1/shifts`) bekler; dokunuş planı okumaz | reddeder: API'den gelmiş, yazarsız plan ya da günlük satırı (`:229`); iki tabloya AE alır (`:222`), `DROP COLUMN` (`:286`, `:290`) |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7467,6 +7471,10 @@ M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
   adlandırır (`00175:26-27`, `:29-32`). OAuth'lu her `/v1` isteği dosya süresince bekler; paneldeki izin yazmaları yapım boyunca
   bekler; dokunuş izni okumaz. İki dosyanın da süresi **ölçülmedi** (00175'in 50 ms ölçütü ölçülmedi, `00175:24-25`); iki tablonun
   üretim satır sayısı aşağıdaki deploy listesinde kullanıcı/ops adımıdır.
+- **00178 — doğrulama taraması AE altında (adlı bedel).** İki CHECK çifti `NOT VALID` eklenir ve aynı işlemde, dosyanın başında
+  alınan AE kilidi altında doğrulanır (`00178:36-40`, `:91-94`); bugünkü her satır `'panel'` ve yazarlıdır, tarama bir şey bulmaz ama
+  iki tabloyu bütün okur. Süre **ölçülmedi** ve eşik yoktur; üretimin iki satır sayısı aşağıdaki deploy listesinde adlı bir ops
+  adımıdır.
 - **Saat.** Saat, *"Deploy penceresi — saatlik dokunuş sayımı"* bölümünün (aşağıda) sayımıyla en sakin saat olarak seçilir. O
   sayım üretimde henüz koşulmadı.
 
@@ -7617,9 +7625,10 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00173 | M17-44 (`shifts:read` kapsamı) | ortak dalda, `a92e8cc9`'dan beri (`00173_add_the_shifts_read_scope.sql`) |
 | 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | ortak dalda, `a92e8cc9`'dan beri (`00174_index_the_plan_by_day.sql`) |
 | 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | ortak dalda, `8ac33dcc`'den beri (parti 10; `00175_add_the_leave_read_scope.sql`) |
-| 00176 | M17-47 (kilit) | dosya hiçbir dalda yok |
-| 00177 | M17-44b (`shifts:write` kapsamı) | dosya hiçbir dalda yok; kart `m17-44b-card` dalında |
-| 00178 | M17-44b (plan kısmı) | dosya hiçbir dalda yok; koordinatör 2026-12-25'te ayırdı |
+| 00176 | M17-47 (`weeks:write` kapsamı, `work_week_locks.source`, kilit kemerinin bağlı sistem kolu) | ortak dalda, parti 19'dan beri (`00176_lock_a_week_from_the_rms.sql`); `main`'de değil, üretime uygulanmadı |
+| 00177 | M17-44b (`shifts:write` kapsamı) | ortak dalda, parti 20'den beri (`00177_add_the_shifts_write_scope.sql`); `main`'de değil, üretime uygulanmadı |
+| 00178 | M17-44b (plan kısmı) | ortak dalda, parti 20'den beri (`00178_take_the_plan_from_the_connected_system.sql`); `main`'de değil, üretime uygulanmadı |
+| 00179 | M17-54 (bağlı sistemin alanlarının kemeri) | ortak dalda, parti 21'den beri (`00179_belt_the_connected_systems_fields.sql`); `main`'de değil, üretime uygulanmadı |
 
 **Yeniden ölçüldü (2026-12-25, `842f8c98`; M17-48 satır 8).** `main`'in son dosyası 00117. M16 Faz H dalları en çok 00121'de (`m16-55-business-deletion`); dosyalar hâlâ eski adlarıyla. Hiçbir uzak dalda 00176 ya da üstü yok; en yüksek numara 00175 (ortak dal ve ondan kesilen dallar). Tablo ve bu bölüm tutarlı; birleştirme anındaki yeniden ölçüm kuralı sürer.
 
@@ -7641,6 +7650,11 @@ alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi 
 - [ ] **00175'in satır sayımı** (kullanıcı/ops adımı, deploy'dan **önce**, salt okuma, yalnız sayı): üretimde `leave_records`'ın
       satır sayısı okunur. İndeks `CONCURRENTLY` olmadan kurulur ve yapım boyunca paneldeki izin yazmalarını bekletir; dosya ayrıca
       dört OAuth tablosunu AE kilitler (`00175:26-27`, `:29-32`, `:37`, `:275`). Yapım birkaç saniyeyi aşacaksa aynı kural geçerlidir.
+- [ ] **00178'in satır sayımı — VALIDATE kilit bedeli** (ops adımı, deploy'dan **önce**, salt okuma, yalnız sayı; geliştirici koşmaz):
+      üretimde `planned_shifts` ve `shift_log`'un satır sayıları okunur. 00178 iki tabloyu AE kilitler ve dört CHECK'i bu kilit altında
+      iki tabloyu bütün tarayarak doğrular (`00178:45`, `:91-94`); kilit commit'e dek durur ve her replace-day yazmasını ve her plan
+      okumasını bekletir. Sayı bu bölümün 00178 satırına yazılır; tarama birkaç saniyeyi aşacaksa doğrulama ayrı bir dosyaya, kendi
+      `SHARE UPDATE EXCLUSIVE`'ine bölünür (öneri, kullanıcı kararı değil).
 - [ ] **Geri alma provası** yapıldı (yukarıdaki altı adım); sonuçlar bu bölüme yazıldı.
 - [ ] Migration Job'ı geçti. 00131'in indeks kontrolü tek satır ve iki `t` okur.
 - [ ] **db-role kapısı ve ops oturumları.** Kapı `tappa` veritabanına açık her TCP oturumunu, kendi oturumu dışında, listeler ve

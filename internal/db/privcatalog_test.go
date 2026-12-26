@@ -331,10 +331,19 @@ SELECT line FROM (
 // -- 00168 -- M17-46 -- widens tappa_feedwriter on 00166's switch: SELECT (feed_corrections_from) on tenants, INSERT
 // (version, status) on punch_events and SELECT of the eighteen punch_events columns its void arm keys on and copies
 // (never seq, status, recorded_at or created_at); the feed writer's two lines widen and one is added;
-// tappa_holdingdefiner's lines do not move; no other role -- 00180 -- M17-56 -- adds requester_link to leave_records
-// (tappa_app SELECT and INSERT by column: the two column lines widen at their ends, no line is added) and replaces
-// 00144's three belt bodies (leave_names_the_actor, leave_records_writer_may_decide, leave_steps_writer_may_decide;
-// their lines do not move); no other role -- and READ line by line before
+// tappa_holdingdefiner's lines do not move; no other role -- 00176 -- M17-47 -- widens tappa_app's SELECT on
+// work_week_locks by source (its INSERT stays 00161's six columns: source is its DEFAULT's, from the /v1 runner's
+// marker); its other changes (the scope CHECKs, the two replaced op_* bodies, the belt) change no privilege; no other
+// role -- 00178 -- M17-44b -- adds the source column to planned_shifts and shift_log (tappa_app SELECT alone: every
+// row's value is the DEFAULT, which reads the /v1 runner's marker), so the two SELECT lines widen by source and the
+// INSERT lines do not move; it adds the closure's INVOKER trigger function (shift_plan_follows_the_connection,
+// execute=-) and redefines shift_plan_names_the_actor with CREATE OR REPLACE and REVOKEs it again (its line does not
+// move); no other role -- 00179 -- M17-54 -- adds the connected system's three INVOKER belts (execute=- each:
+// employees_follow_the_connected_system, employee_pay_periods_follow_the_connected_system,
+// locations_follow_the_connected_system); no grant moves; no other role -- 00180 -- M17-56 -- adds requester_link to
+// leave_records (tappa_app SELECT and INSERT by column: the two column lines widen at their ends, no line is added)
+// and replaces 00144's three belt bodies (leave_names_the_actor, leave_records_writer_may_decide,
+// leave_steps_writer_may_decide; their lines do not move); no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -514,7 +523,7 @@ column password_resets tappa_identitydefiner SELECT id,tenant_id,admin_user_id,t
 column password_resets tappa_identitydefiner UPDATE used_at,cancelled_at
 column password_resets tappa_resolver SELECT id,tenant_id,admin_user_id,token_hash,expires_at,used_at,cancelled_at
 column planned_shifts tappa_app INSERT tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by
-column planned_shifts tappa_app SELECT id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at
+column planned_shifts tappa_app SELECT id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at,source
 column platform_admins tappa_opdefiner SELECT id,email,display_name,status,totp_last_step,totp_failures,totp_locked_until,enroll_token_hash,enroll_expires_at,enroll_used_at
 column platform_admins tappa_opdefiner UPDATE status,password_hash,totp_secret_sealed,totp_last_step,totp_failures,totp_locked_until,last_login_at,enroll_used_at
 column platform_admins tappa_operator SELECT id,email,display_name,status,password_hash,totp_secret_sealed,totp_locked_until
@@ -538,7 +547,7 @@ column punch_events tappa_holdingdefiner INSERT tenant_id,seq,punch_id,punch_ten
 column sessions tappa_app UPDATE last_used_at,revoked_at
 column sessions tappa_resolver SELECT id,tenant_id,employee_id,token_hash,revoked_at
 column shift_log tappa_app INSERT tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by
-column shift_log tappa_app SELECT id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at
+column shift_log tappa_app SELECT id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at,source
 column shift_template_slots tappa_app INSERT tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code
 column shift_template_slots tappa_app SELECT id,tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code
 column shift_templates tappa_app INSERT tenant_id,location_id,department_id,name,source_monday,created_by
@@ -585,7 +594,7 @@ column work_week_lock_days tappa_app SELECT id,tenant_id,lock_id,employee_id,wor
 column work_week_lock_people tappa_app INSERT tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes
 column work_week_lock_people tappa_app SELECT id,tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,created_at,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes
 column work_week_locks tappa_app INSERT tenant_id,location_id,department_id,week_start,action,actor_id
-column work_week_locks tappa_app SELECT id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id
+column work_week_locks tappa_app SELECT id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id,source
 database public CONNECT,TEMPORARY
 database tappa_app CONNECT,TEMPORARY
 database tappa_feedwriter CONNECT,TEMPORARY
@@ -613,9 +622,11 @@ function app_request_nonces_consumption_is_one_way() owner=tappa_owner definer=f
 function day_cutoff_names_the_actor() owner=tappa_owner definer=false execute=-
 function day_cutoff_not_on_own_row() owner=tappa_owner definer=false execute=-
 function employee_pay_periods_belt_the_own_card() owner=tappa_owner definer=false execute=-
+function employee_pay_periods_follow_the_connected_system() owner=tappa_owner definer=false execute=-
 function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=false execute=-
 function employees_archive_safety_net() owner=tappa_owner definer=false execute=-
 function employees_belt_the_own_card() owner=tappa_owner definer=false execute=-
+function employees_follow_the_connected_system() owner=tappa_owner definer=false execute=-
 function employees_keep_the_returned_mark() owner=tappa_owner definer=false execute=-
 function employees_record_the_manager_link() owner=tappa_owner definer=false execute=-
 function employees_require_the_returned_mark() owner=tappa_owner definer=false execute=-
@@ -672,6 +683,7 @@ function leave_records_writer_may_decide() owner=tappa_owner definer=false execu
 function leave_steps_follow_the_lifecycle() owner=tappa_owner definer=false execute=-
 function leave_steps_writer_may_decide() owner=tappa_owner definer=false execute=-
 function live_qr_displays_state_is_one_way() owner=tappa_owner definer=false execute=-
+function locations_follow_the_connected_system() owner=tappa_owner definer=false execute=-
 function oauth_clients_disabling_is_one_way() owner=tappa_owner definer=false execute=-
 function oauth_codes_spending_is_one_way() owner=tappa_owner definer=false execute=-
 function oauth_grants_revocation_is_one_way() owner=tappa_owner definer=false execute=-
@@ -732,6 +744,7 @@ function resolve_session_by_token_hash(text) owner=tappa_resolver definer=true e
 function resolve_tag_by_uid(character) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function sessions_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function shift_log_child_fits_its_parent() owner=tappa_owner definer=false execute=-
+function shift_plan_follows_the_connection() owner=tappa_owner definer=false execute=-
 function shift_plan_names_the_actor() owner=tappa_owner definer=false execute=-
 function shift_plan_week_is_open() owner=tappa_owner definer=false execute=-
 function shift_templates_stamp_the_deletion() owner=tappa_owner definer=false execute=-

@@ -416,6 +416,8 @@ func (a *AdminAuth) employeeCardEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, mayProtected := ownCardOf(id, c)
+	// M17-54: on a connected business a row with a ref takes these fields from the connected system.
+	fromRMS := a.rmsOwned(r, c.ExternalRef)
 	e := c.Employment
 	v := pages.EmployeeCardEditView{
 		PanelChrome: a.chrome(r, pages.TabEmployees),
@@ -428,6 +430,7 @@ func (a *AdminAuth) employeeCardEdit(w http.ResponseWriter, r *http.Request) {
 		Employment: pages.CardEmploymentForm{
 			Action:         employeeCardEmploymentHref,
 			ReadOnly:       !mayProtected,
+			FromRMS:        fromRMS,
 			Positions:      dictionaryOptions(positionOptions(positions), e.PositionID, c.PositionName),
 			Companies:      dictionaryOptions(companyOptions(companies), e.CompanyLabelID, c.CompanyName),
 			Types:          employmentTypeOptions(c.TypeLabels),
@@ -440,7 +443,7 @@ func (a *AdminAuth) employeeCardEdit(w http.ResponseWriter, r *http.Request) {
 			DayHours:       e.StandardHoursPerDay,
 			DefaultPay:     e.DefaultPayType,
 		},
-		Pay: pages.CardPayForm{Action: employeeCardPayHref, ReadOnly: !mayProtected, Type: e.DefaultPayType},
+		Pay: pages.CardPayForm{Action: employeeCardPayHref, ReadOnly: !mayProtected, FromRMS: fromRMS, Type: e.DefaultPayType},
 		Unit: pages.CardUnitForm{
 			Action:       employeeMoveHref,
 			LocationID:   uuidParam(c.LocationID),
@@ -453,6 +456,12 @@ func (a *AdminAuth) employeeCardEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, d := range screen.Departments {
 			v.Unit.Departments = append(v.Unit.Departments, components.OptionView{Value: d.ID.String(), Label: d.Name, Group: d.LocationName})
+		}
+		if fromRMS {
+			// M17-54 choice 3: their own venue (a department change) and the venues with no ref.
+			refs, deptVenue := venueRefsOf(screen)
+			v.Unit.Locations = rmsMoveLocations(v.Unit.Locations, v.Unit.LocationID, refs)
+			v.Unit.Departments = rmsMoveDepartments(v.Unit.Departments, deptVenue, v.Unit.Locations)
 		}
 	} else {
 		a.log.Error("panel: could not read the venues for the unit form", "err", err)
@@ -570,6 +579,10 @@ func (a *AdminAuth) cardAnswer(w http.ResponseWriter, r *http.Request, employeeI
 		a.redirect(w, cardHref(employeeID)+"&done=unchanged")
 	case errors.Is(err, tenant.ErrUnknownEmployee):
 		a.renderProblem(w, r, http.StatusNotFound, problemCardUnknown)
+	case errors.Is(err, tenant.ErrRMSOwned):
+		// M17-54: the connected system's field on this row. No trail; ids only (§7).
+		a.log.Info("panel card write refused: the connected system's field", "employee_id", employeeID)
+		a.renderProblem(w, r, http.StatusConflict, problemRMSOwned)
 	case errors.Is(err, tenant.ErrOwnCardField):
 		a.log.Warn("panel card write refused: a linked manager's own protected field", "employee_id", employeeID)
 		a.renderProblem(w, r, http.StatusForbidden, problemOwnCard)
@@ -665,6 +678,11 @@ func (a *AdminAuth) employeeCardEmployment(w http.ResponseWriter, r *http.Reques
 	if next.EmploymentType != nil && *next.EmploymentType == tenant.EmploymentProbation {
 		next.RegistrationStatus = nil
 	}
+	// M17-54: the connected system's fields come before the own-card rule (choice 8) -- the row's fact, not the actor's.
+	if protectedChanged(base, next) && a.rmsOwned(r, c.ExternalRef) {
+		a.cardAnswer(w, r, employeeID, tenant.ErrRMSOwned)
+		return
+	}
 	if linked, mayProtected := ownCardOf(id, c); linked && !mayProtected && protectedChanged(base, next) {
 		a.cardAnswer(w, r, employeeID, tenant.ErrOwnCardField)
 		return
@@ -747,6 +765,10 @@ func (a *AdminAuth) employeeCardPay(w http.ResponseWriter, r *http.Request) {
 	c, err := a.card.Card(r.Context(), id.TenantID(), employeeID, permission.ViewAll())
 	if err != nil {
 		a.cardAnswer(w, r, employeeID, err)
+		return
+	}
+	if a.rmsOwned(r, c.ExternalRef) {
+		a.cardAnswer(w, r, employeeID, tenant.ErrRMSOwned)
 		return
 	}
 	if linked, mayProtected := ownCardOf(id, c); linked && !mayProtected {

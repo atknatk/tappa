@@ -407,15 +407,17 @@ var m11Tables = map[string]map[string]m11TableACL{
 	// (tappa_forbid_mutation, row and TRUNCATE): tappa_app reads every column and inserts every column but id and
 	// created_at (the database's); no UPDATE, no DELETE. A template is deleted once -- UPDATE (deleted_by) alone;
 	// deleted_at is the trigger's. A slot is configuration: SELECT and INSERT. No other role reaches them.
+	// 00178 (M17-44b): source on the plan and the log -- SELECT alone; every row writes its DEFAULT, which reads the
+	// /v1 runner's marker.
 	"planned_shifts": {
 		"tappa_app": {
-			Select: "id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at",
+			Select: "id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at,source",
 			Insert: "tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by",
 		},
 	},
 	"shift_log": {
 		"tappa_app": {
-			Select: "id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at",
+			Select: "id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at,source",
 			Insert: "tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by",
 		},
 	},
@@ -481,10 +483,11 @@ var m11Tables = map[string]map[string]m11TableACL{
 	// role (tappa_forbid_mutation, row and TRUNCATE). tappa_app reads every column and inserts an event by naming its
 	// unit, week, action and actor, a snapshot row by naming its lock, person and numbers; id, created_at
 	// (clock_timestamp(), the state's order) and tx_id (pg_current_xact_id(), the snapshot seal's anchor) are the
-	// database's; no UPDATE, no DELETE. No other role reaches them.
+	// database's; no UPDATE, no DELETE. No other role reaches them. 00176 (M17-47): source joins the SELECT and never the
+	// INSERT -- its DEFAULT reads the /v1 runner's marker.
 	"work_week_locks": {
 		"tappa_app": {
-			Select: "id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id",
+			Select: "id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id,source",
 			Insert: "tenant_id,location_id,department_id,week_start,action,actor_id",
 		},
 	},
@@ -977,6 +980,9 @@ var m11Functions = map[string]m11FunctionACL{
 	"shift_log_child_fits_its_parent()":      {owner: "tappa_owner", execute: "tappa_owner"},
 	"planned_shifts_carry_a_created_entry()": {owner: "tappa_owner", execute: "tappa_owner"},
 	"shift_templates_stamp_the_deletion()":   {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00178 (M17-44b): the closure's belt -- a SECURITY INVOKER trigger function (it reads the business's connection
+	// mark as the writer), EXECUTE in its owner alone, body asserting TG_WHEN, TG_LEVEL, TG_OP and TG_RELID.
+	"shift_plan_follows_the_connection()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00144 (M17-20): the leave belts -- SECURITY INVOKER trigger functions (they read the marker, the record, its
 	// steps, the person's link, the writer's membership, the business's zone and the owners as the writer), EXECUTE in
 	// their owner alone, bodies asserting TG_WHEN, TG_OP and TG_RELID.
@@ -1010,6 +1016,12 @@ var m11Functions = map[string]m11FunctionACL{
 	// person's link and the writer's membership as the writer), EXECUTE in its owner alone, body asserting TG_WHEN,
 	// TG_LEVEL, TG_OP and TG_RELID.
 	"transaction_voids_belt()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00179 (M17-54): the connected system's belts -- SECURITY INVOKER trigger functions (they read the mark, a venue's
+	// ref and a pay period's person as the writer), EXECUTE in their owner alone, bodies asserting TG_WHEN, TG_LEVEL,
+	// TG_OP and TG_RELID.
+	"employees_follow_the_connected_system()":            {owner: "tappa_owner", execute: "tappa_owner"},
+	"employee_pay_periods_follow_the_connected_system()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"locations_follow_the_connected_system()":            {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00160 (M17-28): the business day's belts -- SECURITY INVOKER trigger functions (the actor reads the marker and no
 	// table; the own-row belt reads the person's link and the writer's role as the writer), EXECUTE in their owner
 	// alone, bodies asserting TG_WHEN, TG_OP and TG_RELID.
@@ -1903,6 +1915,10 @@ var employeeLocationNonReaders = map[string]string{
 	// column, and the optional venue filter's subject), never the person's home venue; employees is joined for external_ref and employee_code, so a person
 	// with no home venue (K-14) is listed like any other.
 	"ListAPIShiftsPage": "s.location_id, the planned slice's venue (and the optional filter's subject); employees is joined for external_ref and employee_code",
+	// M17-44b: the plan write's answer and its replay -- ListAPIShiftsPage's columns over one API entry's 'created'
+	// children; s.location_id is the slice's venue, never the person's home venue, so a person with no home venue (K-14)
+	// is answered like any other.
+	"ListAPIShiftsOfEntry": "s.location_id, the written slice's venue; employees is joined for external_ref and employee_code",
 }
 
 // TestEmployeeLocationReaders_Counted pins K-14's count: the statements of db/queries that

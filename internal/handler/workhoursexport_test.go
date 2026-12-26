@@ -51,15 +51,16 @@ var (
 	errWHExportTooMany = errors.New("too many records")
 )
 
-// whExportBrowser is the Work Hours panel with the export wired; on is the parity switch's answer.
-func whExportBrowser(t *testing.T, role string, scope permission.Scope, x *fakeWorkHoursExport, on bool) *browser {
+// whExportBrowser is the Work Hours panel with the export wired; on is the parity switch's answer; more are further
+// options (M17-55's connection mark).
+func whExportBrowser(t *testing.T, role string, scope permission.Scope, x *fakeWorkHoursExport, on bool, more ...AdminAuthOption) *browser {
 	t.Helper()
 	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), Invalid: errWHExportInvalid, TooMany: errWHExportTooMany,
 		On: func(id uuid.UUID) bool { return on && id == panelTestTenant }}
 	if x != nil {
 		deps.Export = x
 	}
-	return whBrowserWith(t, role, scope, deps)
+	return whBrowserWith(t, role, scope, deps, more...)
 }
 
 func whExportURL(unit uuid.UUID, from, to string) string {

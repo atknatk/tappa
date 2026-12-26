@@ -30,12 +30,29 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workhours"
+	"github.com/atknatk/tappa/internal/domain/worklock"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/oauth"
+	"github.com/atknatk/tappa/internal/store"
 	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
+
+// rigFreezer is the week lock's figures seam for the rig: every person of the membership with the raw rows seen and no
+// minutes (worklock's own countFreezer).
+type rigFreezer struct{}
+
+func (rigFreezer) Freeze(_ context.Context, _ *store.Queries, _ uuid.UUID, _ tenant.Unit, _ workweek.Week, people []workhours.Person) (worklock.Snapshot, error) {
+	var s worklock.Snapshot
+	for _, p := range people {
+		s.People = append(s.People, worklock.SnapshotPerson{EmployeeID: p.EmployeeID, RowsSeen: int32(p.RowsSeen()), Home: p.Home})
+	}
+	return s, nil
+}
 
 type dbRig struct {
 	t      *testing.T
@@ -134,9 +151,21 @@ func newDBRig(t *testing.T, opts ...func(*Config)) *dbRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// As run() wires it (M17-47): the week lock behind the employment gate, here with the switch on for every business and
+	// a freezer that seals the membership with no figures (the figures are the panel's, measured in worklock).
+	weeks, err := worklock.New(d, trail, func(uuid.UUID) bool { return true }, rigFreezer{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As run() wires it (M17-44b): the shift plan's writer, the panel's own service with its leave half and its trail,
+	// behind the employment gate; the slices a write created are read back through the ledger reader.
+	plan, err := shifts.New(d, shifts.WithLabels(leaves), shifts.WithLeave(leaves), shifts.WithLogLabels(leaves), shifts.WithTrail(trail))
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := Config{Host: apiHost, Keys: chain, Grants: grants, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: work,
 		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, ManualRecords: timesheets, Shifts: timesheets, Leave: leaves,
-		Business: business, Log: slog.New(slog.DiscardHandler)}
+		Weeks: weeks, ShiftPlan: plan, PlanEntries: timesheets, Business: business, Log: slog.New(slog.DiscardHandler)}
 	for _, o := range opts {
 		o(&cfg)
 	}

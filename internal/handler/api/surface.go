@@ -124,6 +124,16 @@ type Config struct {
 	// Optional: without it -- or without Employment, whose gate it shares -- every business answers the closed gate's
 	// 404.
 	Leave Leave
+	// Weeks is the week lock (*worklock.Service) behind PUT /v1/locations/{ref}/weeks/{monday} (M17-47, mounted with
+	// migration 00176). Optional: without it -- or without Employment, whose gate it shares -- every business answers
+	// the closed gate's 404.
+	Weeks Weeks
+	// ShiftPlan is the plan's writer (*shifts.Service) behind PUT /v1/employees/{ref}/shifts (M17-44b, mounted with
+	// migrations 00177 and 00178), and PlanEntries the reader of the slices one write created (*ledger.Reader).
+	// Optional: without either -- or without Employment, whose gate it shares -- every business answers the closed
+	// gate's 404.
+	ShiftPlan   ShiftPlan
+	PlanEntries PlanEntries
 	// Business is the business card's reader (*tenant.BusinessCard) behind GET /v1/business (issue
 	// #37, ADR 0047 §8.4).
 	Business Business
@@ -141,29 +151,32 @@ type Config struct {
 
 // Surface is the /v1 surface.
 type Surface struct {
-	host       string
-	keys       Keychain
-	grants     Grants
-	writes     Writer
-	suspension Suspension
-	work       WorkNoticer
-	locations  Locations
-	employees  Employees
-	employment Employment
-	punches    Punches
-	directory  Directory
-	timesheets Timesheets
-	manual     ManualRecords
-	shifts     Shifts
-	leaves     Leave
-	business   Business
-	budget     int
-	byAddress  *httpx.Limiter
-	byKey      *httpx.Limiter
-	byGrant    *httpx.Limiter
-	byClient   *httpx.Limiter
-	extensions []Extension
-	log        *slog.Logger
+	host        string
+	keys        Keychain
+	grants      Grants
+	writes      Writer
+	suspension  Suspension
+	work        WorkNoticer
+	locations   Locations
+	employees   Employees
+	employment  Employment
+	punches     Punches
+	directory   Directory
+	timesheets  Timesheets
+	manual      ManualRecords
+	shifts      Shifts
+	leaves      Leave
+	weeks       Weeks
+	plan        ShiftPlan
+	planEntries PlanEntries
+	business    Business
+	budget      int
+	byAddress   *httpx.Limiter
+	byKey       *httpx.Limiter
+	byGrant     *httpx.Limiter
+	byClient    *httpx.Limiter
+	extensions  []Extension
+	log         *slog.Logger
 	// testRoutes are routes a test mounts into the authenticated group (export_test.go). nil in
 	// production: the shipped surface has no route a test invented.
 	testRoutes func(r chi.Router)
@@ -220,7 +233,7 @@ func New(c Config) (*Surface, error) {
 	}
 	return &Surface{
 		host: c.Host, keys: c.Keys, grants: c.Grants, writes: c.Writes, suspension: c.Suspension, work: c.Work, locations: c.Locations,
-		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, manual: c.ManualRecords, shifts: c.Shifts, leaves: c.Leave, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
+		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, manual: c.ManualRecords, shifts: c.Shifts, leaves: c.Leave, weeks: c.Weeks, plan: c.ShiftPlan, planEntries: c.PlanEntries, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
 		byAddress:  httpx.NewLimiter(pick(c.AddressLimit, addressLimit), pickd(c.AddressPeriod, addressPeriod)),
 		byKey:      httpx.NewLimiter(pick(c.KeyLimit, keyLimit), pickd(c.KeyPeriod, keyPeriod)),
 		byGrant:    httpx.NewLimiter(pick(c.GrantLimit, grantLimit), pickd(c.GrantPeriod, grantPeriod)),
@@ -252,6 +265,7 @@ func (s *Surface) Mount(r chi.Router) {
 			r.Use(s.authenticate, s.scopeGate, s.writesTakeNoQuery)
 			r.Get(businessPath, s.getBusiness)
 			r.Put(locationPath, s.putLocation)
+			r.Put(weeksPath, s.putWeek)
 			r.Get(employeesPath, s.listEmployees)
 			r.Get(employeePath, s.getEmployee)
 			r.Put(employeePath, s.putEmployee)
@@ -259,6 +273,7 @@ func (s *Surface) Mount(r chi.Router) {
 			r.Post(employeeResend, s.resendActivation)
 			r.Get(employmentPath, s.getEmployment)
 			r.Put(employmentPath, s.putEmployment)
+			r.Put(shiftsWritePath, s.putShifts)
 			r.Get(punchesPath, s.listPunches)
 			r.Get(directoryPath, s.listDirectory)
 			r.Get(timesheetsPath, s.listTimesheets)

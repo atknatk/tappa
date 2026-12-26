@@ -976,6 +976,10 @@ func run() error {
 	panelOptions = append(panelOptions, handler.PanelPreferences(panelPrefs))
 	// M17-06: the person card's screens (employeecard.go) -- the same Staff the roster writes through.
 	panelOptions = append(panelOptions, handler.EmployeeCard(staff))
+	// M17-55 (U9): the connection mark the Work Hours and Overtime pages, the card's Work hours and the files read.
+	// M17-54 reads the same option: it draws the connected system's fields read only and refuses their presses early
+	// (fail-open on a failed read: the domain reads the mark again in each write's own transaction).
+	panelOptions = append(panelOptions, handler.Connection(staff))
 	managerScopes, err := adminauth.NewScopes(data, trail)
 	if err != nil {
 		return err
@@ -1029,6 +1033,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// M17-47 (ADR 0054 D6): the tap engine's step after the verdict asks the same switch the week lock's writers ask.
+	checkins.UseWeekLockSwitch(records.UsesParity)
 	// The pre-lock list's leave counts are the leave domain's (M17-31 choice 13).
 	weekLocks.CountLeave(leaveWrites)
 	weekLocks.CountDays(workHoursGrid)
@@ -1165,7 +1171,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	integrationAPI, err := openAPISurface(cfg, data, work, venues, staff, extensions, records, leaveWrites, slog.Default(), oauthServer)
+	integrationAPI, err := openAPISurface(cfg, data, work, venues, staff, extensions, records, leaveWrites, weekLocks, shiftPlan, slog.Default(), oauthServer)
 	if err != nil {
 		return err
 	}
