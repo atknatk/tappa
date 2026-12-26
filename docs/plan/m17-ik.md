@@ -13035,6 +13035,24 @@ CONTROL taşır.
 > kullanıcının 30 Aralık cevabını (U8) bekler. U8 *"iki yazar kalsın"* derse kart düşer ve bedel M17-48'in kapanış notuna yazılır.
 > Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında (2026-12-25) satır 1, satır 2 ve U8'in boşluğudur. Numara yer tutucudur.
 > **Kod yok.** Seçimler ÖNERİ'dir.
+>
+> **Durum güncellemesi (2026-12-26): kod `m17-54-code` dalında, denetim bekliyor.** USER U8 EVET, U8-a HAYIR (ad, e-posta ve arşiv
+> açık kalır), U8-c açık (sahip ref'i kaldırırsa satır panele döner). Koordinatör: S1 yarış adlandırılmış bedel (`FOR SHARE` yok,
+> yeni sorgu yok — `GetTenantRMSConnected`); S3 EVET — DB kemeri 00179 (`deploy/README.md` ayırma tablosu; 00176–00178'den sonra
+> birleşir). Metin tek terimle (*"connected system"*), tek sabitte (`components.RMSOwnedSentence`), USER-approved 2026-12-26 (text page).
+> Altın dosyalar koddan önce CI'da kaydedildi (`internal/handler/testdata/m1754/`).
+>
+> **Tek okuyucu birleştirmesi (2026-12-26, ortak dal `90d1e566` birleşti, rebase yok).** Panelin işaret okuması M17-55'in tek
+> okuyucusudur: `tenant.Staff.Connected`, tek `AdminAuth` seçeneği `handler.Connection(staff)` (`internal/handler/connected.go`).
+> M17-54'ün `Staff.RMSConnected`'ı ve `RMSMark` seçeneği kalktı; `cmd/tappa/main.go`'da tek satır kalır. Yeni sorgu yok.
+> `GetTenantRMSConnected`'ın yorumu **yedi okuyucu** sayar (lens B1, parti 20'nin birleştirmesiyle): panelinki
+> (`Staff.Connected`; M17-55 ve M17-54'ün çizimi ile erken reddi) ve M17-54'ün yazma içi kapısı `rmsConnectedTx`
+> (`writeEmployment`, `SetPayType`, `Move`, `SaveVenue`) ayrı ayrı sayılır. M17-44b'nin kapanışı işareti kendi `FOR SHARE`
+> sorgusuyla (`LockTenantRMSConnected`) okur, bu sayıya girmez. `internal/store`'un kopyası sqlc v1.28.0 ile yeniden üretildi.
+> **Seçim (adlı):** okuyucu tek, başarısızlık politikası çağıranındır. M17-54'ün çağıranları (`rmsConnected`, `rmsOwned`,
+> `rmsMoveRefused`, mekân adının erken reddi) okuma düşerse **açık** çizer ve erken reddetmez; yazmanın kendi işlemindeki domain
+> okuması (`rmsConnectedTx`) yine reddeder, 00179 kemeri bir kez daha (seçim 4, 5). M17-55'in sayfaları aynı başarısızlığa kendi
+> cevabını verir (503, kart bölümünün uyarısı). Hata satırı artık `businessConnected`'ın tek satırıdır, sınıfıyla loglanır.
 
 **Kapsam.** ADR 0054 D1: çalışanın birim ataması ve lokasyon RMS'indir, *"öteki okur"* (ADR 0054 §1). Bugün bağlı işletmede panel bu
 alanları yazmaya devam eder, yani iki yazar vardır. Kart, panelin `/v1` karşılığı olan yazmalarını bağlı işletmede kapatır. Kapanış
@@ -13144,6 +13162,8 @@ başka bir yazarı varsa kapatılabilir.
   açık kalsın** (yalnız sahip, izli, adlı bedel).
 - **U8-b (metinler, USER onayına bağlı):** kartın ve Locations'ın salt okur cümlesi ile ret cümlesi. Yer tutucu: *"This comes from
   your RMS. Change it there."* (ink, tonsuz, kartın bugünkü öz-kart cümlesinin yeri). Onaya dek yayımlanmaz.
+  **Cevap: USER-approved 2026-12-26 (text page)** — kullanıcı metin sayfasını onayladı (10:39Z); onaylanan cümle tek terimlidir:
+  *"This comes from your connected system. Change it there."* (`components.RMSOwnedSentence`). Metin dondurulmuştur.
 
 **Koordinatöre sorular.**
 - **S1 — yarış:** adlı bedel mi (öneri), yoksa her panel yazmasında işletme satırında `FOR SHARE` kilidi mi? Kilit operatörün UPDATE'ini
@@ -13164,6 +13184,14 @@ başka bir yazarı varsa kapatılabilir.
    - ref'siz hedefe taşıma geçer ve birim satırını yazar (`/v1`'de yazarı yoktur);
    - profil lokasyonu olmayan ref'li kişide ref'li hedef reddedilir, ref'siz hedef geçer;
    - RMS'in aynı Pazartesi'li satırıyla çözücünün sonucu kod açılınca ölçülür (seçim 3).
+     **Ölçüm (2026-12-26, `TestRMSSameMondayDB_ThePanelsOpenMoveAndTheRMSsPutInOneWeek`; testin iddiası, CI yeşili ölçümdür):**
+     bağlı işletmede ref'li kişi panelin açık koluyla ref'siz lokasyona taşınır, aynı hafta RMS'in
+     `PUT /v1/employees/{ref}/employment`'ı `locationRef` ile onu ref'li lokasyonuna geri koyar. İki yazar birim satırını aynı
+     Pazartesi'den yazar (`workweek.TransferWeek`): önce panelin `(ref'siz lokasyon, NULL)`'ı (`source='panel'`), sonra RMS'in
+     `(ref'li lokasyon, NULL)`'ı (`source='api'`). O Pazartesi `UnitsOn` RMS'in satırını verir: başlangıçlar eşit, yeni
+     `created_at` kazanır (`workweek.Resolve`). Bu haftanın birimi ikisinden önceki satırdır; profil ref'li lokasyondadır. Sonuç
+     şaşırtıcı değildir: seçim 3'ün adlı bedeli (*"replaces"*, son yazan kazanır) birim geçmişinde de aynen geçerlidir. Ürün
+     davranışı değişmedi.
 4. Ref'siz kişi ve lokasyon ile bağlı olmayan işletme bayt bayt bugünkü gibidir. Kart, roster ve Locations sayfaları için golden
    koddan önce kaydedilir. Kırmızısı CONTROL ile gösterilir: kapıyı ref'siz satıra da uygulayan mutant kırmızıdır.
 5. Ref'li lokasyonun adı kapalıdır; silmesi ve kanıt alanları açıktır (yalnız `/v1` yazarı olan alan kapanır).
@@ -13186,6 +13214,26 @@ başka bir yazarı varsa kapatılabilir.
   - lokasyonun adı (kapalı), silmesi ve kanıtı (açık);
   - yarış ve işaretin kalkması;
   - Kabul 4'ün golden'ı.
+- **Yazılan testler (kod, 2026-12-26).** Yukarıdaki üç *"genişleyen"* test **genişletilmedi**: kapsadıkları hâller aşağıdaki yeni
+  testlerdedir (`TestEmployeeCard_ALinkedManagerCannotEditTheirOwnProtectedFields`'in `ReadOnly` ikinci nedeni
+  `TestRMSOwned_TheGoldensHoldWhereTheMarkOrTheRefIsMissing`'in CONTROL'ünde ve seçim 8'in sırası ayrı testte;
+  `TestStaffMove_ABranchManagerIsRefusedInTheDomain`'in domain duvarı `TestRMSOwnedDB_TheMoveArmsAndTheDepartment` ve
+  `TestRMSOwnedDB_TheGoWallsRefuseWithTheBeltOff`'ta; `TestPanelUnarchiveDB_AnIntegrationsRowIsNeitherOfferedNorBroughtBack`'in
+  teklif etmeme kalıbı `TestRMSOwned_TheMoveFormOffersNoOtherVenueWithARef`'te).
+  - Panel (`internal/handler`): `TestRMSOwnedGolden_TheFourPagesBeforeTheCard` (Kabul 4'ün golden'ı, koddan önce CI'da kaydedildi),
+    `TestRMSOwned_TheGoldensHoldWhereTheMarkOrTheRefIsMissing`, `TestRMSOwned_TheMoveFormOffersNoOtherVenueWithARef`,
+    `TestRMSOwned_APressOfTheConnectedSystemsFieldsIsRefused` (UI atlayan POST; adın domain'in temizliğiyle karşılaştırılması),
+    `TestRMSOwned_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirst` (seçim 8).
+  - Domain (`internal/domain/tenant`): `TestRMSOwnedDB_TheEmploymentFieldsAndThePayTypeOfARowWithARefAreClosed` (Kabul 1, 2, 8),
+    `TestRMSOwnedDB_TheMoveArmsAndTheDepartment` ve `TestRMSOwnedDB_APersonWithNoHomeVenue` (Kabul 3),
+    `TestRMSOwnedDB_AVenuesNameIsClosedItsEvidenceAndRemovalAreNot` (Kabul 5),
+    `TestRMSOwnedDB_AMarkCommittedAfterTheWriteLetsThatWriteThrough` (Kabul 7), `TestRMSOwnedDB_TheGoWallsRefuseWithTheBeltOff`
+    (kemer kapalıyken Go duvarı tek başına), `TestRMSOwnedDB_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirst`
+    (seçim 8), `TestRMSGate_EachWriterAsksItsGateOnceAndNothingElseDoes` (kaynak sabiti, `go/ast`: dört yazar kapısını tam bir kez
+    çağırır, başka çağıran yok; her kesim CONTROL'le adlandırılır — re-lens LOW'u, O1'in `gateFindings` emsali).
+  - Aynı Pazartesi (`internal/domain/worklock`): `TestRMSSameMondayDB_ThePanelsOpenMoveAndTheRMSsPutInOneWeek` (Kabul 3'ün ölçümü).
+  - Kemer (`internal/db`, 00179): `TestConnectedSystem00179_ThePanelsWriteOfTheFieldsIsRefused`,
+    `TestConnectedSystem00179_TheMarkTheMarkersAndTheRole`, `TestConnectedSystem00179_TheUpRefusesASecondRunAndTheDownTakesTheBeltsAway`.
 - **Mutantlar:**
   - sunucu kontrolü silinir, yalnız UI kalır → kırmızı;
   - kapı ref'i sormaz → ref'siz satır kilitlenir → kırmızı;
@@ -13205,6 +13253,12 @@ başka bir yazarı varsa kapatılabilir.
 - Ref'siz hedefe taşıma kalıcı değildir: RMS'in bir sonraki `PUT /v1/employees/{ref}`'i kişiyi kendi `locationRef`'ine geri taşır
   (*"replaces"*). U8-a'nın ikizi: açık kalan alanda son yazan kazanır — karar (koordinatör yetkisiyle, 2026-12-25).
 - RMS `locationRef` gönderene dek ref'li birimsiz kişi ref'li bir lokasyona taşınamaz (ref'siz hedef açıktır, seçim 3).
+- **`employee_unit_assignments` kemersizdir** (00179'un başlığı). Bedel yazıldığından dardır (güvenlik denetimi, 2026-12-26):
+  ürün kodundaki iki birim yazarı da (`InsertEmployeeUnitAssignment`, `InsertEmployeeUnitAssignmentAPI`) birimi kişinin
+  **profilinden** okur ve aynı işlemde profilin güncellemesinden sonra yazar; profilin `location_id`'si 00179'un kemerindedir.
+  Kemersiz kalan yalnız profilden bağımsız, birim satırını tek başına yazan bir yazardır — bugün ürün kodunda yoktur.
+- **Sahip rolünün (`tappa_owner`) elle yazması reddedilmez:** 00179 yalnız `tappa_app` için koşar (M17-44b K-b emsali);
+  bakım yolu olan elle düzeltme tetikleyici dansı istemez, bedeli kemerin onu görmemesidir.
 - İki tür işletme için iki davranış bakımı (ADR 0054 §6).
 
 **Kapsam dışı.**
@@ -13238,11 +13292,14 @@ başka bir yazarı varsa kapatılabilir.
 > **Birleştirme notları (paralel kartlar, koordinatörün hakemliği).**
 > - `internal/domain/tenant/connected.go`: M17-47 aynı adla dosya ekler, yani add/add çakışması; çözümü A yapar.
 > - Çift okuyucu: M17-54'ün `Staff.RMSConnected`'ı aynı işareti okur. M17-54 kendisini bu kartın `Staff.Connected`'ına
->   indirger; tek okuyucu kalır.
+>   indirger; tek okuyucu kalır. **Yapıldı** (M17-54, `48f59df5`): panel `handler.Connection` seçeneğiyle tek okuyucuyu okur;
+>   başarısızlık politikası her çağıranındır (M17-54'ünkü açık çizer ve erken reddetmez, yazmanın kendi işlemi reddeder).
 > - `cmd/tappa/main.go`: `handler.Connection(staff)` satırı `handler.EmployeeCard(staff)`'ın hemen altındadır; aynı yere satır
 >   ekleyen kartla satır çakışması olur, iki satır da kalır.
 > - `db/queries/tenants.sql`: `GetTenantRMSConnected`'ın yorumunda yalnız okuyucu listesi satırı değişti (M17-47 de aynı satırı
 >   değiştirir); birleşen satır altı okuyucuyu sayar — bu kartın panel okuyucusu ve M17-47'nin beşi (parti 19, `39b4838e`).
+>   M17-54'ün birleştirmesinden (parti 20'den sonra) beri **yedi**: yedincisi M17-54'ün yazma içi kapısı `rmsConnectedTx`'tir;
+>   panel okuyucusu M17-54'ün çizimini ve erken reddini de taşır.
 >   Ardından `make gen` (`internal/store`'un yorumu aynı satırın kopyasıdır).
 
 **Kapsam.** ADR 0054 D4 (a): bağlı işletmede RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bilgi amaçlıdır.

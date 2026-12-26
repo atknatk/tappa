@@ -1826,6 +1826,9 @@ var holdingDownTables = []string{
 	// drops the source column and its CHECKs and sets actor_id NOT NULL (ALTER TABLE); 00161, which would drop the table,
 	// is not walked, so the table is still there at 00062 and its lock is named (CI run 51899431660).
 	"work_week_locks",
+	// 00179 (M17-54): its Down drops the connected system's three belt triggers -- DROP TRIGGER on employees,
+	// employee_pay_periods and locations (above); the walk to 00062 runs it first (CI run 51904321480).
+	"employees", "employee_pay_periods",
 }
 
 // holdingLockForDowns takes, inside the savepoint sp, ACCESS EXCLUSIVE on every one of

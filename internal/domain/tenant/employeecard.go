@@ -360,6 +360,19 @@ func (s *Staff) writeEmployment(ctx context.Context, a CardActor, employeeID uui
 		if len(changed) == 0 {
 			return ErrCardUnchanged
 		}
+		// THE CONNECTED SYSTEM'S FIELDS (M17-54): on a connected business the five protected fields of a row with a ref
+		// are /v1's (putEmploymentFields); the panel writes none of them. Only a field that changes counts -- the
+		// position, the company and the default pay type stay open. Before the own-card rule (choice 8). The ref is
+		// read from the row LockEmployeeEmployment holds.
+		if slices.ContainsFunc(changed, ProtectedEmploymentField) {
+			ref, err := q.LockEmployeeForExternalRefChange(ctx, store.LockEmployeeForExternalRefChangeParams{TenantID: tenantID, ID: employeeID})
+			if err != nil {
+				return err
+			}
+			if err := refuseRMSOwned(ctx, q, tenantID, ref.ExternalRef); err != nil {
+				return err
+			}
+		}
 		// THE OWN-CARD RULE (ADR 0037, M17-49; M17-06): an owner's change of their own protected field is stamped
 		// self_decided; a linked manager's is refused by 00132's belt (ownCardBelt names it).
 		own, err := readOwnCard(ctx, tx, q, a, employeeID)
@@ -386,7 +399,7 @@ func (s *Staff) writeEmployment(ctx context.Context, a CardActor, employeeID uui
 		return Employment{}, ErrUnknownEmployee
 	}
 	if err != nil {
-		return Employment{}, cardErr(what, ownCardBelt(err))
+		return Employment{}, cardErr(what, rmsBelt(ownCardBelt(err)))
 	}
 	return out, nil
 }
@@ -441,7 +454,7 @@ func employmentWriteErr(err error) error {
 func cardErr(what string, err error) error {
 	for _, known := range []error{ErrNoCardActor, ErrUnknownEmployee, ErrCardField, ErrProbationRegistration,
 		ErrUnknownDictionaryEntry, ErrDictionaryEntryTaken, ErrDictionaryEntryInUse, ErrCardUnchanged,
-		ErrPayPeriodOverlap, ErrTerminationBeforeHire, ErrBranchAddField} {
+		ErrPayPeriodOverlap, ErrTerminationBeforeHire, ErrBranchAddField, ErrRMSOwned} {
 		if errors.Is(err, known) {
 			var fe *CardFieldError
 			if errors.As(err, &fe) {

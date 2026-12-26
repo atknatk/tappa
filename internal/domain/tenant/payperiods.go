@@ -136,6 +136,17 @@ func (s *Staff) SetPayType(ctx context.Context, a CardActor, employeeID uuid.UUI
 		if _, err := q.LockEmployeePayPeriods(ctx, store.LockEmployeePayPeriodsParams{TenantID: tenantID, EmployeeID: employeeID}); err != nil {
 			return err
 		}
+		// THE CONNECTED SYSTEM'S PAY TYPE (M17-54): on a connected business a row with a ref takes its pay type from
+		// /v1 (putPayType); the panel writes none. Before the own-card rule (choice 8). The ref is a PLAIN read after
+		// this write's serialising lock, not a row lock: /v1 holds the employee row and then takes the same advisory
+		// key, so a row lock here would close a cycle with it.
+		person, err := q.GetPanelEmployeeForAction(ctx, store.GetPanelEmployeeForActionParams{TenantID: tenantID, ID: employeeID})
+		if err != nil {
+			return err
+		}
+		if err := refuseRMSOwned(ctx, q, tenantID, person.ExternalRef); err != nil {
+			return err
+		}
 		rows, err := q.ListEmployeePayPeriods(ctx, store.ListEmployeePayPeriodsParams{TenantID: tenantID, EmployeeID: employeeID})
 		if err != nil {
 			return err
@@ -184,7 +195,7 @@ func (s *Staff) SetPayType(ctx context.Context, a CardActor, employeeID uuid.UUI
 		return nil, ErrUnknownEmployee
 	}
 	if err != nil {
-		return nil, cardErr("set pay type", ownCardBelt(err))
+		return nil, cardErr("set pay type", rmsBelt(ownCardBelt(err)))
 	}
 	return out, nil
 }

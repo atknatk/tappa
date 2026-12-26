@@ -672,6 +672,18 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		// M17-51 (ADR 0037 §10 T148-4): the owner's "Invite as manager" -- the employee's id, never an address.
 		ManagerInviteHref: a.managerInviteHref(r, person.ID, person.Deactivated()),
 	}
+	// M17-54 choice 3: on a connected business a person with a ref is moved by the panel only to their own venue (a
+	// department change) or to a venue with no ref. The venues' refs are read only then; a read that fails leaves
+	// the list whole (the move's own refusal stays).
+	if !headOfficeOnly && a.rmsOwned(r, person.ExternalRef) {
+		if vs, err := a.venues.Screen(r.Context(), httpx.AdminOf(r).TenantID(), permission.ViewAll()); err == nil {
+			refs, deptVenue := venueRefsOf(vs)
+			v.Locations = rmsMoveLocations(v.Locations, v.LocationID, refs)
+			v.Departments = rmsMoveDepartments(v.Departments, deptVenue, v.Locations)
+		} else {
+			a.log.Error("panel: could not read the venues' refs for the move form", "err", err)
+		}
+	}
 	// M15-07: the person's business day -- the value the tap uses, its source, the form.
 	v.BusinessDay = a.personBusinessDay(r, person.ID, hidden)
 	fillPersonSummary(v, summary, screen.Zone, now)

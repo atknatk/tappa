@@ -338,7 +338,9 @@ SELECT line FROM (
 // row's value is the DEFAULT, which reads the /v1 runner's marker), so the two SELECT lines widen by source and the
 // INSERT lines do not move; it adds the closure's INVOKER trigger function (shift_plan_follows_the_connection,
 // execute=-) and redefines shift_plan_names_the_actor with CREATE OR REPLACE and REVOKEs it again (its line does not
-// move); no other role -- and READ line by line before
+// move); no other role -- 00179 -- M17-54 -- adds the connected system's three INVOKER belts (execute=- each:
+// employees_follow_the_connected_system, employee_pay_periods_follow_the_connected_system,
+// locations_follow_the_connected_system); no grant moves; no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -617,9 +619,11 @@ function app_request_nonces_consumption_is_one_way() owner=tappa_owner definer=f
 function day_cutoff_names_the_actor() owner=tappa_owner definer=false execute=-
 function day_cutoff_not_on_own_row() owner=tappa_owner definer=false execute=-
 function employee_pay_periods_belt_the_own_card() owner=tappa_owner definer=false execute=-
+function employee_pay_periods_follow_the_connected_system() owner=tappa_owner definer=false execute=-
 function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=false execute=-
 function employees_archive_safety_net() owner=tappa_owner definer=false execute=-
 function employees_belt_the_own_card() owner=tappa_owner definer=false execute=-
+function employees_follow_the_connected_system() owner=tappa_owner definer=false execute=-
 function employees_keep_the_returned_mark() owner=tappa_owner definer=false execute=-
 function employees_record_the_manager_link() owner=tappa_owner definer=false execute=-
 function employees_require_the_returned_mark() owner=tappa_owner definer=false execute=-
@@ -676,6 +680,7 @@ function leave_records_writer_may_decide() owner=tappa_owner definer=false execu
 function leave_steps_follow_the_lifecycle() owner=tappa_owner definer=false execute=-
 function leave_steps_writer_may_decide() owner=tappa_owner definer=false execute=-
 function live_qr_displays_state_is_one_way() owner=tappa_owner definer=false execute=-
+function locations_follow_the_connected_system() owner=tappa_owner definer=false execute=-
 function oauth_clients_disabling_is_one_way() owner=tappa_owner definer=false execute=-
 function oauth_codes_spending_is_one_way() owner=tappa_owner definer=false execute=-
 function oauth_grants_revocation_is_one_way() owner=tappa_owner definer=false execute=-

@@ -976,6 +976,8 @@ func run() error {
 	// M17-06: the person card's screens (employeecard.go) -- the same Staff the roster writes through.
 	panelOptions = append(panelOptions, handler.EmployeeCard(staff))
 	// M17-55 (U9): the connection mark the Work Hours and Overtime pages, the card's Work hours and the files read.
+	// M17-54 reads the same option: it draws the connected system's fields read only and refuses their presses early
+	// (fail-open on a failed read: the domain reads the mark again in each write's own transaction).
 	panelOptions = append(panelOptions, handler.Connection(staff))
 	managerScopes, err := adminauth.NewScopes(data, trail)
 	if err != nil {

@@ -228,12 +228,16 @@ WHERE id = @tenant_id;
 
 -- name: GetTenantRMSConnected :one
 -- Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
--- rms_connected_at). SIX READERS: the panel's (M17-55; tenant.Staff.Connected), /v1's employment gate (M17-43;
--- tenant.Staff.EmploymentOpen), since M17-44 GET /v1/shifts' `authoritative` (ledger.Reader.Shifts -- read in the
--- shifts read's own transaction, beside its rows; it gates nothing there, false answers authoritative true), and since
--- M17-47 the week lock's writers (worklock: the panel's lock and unlock rules, and the /v1 venue lock, each in its own
--- write's transaction; a row-less business is an error), the Work Hours grid (its presses) and the tap's week lock step
--- (checkin, in a savepoint of the decision's transaction, only while the parity switch is on). For the gate:
+-- rms_connected_at). SEVEN READERS: the panel's (M17-55, and M17-54's drawing and early refusals;
+-- tenant.Staff.Connected), /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen), since M17-44 GET /v1/shifts'
+-- `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own transaction, beside its rows; it gates nothing
+-- there, false answers authoritative true), since M17-47 the week lock's writers (worklock: the panel's lock and unlock
+-- rules, and the /v1 venue lock, each in its own write's transaction; a row-less business is an error), the Work Hours
+-- grid (its presses) and the tap's week lock step (checkin, in a savepoint of the decision's transaction, only while
+-- the parity switch is on), and since M17-54 the panel's gate on the connected system's fields (tenant's
+-- rmsConnectedTx, in each write's own transaction: writeEmployment, SetPayType, Move and SaveVenue; a row-less business
+-- is an error, never "not connected"). M17-44b's closure of the panel's slices reads the mark with its own FOR SHARE
+-- statement (LockTenantRMSConnected), not this one. For the gate:
 -- a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
 -- in its own bounded transaction, before the route's work: a mark cleared while a request is past
 -- this read lets that one request finish (the gate decides the next request, as the suspension gate

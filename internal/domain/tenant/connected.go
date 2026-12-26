@@ -27,6 +27,11 @@ const ConnectedSystemLabel = "Connected system"
 // are for information. One plain read in its own transaction (GetTenantRMSConnected), as each of those pages' reads is
 // its own; a business with no row is an error, never "not connected" -- the page answers its failure, the sentence is
 // never drawn or dropped by a guess.
+//
+// M17-54 reads it too, through the same Connection option (internal/handler/rmsowned.go): to draw the connected
+// system's fields read only (the card's employment fields and pay type, the move's venues, a venue's name) and to
+// refuse their presses early. Its policy on a failure is its own: it draws the fields open and refuses nothing early,
+// because the write's own transaction reads the mark again (rmsConnectedTx) and refuses there.
 func (s *Staff) Connected(ctx context.Context, tenantID uuid.UUID) (bool, error) {
 	if tenantID == uuid.Nil {
 		return false, errors.New("tenant: tenant id is required")

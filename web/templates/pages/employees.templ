@@ -186,6 +186,9 @@ templ AdminEmployees(v EmployeesView) {
 							<p>Nothing was changed. This person's unit changed while saving. Try again.</p>
 						case "move-unit-busy":
 							<p>Nothing was changed. Someone is locking this week. Try again in a moment.</p>
+						case "rms-owned-move":
+							// M17-54: the connected system's placement (components.RMSOwnedSentence, USER-approved 2026-12-26 (text page)).
+							<p>{ components.RMSOwnedSentence }</p>
 						case "own-linked-row-move":
 							// The move's twin (ADR 0037's self-decision rule, M17 Phase A audit). The same rule as
 							// above: no "the attempt was recorded".
@@ -574,6 +577,8 @@ func problemRosterHeading(problem string) string {
 		return "Already deactivated"
 	case "own-linked-row", "own-linked-row-move":
 		return "Only the owner can do that"
+	case "rms-owned-move":
+		return "Nothing was changed"
 	case "move-week-locked":
 		return "That week is locked"
 	case "move-unit-changed", "move-unit-busy":
