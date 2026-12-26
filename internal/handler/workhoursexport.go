@@ -114,7 +114,11 @@ func (a *AdminAuth) workHoursExport(w http.ResponseWriter, r *http.Request) {
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
 		return
 	}
-	doc, err := xlsx.Write(workHoursSheet(e, unit.Name()))
+	note, ok := a.connectedFileNote(w, r, id.TenantID())
+	if !ok {
+		return
+	}
+	doc, err := xlsx.Write(unitSheetNoted(workHoursSheet(e, unit.Name()), note))
 	if err != nil {
 		a.log.Error("panel: could not write the work hours export", "err", err)
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
