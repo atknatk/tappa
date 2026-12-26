@@ -699,8 +699,12 @@ func (a *AdminAuth) shiftsLog(w http.ResponseWriter, r *http.Request) {
 		v.Kinds = append(v.Kinds, pages.ShiftsLogOption{Value: k, Label: shiftLogKinds[k], Selected: k == f.Kind})
 	}
 	for _, e := range entries {
+		writer := e.Writer
+		if e.FromConnectedSystem {
+			writer = shiftLogConnectedSystem
+		}
 		le := pages.ShiftsLogEntry{
-			At: e.At.In(zone).Format("02 Jan 2006 15:04"), Kind: shiftLogKinds[e.Kind], Unit: e.Unit, Writer: e.Writer,
+			At: e.At.In(zone).Format("02 Jan 2006 15:04"), Kind: shiftLogKinds[e.Kind], Unit: e.Unit, Writer: writer,
 			Summary: fmt.Sprintf("%d added · %d removed", e.Created, e.Removed),
 		}
 		for _, c := range e.Children {

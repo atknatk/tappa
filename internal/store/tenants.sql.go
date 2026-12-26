@@ -386,6 +386,32 @@ func (q *Queries) GetTenantSuspended(ctx context.Context, tenantID uuid.UUID) (b
 	return suspended, err
 }
 
+const lockTenantRMSConnected = `-- name: LockTenantRMSConnected :one
+SELECT (rms_connected_at IS NOT NULL)::boolean AS connected
+FROM tenants
+WHERE id = $1
+FOR SHARE
+`
+
+// Whether the operator has marked this business connected to its RMS (00166's rms_connected_at), held FOR SHARE to the
+// end of the plan write's transaction (M17-44b choice 6, K-b (i)): op_set_rms_connected's UPDATE waits for a write that
+// read the mark, and a write waits for an UPDATE in flight -- so the mark the write decided on is the mark at its commit,
+// which 00178's closure belt reads again. Both writers read it (the panel's slice arm, CopyWeek, ApplyTemplate; the
+// /v1 replace). FOR SHARE needs UPDATE on a column of tenants (TestShiftsWrite_TheAppMayLockTheTenantRowForShare).
+// §4.5: `id = @tenant_id` is the explicit predicate; no row (RLS hides it, or no such business) is pgx.ErrNoRows -- an
+// outage, never "not connected".
+// THE NAMED COST (GetTenantSuspended's API-4b measurement is the precedent): FOR SHARE conflicts with every UPDATE of
+// the business's tenants row -- op_set_rms_connected, and the owner's own settings saves (UpdateTenantAccount, the
+// staff switches) -- so they wait for the plan writes in flight, and share lockers that keep arriving can be granted
+// past a waiting UPDATE. The card chose it (K-b (i)) so the mark cannot change under a write; the plan writes are
+// short, panel- or RMS-paced, and the tap path never takes this lock.
+func (q *Queries) LockTenantRMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, lockTenantRMSConnected, tenantID)
+	var connected bool
+	err := row.Scan(&connected)
+	return connected, err
+}
+
 const setTenantDayCutoff = `-- name: SetTenantDayCutoff :one
 UPDATE tenants
 SET day_cutoff = $1

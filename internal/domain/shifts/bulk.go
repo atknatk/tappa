@@ -434,6 +434,11 @@ func (s *Service) bulk(ctx context.Context, actor Actor, target workweek.Week, m
 			return fmt.Errorf("shifts: mark the actor: %w", err)
 		}
 		q := store.New(tx)
+		// ... then the business's mark FOR SHARE (M17-44b choice 5; connected.go): a copy and a template's application
+		// write slices, and a connected business takes its slices from its connected system.
+		if err := slicesOpen(ctx, q, tenantID); err != nil {
+			return err
+		}
 		who, err := adminauth.ReadActor(ctx, tx, tenantID, actorID)
 		if err != nil {
 			return fmt.Errorf("shifts: read the acting account: %w", adminauth.ScopeUnavailable(err))
@@ -592,6 +597,10 @@ func (s *Service) bulk(ctx context.Context, actor Actor, target workweek.Week, m
 		return nil
 	})
 	if err != nil {
+		if connectionRefused(err) {
+			// 00178's closure belt under the Go gate: the same answer as the gate's.
+			return BulkResult{}, ErrPlanFromRMS
+		}
 		// replace.go's tail (the plan lock first, then the leave half's belts); a person's refusal keeps its name and
 		// date, only the inner refusal is mapped.
 		var b *BulkError

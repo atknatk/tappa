@@ -56,3 +56,38 @@ WHERE s.tenant_id = @tenant_id
 ORDER BY s.work_date, s.start_time, s.id
 LIMIT @page_size;
 
+
+-- ---------------------------------------------- the plan write from the API (M17-44b) --
+--
+-- THE CONNECTED SYSTEM'S REPLACE-DAY (docs/plan/m17-ik.md M17-44b choices 3, 4; migration 00178): the panel's three
+-- statements (shifts.sql's InsertReplaceDaysEntry, InsertShiftLogChild, InsertPlannedShift) with NO WRITER. They run
+-- only inside the /v1 runner's transaction (internal/apikey's Writes marks it 'api'), so every row's source DEFAULT is
+-- 'api' and 00178's CHECK takes the NULL writer; in an unmarked transaction the same rows are 'panel' with no writer,
+-- which the CHECK refuses. 00178's closure belt refuses them at a business that is not connected. §4.5: tenant_id is
+-- named in every statement and every subquery.
+
+-- name: InsertAPIReplaceDaysEntry :one
+-- The API write's parent entry (kind replace_days): its unit is the write's; every child names it again (00142's
+-- child belt -- its writer comparison holds NULL against NULL).
+INSERT INTO shift_log (tenant_id, kind, location_id, department_id)
+VALUES (@tenant_id, 'replace_days', @location_id, sqlc.narg(department_id))
+RETURNING id;
+
+-- name: InsertAPIShiftLogChild :exec
+-- A child of the API write's parent: 'created' for a slice it inserted, 'removed' for a live slice it replaced.
+INSERT INTO shift_log (tenant_id, parent_id, kind, location_id, department_id, shift_id)
+VALUES (@tenant_id, @parent_id, @kind, @location_id, sqlc.narg(department_id), @shift_id);
+
+-- name: InsertAPIPlannedShift :one
+-- One worked slice from the connected system. THE UNIT PAIR IS CHECKED IN THE STATEMENT, as the panel's
+-- InsertPlannedShift does: with a department named, the row is written only when that department sits under the
+-- venue -- a mismatched pair writes NO ROW.
+INSERT INTO planned_shifts (tenant_id, employee_id, location_id, department_id, work_date, start_time, end_time)
+SELECT @tenant_id::uuid, @employee_id::uuid, @location_id::uuid, sqlc.narg(department_id)::uuid,
+       @work_date::date, @start_time::time, @end_time::time
+WHERE sqlc.narg(department_id)::uuid IS NULL
+   OR EXISTS (SELECT 1 FROM departments AS d
+               WHERE d.tenant_id = @tenant_id::uuid
+                 AND d.id = sqlc.narg(department_id)::uuid
+                 AND d.location_id = @location_id::uuid)
+RETURNING id;

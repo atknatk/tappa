@@ -65,6 +65,20 @@ const (
 	// Neutral on purpose: the record may be a Work Hours record or a label already submitted (pending) or confirmed.
 	shiftSentenceRealLeave = "This day already has leave that is approved or waiting for approval."
 	shiftSentenceNoLabels  = "Day labels are not available right now. Nothing was saved."
+	// M17-44b choice 5: the panel's slice arm, a copy and a template's application at a business connected to its
+	// connected system (shifts.ErrPlanFromRMS). USER 2026-12-26: yes.
+	shiftSentencePlanFromConnected = "This business takes its shift plan from its connected system."
+)
+
+// M17-44b (choice 15, choice 5) -- the connected business's two texts on the Shifts page.
+const (
+	// shiftLogConnectedSystem is the plan log's writer for an entry the connected system wrote through /v1.
+	// USER 2026-12-26: yes. Shared label: M17-47's constant ("Connected system") replaces this one at the merge.
+	shiftLogConnectedSystem = "Connected system"
+	// shiftsConnectedNote is the Shifts page's note at a connected business. UNPUBLISHED: the USER has not seen it yet
+	// (the coordinator's placeholder, 2026-12-26); no template draws it until the USER approves it
+	// (TestShiftsConnectedNote_IsUnpublished).
+	shiftsConnectedNote = "Your connected system plans the shifts for this business. Leave and days off are still set here."
 )
 
 // shiftLabelClash is the 409 for another unit's label on a date (Q85 (a); M17-23 choice 2): the date, the unit and --
@@ -138,6 +152,11 @@ func shiftAnswer(err error) (int, string) {
 	case errors.Is(err, shifts.ErrSelfOverlap):
 		return http.StatusConflict, shiftSentenceSelfOverlap
 	case errors.Is(err, adminauth.ErrScopeUnavailable):
+		return http.StatusServiceUnavailable, shiftSentenceUnavailable
+	case errors.Is(err, shifts.ErrPlanFromRMS):
+		return http.StatusConflict, shiftSentencePlanFromConnected
+	case errors.Is(err, shifts.ErrConnectionUnavailable):
+		// The mark could not be read: never "not connected" (M17-43's EmploymentOpen rule).
 		return http.StatusServiceUnavailable, shiftSentenceUnavailable
 	}
 	return http.StatusInternalServerError, shiftSentenceFailed

@@ -12,6 +12,7 @@
 package leaverules
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -68,6 +69,22 @@ func ClassOf(c Code) (class Class, ok bool) {
 		return PaidLeave, true
 	}
 	return 0, false
+}
+
+// ErrUnknownCode is HoldsTheDay's answer for a code outside the closed set: never read as "no leave".
+var ErrUnknownCode = errors.New("leaverules: a code outside the closed set")
+
+// HoldsTheDay is whether a record of code c holds its days against a slice the connected system writes (M17-44b
+// choice 7, N2): the leave class -- unpaid and paid leave (unpaid, annual, sick, maternity) -- holds the day in every
+// live state; the rest class (weekly off, day off) never does, and a slice is written beside it. A code outside the
+// closed set is an error (00144's CHECK closes the set, so the error is unreachable through the schema). It reads
+// ClassOf alone.
+func HoldsTheDay(c Code) (bool, error) {
+	class, ok := ClassOf(c)
+	if !ok {
+		return false, ErrUnknownCode
+	}
+	return class == UnpaidLeave || class == PaidLeave, nil
 }
 
 // Period is how a code's limit is counted. It is a property of the code, never a stored column: applying

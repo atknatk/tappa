@@ -133,7 +133,7 @@ func (q *Queries) InsertApplyTemplateEntry(ctx context.Context, arg InsertApplyT
 const insertCopyWeekEntry = `-- name: InsertCopyWeekEntry :one
 
 INSERT INTO shift_log (tenant_id, kind, location_id, department_id, source_monday, created_by)
-VALUES ($1, 'copy_week', $2, $3, $4, $5)
+VALUES ($1, 'copy_week', $2, $3, $4, $5::uuid)
 RETURNING id
 `
 
@@ -210,7 +210,7 @@ func (q *Queries) InsertPlannedShift(ctx context.Context, arg InsertPlannedShift
 
 const insertReplaceDaysEntry = `-- name: InsertReplaceDaysEntry :one
 INSERT INTO shift_log (tenant_id, kind, location_id, department_id, created_by)
-VALUES ($1, 'replace_days', $2, $3, $4)
+VALUES ($1, 'replace_days', $2, $3, $4::uuid)
 RETURNING id
 `
 
@@ -222,7 +222,8 @@ type InsertReplaceDaysEntryParams struct {
 }
 
 // The write's parent log entry (kind replace_days). Its unit is the write's: every child names it again (00142's
-// child belt).
+// child belt). The panel's writer is named (the ::uuid keeps it a value: since 00178 the column is nullable, NULL
+// exactly for an 'api' row, whose writer is apishifts.sql's).
 func (q *Queries) InsertReplaceDaysEntry(ctx context.Context, arg InsertReplaceDaysEntryParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertReplaceDaysEntry,
 		arg.TenantID,
@@ -237,7 +238,7 @@ func (q *Queries) InsertReplaceDaysEntry(ctx context.Context, arg InsertReplaceD
 
 const insertShiftLogChild = `-- name: InsertShiftLogChild :exec
 INSERT INTO shift_log (tenant_id, parent_id, kind, location_id, department_id, shift_id, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+VALUES ($1, $2, $3, $4, $5, $6, $7::uuid)
 `
 
 type InsertShiftLogChildParams struct {
@@ -545,13 +546,13 @@ type ListLiveUnitShiftsInWeekRow struct {
 	WorkDate   pgtype.Date
 	StartTime  pgtype.Time
 	EndTime    pgtype.Time
-	CreatedBy  uuid.UUID
+	CreatedBy  *uuid.UUID
 	CreatedAt  time.Time
 }
 
 // One unit's live rows of one week (Monday to Sunday, both inclusive): the unit × week reader -- the grid's (M17-16)
 // and the write's own tests'. A venue unit (no department) is its own unit: a department's rows at the same venue
-// are not its rows.
+// are not its rows. created_by is NULL for a row the connected system wrote through /v1 (00178).
 func (q *Queries) ListLiveUnitShiftsInWeek(ctx context.Context, arg ListLiveUnitShiftsInWeekParams) ([]ListLiveUnitShiftsInWeekRow, error) {
 	rows, err := q.db.Query(ctx, listLiveUnitShiftsInWeek,
 		arg.TenantID,
@@ -790,13 +791,14 @@ SELECT g.id,
        d.name       AS department_name,
        g.created_by,
        a.full_name  AS created_by_name,
+       g.source,
        g.created_at,
        (SELECT count(*) FROM shift_log AS c WHERE c.tenant_id = g.tenant_id AND c.parent_id = g.id AND c.kind = 'created')::int AS created_count,
        (SELECT count(*) FROM shift_log AS c WHERE c.tenant_id = g.tenant_id AND c.parent_id = g.id AND c.kind = 'removed')::int AS removed_count
 FROM shift_log AS g
 JOIN locations AS l ON l.tenant_id = g.tenant_id AND l.id = g.location_id
 LEFT JOIN departments AS d ON d.tenant_id = g.tenant_id AND d.id = g.department_id
-JOIN admin_users AS a ON a.tenant_id = g.tenant_id AND a.id = g.created_by
+LEFT JOIN admin_users AS a ON a.tenant_id = g.tenant_id AND a.id = g.created_by
 WHERE g.tenant_id = $1
   AND g.parent_id IS NULL
   AND ($2::boolean OR g.location_id = ANY($3::uuid[]))
@@ -826,8 +828,9 @@ type ListShiftLogEntriesRow struct {
 	DepartmentID   *uuid.UUID
 	LocationName   string
 	DepartmentName *string
-	CreatedBy      uuid.UUID
-	CreatedByName  string
+	CreatedBy      *uuid.UUID
+	CreatedByName  *string
+	Source         string
 	CreatedAt      time.Time
 	CreatedCount   int32
 	RemovedCount   int32
@@ -837,7 +840,9 @@ type ListShiftLogEntriesRow struct {
 // writer's NAME (never an address -- CLAUDE.md §7), the unit's names, and what the entry did as two counts. Every
 // entry belongs to one unit (M17-12), so the view's predicate on its venue is the whole scope rule: no "audit read"
 // act is opened in the matrix. The filters are bare parameters (CLAUDE.md §6): the range is [@from_at, @until_at),
-// the writer and the kind are optional.
+// the writer and the kind are optional. THE WRITER IS A LEFT JOIN (M17-44b choice 15): an 'api' entry (00178) names
+// no member, so it comes back with no name and its source, and the reader labels it; a writer filter selects members'
+// entries alone.
 func (q *Queries) ListShiftLogEntries(ctx context.Context, arg ListShiftLogEntriesParams) ([]ListShiftLogEntriesRow, error) {
 	rows, err := q.db.Query(ctx, listShiftLogEntries,
 		arg.TenantID,
@@ -865,6 +870,7 @@ func (q *Queries) ListShiftLogEntries(ctx context.Context, arg ListShiftLogEntri
 			&i.DepartmentName,
 			&i.CreatedBy,
 			&i.CreatedByName,
+			&i.Source,
 			&i.CreatedAt,
 			&i.CreatedCount,
 			&i.RemovedCount,
@@ -901,6 +907,8 @@ type ListShiftLogWritersRow struct {
 }
 
 // The log's "User" filter (HR-REF §2.11): the panel members who wrote an entry in the view, by name -- names only.
+// An INNER join on purpose (M17-44b): an 'api' entry (00178) names no member, and a NULL choice could select nothing
+// (ListShiftLogEntries' writer filter is NULL for "every writer"), so the connected system is not offered here.
 func (q *Queries) ListShiftLogWriters(ctx context.Context, arg ListShiftLogWritersParams) ([]ListShiftLogWritersRow, error) {
 	rows, err := q.db.Query(ctx, listShiftLogWriters, arg.TenantID, arg.ScopeAll, arg.ScopeLocations)
 	if err != nil {

@@ -207,6 +207,44 @@ func (s *Service) endedBySlices(ctx context.Context, q *store.Queries, in shifts
 	return out, nil
 }
 
+// LeaveOnDays is shifts.LeavePlan's /v1 question (M17-44b choice 7, N1-N3): of dates, the ones on which the person
+// holds a live record of the leave class -- planned, pending or approved, at any unit or with none (a Work Hours
+// record); rejected and cancelled records are not live (ListLivePersonLeave drops them). A rest-class record never holds
+// a day: the connected system's slice is written beside it. The class is leaverules.HoldsTheDay's; a code outside the
+// closed set is an error, never "no leave". It writes nothing and ends nothing; the panel's slice arm (endedBySlices)
+// does not call it. The dates come back in date order.
+func (s *Service) LeaveOnDays(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.UUID, dates []workweek.Date) ([]workweek.Date, error) {
+	if tenantID == uuid.Nil || employeeID == uuid.Nil || len(dates) == 0 {
+		return nil, ErrInvalid
+	}
+	days := slices.Clone(dates)
+	slices.SortFunc(days, func(a, b workweek.Date) int { return a.Compare(b) })
+	recs, err := s.queries(tx).ListLivePersonLeave(ctx, store.ListLivePersonLeaveParams{
+		TenantID: tenantID, EmployeeID: employeeID, FromDay: pgDay(days[0]), ThroughDay: pgDay(days[len(days)-1]),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("leave: read the person's leave: %w", err)
+	}
+	// Every record is classified, whether or not it holds one of the dates: a code outside the set is never skipped.
+	var holding []workweek.Range
+	for _, r := range recs {
+		holds, err := leaverules.HoldsTheDay(leaverules.Code(r.TypeCode))
+		if err != nil {
+			return nil, fmt.Errorf("leave: classify a record: %w", err)
+		}
+		if holds {
+			holding = append(holding, workweek.Range{From: dateOf(r.StartDate), Through: dateOf(r.EndDate)})
+		}
+	}
+	var held []workweek.Date
+	for _, d := range days {
+		if slices.ContainsFunc(holding, func(r workweek.Range) bool { return r.Contains(d) }) {
+			held = append(held, d)
+		}
+	}
+	return held, nil
+}
+
 // liveOn is the person's live record holding d (one at most: 00144's one live record a day).
 func liveOn(records []liveRecord, d workweek.Date) (liveRecord, bool) {
 	for _, r := range records {

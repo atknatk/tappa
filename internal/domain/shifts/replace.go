@@ -57,6 +57,10 @@ type LeavePlan interface {
 	// home unit on it is in the actor's ActLeaveMark scope (M17-20's view of a record; M17-23 step 7). The others are
 	// cover people: their labels are neither read nor copied (M17-23's hand-over to M17-15).
 	FullView(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, who permission.Actor, people []uuid.UUID, mondays []workweek.Date) (map[uuid.UUID]bool, error)
+	// LeaveOnDays is /v1's step 5a (M17-44b choice 7, N3): of dates, the ones the person's live leave of the leave class
+	// holds -- any state but rejected or cancelled, at any unit or none (leaverules.HoldsTheDay). It writes and ends
+	// nothing; a code outside the closed set is an error. The panel's arms never call it.
+	LeaveOnDays(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.UUID, dates []workweek.Date) ([]workweek.Date, error)
 }
 
 // UnitLabel is one live day label the unit itself wrote: the person, the day, its kind, and whether it is still a
@@ -119,6 +123,7 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 	if tenantID == uuid.Nil || actor.AdminUserID() == uuid.Nil {
 		return Written{}, adminauth.ErrNoActor
 	}
+	actorID := actor.AdminUserID()
 	var out Written
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		out = Written{}
@@ -126,108 +131,152 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("shifts: mark the actor: %w", err)
 		}
-		q := store.New(tx)
-		// ... then the person's shift-plan lock, with the facts step 5 reads. No row: nobody to lock, and the
-		// answer waits for every refusal that needs no knowledge of the person.
-		person, err := q.LockPlanPerson(ctx, store.LockPlanPersonParams{TenantID: tenantID, EmployeeID: cmd.EmployeeID})
-		onRoster := true
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			onRoster = false
-		case err != nil:
-			return fmt.Errorf("shifts: lock the person's plan: %w", err)
-		}
-		// ... then the person's leave lock, in both arms: the slice arm may end a label too (M17-23 step 2). The
-		// order -- 'shift-plan:' then 'leave:' -- is every writer's (M17-22 choice 10); leave's own writers take
-		// 'leave:' alone, so no two writers wait on each other in opposite orders.
-		if onRoster && s.leave != nil {
-			if err := s.leave.LockPerson(ctx, tx, tenantID, cmd.EmployeeID); err != nil {
-				return fmt.Errorf("shifts: lock the person's leave: %w", err)
+		// ... then, for the slice arm, the business's mark FOR SHARE (M17-44b choice 5; connected.go): a connected
+		// business takes its slices from its connected system. The label arm stays open and does not read it.
+		if cmd.Label == "" {
+			if err := slicesOpen(ctx, store.New(tx), tenantID); err != nil {
+				return err
 			}
 		}
-		// The server's clock, read once the locks are held: a write that queued behind another is measured when it
-		// runs, not when it arrived.
-		now := s.now()
-
-		// 2. The scope, read in this transaction (one statement: the role and the scope are one snapshot).
-		who, err := adminauth.ReadActor(ctx, tx, tenantID, actor.AdminUserID())
-		if err != nil {
-			return fmt.Errorf("shifts: read the acting account: %w", adminauth.ScopeUnavailable(err))
-		}
-		if err := mayPlanUnit(ctx, q, tenantID, who, cmd.Unit); err != nil {
-			return err
-		}
-
-		// 3. The plan lock: the server's clock, the business's zone. It needs nothing of the person.
-		clock, err := q.GetTenantClock(ctx, tenantID)
-		if err != nil {
-			return fmt.Errorf("shifts: read the business's zone: %w", err)
-		}
-		zone, err := time.LoadLocation(clock.Timezone)
-		if err != nil {
-			return fmt.Errorf("shifts: load the business's zone: %w", err)
-		}
-		if w, locked := lockedWeek(cmd.Dates, now, zone); locked {
-			return &WeekLockedError{Week: w}
-		}
-
-		// 4. The write's own slices (SH-14): one date's slices are the same on every date, so the pairs of every
-		// date are the same pairs -- the check over all of them is the card's "every date" read literally. It needs
-		// nothing of the person either.
-		if _, _, overlap := shiftplan.FirstOverlap(freshOf(cmd)); overlap {
-			return ErrSelfOverlap
-		}
-
-		// 5. The person: on the roster, not archived, every date inside the employment window. Only an actor who
-		// may read the person (ActEmployeeRead over the profile venue, tenant.PersonInScopeTx's rule) is told which
-		// of the three it is and which date: for anyone else -- a cover shift for another branch's person -- the
-		// three are one dateless answer, so a refused write cannot be used to read another branch's person
-		// (ADR 0052 Ç1; the cover search's narrow fields, HR-REF §1.2.11).
-		if !onRoster {
-			return ErrUnknownPerson
-		}
-		var home []uuid.UUID
-		if person.LocationID != nil {
-			home = []uuid.UUID{*person.LocationID}
-		}
-		mayRead := permission.Decide(who, permission.ActEmployeeRead, permission.Target{Locations: home}).Allow
-		if person.Status == statusArchived {
-			return ErrUnknownPerson
-		}
-		if d, outside := outsideEmployment(cmd.Dates, workweek.Employment{Hire: dateOf(person.HireDate), Termination: dateOf(person.TerminationDate)}); outside {
-			if !mayRead {
-				return ErrUnknownPerson
-			}
-			return &EmploymentError{Date: d}
-		}
-
-		// 5a and 6: the leave half and the other units (planDays).
-		actorID := actor.AdminUserID()
-		change, err := s.planDays(ctx, tx, tenantID, actorID, who, cmd)
-		if err != nil {
-			return err
-		}
-
-		if s.beforeWrite != nil {
-			s.beforeWrite(ctx)
-		}
-
-		// 7. The write.
-		entry, err := q.InsertReplaceDaysEntry(ctx, store.InsertReplaceDaysEntryParams{
-			TenantID: tenantID, LocationID: cmd.LocationID, DepartmentID: cmd.DepartmentID, CreatedBy: actorID,
+		var err error
+		out, err = s.replaceLocked(ctx, tx, tenantID, cmd, replacePath{
+			actorID: actorID,
+			// 2. The scope, read in this transaction (one statement: the role and the scope are one snapshot).
+			unit: func(ctx context.Context, q *store.Queries) (permission.Actor, error) {
+				who, err := adminauth.ReadActor(ctx, tx, tenantID, actorID)
+				if err != nil {
+					return permission.Actor{}, fmt.Errorf("shifts: read the acting account: %w", adminauth.ScopeUnavailable(err))
+				}
+				return who, mayPlanUnit(ctx, q, tenantID, who, cmd.Unit)
+			},
 		})
-		if err != nil {
-			return fmt.Errorf("shifts: write the log entry: %w", err)
-		}
-		if out, err = s.writeDays(ctx, tx, tenantID, actorID, cmd, entry, change); err != nil {
-			return err
-		}
-		out.Entry = entry
-		return nil
+		return err
 	})
 	if err != nil {
+		if connectionRefused(err) {
+			// 00178's closure belt under the Go gate: the same answer.
+			return Written{}, ErrPlanFromRMS
+		}
 		return Written{}, writeRefusal(err, cmd.Week(), s.leave)
 	}
+	return out, nil
+}
+
+// replaceLocked is a replace of days from the person's locks to the write (the package comment's steps 1-7, after the
+// transaction's first statements), for both entries: the panel's ReplaceDays and /v1's ReplaceDaysTx (connected.go).
+// p names what they differ in.
+func (s *Service) replaceLocked(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cmd ReplaceDays, p replacePath) (Written, error) {
+	q := store.New(tx)
+	// The person's shift-plan lock, with the facts step 5 reads. No row: nobody to lock, and the answer waits for
+	// every refusal that needs no knowledge of the person.
+	person, err := q.LockPlanPerson(ctx, store.LockPlanPersonParams{TenantID: tenantID, EmployeeID: cmd.EmployeeID})
+	onRoster := true
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		onRoster = false
+	case err != nil:
+		return Written{}, fmt.Errorf("shifts: lock the person's plan: %w", err)
+	}
+	// ... then the person's leave lock, in both arms: the slice arm may end a label too (M17-23 step 2). The
+	// order -- 'shift-plan:' then 'leave:' -- is every writer's (M17-22 choice 10); leave's own writers take
+	// 'leave:' alone, so no two writers wait on each other in opposite orders.
+	if onRoster && s.leave != nil {
+		if err := s.leave.LockPerson(ctx, tx, tenantID, cmd.EmployeeID); err != nil {
+			return Written{}, fmt.Errorf("shifts: lock the person's leave: %w", err)
+		}
+	}
+	// The server's clock, read once the locks are held: a write that queued behind another is measured when it
+	// runs, not when it arrived.
+	now := s.now()
+
+	// 2. The unit (p.unit: the panel's scope, or /v1's unit alone).
+	who, err := p.unit(ctx, q)
+	if err != nil {
+		return Written{}, err
+	}
+
+	// 3. The plan lock: the server's clock, the business's zone. It needs nothing of the person.
+	clock, err := q.GetTenantClock(ctx, tenantID)
+	if err != nil {
+		return Written{}, fmt.Errorf("shifts: read the business's zone: %w", err)
+	}
+	zone, err := time.LoadLocation(clock.Timezone)
+	if err != nil {
+		return Written{}, fmt.Errorf("shifts: load the business's zone: %w", err)
+	}
+	if w, locked := lockedWeek(cmd.Dates, now, zone); locked {
+		return Written{}, &WeekLockedError{Week: w}
+	}
+
+	// 4. The write's own slices (SH-14): one date's slices are the same on every date, so the pairs of every
+	// date are the same pairs -- the check over all of them is the card's "every date" read literally. It needs
+	// nothing of the person either.
+	if _, _, overlap := shiftplan.FirstOverlap(freshOf(cmd)); overlap {
+		return Written{}, ErrSelfOverlap
+	}
+
+	// 5. The person: on the roster, not archived, every date inside the employment window. Only an actor who
+	// may read the person (ActEmployeeRead over the profile venue, tenant.PersonInScopeTx's rule) is told which
+	// of the three it is and which date: for anyone else -- a cover shift for another branch's person -- the
+	// three are one dateless answer, so a refused write cannot be used to read another branch's person
+	// (ADR 0052 Ç1; the cover search's narrow fields, HR-REF §1.2.11). /v1 reads the whole business: it is told.
+	if !onRoster {
+		return Written{}, ErrUnknownPerson
+	}
+	var home []uuid.UUID
+	if person.LocationID != nil {
+		home = []uuid.UUID{*person.LocationID}
+	}
+	mayRead := p.api || permission.Decide(who, permission.ActEmployeeRead, permission.Target{Locations: home}).Allow
+	if person.Status == statusArchived {
+		return Written{}, ErrUnknownPerson
+	}
+	if d, outside := outsideEmployment(cmd.Dates, workweek.Employment{Hire: dateOf(person.HireDate), Termination: dateOf(person.TerminationDate)}); outside {
+		if !mayRead {
+			return Written{}, ErrUnknownPerson
+		}
+		return Written{}, &EmploymentError{Date: d}
+	}
+
+	// 5a and 6: the leave half and the other units (planDays; /v1's apiDays).
+	var change dayChange
+	if p.api {
+		change, err = s.apiDays(ctx, tx, tenantID, cmd)
+	} else {
+		change, err = s.planDays(ctx, tx, tenantID, p.actorID, who, cmd)
+	}
+	if err != nil {
+		return Written{}, err
+	}
+
+	if s.beforeWrite != nil {
+		s.beforeWrite(ctx)
+	}
+
+	// 7. The write.
+	var entry uuid.UUID
+	if p.api {
+		entry, err = q.InsertAPIReplaceDaysEntry(ctx, store.InsertAPIReplaceDaysEntryParams{
+			TenantID: tenantID, LocationID: cmd.LocationID, DepartmentID: cmd.DepartmentID,
+		})
+	} else {
+		entry, err = q.InsertReplaceDaysEntry(ctx, store.InsertReplaceDaysEntryParams{
+			TenantID: tenantID, LocationID: cmd.LocationID, DepartmentID: cmd.DepartmentID, CreatedBy: p.actorID,
+		})
+	}
+	if err != nil {
+		return Written{}, fmt.Errorf("shifts: write the log entry: %w", err)
+	}
+	var out Written
+	if p.api {
+		out, err = s.writeAPIDays(ctx, tx, tenantID, cmd, entry, change)
+	} else {
+		out, err = s.writeDays(ctx, tx, tenantID, p.actorID, cmd, entry, change)
+	}
+	if err != nil {
+		return Written{}, err
+	}
+	out.Entry = entry
 	return out, nil
 }
 
@@ -305,7 +354,6 @@ type dayChange struct {
 // the editor's write replayed -- the same checks in the same order (HR-REF §2.10, §2.12/6).
 func (s *Service) planDays(ctx context.Context, tx pgx.Tx, tenantID, actorID uuid.UUID, who permission.Actor, cmd ReplaceDays) (dayChange, error) {
 	q := store.New(tx)
-	key := cmd.Key()
 	fresh := freshOf(cmd)
 
 	// 5a. The leave half (M17-23 steps 7-10): the label arm's view, conflicts and gates -- the person is known to
@@ -322,6 +370,17 @@ func (s *Service) planDays(ctx context.Context, tx pgx.Tx, tenantID, actorID uui
 		}
 	}
 
+	own, err := otherUnits(ctx, q, tenantID, cmd, fresh)
+	if err != nil {
+		return dayChange{}, err
+	}
+	return dayChange{own: own, fresh: fresh, leave: change}, nil
+}
+
+// otherUnits is step 6 for both entries (planDays, /v1's apiDays): the person's live rows on the dates at every unit
+// -- the target unit's are the cell's, returned for removal; another unit's clashes with a new slice (*ClashError).
+func otherUnits(ctx context.Context, q *store.Queries, tenantID uuid.UUID, cmd ReplaceDays, fresh []shiftplan.Planned) ([]uuid.UUID, error) {
+	key := cmd.Key()
 	// 6. Ownership and the other units (SH-12, SH-13, SH-15, SH-16): every live row of the person on the dates,
 	// at every unit. A label has no slice, so it clashes with nothing: another unit's row stays beside it.
 	days := make([]pgtype.Date, 0, len(cmd.Dates))
@@ -330,7 +389,7 @@ func (s *Service) planDays(ctx context.Context, tx pgx.Tx, tenantID, actorID uui
 	}
 	live, err := q.ListLivePersonShiftsOnDays(ctx, store.ListLivePersonShiftsOnDaysParams{TenantID: tenantID, EmployeeID: cmd.EmployeeID, Days: days})
 	if err != nil {
-		return dayChange{}, fmt.Errorf("shifts: read the person's days: %w", err)
+		return nil, fmt.Errorf("shifts: read the person's days: %w", err)
 	}
 	var own []uuid.UUID
 	var others []shiftplan.Planned
@@ -343,7 +402,7 @@ func (s *Service) planDays(ctx context.Context, tx pgx.Tx, tenantID, actorID uui
 		}
 		sh, err := shiftOf(r.StartTime, r.EndTime)
 		if err != nil {
-			return dayChange{}, fmt.Errorf("shifts: read the person's days: %w", err)
+			return nil, fmt.Errorf("shifts: read the person's days: %w", err)
 		}
 		others = append(others, shiftplan.Planned{Day: dateOf(r.WorkDate), Shift: sh, Unit: otherKey(u, key)})
 		otherRows = append(otherRows, r)
@@ -354,10 +413,10 @@ func (s *Service) planDays(ctx context.Context, tx pgx.Tx, tenantID, actorID uui
 			if otherRows[j].DepartmentName != nil {
 				e.Department = *otherRows[j].DepartmentName
 			}
-			return dayChange{}, e
+			return nil, e
 		}
 	}
-	return dayChange{own: own, fresh: fresh, leave: change}, nil
+	return own, nil
 }
 
 // writeDays is step 7 under a parent entry the caller has written: a 'removed' child per replaced row, a row and its

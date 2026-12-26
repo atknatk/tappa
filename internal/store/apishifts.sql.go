@@ -12,6 +12,103 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const insertAPIPlannedShift = `-- name: InsertAPIPlannedShift :one
+INSERT INTO planned_shifts (tenant_id, employee_id, location_id, department_id, work_date, start_time, end_time)
+SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid,
+       $5::date, $6::time, $7::time
+WHERE $4::uuid IS NULL
+   OR EXISTS (SELECT 1 FROM departments AS d
+               WHERE d.tenant_id = $1::uuid
+                 AND d.id = $4::uuid
+                 AND d.location_id = $3::uuid)
+RETURNING id
+`
+
+type InsertAPIPlannedShiftParams struct {
+	TenantID     uuid.UUID
+	EmployeeID   uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	WorkDate     pgtype.Date
+	StartTime    pgtype.Time
+	EndTime      pgtype.Time
+}
+
+// One worked slice from the connected system. THE UNIT PAIR IS CHECKED IN THE STATEMENT, as the panel's
+// InsertPlannedShift does: with a department named, the row is written only when that department sits under the
+// venue -- a mismatched pair writes NO ROW.
+func (q *Queries) InsertAPIPlannedShift(ctx context.Context, arg InsertAPIPlannedShiftParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertAPIPlannedShift,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.LocationID,
+		arg.DepartmentID,
+		arg.WorkDate,
+		arg.StartTime,
+		arg.EndTime,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertAPIReplaceDaysEntry = `-- name: InsertAPIReplaceDaysEntry :one
+
+INSERT INTO shift_log (tenant_id, kind, location_id, department_id)
+VALUES ($1, 'replace_days', $2, $3)
+RETURNING id
+`
+
+type InsertAPIReplaceDaysEntryParams struct {
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+}
+
+// ---------------------------------------------- the plan write from the API (M17-44b) --
+//
+// THE CONNECTED SYSTEM'S REPLACE-DAY (docs/plan/m17-ik.md M17-44b choices 3, 4; migration 00178): the panel's three
+// statements (shifts.sql's InsertReplaceDaysEntry, InsertShiftLogChild, InsertPlannedShift) with NO WRITER. They run
+// only inside the /v1 runner's transaction (internal/apikey's Writes marks it 'api'), so every row's source DEFAULT is
+// 'api' and 00178's CHECK takes the NULL writer; in an unmarked transaction the same rows are 'panel' with no writer,
+// which the CHECK refuses. 00178's closure belt refuses them at a business that is not connected. §4.5: tenant_id is
+// named in every statement and every subquery.
+// The API write's parent entry (kind replace_days): its unit is the write's; every child names it again (00142's
+// child belt -- its writer comparison holds NULL against NULL).
+func (q *Queries) InsertAPIReplaceDaysEntry(ctx context.Context, arg InsertAPIReplaceDaysEntryParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertAPIReplaceDaysEntry, arg.TenantID, arg.LocationID, arg.DepartmentID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertAPIShiftLogChild = `-- name: InsertAPIShiftLogChild :exec
+INSERT INTO shift_log (tenant_id, parent_id, kind, location_id, department_id, shift_id)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type InsertAPIShiftLogChildParams struct {
+	TenantID     uuid.UUID
+	ParentID     *uuid.UUID
+	Kind         string
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	ShiftID      *uuid.UUID
+}
+
+// A child of the API write's parent: 'created' for a slice it inserted, 'removed' for a live slice it replaced.
+func (q *Queries) InsertAPIShiftLogChild(ctx context.Context, arg InsertAPIShiftLogChildParams) error {
+	_, err := q.db.Exec(ctx, insertAPIShiftLogChild,
+		arg.TenantID,
+		arg.ParentID,
+		arg.Kind,
+		arg.LocationID,
+		arg.DepartmentID,
+		arg.ShiftID,
+	)
+	return err
+}
+
 const listAPIShiftsPage = `-- name: ListAPIShiftsPage :many
 SELECT s.id,
        s.employee_id,
