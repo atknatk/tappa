@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -603,12 +604,6 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 	tlsSrv := newRecorder(t, nil)
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	t.Cleanup(plain.Close)
-	gone, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gonePort := portOf(t, gone.Addr())
-	_ = gone.Close()
 	status := newRecorder(t, func(w http.ResponseWriter, req *http.Request) {
 		code, _ := strconv.Atoi(strings.TrimPrefix(req.URL.Path, "/"))
 		w.WriteHeader(code)
@@ -616,7 +611,6 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 	d := staticDNS(map[string][]string{"secret-host.example.com": {"127.0.0.1"}})
 	untrusted := build(&gate{port: portOf(t, tlsSrv.srv.Listener.Addr()), testAllow: []netip.Prefix{loopback}}, d.resolver(), nil, 5*time.Second)
 	plainC := build(&gate{port: portOf(t, plain.Listener.Addr()), testAllow: []netip.Prefix{loopback}}, d.resolver(), x509.NewCertPool(), 5*time.Second)
-	goneC := build(&gate{port: gonePort, testAllow: []netip.Prefix{loopback}}, d.resolver(), nil, 5*time.Second)
 	statusC := clientFor(t, status, d, 5*time.Second, nil)
 	nx := clientFor(t, status, staticDNS(nil), 5*time.Second, nil)
 	// Receivers whose TLS conversation fails, each with a certificate the client trusts: nothing is
@@ -667,6 +661,13 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 		}
 		_, _ = io.ReadFull(c, make([]byte, int(header[3])<<8|int(header[4])))
 	})
+	// The port nothing listens on is chosen after every receiver above is open: a port freed before
+	// them could be handed to one of them, and "nothing listening" then met a live receiver and read
+	// tls (CI 39515681171). Another process may still take it, so closedPort proves the refusal first.
+	if refusedPort(t, portOf(t, plain.Listener.Addr())) {
+		t.Fatal("CONTROL: the probe calls a port with a listener refused -- closedPort would prove nothing")
+	}
+	goneC := build(&gate{port: closedPort(t), testAllow: []netip.Prefix{loopback}}, d.resolver(), nil, 5*time.Second)
 
 	ep := to(t, "https://secret-host.example.com/token-path-123")
 	cases := []struct {
@@ -708,6 +709,37 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 	if fields := reflect.TypeOf(Result{}).NumField(); fields != 2 {
 		t.Fatalf("Result has %d fields: it is a Class and a Status, nothing else", fields)
 	}
+}
+
+// closedPort is a loopback port a dial was just refused on: a port the OS handed out and took back,
+// tried again if another listener took it meanwhile. A listener that takes it between the probe and
+// the case's own dial is the one window left.
+func closedPort(t *testing.T) uint16 {
+	t.Helper()
+	for range 5 {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := portOf(t, l.Addr())
+		_ = l.Close()
+		if refusedPort(t, port) {
+			return port
+		}
+	}
+	t.Fatal("CONTROL: five freed loopback ports each had a listener again before the probe")
+	return 0
+}
+
+// refusedPort: a TCP dial to the loopback port is refused -- nothing listens there.
+func refusedPort(t *testing.T, port uint16) bool {
+	t.Helper()
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))), 5*time.Second)
+	if err == nil {
+		_ = c.Close()
+		return false
+	}
+	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
 // rawReceiver is a TCP listener on the loopback that hands each connection to serve and closes it
