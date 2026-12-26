@@ -21,10 +21,11 @@
 #   6. the OLD binary starts against the SAME database, which is ahead of it; it answers /readyz, records
 #      a tap (one more transactions row, counted as the owner) and serves the panel: a crawl of every /admin
 #      link it can reach from where the sign-in lands (one sample per path and query key, no cap left with
-#      links queued), then a must-visit list -- every fixed GET the old release mounts for a signed-in
-#      panel, checked against its own mountSections -- each required to end on a 200; any 4xx or 5xx on
-#      /admin fails the drill. With the business's My hours switch on (the old release's own column), the
-#      employee's /me/hours must answer 200 with the week, not the signed-out page. It logs no ERROR line.
+#      links queued), then the old panel's FULL page list Y -- every GET route of the old router that renders a
+#      page under /admin, classified against the router itself (Y, excluded with a reason, or outside /admin),
+#      plus /me/hours with the business's My hours switch on (the old release's own column) -- each one
+#      requested and required to answer 200 ("X of Y"); any 4xx or 5xx in the crawl fails the drill too. The
+#      Developers section and the consent page must name the connected app. It logs no ERROR line.
 #      Both binaries run with TAPPA_ADMIN_IDENTITY=on, production's value (deploy/k8s/05-config.yaml).
 #
 # CI ONLY: the database is the dev compose project ("tappa": the Makefile's fixed -p, docker-compose.yml's
@@ -573,54 +574,120 @@ echo "rollback-drill: the crawl, per path (requests, then statuses):"
 awk '{ p = $2; sub(/\?.*/, "", p); n[p]++; c[p] = c[p] (c[p] ? "," : "") $1 } END { for (p in n) printf "  %3d  %-44s %s\n", n[p], p, c[p] }' "$WORK/crawl" | sort -k2
 PATHS=$(awk '{ p = $2; sub(/\?.*/, "", p); print p }' "$WORK/crawl" | sort -u | wc -l | tr -d ' ')
 
-# THE MUST-VISIT LIST: every GET the old release's mountSections registers (95392f9e internal/handler/dashboard.go),
-# each resolved to its address in that tree -- the eleven PanelSections hrefs (web/templates/pages/adminview.go),
-# claimsHref (claimqueue.go), connectedAppsHref (connectedapps.go: 303s the owner to the Developers section, where
-# the card is drawn), docketFragmentPath (transactions.go), reportsCSVHref (reportscsv.go), manualEntryHref
-# (manualentry.go, ?id= an employee), policyVersionHref (policyactions.go, ?policy=&no= -- taken from the crawl,
-# which reaches it from the Rules section), billingCSVHref (billing.go), and the three pages mounted only while
-# TAPPA_ADMIN_IDENTITY is on: adminSwitchHref, managersHref, accountLinkBusinessesHref. Both lists are checked
-# against the old tree first, so a section the list does not name stops the drill instead of going unvisited.
+# THE OLD PANEL'S PAGE LIST (Y): every GET route the old release registers that renders a page under /admin, plus the
+# employee's /me/hours, read from the old tree's own router (95392f9e internal/handler/*.go: every r.Get / .Get(
+# registration, by the name it registers). Each name is put in exactly one of three classes below and the union must
+# be the old router's set, so a route this list does not classify stops the drill instead of going unvisited:
+#   Y         requested by the drill, each required to answer 200
+#   EXCLUDED  under /admin but not requestable here, each with its reason (printed in the report)
+#   OUTSIDE   not under /admin (the tap surface, activation, sign-up, marketing, health, app links, assets)
+Y_NAMES='MyHoursPath accountLinkBusinessesHref adminLoginPath adminResetPath adminSwitchHref billingCSVHref claimsHref
+connectedAppsHref docketFragmentPath managersHref manualEntryHref oauthAuthorizeHref oauthContinueHref policyVersionHref
+reportsCSVHref s.Href'
+EXCLUDED_NAMES='"/admin/login/choose" adminInvitePath adminLogoRoute adminResetNewPath emailChangeLandingPath emailUndoPath
+linkLandingPath plaqueEncodeBusinessHref signupConfirmPath verifyLinkPath'
+OUTSIDE_NAMES='"/" "/activate" ActivationApprovalPath ActivationApprovalStatusPath ActivationCompletePath ActivationStatusPath
+AppleAppSiteAssociationPath AssetLinksPath LiveQRPath LiveScreenCodePath LiveScreenPath TapPath activationLogoRoute apiGuidePath
+apiGuideTRPath brandThemeRoute forProductionPath forRestaurantsPath page.Path pricingPath productPath readyPath securityPath
+signupAccountPath signupPath signupPlacesPath signupSentPath sub(AppMePath) tapLogoRoute'
+EXCLUDED_WHY=(
+	"/admin/login/choose            drawn only between a password check and the business choice of a person with several businesses; the drill's owner lands on /admin (the sign-in above follows it when it appears)"
+	"/admin/reset/new               needs a mailed reset link's token"
+	"/admin/invite                  needs a mailed manager invitation's token"
+	"/admin/verify-email            a mailed link's landing (a cookie and a redirect): needs the mailed token"
+	"/admin/link-businesses         a mailed link's landing (a cookie and a redirect): needs the mailed token"
+	"/admin/change-email            a mailed link's landing (a cookie and a redirect): needs the mailed token"
+	"/admin/undo-email-change       needs the undo token of a mailed address change"
+	"/admin/signup/confirm          needs a sign-up confirmation token"
+	"/admin/plaques/encode/business not a page: the encode relay app's JSON read (Origin-checked, no page)"
+	"/admin/brand/logo/{sha}        an asset: a stored logo's image, by its digest (the seed stores no logo)"
+)
+# shellcheck disable=SC2086 # the names are words; none carries a glob character
+names_want=$(printf '%s\n' $Y_NAMES $EXCLUDED_NAMES $OUTSIDE_NAMES | LC_ALL=C sort -u | tr '\n' ' ')
+names_got=$(find "$OLD/internal/handler" -maxdepth 1 -name '*.go' ! -name '*_test.go' -exec cat {} + |
+	grep -E '(^|[^A-Za-z0-9_])r\.Get\(|\)\.Get\(|^[[:space:]]+Get\(' | grep -vE 'Query\(\)\.Get|Header\.Get|Form\.Get' |
+	sed -n 's/^.*Get(\([^,]*\),.*$/\1/p' | LC_ALL=C sort -u | tr '\n' ' ')
+[ "$names_got" = "$names_want" ] || {
+	diff <(printf '%s\n' $names_want) <(printf '%s\n' $names_got) >&2 || true
+	die "the old release's router registers GETs the page list does not classify (want < > old router)"
+}
+# s.Href is the eleven PanelSections; the other Y names, mountSections' (dashboard.go) and Mount's (adminlogin.go,
+# oauthconsent.go) registrations, are checked against the old tree too.
 want_sections="/admin /admin/account /admin/anomalies /admin/api-keys /admin/billing /admin/employees /admin/group /admin/locations /admin/policies /admin/reports /admin/review"
 got_sections=$(sed -n 's/^.*Tab: Tab[A-Za-z]*, .*Href: "\(\/admin[^"]*\)".*$/\1/p' "$OLD/web/templates/pages/adminview.go" | LC_ALL=C sort -u | tr '\n' ' ')
-[ "$got_sections" = "$want_sections " ] || die "the old release's PanelSections are not the must-visit list's eleven: $got_sections"
+[ "$got_sections" = "$want_sections " ] || die "the old release's PanelSections are not the page list's eleven: $got_sections"
 want_mounts="accountLinkBusinessesHref adminSwitchHref billingCSVHref claimsHref connectedAppsHref docketFragmentPath managersHref manualEntryHref policyVersionHref reportsCSVHref s.Href "
 got_mounts=$(awk '/^func \(a \*AdminAuth\) mountSections/,/^}/' "$OLD/internal/handler/dashboard.go" | sed -n 's/^.*\.Get(\([A-Za-z.]*\),.*$/\1/p' | LC_ALL=C sort -u | tr '\n' ' ')
-[ "$got_mounts" = "$want_mounts" ] || die "the old release's mountSections registers GETs the must-visit list does not name: $got_mounts"
+[ "$got_mounts" = "$want_mounts" ] || die "the old release's mountSections registers GETs the page list does not name: $got_mounts"
 POLICY_VERSION=$(awk -F'?' '$1 == "/admin/policies/version" { print; exit }' "$WORK/queue")
 [ -n "$POLICY_VERSION" ] || die "the crawl never reached a stored policy version (/admin/policies/version?policy=&no=)"
-MUST=($want_sections /admin/review/claims /admin/api-keys/apps /admin/dockets /admin/reports.csv
-	"/admin/records/new?id=$E_OLD" "$POLICY_VERSION" /admin/billing.csv /admin/switch /admin/account/managers
-	/admin/account/link-businesses)
-: >"$WORK/must"
-for m in "${MUST[@]}"; do
-	out=$(curl -sS -L -c "$JAR" -b "$JAR" -o "$WORK/must.html" -w '%{http_code} %{url_effective}' "$BASE$m") || out="000 $BASE$m"
-	code=${out%% *}
-	final=${out#* }
-	final=${final#"$BASE"}
-	[ "$code" = 200 ] && case $final in /admin/login*) false ;; *) true ;; esac || code="$code(ended on ${final%%\?*})"
-	if [ "${final%%\?*}" = "${m%%\?*}" ]; then
-		printf '%s %s\n' "$code" "${m%%\?*}" >>"$WORK/must"
-	else
-		printf '%s %s -> %s\n' "$code" "${m%%\?*}" "${final%%\?*}" >>"$WORK/must"
-	fi
-	[ "${final%%\?*}" != /admin/api-keys ] || cp "$WORK/must.html" "$WORK/developers.html"
+# The consent page needs an authorization request (ADR 0047 §4.1 V1-V7): the drill's app, its registered URI, a scope
+# the old release knows, a fresh S256 challenge (43 base64url characters) and a state. The front door
+# (/oauth/authorize) only 303s here with the same query; the page is requested directly and never followed, since a
+# refused request redirects to the app's (unresolvable) registered URI.
+CLIENT_ID=$(one -c "SELECT id FROM oauth_clients WHERE name = '$DRILL_APP'")
+CHALLENGE=$(openssl rand 32 | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+[ "${#CHALLENGE}" -eq 43 ] || die "the PKCE challenge is not 43 characters"
+AUTHZ_QUERY="response_type=code&client_id=app_$CLIENT_ID&redirect_uri=https%3A%2F%2Fdrill.example.invalid%2Fcallback&scope=punches%3Aread&state=rollback-drill&code_challenge=$CHALLENGE&code_challenge_method=S256"
+# mode path: panel = the owner's session, redirects followed inside the panel; consent = the owner's session, never
+# followed; signed-out = no cookie; employee = the employee's tap session.
+Y_PAGES=(
+	"panel /admin" "panel /admin/account" "panel /admin/anomalies" "panel /admin/api-keys" "panel /admin/billing"
+	"panel /admin/employees" "panel /admin/group" "panel /admin/locations" "panel /admin/policies" "panel /admin/reports"
+	"panel /admin/review" "panel /admin/review/claims" "panel /admin/api-keys/apps" "panel /admin/dockets"
+	"panel /admin/reports.csv" "panel /admin/records/new?id=$E_OLD" "panel $POLICY_VERSION" "panel /admin/billing.csv"
+	"panel /admin/switch" "panel /admin/account/managers" "panel /admin/account/link-businesses"
+	"consent /admin/oauth/authorize?$AUTHZ_QUERY" "consent /admin/oauth/authorize/continue"
+	"signed-out /admin/login" "signed-out /admin/reset"
+	"employee /me/hours"
+)
+: >"$WORK/pages"
+i=0
+for e in "${Y_PAGES[@]}"; do
+	i=$((i + 1))
+	mode=${e%% *}
+	u=${e#* }
+	path=${u%%\?*}
+	final=$path
+	case $mode in
+	panel)
+		out=$(curl -sS -L -c "$JAR" -b "$JAR" -o "$WORK/page-$i.html" -w '%{http_code} %{url_effective}' "$BASE$u") || out="000 $BASE$u"
+		code=${out%% *}
+		final=${out#* }
+		final=${final#"$BASE"}
+		final=${final%%[?#]*}
+		case $final in /admin/login*) code="$code(signed out)" ;; esac
+		;;
+	consent) code=$(curl -sS -c "$JAR" -b "$JAR" -o "$WORK/page-$i.html" -w '%{http_code}' "$BASE$u") || code=000 ;;
+	signed-out) code=$(curl -sS -o "$WORK/page-$i.html" -w '%{http_code}' "$BASE$u") || code=000 ;;
+	employee) code=$(curl -sS -K "$WORK/old.cookie" -o "$WORK/page-$i.html" -w '%{http_code}' "$BASE$u") || code=000 ;;
+	esac
+	crawled=no
+	awk -v p="$path" '$1 == "200" { q = $2; sub(/\?.*/, "", q); if (q == p) f = 1 } END { exit !f }' "$WORK/crawl" && crawled=yes
+	if [ "$final" = "$path" ]; then shown=$path; else shown="$path -> $final"; fi
+	printf '%s %-10s crawl:%-3s %s\n' "$code" "$mode" "$crawled" "$shown" >>"$WORK/pages"
+	case $path in
+	/admin/api-keys) cp "$WORK/page-$i.html" "$WORK/developers.html" ;;
+	/admin/oauth/authorize) cp "$WORK/page-$i.html" "$WORK/consent.html" ;;
+	/me/hours) cp "$WORK/page-$i.html" "$WORK/myhours.html" ;;
+	esac
 done
-echo "rollback-drill: the must-visit list:"
-sed 's/^/  /' "$WORK/must"
-MISSED=$(awk '$1 != "200"' "$WORK/must")
-[ -z "$MISSED" ] || die "the old binary did not answer 200 on a page it mounts: $MISSED"
-# The Developers section read the grant: the app is named (resolve_oauth_client), not the card's read failure.
+Y=${#Y_PAGES[@]}
+X=$(awk '$1 == "200"' "$WORK/pages" | wc -l | tr -d ' ')
+REACHED=$(awk '$3 == "crawl:yes"' "$WORK/pages" | wc -l | tr -d ' ')
+echo "rollback-drill: the old panel's pages, $X of $Y answered 200 ($REACHED of them also reached by the crawl):"
+sed 's/^/  /' "$WORK/pages"
+echo "rollback-drill: excluded from the page list, with the reason:"
+printf '  %s\n' "${EXCLUDED_WHY[@]}"
+[ "$X" -eq "$Y" ] || die "the old binary answered 200 on $X of $Y pages: $(awk '$1 != "200"' "$WORK/pages" | tr '\n' ';')"
+# The pages that read what the new release wrote, read for their content and not only their status.
 grep -qF "$DRILL_APP" "$WORK/developers.html" || die "the old Developers section does not list the connected app written under the new scope set"
+grep -qF "$DRILL_APP" "$WORK/consent.html" || die "the old consent page does not name the app whose registry row carries the new scopes"
+grep -qF 'Open this on the phone you clock in with.' "$WORK/myhours.html" && die "/me/hours answered the signed-out page: the employee's session was not recognised"
 
 BAD=$(awk '$1 !~ /^(200|30[12378])$/' "$WORK/crawl")
 [ -z "$BAD" ] || die "the old binary answered a 4xx, a 5xx or nothing on /admin pages: $(printf '%s' "$BAD" | tr '\n' ';')"
-
-# The employee's own hours, with the switch on: a 200 that is the week, not the signed-out page.
-code=$(curl -sS -K "$WORK/old.cookie" -o "$WORK/myhours.html" -w '%{http_code}' "$BASE/me/hours") || code=000
-[ "$code" = 200 ] || die "the old binary answered $code on /me/hours with My hours on, want 200"
-grep -qF 'Open this on the phone you clock in with.' "$WORK/myhours.html" && die "/me/hours answered the signed-out page: the employee's session was not recognised"
-say "old panel: $n crawled requests over $PATHS distinct paths, every one 200 or an in-panel redirect; ${#MUST[@]} must-visit pages 200; the connected app listed; /me/hours 200 with the week"
+say "old panel: $X of $Y pages 200 (the full GET page list of the old router, ${#EXCLUDED_WHY[@]} excluded with reasons); crawl $n requests over $PATHS distinct paths, every one 200 or an in-panel redirect; the connected app listed and named on the consent page; /me/hours 200 with the week"
 
 sleep 5
 kill -0 "$SERVER_PID" 2>/dev/null || die "the old binary died"

@@ -7603,7 +7603,7 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 ve yalnız `m17-rollback-drill` dalına push'ta koşar; `scripts/rollback-drill.sh`'ı çağırır. `environment:`, secret, kayıt defteri ya
 da küme yok; iki binary'nin anahtarları her koşuda `openssl rand` ile üretilir ve basılmaz. Betik yalnız CI'da koşar (`CI=true`
 değilse durur): veritabanı dev compose projesidir (`tappa`, `tappa-db`, 5432) ve geliştiricinin makinesinde dev veritabanını
-ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: ilk yeşil koşu bekleniyor —
+ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: yeşil koşu bekleniyor —
 yeşil koşunun kimliği buraya yazılmadan prova yapılmış sayılmaz.** Sırası:
 - `main`'in ağacı (`95392f9e`, son migration 00117) taze bir compose veritabanını kendi migration'larıyla 00117'ye getirir ve
   **kendi** seed'ini yükler (veri üretimdeki gibi eski biçimde yazılmıştır); bu ağaç onu başına götürür. 00117'nin üstündeki her
@@ -7623,12 +7623,19 @@ yeşil koşunun kimliği buraya yazılmadan prova yapılmış sayılmaz.** Sıra
   - **Tarama:** girişin indiği sayfadan erişilen her `/admin` bağlantısı; yol ve sorgu anahtarı başına bir örnek (otuz
     `/admin/employees?manage=…` tek sayfadır), sınıra (400) bağlantı kuyruktayken varmak provayı düşürür. Panel içi yönlendirme
     hedefi kuyruğa girer, girişe yönlendirme oturum kaybıdır.
-  - **Zorunlu liste:** eski ağacın `mountSections`'ının kaydettiği her GET — `PanelSections`'ın on bir sekmesi, `claimsHref`,
-    `connectedAppsHref` (sahibi Developers bölümüne 303'ler; kart orada çizilir), `docketFragmentPath`, `reportsCSVHref`,
-    `manualEntryHref`, `policyVersionHref` (taramadan), `billingCSVHref` ve yalnız `TAPPA_ADMIN_IDENTITY` açıkken bağlanan
-    üç sayfa (`/admin/switch`, `/admin/account/managers`, `/admin/account/link-businesses`). İki liste önce eski ağaçla
-    karşılaştırılır; listede olmayan bir kayıt provayı durdurur. Her biri 200'le bitmelidir; Developers bölümü bağlı
-    uygulamayı adıyla listelemelidir.
+  - **Sayfa listesi (Y):** eski router'ın (`95392f9e internal/handler/*.go`) kaydettiği her GET adı üç sınıftan birine
+    konur ve birleşim router'ın kümesi olmalıdır — sınıflanmamış bir rota provayı durdurur. **Y** (26 sayfa, her biri
+    istenir ve 200 vermelidir): `PanelSections`'ın on bir sekmesi, `/admin/review/claims`, `/admin/api-keys/apps` (sahibi
+    Developers bölümüne 303'ler; kart orada çizilir), `/admin/dockets`, `/admin/reports.csv`, `/admin/records/new?id=…`,
+    `/admin/policies/version?…` (taramadan), `/admin/billing.csv`, yalnız `TAPPA_ADMIN_IDENTITY` açıkken bağlanan üç sayfa
+    (`/admin/switch`, `/admin/account/managers`, `/admin/account/link-businesses`), onay sayfası `/admin/oauth/authorize`
+    (provanın uygulamasıyla, eski sürümün bildiği bir kapsamla kurulmuş bir yetki isteği) ve `/admin/oauth/authorize/continue`,
+    oturumsuz `/admin/login` ve `/admin/reset`, çalışanın `/me/hours`'u. **Dışarıda bırakılanlar** (gerekçesiyle, koşunun
+    logunda da basılır): `/admin/login/choose` (yalnız birden çok işletmeli kişinin parola ile seçim arasında; provanın sahibi
+    doğrudan `/admin`'e iner), `/admin/reset/new`, `/admin/invite`, `/admin/verify-email`, `/admin/link-businesses`,
+    `/admin/change-email`, `/admin/undo-email-change`, `/admin/signup/confirm` (postayla gelen bir token ister),
+    `/admin/plaques/encode/business` (sayfa değil; kodlama rölesinin JSON okuması), `/admin/brand/logo/{sha}` (varlık).
+    Rapor *"X of Y"* biçimindedir; Developers bölümü ve onay sayfası bağlı uygulamayı adıyla göstermelidir.
   - Taramada ya da listede **4xx, 5xx ya da cevapsızlık** provayı düşürür.
   - İşletmenin My hours anahtarı eski sürümün kendi sütunuyla açılır (`tenants.staff_hours_weeks = 4`, `SetTenantStaffHoursWeeks`);
     çalışanın `/me/hours`'u **200** ve oturumsuz sayfa değil, haftası olmalıdır (kapalıyken 404 tasarım gereğidir ve bir şey
