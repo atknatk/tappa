@@ -8,7 +8,7 @@
 # .github/tap-timing/*.patch carries the same lines onto B1 and main.
 #
 # The database is ci.yml's: `make up` (docker-compose.yml, the repo's own db-init), `make migrate`, `make seed`,
-# the same job env. No environment, no secrets (TAPPA_TAG_KEK is ci.yml's openly fake CI-only value).
+# the same job env (read from ci.yml). No environment, no secrets (TAPPA_TAG_KEK is ci.yml's openly fake CI-only value).
 name: tap-timing
 
 on:
@@ -30,15 +30,20 @@ jobs:
     env:
       CGO_ENABLED: "1"
       TZ: UTC
-      DATABASE_URL: postgres://tappa_app:tappa@localhost:5432/tappa?sslmode=disable
-      DATABASE_MIGRATE_URL: postgres://tappa_owner:tappa@localhost:5432/tappa?sslmode=disable
-      # ci.yml's value, verbatim, and the same class: base64("CI-ONLY-fake-KEK-not-a-secret!!!"). Not a secret.
-      TAPPA_TAG_KEK: Q0ktT05MWS1mYWtlLUtFSy1ub3QtYS1zZWNyZXQhISE=
+      # DATABASE_URL, DATABASE_MIGRATE_URL and TAPPA_TAG_KEK are not repeated here: the step after the checkout reads
+      # them out of ci.yml's job env (R7d waives ci.yml's lines by their hash, not a copy of them).
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: The database env, read from ci.yml's job env
+        run: |
+          for k in DATABASE_URL DATABASE_MIGRATE_URL TAPPA_TAG_KEK; do
+            line=$(grep -m1 -E "^      $k: " .github/workflows/ci.yml) || { echo "$k is not in ci.yml's job env"; exit 1; }
+            echo "$k=${line#*: }" >> "$GITHUB_ENV"
+          done
 
       - name: Set up Go
         id: go
