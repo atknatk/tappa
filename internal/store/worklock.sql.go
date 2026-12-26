@@ -664,6 +664,72 @@ func (q *Queries) LockUnitForLocking(ctx context.Context, arg LockUnitForLocking
 	return err
 }
 
+const readPersonWeekLockedForTap = `-- name: ReadPersonWeekLockedForTap :many
+SELECT c.week_start::date AS week_start,
+       (h.location_id IS NOT NULL)::boolean AS homed,
+       coalesce((SELECT l.action = 'lock'
+                   FROM work_week_locks AS l
+                  WHERE l.tenant_id = $1
+                    AND l.location_id = h.location_id
+                    AND l.department_id IS NOT DISTINCT FROM h.department_id
+                    AND l.week_start = c.week_start
+                  ORDER BY l.created_at DESC, l.id DESC
+                  LIMIT 1), false)::boolean AS locked
+  FROM (SELECT DISTINCT (x.day - (EXTRACT(ISODOW FROM x.day)::int - 1)) AS week_start
+          FROM (SELECT (($2::timestamptz AT TIME ZONE coalesce((SELECT tn.timezone FROM tenants AS tn WHERE tn.id = $1), 'UTC'))::date + k.k) AS day
+                  FROM generate_series(-1, 0) AS k(k)) AS x) AS c
+  LEFT JOIN LATERAL (
+       SELECT a.location_id, a.department_id
+         FROM employee_unit_assignments AS a
+        WHERE a.tenant_id = $1
+          AND a.employee_id = $3
+          AND a.effective_from <= c.week_start
+        ORDER BY a.effective_from DESC, a.created_at DESC, a.id DESC
+        LIMIT 1
+       ) AS h ON true
+ ORDER BY c.week_start DESC
+`
+
+type ReadPersonWeekLockedForTapParams struct {
+	TenantID   uuid.UUID
+	At         time.Time
+	EmployeeID uuid.UUID
+}
+
+type ReadPersonWeekLockedForTapRow struct {
+	WeekStart pgtype.Date
+	Homed     bool
+	Locked    bool
+}
+
+// The tap's week lock facts (M17-47, ADR 0054 D6; the checkin decision's one read for its step after the verdict): the
+// tap's candidate weeks -- the week of its local day and of the day before, in the business's zone (00161's
+// tappa_hr_week_open, the belt's model; one row when both days are in one week) -- each with whether the person had a
+// home unit on its Monday (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest
+// created_at, then the largest id) and whether that unit-week's newest event is 'lock'. A unit-less week is a row with
+// homed false. A plain read: no row lock, no unit key, no function that raises -- the tap waits on nothing here, and a
+// lock committed after it is the late counter's (M17-31). The location's own week is not read. The explicit tenant
+// predicate is on every table it reads (§4.5).
+func (q *Queries) ReadPersonWeekLockedForTap(ctx context.Context, arg ReadPersonWeekLockedForTapParams) ([]ReadPersonWeekLockedForTapRow, error) {
+	rows, err := q.db.Query(ctx, readPersonWeekLockedForTap, arg.TenantID, arg.At, arg.EmployeeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReadPersonWeekLockedForTapRow{}
+	for rows.Next() {
+		var i ReadPersonWeekLockedForTapRow
+		if err := rows.Scan(&i.WeekStart, &i.Homed, &i.Locked); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readUnitPair = `-- name: ReadUnitPair :one
 SELECT EXISTS (
     SELECT 1 FROM locations l

@@ -329,6 +329,10 @@ type Service struct {
 	// sentence than the code deserves.
 	now func() time.Time
 	log *slog.Logger
+	// parity is the parity release switch (FD-1; cfg.Parity.On): the tap engine's step after the verdict reads the week
+	// lock only where it is on (M17-47, weekfacts.go). weekRead is that read; a test substitutes it.
+	parity   func(uuid.UUID) bool
+	weekRead weekFactsReader
 	// work is K-19's set of tenants with work (ADR 0028 §6; internal/webhook's worker): a recorded
 	// tap puts its tenant -- and a holding tap's site too -- into it after the commit. nil until
 	// NoticeWorkTo; then never blocks.
@@ -450,6 +454,8 @@ func New(data Database, trail AuditRecorder, cfg *config.Config, log *slog.Logge
 		gpsRadiusM:      cfg.GPSRadiusMeters,
 		debounce:        params.DebounceWindow,
 		businessDayFrom: businessDayFrom,
+		parity:          cfg.Parity.On,
+		weekRead:        storeWeekFacts,
 		log:             log,
 	}, nil
 }
@@ -989,6 +995,9 @@ func (s *Service) Record(ctx context.Context, req Request) (Result, error) {
 		if facts.dayCutoff != nil {
 			in.RequestedDirection = req.RequestedDirection
 		}
+		// M17-47 (ADR 0054 D6): the employer's week lock, for the engine's one step after the verdict -- under the
+		// person lock, in a savepoint (weekfacts.go).
+		in.WeekLock = s.weekFacts(ctx, tx, req.SessionTenantID, req.EmployeeID, occurredAt)
 		dec = tap.Decide(in)
 
 		// --- 5. Apply the decision -------------------------------------------
@@ -1259,6 +1268,9 @@ func (s *Service) recordLive(ctx context.Context, req Request, now, occurredAt t
 		if facts.dayCutoff != nil {
 			in.RequestedDirection = req.RequestedDirection
 		}
+		// M17-47 (ADR 0054 D6): the employer's week lock, for the engine's one step after the verdict -- under the
+		// person lock, in a savepoint (weekfacts.go).
+		in.WeekLock = s.weekFacts(ctx, tx, req.SessionTenantID, req.EmployeeID, occurredAt)
 		dec = tap.Decide(in)
 		if dec.Redirect != tap.RedirectNone {
 			return nil
