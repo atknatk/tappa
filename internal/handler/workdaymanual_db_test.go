@@ -465,9 +465,10 @@ func TestWorkDayManualDB_TheLockedWeeksMondayNight(t *testing.T) {
 	// the lock.
 	w.plan(p, sunday, "18:00", "02:00")
 	w.punch(p, uuid.Nil, w.at(monday, 1, 30), "out", "flag")
-	if _, err := w.locks.Lock(w.ctx, wdmActor{w.tenant, head}, tenant.Unit{LocationID: w.a}, w.lockable); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: head office locks the week", worklock.ErrUnitBusy, func() error {
+		_, err := w.locks.Lock(w.ctx, wdmActor{w.tenant, head}, tenant.Unit{LocationID: w.a}, w.lockable)
+		return err
+	})
 	owner := w.asOwner()
 	// PREMISE: with the handler's flag cleared the Sunday draws Add and the Accept (so their absence below is the lock's),
 	// and still no decision -- the decision's own gate answers the locked week.
@@ -748,9 +749,10 @@ func TestWorkDayManualDB_TheScopeReadsTheWorkDaysWeek(t *testing.T) {
 
 	q := w.person(uuid.Nil)
 	w.move(q, w.b, monday)
-	if _, err := w.locks.Lock(w.ctx, wdmActor{w.tenant, head}, tenant.Unit{LocationID: w.a}, w.lockable); err != nil {
-		t.Fatalf("PREMISE: head office locks Sunday's week on A: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: head office locks Sunday's week on A", worklock.ErrUnitBusy, func() error {
+		_, err := w.locks.Lock(w.ctx, wdmActor{w.tenant, head}, tenant.Unit{LocationID: w.a}, w.lockable)
+		return err
+	})
 	at, err := w.rec.WorkDayInstant(w.ctx, w.tenant, q, sunday, "03:00")
 	if err != nil {
 		t.Fatal(err)

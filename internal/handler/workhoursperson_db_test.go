@@ -122,9 +122,10 @@ func TestPersonFilesDB_ABranchsFilesCarryNoTimeOutOfItsView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := locks.Lock(ctx, personFileActor{tenantID, head}, tenant.Unit{LocationID: a}, week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: head office locks the week", worklock.ErrUnitBusy, func() error {
+		_, err := locks.Lock(ctx, personFileActor{tenantID, head}, tenant.Unit{LocationID: a}, week)
+		return err
+	})
 	faces, err := loadScheduleFaces()
 	if err != nil {
 		t.Fatal(err)

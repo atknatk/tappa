@@ -25,9 +25,10 @@ func TestLockedWeeksStoreDB_AreOneBusinesss(t *testing.T) {
 	p := b.person(b.a)
 	b.staff(p, "monthly")
 	b.workDays(p, 0, 1)
-	if _, err := locks.Lock(b.ctx, gridActor{b.tenant, b.head}, tenant.Unit{LocationID: b.a}, b.week); err != nil {
-		t.Fatalf("PREMISE: B's head office locks the week: %v", err)
-	}
+	gridLockWait(t, "PREMISE: B's head office locks the week", func() error {
+		_, err := locks.Lock(b.ctx, gridActor{b.tenant, b.head}, tenant.Unit{LocationID: b.a}, b.week)
+		return err
+	})
 	m := b.week.Monday()
 	monday := pgtype.Date{Time: time.Date(m.Year, m.Month, m.Day, 0, 0, 0, 0, time.UTC), Valid: true}
 

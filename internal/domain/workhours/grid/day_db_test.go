@@ -96,9 +96,10 @@ func TestDayDB_ABranchInALockedWeekReadsItsLiveElsewhere(t *testing.T) {
 	w.tap(p, w.a, 2, 13, "out")
 	w.tap(p, w.b, 2, 14, "in")
 	w.tap(p, w.b, 2, 17, "out")
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, tenant.Unit{LocationID: w.a}, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks the week", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, tenant.Unit{LocationID: w.a}, w.week)
+		return err
+	})
 	w.tap(p, w.b, 2, 18, "in")
 	w.tap(p, w.b, 2, 19, "out")
 

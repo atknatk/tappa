@@ -185,9 +185,10 @@ func TestGridDB_B4AVisitorsHomeLockIsTheirs(t *testing.T) {
 	w.tap(own, w.a, 1, 12, "out")
 	w.tap(visitor, w.a, 1, 13, "in")
 	w.tap(visitor, w.a, 1, 15, "out")
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, tenant.Unit{LocationID: w.b}, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks B's week: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks B's week", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, tenant.Unit{LocationID: w.b}, w.week)
+		return err
+	})
 	g, err := svc.Grid(w.ctx, workhours.GridQuery{TenantID: w.tenant, Unit: tenant.Unit{LocationID: w.a}, Week: w.week,
 		View: permission.ViewAll(), CardView: permission.ViewAll()})
 	if err != nil {

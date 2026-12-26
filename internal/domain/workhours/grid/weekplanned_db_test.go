@@ -80,9 +80,10 @@ func TestGridDB_PlannedAndDifference(t *testing.T) {
 	// The live week first, so neither arm passes on the lock's.
 	noPlan("a branch's view", branch)
 	noPlan("not asked", notAsked)
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, q.Unit, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks the week", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, q.Unit, w.week)
+		return err
+	})
 	g, err = svc.Grid(w.ctx, q)
 	if err != nil {
 		t.Fatal(err)

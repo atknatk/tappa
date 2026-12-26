@@ -519,9 +519,16 @@ func (w *rhWorld) service(f rhFreezer) *worklock.Service {
 
 func (w *rhWorld) lock(svc *worklock.Service, unit tenant.Unit) worklock.State {
 	w.t.Helper()
-	st, err := svc.Lock(w.ctx, rhActor{w.tenant, w.head}, unit, w.week)
-	if err != nil {
-		w.t.Fatalf("PREMISE: head office locks the week: %v", err)
+	var st worklock.State
+	retries := dbenv.RetryLockWait(w.t, "PREMISE: head office locks the week", worklock.ErrUnitBusy, func() error {
+		var err error
+		st, err = svc.Lock(w.ctx, rhActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
+	if retries > 0 {
+		// Callers read this lock's own snapshot (rows seen): a lock timeout inside Lock itself would be absorbed by the
+		// retry, so it is said out loud (T336).
+		w.t.Logf("NOTE: head office's lock of the week was retried %d time(s) past a lock timeout", retries)
 	}
 	return st
 }

@@ -51,9 +51,10 @@ func TestExportDB_TheGridsFiguresThenTheLocks(t *testing.T) {
 		t.Errorf("open: weeks %+v, after %+v", e.Weeks, e.After)
 	}
 
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks the week", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
 	w.tap(p, w.a, 3, 9, "in")
 	w.tap(p, w.a, 3, 10, "out")
 	w.tap(visitor, w.a, 3, 11, "in")

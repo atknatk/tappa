@@ -39,9 +39,10 @@ func TestGridDB_ALockedWeekInABranchView(t *testing.T) {
 		w.partnerPunch(away, peerTenant, peerVenue, plaque, 4, 18)
 		w.workDays(visitor, 1)
 		unit := tenant.Unit{LocationID: w.a}
-		if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-			t.Fatalf("PREMISE: head office locks A's week: %v", err)
-		}
+		gridLockWait(t, "PREMISE: head office locks A's week", func() error {
+			_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+			return err
+		})
 		if f := w.frozenRows()[away]; f.version == nil || *f.version != 2 {
 			t.Fatalf("PREMISE: away's snapshot row is version %s; want a Phase E row (2)", val(f.version))
 		}
@@ -96,9 +97,10 @@ func TestGridDB_ALockedWeekInABranchView(t *testing.T) {
 			t.Errorf("(a) the locked branch row after the contract change: Fixed %s, Overtime %s; want the frozen %s and %s",
 				num(r.Fixed), num(r.Overtime), num(owed), num(b.Overtime))
 		}
-		if _, err := locks.Unlock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-			t.Fatalf("CONTROL: head office unlocks A's week: %v", err)
-		}
+		gridLockWait(t, "CONTROL: head office unlocks A's week", func() error {
+			_, err := locks.Unlock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+			return err
+		})
 		if r := rowOf(t, mustGrid(t, svc, w, q), away); num(r.Fixed) != "1800" {
 			t.Fatalf("CONTROL: the unlocked branch row: Fixed %s; want the live 1800 (the change did not reach the live read)", num(r.Fixed))
 		}
@@ -110,9 +112,10 @@ func TestGridDB_ALockedWeekInABranchView(t *testing.T) {
 		w.staff(p, "monthly")
 		w.workDays(p, 0, 1, 2, 3, 4)
 		unit := tenant.Unit{LocationID: w.a}
-		if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-			t.Fatalf("PREMISE: head office locks A's week: %v", err)
-		}
+		gridLockWait(t, "PREMISE: head office locks A's week", func() error {
+			_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+			return err
+		})
 		if f := w.frozenRows()[p]; f.version != nil {
 			t.Fatalf("PREMISE: the lock without an overtime reader wrote version %s; want a Phase D row", val(f.version))
 		}

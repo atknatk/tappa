@@ -116,9 +116,10 @@ func TestGridDB_FixedAndOvertimeFromTheReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	drawsNeither("not asked", g)
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks the week", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
 	q.Overtime = ask(true)
 	if g, err = svc.Grid(w.ctx, q); err != nil {
 		t.Fatal(err)
