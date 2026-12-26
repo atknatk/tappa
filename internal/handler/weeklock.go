@@ -78,10 +78,13 @@ func weekLockAnswer(err error, unit string) (int, string, string, bool) {
 	return 0, "", "", false
 }
 
-// The locked week's next step, by who can take it (M17-30 choice 6's two sentences).
+// The locked week's next step, by who can take it (M17-30 choice 6's two sentences; M17-47 choice 5's third).
 const (
 	weekHintHeadOffice = "Unlock it in Work Hours first."
 	weekHintBranch     = "Ask head office to unlock it."
+	// weekHintConnected is the step when the connected system made the lock and the business is connected: the panel
+	// cannot unlock it (M17-47 choice 5). USER text, placeholder (the 2026-12-25 list; the card's proposal).
+	weekHintConnected = "Ask the connected payroll system to unlock it."
 )
 
 // weekLockProblem is the week lock's refusal as a full page, for a writer whose press is a form post rather than a

@@ -914,7 +914,7 @@ var storeSurface = map[string]string{
 	"ListWeekLockPeople":          "(context.Context, ListWeekLockPeopleParams{TenantID uuid.UUID; LockID uuid.UUID}) ([]ListWeekLockPeopleRow{EmployeeID uuid.UUID; TotalMinutes int64; RowsSeen int32; Home bool; FiguresVersion *int16; WorkedMinutes *int64; Unbucketed *int32; CreditDays *int16; OwedMinutes *int64; OvertimeApplies *bool; PlannedMinutes *int64}, error)",
 	"LockUnitForLocking":          "(context.Context, LockUnitForLockingParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID}) (error)",
 	"ReadUnitPair":                "(context.Context, ReadUnitPairParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID}) (bool, error)",
-	"ReadUnitWeekEvent":           "(context.Context, ReadUnitWeekEventParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WeekStart pgtype.Date}) (ReadUnitWeekEventRow{ID uuid.UUID; Action string; ActorID *uuid.UUID; CreatedAt time.Time}, error)",
+	"ReadUnitWeekEvent":           "(context.Context, ReadUnitWeekEventParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WeekStart pgtype.Date}) (ReadUnitWeekEventRow{ID uuid.UUID; Action string; ActorID *uuid.UUID; CreatedAt time.Time; Source string}, error)",
 	"RestoreLockTimeout":          "(context.Context, string) (error)",
 	// M17-32 (2026-12-22): the parity path's reads (db/queries/parity.sql) -- the countable set (ListWorkedShiftEvents'
 	// columns plus the record id and direction source) and the /v1 page's people (M17-34 B2 removed the day cutoff read). Harmless by

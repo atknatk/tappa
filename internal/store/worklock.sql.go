@@ -690,7 +690,7 @@ func (q *Queries) ReadUnitPair(ctx context.Context, arg ReadUnitPairParams) (boo
 }
 
 const readUnitWeekEvent = `-- name: ReadUnitWeekEvent :one
-SELECT l.id, l.action, l.actor_id, l.created_at
+SELECT l.id, l.action, l.actor_id, l.created_at, l.source
 FROM work_week_locks l
 WHERE l.tenant_id = $1
   AND l.location_id = $2
@@ -712,10 +712,12 @@ type ReadUnitWeekEventRow struct {
 	Action    string
 	ActorID   *uuid.UUID
 	CreatedAt time.Time
+	Source    string
 }
 
-// One unit-week's newest event (its state, its moment and its actor): the lock transaction's idempotent short-circuit
-// and the page's state.
+// One unit-week's newest event (its state, its moment, its actor and its source): the lock transaction's idempotent
+// short-circuit, the unlock rule's source (M17-47 choice 5: 'panel' | 'api', 00176) and the page's state. actor_id is
+// NULL exactly for an event from the connected system.
 func (q *Queries) ReadUnitWeekEvent(ctx context.Context, arg ReadUnitWeekEventParams) (ReadUnitWeekEventRow, error) {
 	row := q.db.QueryRow(ctx, readUnitWeekEvent,
 		arg.TenantID,
@@ -729,6 +731,7 @@ func (q *Queries) ReadUnitWeekEvent(ctx context.Context, arg ReadUnitWeekEventPa
 		&i.Action,
 		&i.ActorID,
 		&i.CreatedAt,
+		&i.Source,
 	)
 	return i, err
 }

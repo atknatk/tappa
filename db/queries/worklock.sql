@@ -48,9 +48,10 @@ WHERE l.tenant_id = sqlc.arg('tenant_id')
 ORDER BY l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC;
 
 -- name: ReadUnitWeekEvent :one
--- One unit-week's newest event (its state, its moment and its actor): the lock transaction's idempotent short-circuit
--- and the page's state.
-SELECT l.id, l.action, l.actor_id, l.created_at
+-- One unit-week's newest event (its state, its moment, its actor and its source): the lock transaction's idempotent
+-- short-circuit, the unlock rule's source (M17-47 choice 5: 'panel' | 'api', 00176) and the page's state. actor_id is
+-- NULL exactly for an event from the connected system.
+SELECT l.id, l.action, l.actor_id, l.created_at, l.source
 FROM work_week_locks l
 WHERE l.tenant_id = sqlc.arg('tenant_id')
   AND l.location_id = sqlc.arg('location_id')

@@ -40,6 +40,13 @@ const (
 	ActionUnlocked = "week.unlocked"
 )
 
+// A lock event's source (00176's work_week_locks.source; M17-47 choice 7 (y)): the panel's, or the connected system's
+// through /v1. The database writes it -- its DEFAULT reads the /v1 runner's marker -- and this package only reads it.
+const (
+	SourcePanel = "panel"
+	SourceAPI   = "api"
+)
+
 var (
 	// ErrInvalid: no unit or no week.
 	ErrInvalid = errors.New("worklock: a lock names a unit and a week")
@@ -54,6 +61,13 @@ var (
 	ErrAlreadyLocked = errors.New("worklock: the week is already locked")
 	// ErrNotLocked: an unlock of a unit-week that is not locked; nothing was written.
 	ErrNotLocked = errors.New("worklock: the week is not locked")
+	// ErrConnectedLocks: the panel's lock of a connected business's week (M17-47 choice 6: its weeks are locked by its
+	// connected system); nothing was written. 00176's belt says the same (work_week_lock_follows_the_connection).
+	ErrConnectedLocks = errors.New("worklock: a connected business's weeks are locked by its connected system")
+	// ErrLockedByConnectedSystem: the panel's unlock of a lock the connected system made, while the business is
+	// connected (M17-47 choice 5); nothing was written. Once the operator takes the connection away the panel unlocks it
+	// (the escape route). 00176's belt says the same (work_week_lock_unlocks_its_own_source).
+	ErrLockedByConnectedSystem = errors.New("worklock: the connected system's lock is unlocked by the connected system")
 )
 
 // Database is the one method the service needs (db.DB.WithTenant).
@@ -167,21 +181,30 @@ type State struct {
 	// ActorID is the newest event's panel actor; uuid.Nil for an event from the connected system (00176: such an event
 	// names no panel actor).
 	ActorID uuid.UUID
+	// Source is the newest event's source (SourcePanel | SourceAPI); "" when the unit-week has no event.
+	Source string
 	// Late is the late counter (FD-4, ADR 0053 §2.3): Σ max(0, live raw rows(p) − rows_seen(p)) over the snapshot's
 	// people, and every raw row in the unit of a person the snapshot does not hold. Zero when not locked.
 	Late int
 }
 
-// lockDetail is the audit row's detail: ids and a count, never a name.
+// lockDetail is the audit row's detail: ids, a count and the write's source, never a name (M17-47 choice 13: source on
+// every row; via, credential and client_id on the connected system's; locked_by_source on the escape route's unlock).
 type lockDetail struct {
-	LocationID   string `json:"location_id"`
-	DepartmentID string `json:"department_id,omitempty"`
-	WeekStart    string `json:"week_start"`
-	People       int    `json:"people,omitempty"`
+	LocationID     string `json:"location_id"`
+	DepartmentID   string `json:"department_id,omitempty"`
+	WeekStart      string `json:"week_start"`
+	People         int    `json:"people,omitempty"`
+	Source         string `json:"source"`
+	Via            string `json:"via,omitempty"`
+	Credential     string `json:"credential,omitempty"`
+	ClientID       string `json:"client_id,omitempty"`
+	LockedBySource string `json:"locked_by_source,omitempty"`
 }
 
+// detailOf is a panel write's detail.
 func detailOf(unit tenant.Unit, week workweek.Week, people int) lockDetail {
-	d := lockDetail{LocationID: unit.LocationID.String(), WeekStart: week.Monday().String(), People: people}
+	d := lockDetail{LocationID: unit.LocationID.String(), WeekStart: week.Monday().String(), People: people, Source: SourcePanel}
 	if unit.DepartmentID != nil {
 		d.DepartmentID = unit.DepartmentID.String()
 	}
@@ -208,54 +231,18 @@ func (s *Service) Lock(ctx context.Context, actor Actor, unit tenant.Unit, week 
 			return err
 		}
 		if locked {
-			st = State{Locked: true, LockID: ev.ID, At: ev.CreatedAt, ActorID: actorOf(ev.ActorID)}
+			st = stateOf(ev, true)
 			return ErrAlreadyLocked
 		}
-		people, err := workhours.Rows(ctx, q, tenantID, unit, week)
+		if err := s.refuseConnected(ctx, q, tenantID); err != nil {
+			return err
+		}
+		writer := actor.AdminUserID()
+		got, err := s.writeLock(ctx, tx, q, tenantID, unit, week, &writer, writer, detailOf(unit, week, 0))
 		if err != nil {
 			return err
 		}
-		snap, err := s.freezer.Freeze(ctx, q, tenantID, unit, week, people)
-		if err != nil {
-			return fmt.Errorf("worklock: freeze the week: %w", err)
-		}
-		writer := actor.AdminUserID()
-		got, err := q.InsertWorkWeekLock(ctx, store.InsertWorkWeekLockParams{
-			TenantID: tenantID, LocationID: unit.LocationID, DepartmentID: unit.DepartmentID,
-			WeekStart: pgDate(week.Monday()), Action: actionLock, ActorID: &writer,
-		})
-		if err != nil {
-			return fmt.Errorf("worklock: write the lock: %w", err)
-		}
-		for _, p := range snap.People {
-			row := store.InsertWorkWeekLockPersonParams{
-				TenantID: tenantID, LockID: got.ID, EmployeeID: p.EmployeeID, TotalMinutes: p.TotalMinutes,
-				RowsSeen: p.RowsSeen, Home: p.Home,
-			}
-			if f := p.Figures; f != nil {
-				version, applies, planned := f.Version, f.Applies, f.Planned
-				row.FiguresVersion, row.OvertimeApplies, row.PlannedMinutes = &version, &applies, &planned
-				row.OwedMinutes, row.WorkedMinutes, row.Unbucketed, row.CreditDays = f.Owed, f.Worked, f.Unbucketed, f.CreditDays
-			}
-			if err := q.InsertWorkWeekLockPerson(ctx, row); err != nil {
-				return fmt.Errorf("worklock: write the snapshot: %w", err)
-			}
-		}
-		for _, d := range snap.Days {
-			if err := q.InsertWorkWeekLockDay(ctx, store.InsertWorkWeekLockDayParams{
-				TenantID: tenantID, LockID: got.ID, EmployeeID: d.EmployeeID, WorkDate: pgDate(d.Day),
-				UnitMinutes: d.UnitMinutes, ElsewhereMinutes: d.ElsewhereMinutes,
-			}); err != nil {
-				return fmt.Errorf("worklock: write the snapshot: %w", err)
-			}
-		}
-		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
-			TenantID: tenantID, ActorID: &writer, Action: ActionLocked, Target: got.ID.String(),
-			Detail: detailOf(unit, week, len(snap.People)),
-		}); err != nil {
-			return fmt.Errorf("worklock: write the trail: %w", err)
-		}
-		st = State{Locked: true, LockID: got.ID, At: got.CreatedAt, ActorID: writer}
+		st = State{Locked: true, LockID: got.ID, At: got.CreatedAt, ActorID: writer, Source: SourcePanel}
 		return nil
 	})
 	if err != nil {
@@ -277,28 +264,32 @@ func (s *Service) Unlock(ctx context.Context, actor Actor, unit tenant.Unit, wee
 		if err != nil {
 			return err
 		}
-		_, locked, err := newest(ctx, q, tenantID, unit, week)
+		ev, locked, err := newest(ctx, q, tenantID, unit, week)
 		if err != nil {
 			return err
 		}
 		if !locked {
 			return ErrNotLocked
 		}
+		d := detailOf(unit, week, 0)
+		if ev.Source == SourceAPI {
+			// The connected system's lock (choice 5): refused while the business is connected; once the operator has
+			// taken the connection away, the escape route -- the trail names the lock's source.
+			connected, err := connectedOf(ctx, q, tenantID)
+			if err != nil {
+				return err
+			}
+			if connected {
+				return ErrLockedByConnectedSystem
+			}
+			d.LockedBySource = SourceAPI
+		}
 		writer := actor.AdminUserID()
-		got, err := q.InsertWorkWeekLock(ctx, store.InsertWorkWeekLockParams{
-			TenantID: tenantID, LocationID: unit.LocationID, DepartmentID: unit.DepartmentID,
-			WeekStart: pgDate(week.Monday()), Action: actionUnlock, ActorID: &writer,
-		})
+		got, err := s.writeUnlock(ctx, tx, q, tenantID, unit, week, &writer, writer, d)
 		if err != nil {
-			return fmt.Errorf("worklock: write the unlock: %w", err)
+			return err
 		}
-		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
-			TenantID: tenantID, ActorID: &writer, Action: ActionUnlocked, Target: got.ID.String(),
-			Detail: detailOf(unit, week, 0),
-		}); err != nil {
-			return fmt.Errorf("worklock: write the trail: %w", err)
-		}
-		st = State{At: got.CreatedAt, ActorID: writer}
+		st = State{At: got.CreatedAt, ActorID: writer, Source: SourcePanel}
 		return nil
 	})
 	if err != nil {
@@ -306,6 +297,107 @@ func (s *Service) Unlock(ctx context.Context, actor Actor, unit tenant.Unit, wee
 	}
 	s.log.Info("week unlocked", "location_id", unit.LocationID, "week_start", week.Monday().String())
 	return st, nil
+}
+
+// writeLock writes one unit-week's lock: the snapshot's reads, the event, the snapshot rows and the trail, inside tx
+// and under the unit's key the caller holds. actor is the event's panel actor (nil: the connected system's -- the
+// database writes the source from the /v1 runner's marker); trailActor is the audit row's (the member, or the key's or
+// grant's id, K-23). d.People is the snapshot's count.
+func (s *Service) writeLock(ctx context.Context, tx pgx.Tx, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week,
+	actor *uuid.UUID, trailActor uuid.UUID, d lockDetail) (store.InsertWorkWeekLockRow, error) {
+	people, err := workhours.Rows(ctx, q, tenantID, unit, week)
+	if err != nil {
+		return store.InsertWorkWeekLockRow{}, err
+	}
+	snap, err := s.freezer.Freeze(ctx, q, tenantID, unit, week, people)
+	if err != nil {
+		return store.InsertWorkWeekLockRow{}, fmt.Errorf("worklock: freeze the week: %w", err)
+	}
+	got, err := q.InsertWorkWeekLock(ctx, store.InsertWorkWeekLockParams{
+		TenantID: tenantID, LocationID: unit.LocationID, DepartmentID: unit.DepartmentID,
+		WeekStart: pgDate(week.Monday()), Action: actionLock, ActorID: actor,
+	})
+	if err != nil {
+		return store.InsertWorkWeekLockRow{}, fmt.Errorf("worklock: write the lock: %w", err)
+	}
+	for _, p := range snap.People {
+		row := store.InsertWorkWeekLockPersonParams{
+			TenantID: tenantID, LockID: got.ID, EmployeeID: p.EmployeeID, TotalMinutes: p.TotalMinutes,
+			RowsSeen: p.RowsSeen, Home: p.Home,
+		}
+		if f := p.Figures; f != nil {
+			version, applies, planned := f.Version, f.Applies, f.Planned
+			row.FiguresVersion, row.OvertimeApplies, row.PlannedMinutes = &version, &applies, &planned
+			row.OwedMinutes, row.WorkedMinutes, row.Unbucketed, row.CreditDays = f.Owed, f.Worked, f.Unbucketed, f.CreditDays
+		}
+		if err := q.InsertWorkWeekLockPerson(ctx, row); err != nil {
+			return store.InsertWorkWeekLockRow{}, fmt.Errorf("worklock: write the snapshot: %w", err)
+		}
+	}
+	for _, d := range snap.Days {
+		if err := q.InsertWorkWeekLockDay(ctx, store.InsertWorkWeekLockDayParams{
+			TenantID: tenantID, LockID: got.ID, EmployeeID: d.EmployeeID, WorkDate: pgDate(d.Day),
+			UnitMinutes: d.UnitMinutes, ElsewhereMinutes: d.ElsewhereMinutes,
+		}); err != nil {
+			return store.InsertWorkWeekLockRow{}, fmt.Errorf("worklock: write the snapshot: %w", err)
+		}
+	}
+	d.People = len(snap.People)
+	if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
+		TenantID: tenantID, ActorID: &trailActor, Action: ActionLocked, Target: got.ID.String(), Detail: d,
+	}); err != nil {
+		return store.InsertWorkWeekLockRow{}, fmt.Errorf("worklock: write the trail: %w", err)
+	}
+	return got, nil
+}
+
+// writeUnlock writes one unit-week's unlock event and its trail (writeLock's actors); the snapshot stays.
+func (s *Service) writeUnlock(ctx context.Context, tx pgx.Tx, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week,
+	actor *uuid.UUID, trailActor uuid.UUID, d lockDetail) (store.InsertWorkWeekLockRow, error) {
+	got, err := q.InsertWorkWeekLock(ctx, store.InsertWorkWeekLockParams{
+		TenantID: tenantID, LocationID: unit.LocationID, DepartmentID: unit.DepartmentID,
+		WeekStart: pgDate(week.Monday()), Action: actionUnlock, ActorID: actor,
+	})
+	if err != nil {
+		return store.InsertWorkWeekLockRow{}, fmt.Errorf("worklock: write the unlock: %w", err)
+	}
+	if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
+		TenantID: tenantID, ActorID: &trailActor, Action: ActionUnlocked, Target: got.ID.String(), Detail: d,
+	}); err != nil {
+		return store.InsertWorkWeekLockRow{}, fmt.Errorf("worklock: write the trail: %w", err)
+	}
+	return got, nil
+}
+
+// connectedOf is the business's connection (00166's rms_connected_at), read in the write's transaction. A business
+// with no row is an error, never "not connected".
+func connectedOf(ctx context.Context, q *store.Queries, tenantID uuid.UUID) (bool, error) {
+	connected, err := q.GetTenantRMSConnected(ctx, tenantID)
+	if err != nil {
+		return false, fmt.Errorf("worklock: read the connection: %w", err)
+	}
+	return connected, nil
+}
+
+// refuseConnected is the panel's lock rule (choice 6): a connected business's weeks are its connected system's to lock.
+func (s *Service) refuseConnected(ctx context.Context, q *store.Queries, tenantID uuid.UUID) error {
+	connected, err := connectedOf(ctx, q, tenantID)
+	if err != nil {
+		return err
+	}
+	if connected {
+		return ErrConnectedLocks
+	}
+	return nil
+}
+
+// stateOf is a unit-week's state from its newest event (locked: whether that event is a lock).
+func stateOf(ev store.ReadUnitWeekEventRow, locked bool) State {
+	st := State{Locked: locked, At: ev.CreatedAt, ActorID: actorOf(ev.ActorID), Source: ev.Source}
+	if locked {
+		st.LockID = ev.ID
+	}
+	return st
 }
 
 // check is the boundary and the release switch, before any read.
@@ -396,11 +488,10 @@ func (s *Service) StateOf(ctx context.Context, tenantID uuid.UUID, unit tenant.U
 		if err != nil || ev.ID == uuid.Nil {
 			return err
 		}
-		st = State{Locked: locked, At: ev.CreatedAt, ActorID: actorOf(ev.ActorID)}
+		st = stateOf(ev, locked)
 		if !locked {
 			return nil
 		}
-		st.LockID = ev.ID
 		snap, err := q.ListWeekLockPeople(ctx, store.ListWeekLockPeopleParams{TenantID: tenantID, LockID: ev.ID})
 		if err != nil {
 			return fmt.Errorf("worklock: read the snapshot: %w", err)

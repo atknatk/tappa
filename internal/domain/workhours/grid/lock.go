@@ -37,10 +37,16 @@ type gridSnapshot struct {
 
 // lockOf reads the unit-week's newest event into g.Lock and, when it is a lock, its snapshot.
 func lockOf(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead, g *workhours.Grid) (gridSnapshot, error) {
+	connected, err := q.GetTenantRMSConnected(ctx, gq.TenantID)
+	if err != nil {
+		return gridSnapshot{}, fmt.Errorf("workhours: read the connection: %w", err)
+	}
+	g.Lock.Connected = connected
 	snap, err := snapshotOf(ctx, q, gq.TenantID, gq.Unit, gq.Week, func(ev store.ReadUnitWeekEventRow) error {
-		g.Lock = workhours.Lock{Locked: true, At: ev.CreatedAt}
+		g.Lock = workhours.Lock{Locked: true, At: ev.CreatedAt, Source: ev.Source, Connected: connected}
 		if ev.ActorID == nil {
-			// A lock from the connected system names no panel actor (00176); the page names no one.
+			// A lock from the connected system names no panel actor (00176): the page names the system.
+			g.Lock.ActorName = tenant.ConnectedSystemLabel
 			return nil
 		}
 		name, err := q.ReadWorkHoursLockActor(ctx, store.ReadWorkHoursLockActorParams{TenantID: gq.TenantID, ID: *ev.ActorID})
