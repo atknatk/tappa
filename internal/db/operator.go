@@ -912,6 +912,8 @@ var operatorAuditKinds = [...]OperatorAuditKind{
 	OperatorAuditRMSConnectedSet, OperatorAuditRMSConnectedCleared,
 	OperatorAuditFeedCorrectionsOpened, OperatorAuditFeedCorrectionsClosed,
 	OperatorAuditOAuthClientScopesChanged,
+	OperatorAuditBusinessDeletionRead, OperatorAuditBusinessDeletionApproved,
+	OperatorAuditBusinessDeletionCancelled, OperatorAuditBusinessDeletionRenotified,
 }
 
 // OperatorAuditKinds returns the closed set of audit kinds, in the CHECK's order -- a fresh

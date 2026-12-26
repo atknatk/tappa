@@ -1223,7 +1223,9 @@ func TestOperator00107_TheBodiesAre00063sWithTheirEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 		// 00167 (M17-43 S4) replaces both again, 00166's bodies with its own edits
-		// (TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits): the live body is the newest Up's.
+		// (TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits), and 00185 (M16-55, written as 00121)
+		// replaces them on top of 00167's (TestBusinessDeletion_TheOperatorBodiesAre00167sWithTheirEdits): the live
+		// body is the newest Up's.
 		if live != opNewestUpBody(t, fn) {
 			t.Errorf("the live %s is not its newest migration's body", fn)
 		}
@@ -1267,7 +1269,7 @@ func TestOperator00107_DownGivesBack00106AndUpTakesItAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		if at107 {
-			if fns != 5 || fk != 1 || shape != 1 || reach != 1 || kinds != opKindCheckDef(opAuditKinds107) || tickets != opKindCheckDef(opKindsAtHead) ||
+			if fns != 5 || fk != 1 || shape != 1 || reach != 1 || kinds != opKindCheckDef(opAuditKinds107) || tickets != opKindCheckDef(opKindsAt107) ||
 				begin == "0f57e3a5444bdefad336f2fdb877d984" || audit == "75df477d8d45c986b7e4943e7051ec18" {
 				t.Errorf("%s: functions %d key %d shape %d reach %d\n kinds %s\n tickets %s\n bodies %s %s; want 00107's state", when, fns, fk, shape, reach, kinds, tickets, begin, audit)
 			}

@@ -6878,8 +6878,15 @@ sayımı gibi); `ON_ERROR_STOP` unutulsa da rol kemerinin hatası işlemi düş�
 - **Kişisel veri sevk kapısı (M17-05, M17-11; M17-20; M17-26).** `employee_personal_details` (00123) ve izin kayıtları — `leave_records`,
   `leave_steps` (00144; izin tipi sağlık verisine yakındır, ret gerekçesi serbest metindir) — işletme silmesi (M16-61) ve Q13'ün
   anonimleştirmesi onları kapsamadan **üretime çıkmaz**. **M16-61'in koşulu — hak satırları:** `annual_leave_entitlements` (00144,
-  M17-25; kişinin yıllık izin hakkı) `tenants`'a, `employees`'a ve iki `admin_users` sütununa `ON DELETE RESTRICT` ile bağlıdır; işletme
-  silmesi bu satırları kişiden, hesaptan ve işletmeden **önce** siler, yoksa silme RESTRICT'e takılır. Durum (2026-12-21, M17-26
+  M17-25; kişinin yıllık izin hakkı) `tenants`'a, `employees`'a ve iki `admin_users` sütununa `ON DELETE RESTRICT` ile bağlıdır
+  (`00144:254`, `:263-268`). **Düzeltme (Q13-S2, 2026-12-26):** bu madde önce *"işletme silmesi bu satırları kişiden, hesaptan ve
+  işletmeden önce siler"* diyordu; uygulama yolu onları **silemez** ve satırlar kalır. `tappa_app`'ın tabloda yalnız `SELECT`,
+  `INSERT` ve `UPDATE (deleted_by)` yetkisi vardır (`00144:1083-1087`); `DELETE` ve `TRUNCATE` yoktur ve 00144'ün son kontrolü
+  ikisinin verilmiş olmasını reddeder (`00144:1116-1120`, `:1136-1137`). Hak satırının silinmesi bir damgadır: `deleted_by`'ı
+  uygulama, `deleted_at`'i tetikleyici yazar (`00144:830`, `:1019-1021`) ve satır yerinde durur. Sonuç: hak satırı olan kişinin,
+  onu yazan ya da silen yöneticinin ve işletmenin satırı silinmek istendiğinde RESTRICT'e takılır; M16-61 bu satırların yolunu
+  (kişiden ayrılmış biçimde bırakmak ya da adı konmuş, migration'la verilmiş bir silme yolu) kendisi seçer ve o seçim kullanıcı
+  kararı ister. Durum (2026-12-21, M17-26
   yeniden okudu): M16-61 `todo`, hiçbir dalda migration'ı yok (`m16-55-business-deletion`'ın 00121'i yalnız ondan söz eder); Q13 açık.
   **Kapı kapalı: Faz A, B ve C `main`'e birleştirilmez.**
 - **Ops rollerinin üyelikleri.** 00123'ün son kontrolü `tappa_readonly` ya da `tappa_readwrite`'ın kişisel tabloda bir yetkisi
@@ -6924,7 +6931,8 @@ kararıdır (CLAUDE.md §10).
       iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır; yukarıdaki üyelik sorgusu da 0).
 - [ ] **Ops rollerinin üyelikleri** — yukarıdaki özyinelemeli sorgu üretimde 0 satır.
 - [ ] **Kişisel veri kapısı** — M16-61 üretimde çalışıyor ve Q13'ün anonimleştirmesi `employee_personal_details`'i, `leave_records`'ı
-      ve `leave_steps`'i kapsıyor; işletme silmesi kişinin hak satırlarını da (`annual_leave_entitlements`, M17-25) siler. Bugün
+      ve `leave_steps`'i kapsıyor; işletme silmesi kişinin hak satırlarının (`annual_leave_entitlements`, M17-25) RESTRICT'ini de çözer —
+      uygulama yolu onları silemez, satırlar kalır (yukarıdaki *"Kişisel veri sevk kapısı"* maddesinin Q13-S2 düzeltmesi). Bugün
       **kapalı** (M17-26 yeniden okudu).
 - [ ] **Binary geri alma ön koşulu okundu.** Yukarıdaki dört adım ve operasyonel kural deploy'u yapacak kişide hazır. Deploy günü
       yönetici daveti yollanmaz.
@@ -6933,7 +6941,9 @@ kararıdır (CLAUDE.md §10).
       (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. M17 önce
       `main`'e girerse üretim 00144'te olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
       karar verilir: Faz H önce ya da Faz H'nin dosyaları M17'nin son dosyasından sonraya yeniden numaralanır. Karar (2026-12-24): M17 önce;
-      Faz H'nin numaraları aşağıdaki tablodadır (*"Migration numarası ayırma tablosu"*, M17-19 bölümünün altında). Commit anında numara alacak M16-61 ve
+      Faz H'nin numaraları aşağıdaki tablodadır (*"Migration numarası ayırma tablosu"*, M17-19 bölümünün altında). **Q13-S2 (2026-12-26,
+      kullanıcı kararı U1):** 2026-12-24 kararı tersine döndü; Faz H'nin dört dosyası ortak dala aynı sırayla **00182–00185** olarak
+      alınıyor (dal `q13-s2-fazh`; `main`'de değil, üretime uygulanmadı). Commit anında numara alacak M16-61 ve
       koşullu M16-56 da aynı ölçümü yapar.
 - [ ] **Birleşik dalda CI yeşil.** M17-06 birleştikten sonra `ci` koşusu `make check` ve `make audit` ile yeşil olmalı. M17-11
       kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.
@@ -7175,7 +7185,9 @@ Faz B ona bir madde eklemez.
 (`m16-55-business-deletion` 00121'e kadar, diğer Faz H dalları 00120'ye kadar). M17'nin her dalı 00144'te biter; hiçbir dal
 00144'ü aşmaz ve çakışan numara yoktur. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
 biner (00122 > 00121). **M17 önce girerse** Faz H'nin 00118–00121'i M17'nin son dosyasından sonraya yeniden numaralanır. Karar (2026-12-24, koordinatör): **M17 önce**; Faz H'nin aralığı aşağıdaki tablodadır. Numara birleştirme anında
-yeniden ölçülür.
+yeniden ölçülür. **Q13-S2 (2026-12-26, kullanıcı kararı U1, 2026-12-24 kararını tersine çevirir):** Faz H ortak dala alınıyor;
+00118, 00119, 00120 ve 00121 aynı sırayla **00182, 00183, 00184, 00185** oldu (M17'nin ortak daldaki son dosyası 00180; 00181
+paralel Q13-S6'ya ayrılı). 00169–00172 kullanılmadı.
 
 ### Migration numarası ayırma tablosu
 
@@ -7185,11 +7197,14 @@ yeniden ölçülür.
 | Aralık | Sahibi | Durum |
 |---|---|---|
 | 00166–00168 | Faz F: M17-42 (00166), M17-43 (00167), M17-46 (00168) | ayrıldı |
-| 00169–00172 | M16 Faz H: bugünkü 00118–00121 (`m16-55-business-deletion` dördünü taşır; öteki Faz H dalları 00118–00120'yi), sırasıyla 00169–00172 | ayrıldı |
+| ~~00169–00172~~ | M16 Faz H: o günkü 00118–00121, sırasıyla 00169–00172 | **bırakıldı (Q13-S2, 2026-12-26)**: Faz H ortak dala 00182–00185 olarak girdi (aşağıda); bu dört numara hiçbir dosyaya verilmedi ve verilmez — goose `-allow-missing`'siz koştuğu için 00180'den küçük bir numara ortak dalda artık uygulanamaz |
 | 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175, `leave:read` kapsamı ve `leave_records_tenant_start_idx` — `GET /v1/leave`'in dönem okuması, seçim 8; `leave_records` sıcak tablo değildir), M17-47 (00176, `weeks:write` kapsamı ve `work_week_locks.source` — `PUT /v1/locations/{ref}/weeks/{monday}`, seçim 7 (y)), M17-44b (00177, `shifts:write` kapsamı). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
 | 00178 | Faz F: M17-44b (plan kısmı — `planned_shifts` ve `shift_log`'un `source` sütunları ve kemerleri; sıcak tablo kuralıyla ayrı dosya). Koordinatör ayırdı, 2026-12-25 (M17-44b K-e) | ayrıldı |
 | 00179 | Faz F: M17-54 (bağlı sistemin alanlarının DB kemeri — `employees`, `employee_pay_periods` ve `locations` üzerinde üç INVOKER tetikleyici, 00132 kalıbı; S3). Koordinatör ayırdı, 2026-12-26. **Sıra bedeli:** goose `-allow-missing`'siz koştuğu için 00179 bir veritabanına ancak 00176 (M17-47) ve 00177–00178 (M17-44b) uygulandıktan sonra girebilir; o üç dosya 00179'dan önce birleşmezse 00179 onların üstüne yeniden numaralanır (tablonun kuralı) | ayrıldı; dosya `m17-54-code` dalında |
 | 00180 | M17-56 (U5, çalışanın kendi izin isteği — `leave_records`'a `origin='employee'`, `requester_link` sütunu, dört CHECK, 00144'ün üç kemer gövdesi; dal `m17-56-code`). Koordinatör ayırdı, 2026-12-26 (00179 M17-54'ündür). **Adlı bedel:** 00176–00179'dan **sonra** iner — goose `-allow-missing`'siz koştuğu için onlardan önce birleşemez; dördünden biri 00144'ün üç gövdesinden birini değiştirirse 00180'in Up'ı özet kontrolünde reddeder ve gövdeler o dosyanın üstünden yeniden üretilir | ayrıldı |
+| 00181 | Q13-S6 (paralel adım). Koordinatör ayırdı, 2026-12-26 | ayrıldı; Q13-S2 kullanmaz |
+| 00182–00184 | M16-51 (Faz H; çalışan parolası): 00182 `employee_passwords`, `employee_password_links`, `employees.app_signin_revoked_at`, `employee_invites.origin` (`NOT VALID`), `tenants.staff_password_signin` ve çözümleyiciler; 00183 `VALIDATE`; 00184 `employees_email_idx` (`CONCURRENTLY`). 2026-11-28'de `m16-55-business-deletion`'da 00118–00120 olarak yazıldı; Q13-S2 (2026-12-26) yeniden numaraladı | ortak dalda olacak (dal `q13-s2-fazh`), `main`'de değil, üretime uygulanmadı |
+| 00185 | M16-55 (Faz H; işletme silme talebi): `business_deletion_requests`, dört `op_*`, `op_begin_read` / `op_read_audit` / `op_reinstate_tenant`'ın yeni tanımları, dört `operator_audit_log` türü. 2026-11-30'da 00121 olarak yazıldı; Q13-S2 dosyayı 00167'nin operatör gövdeleri ve 31 türlük CHECK'i üstüne yeniden kurdu | ortak dalda olacak (dal `q13-s2-fazh`), `main`'de değil, üretime uygulanmadı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
 bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz
@@ -7374,7 +7389,10 @@ en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, g
 
 **Sıra.** `main` 00117'dedir (`git ls-tree --name-only origin/main db/migrations/ | tail -1`). Faz F'nin ağacı 00122–00175 arasında 36
 dosya taşır; 00145–00146 ve 00148–00159 boştur, 00169–00172 M16 Faz H'ye ayrılmıştır ve ağaçta yoktur (*"Migration numarası ayırma
-tablosu"*). goose dosyaları tek tek koşar, her dosya kendi işlemindedir — 00173, 00174 ve 00175 dahil, üçünde de `NO TRANSACTION`
+tablosu"*). **Q13-S2 (2026-12-26):** 00169–00172 bırakıldı; Faz H'nin dört dosyası 00180'in üstüne **00182–00185** olarak gelir
+(00181 Q13-S6'ya ayrılı) ve bu sıranın sonunda koşar; satırları aşağıdaki tabloda. Bağımlılık: 00185, 00167'nin `op_begin_read` /
+`op_read_audit` gövdelerinden ve 31 türlük `operator_audit_log_kind_check`'inden başlar ve Up onları özetle doğrular
+(`00185:88-118`); 00183, 00182'nin `NOT VALID` CHECK'ini doğrular (`00183:21`). goose dosyaları tek tek koşar, her dosya kendi işlemindedir — 00173, 00174 ve 00175 dahil, üçünde de `NO TRANSACTION`
 yok; tek istisna 00131'dir (aşağıda). Sıra goose'un sırasıdır ve dört bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from`
 sütununu okur (`00168:18-21`); 00167, 00166'nın operatör gövdelerinden başlar (`TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`);
 00173, 00167'nin dört kapsam CHECK'inden ve iki `op_*` gövdesinden başlar ve Up onları özetle doğrular (`00173:14-18`, `:29-30`);
@@ -7449,6 +7467,10 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00176 | M17-47 | sıcak değil; dört OAuth tablosu ve `work_week_locks` tek ifadede AE (`00176:39`) — 00175'in biçimi; panelin kilit yazması ve hafta durumunu okuyan her yazma (`work_week_locks`'u okur) bekler; Up'ta eski pod'lar tabloyu dokunuşta okumaz; Down'da (ve sonraki her `work_week_locks` AE'sinde) parity anahtarı açık işletmenin dokunuş karar işlemi de bekler — M17-47'nin motor adımı tabloyu kişi kilidinin altında, bir savepoint'te düz okur (`ReadPersonWeekLockedForTap`; bekleme 5 sn ile sınırlı, 55P03 düşen okumadır, kayıt yazılır); `ADD COLUMN source ... DEFAULT 'panel'` sabit varsayılanla yeniden yazmasız (`:299`), iki CHECK `NOT VALID` sonra `VALIDATE` | reddeder: `weeks:write` taşıyan uygulama, izin, kod ya da token (`:424`) ve bağlı sistemden gelen kilit olayı (`:431`); aynı beş tabloya AE alır (`:418`), `DROP COLUMN source` (`:488`) |
 | 00177 | M17-44b | sıcak değil; dört OAuth tablosu tek ifadede AE (`00177:23`) — 00176'nın biçimi; OAuth'lu her `/v1` isteği dosya süresince bekler; dört CHECK `NOT VALID` sonra `VALIDATE` (`:121-124`) | reddeder: `shifts:write` taşıyan uygulama, izin, kod ya da token (`:286`); dört OAuth tablosuna AE alır (`:277`) |
 | 00178 | M17-44b | **`planned_shifts` ve `shift_log` tek ifadede AE** (`00178:45`), commit'e dek; `ADD COLUMN source ... DEFAULT 'panel'` sabit varsayılanla yeniden yazmasız (`:77-78`); dört CHECK `NOT VALID` (`:86-90`), sonra `VALIDATE` **AE altında iki tabloyu bütün okur** (`:91-94`): her replace-day yazması ve her plan okuması (panelin Shifts sayfası, `GET /v1/shifts`) bekler; dokunuş planı okumaz | reddeder: API'den gelmiş, yazarsız plan ya da günlük satırı (`:229`); iki tabloya AE alır (`:222`), `DROP COLUMN` (`:286`, `:290`) |
+| 00182 | M16-51 | **`tenants`, `employees`, `employee_invites` tek ifadede AE** (`00182:72`), commit'e dek; üç sütun değersiz ya da sabit varsayılanla (katalog değişikliği, `:118-126`), `employee_invites_origin_known` `NOT VALID` (`:123`, tarama yok); **her istek** `tenants`'ı okuduğu için bekler (00166'nın sınıfı). Süre **ölçülmedi** | reddeder: parola ya da link satırı, `origin <> 'employer'` davet ya da `app_signin_revoked_at` dolu çalışan (`00182:386-395`); beş tabloya AE alır (`:383-384`) |
+| 00183 | M16-51 | `employee_invites` SHARE UPDATE EXCLUSIVE, `VALIDATE` tarar (`00183:21`); DML beklemez | reddetmez; CHECK'i aynı metinle `NOT VALID` geri koyar, `employee_invites`'e AE (`:29-33`) |
+| 00184 | M16-51 | `NO TRANSACTION`, `CONCURRENTLY` (`00184:1`, `:24-27`) — 00131'in biçimi, `lock_timeout` yok; DML beklemez | reddetmez; `DROP INDEX CONCURRENTLY` (`:30`) |
+| 00185 | M16-55 | sıcak değil; `operator_audit_log` ve `operator_read_tickets` AE (`00185:307`, `:370`) — operatör okuması ve yazması dosya süresince bekler; dokunuş beklemez | reddeder: açık ya da tamamlanmış silme talebi (`00185:1176-1182`); altı tabloya AE alır (`:1172`) |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7621,7 +7643,7 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 
 | Numara | Sahibi | Durum |
 |---|---|---|
-| 00169–00172 | M16 Faz H | ayrıldı; dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin` ve `m16-store` 00118–00120 |
+| ~~00169–00172~~ | M16 Faz H | bırakıldı (Q13-S2, 2026-12-26); Faz H 00182–00185'e taşındı (aşağıda) |
 | 00173 | M17-44 (`shifts:read` kapsamı) | ortak dalda, `a92e8cc9`'dan beri (`00173_add_the_shifts_read_scope.sql`) |
 | 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | ortak dalda, `a92e8cc9`'dan beri (`00174_index_the_plan_by_day.sql`) |
 | 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | ortak dalda, `8ac33dcc`'den beri (parti 10; `00175_add_the_leave_read_scope.sql`) |
@@ -7630,6 +7652,11 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00178 | M17-44b (plan kısmı) | ortak dalda, parti 20'den beri (`00178_take_the_plan_from_the_connected_system.sql`); `main`'de değil, üretime uygulanmadı |
 | 00179 | M17-54 (bağlı sistemin alanlarının kemeri) | ortak dalda, parti 21'den beri (`00179_belt_the_connected_systems_fields.sql`); `main`'de değil, üretime uygulanmadı |
 | 00180 | M17-56 (çalışanın izin isteği) | ortak dalda, parti 22'den beri (`00180_let_an_employee_ask_for_leave.sql`); `main`'de değil, üretime uygulanmadı |
+| 00181 | Q13-S6 | ayrıldı; Q13-S2 kullanmaz |
+| 00182 | M16-51 (çalışan parolası; 2026-11-28'de 00118) | ortak dalda olacak (Q13-S2, dal `q13-s2-fazh`; `00182_add_staff_passwords.sql`); `main`'de değil, üretime uygulanmadı |
+| 00183 | M16-51 (2026-11-28'de 00119) | ortak dalda olacak (Q13-S2; `00183_validate_the_invite_origin.sql`); `main`'de değil, üretime uygulanmadı |
+| 00184 | M16-51 (2026-11-28'de 00120) | ortak dalda olacak (Q13-S2; `00184_index_employees_by_email.sql`); `main`'de değil, üretime uygulanmadı |
+| 00185 | M16-55 (işletme silme talebi; 2026-11-30'da 00121) | ortak dalda olacak (Q13-S2; `00185_create_business_deletion_requests.sql`); `main`'de değil, üretime uygulanmadı |
 
 **Yeniden ölçüldü (2026-12-25, `842f8c98`; M17-48 satır 8).** `main`'in son dosyası 00117. M16 Faz H dalları en çok 00121'de (`m16-55-business-deletion`); dosyalar hâlâ eski adlarıyla. Hiçbir uzak dalda 00176 ya da üstü yok; en yüksek numara 00175 (ortak dal ve ondan kesilen dallar). Tablo ve bu bölüm tutarlı; birleştirme anındaki yeniden ölçüm kuralı sürer.
 

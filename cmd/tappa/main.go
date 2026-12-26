@@ -66,6 +66,7 @@ import (
 	"github.com/atknatk/tappa/internal/encode"
 	"github.com/atknatk/tappa/internal/handler"
 	"github.com/atknatk/tappa/internal/handler/myleave"
+	"github.com/atknatk/tappa/internal/handler/operator"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/mail"
@@ -321,7 +322,10 @@ func run() error {
 	// reported first. It is handed the legal texts' snapshot (OP-10), which its legal
 	// screen refreshes, and the VIES checker above (OP-16); the operator's pool stays inside
 	// openOperatorSurface.
-	operatorSurface, closeOperator, err := openOperatorSurface(ctx, cfg, texts, vies, slog.Default())
+	// The business deletion's erasure notice (M16-55, ADR 0051 §2.9.7): nil -- the operator surface's no-op
+	// default -- until M16-61 builds the in-process eraser and hands it here.
+	var erasure operator.ErasureNotice
+	operatorSurface, closeOperator, err := openOperatorSurface(ctx, cfg, texts, vies, erasure, slog.Default())
 	if err != nil {
 		return err
 	}
@@ -831,6 +835,31 @@ func run() error {
 	if err := app.ServeDeletion(staff, ownerNotices); err != nil {
 		return err
 	}
+	// THE STAFF APP PASSWORD (M16-51, ADR 0051 §2.2, §2.3): the link service is built always and shares
+	// the ONE work gate (its cost-12 digest is password work like every other); the person notices -- a
+	// bounded background queue of their own around the ONE breaker, sending only under
+	// TAPPA_INVITE_DELIVERY=email, the switch of every letter to an employee's own address -- are built
+	// always too (M16-52 and M16-55 add kinds). The HTTP surface exists only while
+	// TAPPA_STAFF_PASSWORD_TENANTS names a business (openStaffPasswords); both queues drain at shutdown.
+	staffSigninService, err := adminauth.NewStaffPasswords(data, cfg, adminauth.WithWorkGate(passwordWork))
+	if err != nil {
+		return err
+	}
+	personNotices, err := handler.NewEmailPersonNotices(breaker, cfg.InviteDelivery == config.InviteDeliveryEmail, staffSigninService, cfg.BaseURL, trail, slog.Default())
+	if err != nil {
+		return err
+	}
+	staffLinks := handler.NewEmailStaffLinks(breaker, cfg.InviteDelivery == config.InviteDeliveryEmail)
+	staffSigninFlow, err := openStaffPasswords(cfg, staffSigninService, staffLinks, personNotices, trail, app, slog.Default())
+	if err != nil {
+		return err
+	}
+	// A nil Mounter while off (NewRouter skips it); the flow's Drain is nil-safe, so it is drained either way.
+	var staffSigninPage httpx.Mounter
+	if staffSigninFlow != nil {
+		staffSigninPage = staffSigninFlow
+	}
+	slog.Info("staff app sign-in", "enabled", staffSigninFlow != nil)
 
 	// THE PANEL IS GIVEN THE RECOVERY FLOW AS ITS CHANGE NOTIFIER (M10 EM-9), which is
 	// why the recovery flow is wired ABOVE it: a change of one's own password from the
@@ -1077,6 +1106,25 @@ func run() error {
 		return err
 	}
 
+	// "DELETE A BUSINESS ACCOUNT" (M16-55, ADR 0051 §2.9): /account-deletion. The employee section always; the
+	// owner form only under TAPPA_BUSINESS_DELETION=on -- then the panel's own Manager proves ownership with
+	// the panel sign-in's budgets (SignInBudgets: the same limiters), the request is the business's own
+	// transaction (tenant.BusinessDeletions), and the receipt and the other owners' notice ride the two
+	// notice queues. Off, nothing but the config is handed in: no password comparison can be reached.
+	var accountDeletion *handler.AccountDeletion
+	if cfg.BusinessDeletion {
+		deletions, err := tenant.NewBusinessDeletions(data, trail, slog.Default())
+		if err != nil {
+			return err
+		}
+		if accountDeletion, err = handler.NewAccountDeletion(cfg, admins, deletions, personNotices, ownerNotices, panelAuth.SignInBudgets(), slog.Default()); err != nil {
+			return err
+		}
+	} else if accountDeletion, err = handler.NewAccountDeletion(cfg, nil, nil, nil, nil, handler.SignInBudgets{}, slog.Default()); err != nil {
+		return err
+	}
+	slog.Info("business deletion owner form", "enabled", cfg.BusinessDeletion)
+
 	// The PUBLIC surface (M7-01): the landing page at / and the four legal documents
 	// under /legal. Until this line the root of the site answered 404 — the router
 	// registered /healthz and /static/* at the top level and nothing else (2026-11-27:
@@ -1097,6 +1145,8 @@ func run() error {
 	// IT IS MOUNTED LAST for readability only — chi matches on the pattern, not on
 	// registration order, and these paths overlap with nothing above.
 	marketing := handler.NewMarketing(texts, slog.Default(), cfg.APIHost, cfg.BaseURL)
+	// M16-55: /legal/cookies lists the business deletion step cookie only while its owner form is on.
+	marketing.ServeBusinessDeletion(cfg.BusinessDeletion)
 
 	// 🔴 THE SIGN-UP WIZARD (M7-02) — THE FIRST PATH IN THIS PROCESS THAT CREATES A
 	// TENANT. Until this line, `INSERT INTO tenants` existed only in the seed fixture
@@ -1204,7 +1254,7 @@ func run() error {
 	srv := &http.Server{
 		Addr:        cfg.Addr,
 		BaseContext: assetContext(assets),
-		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, myLeave),
+		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, myLeave, staffSigninPage, accountDeletion),
 		// NO WriteTimeout, deliberately (WL-9 round 3): a recorded tap's confirmation
 		// may be written up to resultBrandWait after httpx.RequestTimeout, and a shorter
 		// WriteTimeout hands the client EOF while the access record says 200 (measured;
@@ -1241,7 +1291,7 @@ func run() error {
 		// attendance record, and records are never lost (CLAUDE.md §4). The reset
 		// outbox drains beside them; the deferred closes above run after both.
 		slog.Info("shutting down")
-		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, ownerNotices}, handler.ResetDrainGrace)
+		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, ownerNotices, personNotices, staffSigninFlow}, handler.ResetDrainGrace)
 	}
 }
 

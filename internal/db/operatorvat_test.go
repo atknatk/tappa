@@ -600,13 +600,15 @@ func TestOperator00034_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 		// Since 00039 (M11 API-1) two more definer functions write tenants and audit_log: the API
 		// gate's pair, whose own test holds the columns they reach.
 		// Since 00063 (M10 OP-15) the suspension's pair too; its own test holds the columns.
-		// Since 00166 (M17-42) the connected business's pair; its own test holds the columns.
-		{"write tenants", `(update|insert into|delete from)\s+public\.tenants`, []string{"op_disable_tenant_api", "op_enable_tenant_api", "op_record_vat_check",
+		// Since 00166 (M17-42) the connected business's pair; its own test holds the columns. Since 00185 (M16-55,
+		// written as 00121) the deletion's approval and cancellation.
+		{"write tenants", `(update|insert into|delete from)\s+public\.tenants`, []string{"op_approve_business_deletion", "op_cancel_business_deletion", "op_disable_tenant_api", "op_enable_tenant_api", "op_record_vat_check",
 			"op_reinstate_tenant", "op_set_feed_corrections", "op_set_rms_connected", "op_suspend_tenant"}},
 		// Since 00042 (M11 API-1a) the two membership writers name it too (K6 rows of the tenants
 		// whose membership changed); their own test holds which rows. Since 00063 (M10 OP-15) the
-		// suspension's pair (their K6 rows); since 00166 (M17-42) the connected business's pair (theirs).
-		{"name audit_log", `public\.audit_log\M`, []string{"op_add_holding_member", "op_disable_tenant_api", "op_enable_tenant_api",
+		// suspension's pair (their K6 rows); since 00166 (M17-42) the connected business's pair (theirs); since 00185 (M16-55) the
+		// deletion's approval and cancellation.
+		{"name audit_log", `public\.audit_log\M`, []string{"op_add_holding_member", "op_approve_business_deletion", "op_cancel_business_deletion", "op_disable_tenant_api", "op_enable_tenant_api",
 			"op_record_vat_check", "op_reinstate_tenant", "op_remove_holding_member", "op_set_feed_corrections", "op_set_rms_connected",
 			"op_suspend_tenant"}},
 		{"name the kind tenant_vat_checked", `tenant_vat_checked`, []string{"op_begin_read", "op_read_audit", "op_record_vat_check"}},
@@ -684,7 +686,7 @@ func TestOperator00034_TheDefinerWritesTheVerdictAndNotTheNumber(t *testing.T) {
 		{"tappa_operator", "audit_log", "SELECT", ""},
 		{"tappa_operator", "audit_log", "INSERT", ""},
 		// 00024's three columns, and 00064's business-day cutoff (M15-02) -- none of the VAT ones.
-		{"tappa_app", "tenants", "UPDATE", "name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks"}, // + 00116 (M16-45)
+		{"tappa_app", "tenants", "UPDATE", "name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks,staff_password_signin"}, // + 00116 (M16-45), 00117, 00182 (M16-51)
 	} {
 		if got := opColumns(t, ctx, tx, c.role, c.table, c.priv); got != c.want {
 			t.Errorf("%s %s on %s = (%s), want (%s)", c.role, c.priv, c.table, got, c.want)

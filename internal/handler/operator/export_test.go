@@ -179,3 +179,6 @@ func AppScopeOptionsUnlessForTest(pending func(string) bool) []operatorpages.App
 func AppPendingNoticeForTest() operatorpages.AppNotice {
 	return appNoticeText(appsNotice{kind: appNoticeScopePending}, nil)
 }
+
+// ErasureOrNoneForTest is deletions.go's erasureOrNone (M16-55): nil becomes the no-op notice.
+func ErasureOrNoneForTest(e ErasureNotice) ErasureNotice { return erasureOrNone(e) }

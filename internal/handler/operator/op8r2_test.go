@@ -621,7 +621,8 @@ func hostileOn(r *http.Request) {
 // C67-C93 OP-11, 2026-10-03; C94-C103 OP-13, 2026-10-06; C104-C121 OP-14, 2026-10-07;
 // C122-C141 OP-12, 2026-10-07; C142-C165 OP-16, 2026-10-07; C166-C199 M11 API-1a, 2026-10-13;
 // C200-C217 M11 API-13a; C218-C242 OP-15 C, 2026-10-08, renumbered 2026-10-20; C243-C252 issue #37;
-// C253-C271 M17-42, 2026-12-24 -- written, not run locally).
+// C253-C271 M17-42, 2026-12-24 -- written, not run locally; C272-C281 M16-55, written 2026-11-30 as
+// C253-C262 and renumbered by Q13-S2).
 type designed struct {
 	loc, ct, allow string
 	cookies        []string
@@ -752,6 +753,11 @@ var designedHeaders = map[string]designed{
 	"C246": {loc: "/operator/apps?done=redirects&app=" + appHeaderApp}, "C247": {loc: "/operator/apps?done=disabled&app=" + appHeaderApp},
 	"C248": {allow: "GET,POST"}, "C249": {allow: "POST"}, "C250": {allow: "POST"}, "C251": {allow: "POST"},
 	"C252": {ct: pageType},
+	// M16-55's deletion requests: the list a page, the three accepted writes a 303 to the list with their word,
+	// the unknown id a 404 page, the 405s.
+	"C272": {ct: pageType}, "C273": {loc: "/operator/deletions?done=approved"}, "C274": {loc: "/operator/deletions?done=cancelled"},
+	"C275": {loc: "/operator/deletions?done=renotified"}, "C276": {allow: "GET"}, "C277": {allow: "POST"},
+	"C278": {allow: "POST"}, "C279": {allow: "POST"}, "C280": {ct: pageType}, "C281": {ct: pageType},
 	"C198": {loc: "/operator/login"}, "C199": {allow: "POST"},
 	// M11 API-13a's integration API on the tenant overview (tenantapi_test.go): the overview and the
 	// refusals are pages -- a 403, 404, 413, 422, 429 or 503 page, none carrying a Location; the

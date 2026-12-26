@@ -245,6 +245,22 @@ data:
   TAPPA_APP_APPLE_TEAM_ID: "P6PM935BK2"
   TAPPA_APP_ANDROID_SIGNER_SHA256: "B9:F1:82:3F:20:76:55:43:2B:60:98:0D:EF:DE:BD:4C:94:E7:AD:FC:85:E5:89:1C:67:6C:A8:6F:5F:63:D2:73"
 
+  # 🟡 TAPPA_STAFF_PASSWORD_TENANTS — the staff app's e-mail + password sign-in (M16-51, ADR 0051 §2.8,
+  # Q56 (b)). EMPTY = off for every business: POST /app/v1/password/request, /staff/password and M16-52's
+  # sign-in are unknown paths (404) -- the shipped state. A comma-separated list of tenant UUIDs opens it
+  # to those businesses; "*" alone to every business. Each business's owner switch (Account, "App sign-in
+  # for staff") must be on too. A malformed value stops the boot. Filling it is a config PR of its own,
+  # the user's decision (Faz H: config PR 1 names the demo business, config PR 2 "*"); an existing business joins only by
+  # its owner's decision. TestPackaging_TheStaffPasswordListShipsEmpty pins this value.
+  TAPPA_STAFF_PASSWORD_TENANTS: ""
+
+  # 🟡 TAPPA_BUSINESS_DELETION — the owner form of "Delete a business account" (/account-deletion; M16-55,
+  # ADR 0051 §2.9.2). EMPTY = off: the page draws only its employee section, the owner form and its POST do
+  # not exist. "on" opens it; any other value stops the boot. It opens only once M16-61's erasure runs in
+  # production (the user's decision, a config PR of its own); emptying it again stops new requests, never
+  # one an operator approved.
+  TAPPA_BUSINESS_DELETION: ""
+
   # (Tappa's own legal texts are published by the platform operator on its own host,
   # /operator/legal -- M10 OP-10, ADR 0020 §7. The customer panel's legal screen and
   # its env allow-list were removed with it; there is no key for it here.)

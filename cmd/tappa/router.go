@@ -32,8 +32,9 @@ import (
 // httpx.Mounter rather than as their concrete type, because each is either a feature
 // or NOTHING and NewRouter skips a nil interface (a nil *T inside one is not nil): the
 // integration API (M11 API-4 -- openAPISurface answers nil without TAPPA_API_HOST), the
-// dev-only tap simulator (ADR 0026 -- nil unless TAPPA_DEV_TOOLS passes its gate) and the
-// live QR screen page (M16-20 -- nil unless TAPPA_LIVE_QR_KEY is set).
+// dev-only tap simulator (ADR 0026 -- nil unless TAPPA_DEV_TOOLS passes its gate), the
+// live QR screen page (M16-20 -- nil unless TAPPA_LIVE_QR_KEY is set) and the staff app password page
+// (M16-51 -- nil unless TAPPA_STAFF_PASSWORD_TENANTS names a business).
 // They are still positional and named, so a third feature is still a compile error in
 // the walk.
 //
@@ -58,6 +59,8 @@ func appRouter(cfg *config.Config, log *slog.Logger,
 	appLinks *handler.AppLinks,
 	liveScreen httpx.Mounter,
 	myLeave httpx.Mounter,
+	staffPassword httpx.Mounter,
+	accountDeletion *handler.AccountDeletion,
 ) http.Handler {
 	// invite is the manager invitation's page (M14-15, the panel's InviteAcceptance), mounted beside the
 	// panel like the recovery flow: it is reached without a session of the inviting business, so it is
@@ -73,5 +76,9 @@ func appRouter(cfg *config.Config, log *slog.Logger,
 	// (openLiveQR), which NewRouter skips.
 	// myLeave is the browser's own leave request page (M17-56, internal/handler/myleave): GET and POST /me/leave on the
 	// main host, behind its own tap-session chain -- beside the tap, never inside tap.go (the leave scan's closed set).
-	return httpx.NewRouter(cfg, log, activation, tap, app, panel, invite, undo, logos, marketing, signupFlow, resetFlow, ready, theme, operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, myLeave)
+	// staffPassword is the staff app password page (M16-51): a nil Mounter unless
+	// TAPPA_STAFF_PASSWORD_TENANTS names a business (openStaffPasswords), which NewRouter skips.
+	// accountDeletion is "Delete a business account" (M16-55): always mounted -- the employee section is
+	// always drawn; its POST exists only under TAPPA_BUSINESS_DELETION=on.
+	return httpx.NewRouter(cfg, log, activation, tap, app, panel, invite, undo, logos, marketing, signupFlow, resetFlow, ready, theme, operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, myLeave, staffPassword, accountDeletion)
 }

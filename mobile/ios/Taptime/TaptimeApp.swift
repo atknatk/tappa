@@ -7,7 +7,18 @@ struct TaptimeApp: App {
     /// The one server the app talks to; the plaque host and the associated domain are the same.
     static let baseURL = URL(string: "https://taptime.mt")!
 
-    @StateObject private var app = AppModel.live(baseURL: TaptimeApp.baseURL)
+    @StateObject private var app = TaptimeApp.makeModel()
+
+    /// The live app. A DEBUG build launched with `-screenshotMode <shot>` draws the same screens over
+    /// canned demo answers instead (ScreenshotMode.swift); a Release build has no such branch.
+    @MainActor private static func makeModel() -> AppModel {
+        #if DEBUG
+        if let demo = ScreenshotMode.appModel(baseURL: baseURL) {
+            return demo
+        }
+        #endif
+        return AppModel.live(baseURL: baseURL)
+    }
 
     init() {
         // The local reminder's actions ("Remind me in an hour") are this app's own delegate's.

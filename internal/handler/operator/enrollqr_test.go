@@ -267,7 +267,7 @@ func TestEnrollQR_OnlyOnTheFirstLoad(t *testing.T) {
 			t.Errorf("%s: %d svg element(s), nav at %d; want %d and no nav", name, got, nav, want)
 		}
 	}
-	if signedIn != 41 {
-		t.Fatalf("PREMISE: %d signed-in render(s), the comment says 41", signedIn)
+	if signedIn != 43 { // 43 since M16-55's two deletion request renders
+		t.Fatalf("PREMISE: %d signed-in render(s), the comment says 43", signedIn)
 	}
 }

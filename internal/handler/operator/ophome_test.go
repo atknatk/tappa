@@ -35,7 +35,9 @@ const homeRow = `<li class="flex flex-col items-start border-b border-dashed bor
 // img, docket, chip or description list, and nothing hidden from sight or from assistive
 // technology (no hidden, sr-only or aria-hidden). Through the surface, a live session's GET
 // /operator answers 200 with that very column and costs the store exactly one call, the session's
-// TouchOperatorSession: Home makes no read.
+// TouchOperatorSession: Home makes no read of it. SINCE M16-55 (ADR 0051 §2.9.6, a named cost) the
+// console carries the deletion requests' badge -- a sixth item, "Deletion requests (n — oldest d days)" --
+// read through ONE ticketed op_read_deletion_requests (the deletion store) on every view.
 //
 // PART II -- red on: the column's or the card's class changed, a second card or a block beside it,
 // a top margin back in a body, a word changed, added or dropped, the label or the h1's tag changed,
@@ -70,6 +72,7 @@ func TestHomeScreen_IsOneCardOfFourLinksAndReadsNothing(t *testing.T) {
 		"Legal texts — Taptime's privacy policy, terms, company details and cookie notice " +
 		"Holdings — group businesses that work in one timezone, and see who is in each " +
 		"Audit log — every sign-in, read and publication on this surface " +
+		"Deletion requests (0) — owners' requests to delete their business: approve, cancel, run the erasure " +
 		"Apps — the apps a business may connect to with OAuth: register, rotate a secret, disable " +
 		"A session ends after 30 minutes without use, and after 8 hours in any case. Sign out when you are done."
 	if got := spaced(html.UnescapeString(noticeTag.ReplaceAllString(inner, " "))); got != words {
@@ -85,6 +88,7 @@ func TestHomeScreen_IsOneCardOfFourLinksAndReadsNothing(t *testing.T) {
 		`<a href="/operator/legal" class="op-link">Legal texts</a>`,
 		`<a href="/operator/holdings" class="op-link">Holdings</a>`,
 		`<a href="/operator/audit" class="op-link">Audit log</a>`,
+		`<a href="/operator/deletions" class="op-link">Deletion requests (0)</a>`,
 		`<a href="/operator/apps" class="op-link">Apps</a>`,
 	}
 	if got := anchorTag.FindAllString(column, -1); strings.Join(got, "|") != strings.Join(links, "|") {
@@ -122,5 +126,8 @@ func TestHomeScreen_IsOneCardOfFourLinksAndReadsNothing(t *testing.T) {
 	if g.store.count("TouchOperatorSession") != touches+1 || g.store.total() != calls+1 {
 		t.Errorf("GET /operator made %d store call(s), TouchOperatorSession %d; want the session's one and no read",
 			g.store.total()-calls, g.store.count("TouchOperatorSession")-touches)
+	}
+	if n := g.deletions.reads; n != 1 {
+		t.Errorf("GET /operator read the deletion requests %d time(s), want once (the badge)", n)
 	}
 }

@@ -219,10 +219,16 @@ var classRoutes = map[string]classRoute{
 	"C266": {"POST", "/operator/tenants/{id}/rms/feed", 503}, "C267": {"GET", "/operator/tenants/{id}/rms/feed", 405},
 	"C268": {"POST", "/operator/tenants/{id}/rms/feed/close", 303}, "C269": {"POST", "/operator/tenants/{id}/rms/feed/close", 404},
 	"C270": {"POST", "/operator/tenants/{id}/rms/feed/close", 503}, "C271": {"GET", "/operator/tenants/{id}/rms/feed/close", 405},
+	// M16-55's business deletion requests (deletions_test.go, TestOperatorHeaders_TheDeletionClassesCarryThePolicy).
+	"C272": {"GET", "/operator/deletions", 200}, "C273": {"POST", "/operator/deletions/{id}/approve", 303},
+	"C274": {"POST", "/operator/deletions/{id}/cancel", 303}, "C275": {"POST", "/operator/deletions/{id}/renotify", 303},
+	"C276": {"POST", "/operator/deletions", 405}, "C277": {"GET", "/operator/deletions/{id}/approve", 405},
+	"C278": {"GET", "/operator/deletions/{id}/cancel", 405}, "C279": {"GET", "/operator/deletions/{id}/renotify", 405},
+	"C280": {"POST", "/operator/deletions/{id}/approve", 404}, "C281": {"POST", "/operator/deletions/{id}/approve", 400},
 }
 
 // classCount is the number of classes of the header tables, C1 to C<classCount>.
-const classCount = 271
+const classCount = 281 // C272-C281: M16-55's business deletion requests (C253-C262 as written, Q13-S2)
 
 // routeOf is a request's method and path as a chi route: the query dropped, the prefix
 // itself written as the pattern chi.Walk reports for the console ("/operator/"), a path
@@ -259,6 +265,11 @@ func routeOf(l driveLog) string {
 			p = operator.Prefix + "/tenants/{id}/reinstate"
 		case seg != "" && (tail == "rms" || tail == "rms/clear" || tail == "rms/feed" || tail == "rms/feed/close"):
 			p = operator.Prefix + "/tenants/{id}/" + tail
+		}
+	}
+	if rest, ok := strings.CutPrefix(p, operator.Prefix+"/deletions/"); ok {
+		if parts := strings.Split(rest, "/"); len(parts) == 2 && (parts[1] == "approve" || parts[1] == "cancel" || parts[1] == "renotify") {
+			p = operator.Prefix + "/deletions/{id}/" + parts[1]
 		}
 	}
 	if rest, ok := strings.CutPrefix(p, operator.Prefix+"/apps/"); ok {

@@ -885,6 +885,12 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// The walk sets them aside first, inside the same rolled-back transaction.
 			down = liveQRSetAsideSQL + "\n" + down
 		}
+		if n == staffPasswordsMigration {
+			// M16-51: 00182's Down refuses while a password, a link, a password sign-in's invitation or a
+			// revoked app sign-in exists (other packages' tests may commit them). The walk sets them aside
+			// first, inside the same rolled-back transaction.
+			down = staffPasswordsSetAsideSQL + "\n" + down
+		}
 		if n == activationRequestsMigration {
 			// M16-23: 00115's Down refuses while a request exists, and the collection race test commits
 			// one. The walk sets them aside first, inside the same rolled-back transaction.
@@ -1033,6 +1039,14 @@ func aiLiftLaterDownRefusals(t *testing.T, ctx context.Context, tx pgx.Tx, later
 		if strings.HasPrefix(f.name, opMigrationPrefix(ecFirstMigration)) {
 			ecLiftDownRefusals(t, ctx, tx) // T173: 00101-00103's Downs refuse over a live undo link or an address event
 		}
+		if strings.HasPrefix(f.name, opMigrationPrefix(opBusinessDeletionMigration)) {
+			// M16-55: 00185's Down refuses over an open or completed business deletion request -- rows other
+			// packages' tests commit. Set aside here (the walk locked the table first: 00185's Down LOCKs it);
+			// back with the rollback.
+			if _, err := tx.Exec(ctx, `DELETE FROM public.business_deletion_requests`); err != nil {
+				t.Fatalf("set the business deletion requests 00185's Down refuses over aside: %v", err)
+			}
+		}
 	}
 	walks := false
 	for _, f := range later {
@@ -1076,6 +1090,7 @@ var aiLaterSkips = map[int]string{
 	// admin_users', admin_sessions' and admin_identities'; ipCatalogue none): a walk that leaves it out ends with
 	// employees.admin_user_id back (00129's Up) and its index absent, which none of them sees.
 	131: "employees_tenant_admin_user_idx (M17-49), CONCURRENTLY on employees",
+	184: "employees_email_idx (M16-51), CONCURRENTLY on employees",
 }
 
 // TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables reads each file aiLaterSkips names: it is

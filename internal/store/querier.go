@@ -226,6 +226,13 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit tenant_id predicate on top of
 	// RLS. A foreign employee id retires nothing.
 	CancelPendingInvitesForEmployee(ctx context.Context, arg CancelPendingInvitesForEmployeeParams) ([]uuid.UUID, error)
+	// Retires every spendable invitation of one employee that a PASSWORD SIGN-IN issued (origin
+	// 'password', 00182; M16-52 issues them) and returns their ids (M16-51, ADR 0051 §2.3.5, [A2-A18]).
+	// A new password -- and an employee's deletion request (M16-52) -- must kill the codes the old password
+	// bought: whoever signed in with it before must not finish setting up a phone afterwards. The
+	// employer's invitations are NOT touched (origin 'employer'): a manager's link stays the manager's.
+	// The same one-way stamp and the same three conditions as CancelPendingInvitesForEmployee above.
+	CancelPendingPasswordInvitesForEmployee(ctx context.Context, arg CancelPendingPasswordInvitesForEmployeeParams) ([]uuid.UUID, error)
 	// /v1's bearer chain (ADR 0047 §8.1 step 4), after resolve_oauth_token_by_hash carried the token's
 	// facts: whether the access token is still live by the DATABASE's clock (§14.2's one clock -- the
 	// resolver carries expires_at and a Go clock would be a second source). No row: the token is not an
@@ -1332,6 +1339,10 @@ type Querier interface {
 	// this link is right, they have decided their own record N times"): the flagged records it reviewed and the claims it
 	// decided whose person is this row. Read only to say it; nothing is relabelled (ADR 0037 §4: no report label).
 	CountSelfDecisions(ctx context.Context, arg CountSelfDecisionsParams) (int32, error)
+	// The person's link budget (ADR 0051 §2.5: 1 an hour, 3 a day).
+	CountStaffPasswordLinksForEmployee(ctx context.Context, arg CountStaffPasswordLinksForEmployeeParams) (CountStaffPasswordLinksForEmployeeRow, error)
+	// The business's link budget (ADR 0051 §2.5: 10 an hour, 30 a day), from the links themselves.
+	CountStaffPasswordLinksForTenant(ctx context.Context, tenantID uuid.UUID) (CountStaffPasswordLinksForTenantRow, error)
 	// HOW MANY PLAQUES THIS BUSINESS HAS, AND HOW MANY OF THEM A TAP CAN ACTUALLY USE.
 	//
 	// IT EXISTS FOR ONE SENTENCE ON ONE SCREEN (M7-03 phase B): the panel's landing
@@ -1923,6 +1934,10 @@ type Querier interface {
 	// token_hash is the HMAC of a token this query never sees; it is written, never
 	// returned. device_info is NULL when the caller has no coarse label.
 	CreateSession(ctx context.Context, arg CreateSessionParams) (CreateSessionRow, error)
+	// Mints the link: the token's HMAC, the address it goes to (the employee's own, read here -- never the
+	// request's spelling) and an expiry by the database's clock. ttl_seconds is the caller's (an hour);
+	// 00182's CHECK refuses anything longer.
+	CreateStaffPasswordLink(ctx context.Context, arg CreateStaffPasswordLinkParams) (CreateStaffPasswordLinkRow, error)
 	// Creates a business. THE FIRST WRITE INTO `tenants` THAT ANY APPLICATION PATH IN
 	// THIS PRODUCT HAS EVER MADE (M7-02): until this query, `INSERT INTO tenants`
 	// appeared only in test/fixtures/seed.sql and in test helpers, which is the fact
@@ -2439,6 +2454,11 @@ type Querier interface {
 	// the natural answer is that the picker only ever sees the candidates whose hash
 	// VERIFIED (OBLIGATION 5), which bounds this loop as a side effect.
 	GetAdminForTenantChoice(ctx context.Context, arg GetAdminForTenantChoiceParams) (GetAdminForTenantChoiceRow, error)
+	// A person notice addressed to an ADMINISTRATOR of the business (internal/handler's personNotices, the
+	// business deletion receipt -- M16-55): the address the business stores for the row now, the business's
+	// name and VIES verdict (names are printed only for a verified business) and its zone (the day). Read by
+	// the notice's job when it runs, never carried by the request.
+	GetAdminNoticeRecipient(ctx context.Context, arg GetAdminNoticeRecipientParams) (GetAdminNoticeRecipientRow, error)
 	// ============================================================================
 	// T73 -- CHANGE MY OWN PASSWORD FROM THE PANEL (M7-05). Three queries, all
 	// authorised by the CURRENT SESSION's identity rather than by a token. This is the
@@ -2489,6 +2509,16 @@ type Querier interface {
 	// and those are the ones that must not move. The join is one row under the tenants
 	// policy (which scopes on id), so it adds no scope surface.
 	GetBillingPeriod(ctx context.Context, arg GetBillingPeriodParams) (GetBillingPeriodRow, error)
+	// businessdeletion.sql -- an owner's request to delete their business (M16-55, migration 00185, ADR
+	// 0051 §2.9.4-§2.9.5). Every statement runs inside the business's own context (SET LOCAL
+	// app.tenant_id) AND names its tenant_id explicitly (CLAUDE.md §4.5's belt and braces). The operator's
+	// half -- approval, cancellation, the list -- is op_* (operator.sql); the erasure is M16-61's.
+	// The requesting owner in this business, re-read inside the request's transaction (the proof of
+	// step 1 is up to ten minutes old): the row's role and status, the address the completion e-mail
+	// will go to (confirm_to, §2.9.10), and the business's name (step 2's typed name) and VIES verdict
+	// (the notices print names only for a verified business). FOR SHARE: a disable or a role change
+	// committing meanwhile waits for this request, or this request reads it.
+	GetBusinessDeletionOwner(ctx context.Context, arg GetBusinessDeletionOwnerParams) (GetBusinessDeletionOwnerRow, error)
 	// daycutoff.sql -- the PANEL's reads behind the business-day settings screen (M15-07,
 	// ADR 0032 §A.7): which people take their cutoff from a level, which shifts they work,
 	// and which venues they tapped at lately. READS ONLY. The four writes are M15-02's
@@ -3562,6 +3592,22 @@ type Querier interface {
 	// under (NULL when there is no such department in this business). The writer asks the scope about both venues and
 	// refuses a pair whose two halves disagree (00142's named cost (b): the database holds no key for it).
 	GetShiftUnit(ctx context.Context, arg GetShiftUnitParams) (GetShiftUnitRow, error)
+	// Whom a person notice goes to, read when it is sent: the employee's address as stored ("": none any
+	// more), their name and the business's name with its VIES verdict (ADR 0051 §2.3.6: a name is written
+	// only for a verified business).
+	GetStaffNoticeRecipient(ctx context.Context, arg GetStaffNoticeRecipientParams) (GetStaffNoticeRecipientRow, error)
+	// The page's POST: the link its token names, LOCKED, with the facts that decide whether it may set a
+	// password. live and address_holds are computed here, by the database's clock and citext's equality:
+	// the link must still work AND the address it went to must still be the employee's ([B2-H2]: an address
+	// changed by any path kills the link). The digest of the token goes in; nothing secret comes out.
+	GetStaffPasswordLinkForUse(ctx context.Context, arg GetStaffPasswordLinkForUseParams) (GetStaffPasswordLinkForUseRow, error)
+	// The resolver's row RE-READ in its own business, under the lock above: the resolver ran a moment
+	// earlier and outside any transaction, so every one of its filters is asked again here -- the address
+	// (citext, the column's own equality), the business not suspended and its switch on, the person's app
+	// sign-in not revoked, active or invited with a live EMPLOYER invitation (Q59 (b)), and no active panel
+	// administrator of this business holding the address. No row: something changed, and nothing is sent.
+	// The address comes back in the spelling the business stored -- the one the link goes to.
+	GetStaffPasswordTarget(ctx context.Context, arg GetStaffPasswordTargetParams) (GetStaffPasswordTargetRow, error)
 	// One plaque, for the detail/edit card. Same column set as the list -- no
 	// aes_key_ref (see the header), and encoded_at for the list's reason.
 	//
@@ -3610,7 +3656,8 @@ type Querier interface {
 	// described where they are declared; the display sentence lives in internal/handler.
 	//
 	// staff_shift_visible (00116, M16-45) is the owner's "these are my staff's real shifts" switch,
-	// drawn on this screen beside the business's other facts.
+	// drawn on this screen beside the business's other facts; staff_password_signin (00182, M16-51) the
+	// owner's "staff may sign in to the app with a password" switch.
 	GetTenantAccount(ctx context.Context, tenantID uuid.UUID) (GetTenantAccountRow, error)
 	// The activation family's per-page read (M10 WL-13; ADR 0023's WL-13 note): the brand
 	// fields a page draws, the business's NAME (the logo's alt) and whether VIES confirmed
@@ -3775,6 +3822,8 @@ type Querier interface {
 	GetTenantStaffHours(ctx context.Context, tenantID uuid.UUID) (GetTenantStaffHoursRow, error)
 	// The My hours window BEFORE an owner's change, locked, for the trail's "before" (M16-30).
 	GetTenantStaffHoursWeeksForUpdate(ctx context.Context, tenantID uuid.UUID) (*int16, error)
+	// The password sign-in switch BEFORE an owner's change, locked, for the trail's "before" (M16-51).
+	GetTenantStaffPasswordSigninForUpdate(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// The switch's value BEFORE an owner's change, locked, for the trail's "before" (Accounts.Save's
 	// rule: the row describes the change that happened, not one read a moment earlier).
 	GetTenantStaffShiftVisibleForUpdate(ctx context.Context, tenantID uuid.UUID) (bool, error)
@@ -3846,6 +3895,9 @@ type Querier interface {
 	// The endpoint with its sealed key, for a request that signs (the ping). The key is opened with the
 	// row's own id as AAD, so a sealed value moved to another row does not open.
 	GetWebhookEndpointForSigning(ctx context.Context, tenantID uuid.UUID) (GetWebhookEndpointForSigningRow, error)
+	// Whether the person holds a link that still works: then a request sends NOTHING (ADR 0051 §2.3,
+	// [H51-d]) -- the link in their inbox is the answer, and a stranger asking again cannot replace it.
+	HasLiveStaffPasswordLink(ctx context.Context, arg HasLiveStaffPasswordLinkParams) (bool, error)
 	// Hold's one statement (choice 6): every unit's key SHARED, in the caller's order (the keys' byte order, deduplicated by
 	// the caller; a unit is 'location:department-or-dash'), then -- in the same statement, after the keys -- the
 	// transaction's declaration of the unit-weeks it checked (tappa.hr_unit_weeks, transaction-local: the belt reads it).
@@ -3896,6 +3948,10 @@ type Querier interface {
 	// THE TEMPLATE IS LIVE (the D5 hand-over: an entry names only its own unit's live template) -- a deleted template, or
 	// one of another business, writes NO ROW, which the writer reads as the template's absence.
 	InsertApplyTemplateEntry(ctx context.Context, arg InsertApplyTemplateEntryParams) (uuid.UUID, error)
+	// One OPEN request per business (business_deletion_requests_one_open_key): while one is open this
+	// inserts nothing and returns no row (pgx.ErrNoRows -- the repeat: no write, no notice, the same
+	// answer). requested_at is the trigger's (now()), the stamps are born NULL.
+	InsertBusinessDeletionRequest(ctx context.Context, arg InsertBusinessDeletionRequestParams) (InsertBusinessDeletionRequestRow, error)
 	// ------------------------------------------------- templates and copying a week (M17-15) --
 	//
 	// A COPY AND A TEMPLATE ARE THE EDITOR'S WRITE REPLAYED (HR-REF §2.10, §2.12/6): their rows are written by
@@ -3911,6 +3967,10 @@ type Querier interface {
 	// A person's value from @effective_from (NULL = back to the cascade). source and created_at are the database's; 00160's
 	// belts check the writer is the transaction's actor and not the person's own linked manager login.
 	InsertEmployeeDayCutoffHistory(ctx context.Context, arg InsertEmployeeDayCutoffHistoryParams) (InsertEmployeeDayCutoffHistoryRow, error)
+	// The first password. Run only when UpdateEmployeePassword changed nothing, under the business's lock
+	// (LockTenantForInviteLimits), so two settings of one person cannot both insert. The address is the
+	// link's link_email (UpdateEmployeePassword says why).
+	InsertEmployeePassword(ctx context.Context, arg InsertEmployeePasswordParams) (int64, error)
 	InsertEmployeePayPeriod(ctx context.Context, arg InsertEmployeePayPeriodParams) (uuid.UUID, error)
 	InsertEmployeePersonalDetails(ctx context.Context, arg InsertEmployeePersonalDetailsParams) (uuid.UUID, error)
 	// One dated row of the person's home-unit history (M17-08, migration 00127): the unit the employees row
@@ -7467,6 +7527,20 @@ type Querier interface {
 	// Only the e-mail mode takes it (internal/invite); the panel mode's issuing
 	// transaction is unchanged.
 	LockTenantForInviteLimits(ctx context.Context, tenantID uuid.UUID) error
+	// staffpasswords.sql -- an employee's app password and the e-mailed link that sets it (M16-51, ADR 0051
+	// §2.2, §2.3; migration 00182). Every statement runs inside WithTenant, under RLS, and names its tenant
+	// explicitly too (§4.5, belt + braces). The cross-tenant half -- which businesses an address belongs to --
+	// is 00182's resolver, called by hand from internal/db/staffpassword.go.
+	//
+	// WHAT NEVER LEAVES A STATEMENT HERE: the token (only its HMAC goes in, and no statement returns it) and
+	// the password (only its bcrypt digest goes in, and tappa_app cannot read it back).
+	// SERIALISE ONE BUSINESS'S LINK REQUESTS (ADR 0051 §2.3.4): the business and person budgets and the
+	// one-live-link rule are a read-then-decide (LockTenantForInviteLimits' reasoning, measured there), so
+	// the lock is the FIRST statement of the transaction that re-reads the person, counts and mints. The key
+	// is the tenant, namespaced apart from the invitation limits' lock: a link request and a panel
+	// invitation of one business do not wait for each other. A hash collision serialises two unrelated
+	// requests; it never mixes their data (every statement after it carries its own tenant predicate).
+	LockTenantForStaffPasswordLimits(ctx context.Context, tenantID uuid.UUID) error
 	// Whether the operator has marked this business connected to its RMS (00166's rms_connected_at), held FOR SHARE to the
 	// end of the plan write's transaction (M17-44b choice 6, K-b (i)): op_set_rms_connected's UPDATE waits for a write that
 	// read the mark, and a write waits for an UPDATE in flight -- so the mark the write decided on is the mark at its commit,
@@ -8193,6 +8267,10 @@ type Querier interface {
 	// RevokeSessionsForEmployee and before the trail row -- sessions, then devices, then nonces -- and
 	// retries the whole transaction on 40P01.
 	RevokeAppDevicesForEmployee(ctx context.Context, arg RevokeAppDevicesForEmployeeParams) ([]uuid.UUID, error)
+	// An expired link nobody spent or revoked still holds the one-live-link index (00182), so a mint first
+	// revokes the person's expired live links, in its own transaction ([A3-N22], [H51-p]). A live one is not
+	// touched: HasLiveStaffPasswordLink already stopped the request.
+	RevokeExpiredStaffPasswordLinks(ctx context.Context, arg RevokeExpiredStaffPasswordLinksParams) (int64, error)
 	// Revokes one screen (the panel's revoke, M16-20). COALESCE keeps the FIRST stamp, so a repeat is
 	// idempotent and never rewrites when the screen died. The row is matched whatever its state, so
 	// pgx.ErrNoRows means "no such screen in this tenant" -- a different answer from "already revoked".
@@ -8228,6 +8306,8 @@ type Querier interface {
 	// refresh tokens (the presented one among them) are left alone, so a used token never falls into
 	// step 5 and its window keeps counting from its own first use. Then exactly one new pair is minted.
 	RevokeOtherLiveOAuthTokens(ctx context.Context, arg RevokeOtherLiveOAuthTokensParams) (int64, error)
+	// With a password set, every other link of the person is dead.
+	RevokeOtherStaffPasswordLinks(ctx context.Context, arg RevokeOtherStaffPasswordLinksParams) (int64, error)
 	// Revokes one session. COALESCE keeps the FIRST revocation timestamp: a repeated
 	// revoke is idempotent AND does not rewrite when the session actually died
 	// (audit truth). Because the row is matched regardless of its revocation state,
@@ -8504,6 +8584,10 @@ type Querier interface {
 	SetTenantLogo(ctx context.Context, arg SetTenantLogoParams) (int64, error)
 	// The owner's My hours setting (M16-30): NULL is off, else 1, 2, 4 or 13 whole weeks (00117's CHECK).
 	SetTenantStaffHoursWeeks(ctx context.Context, arg SetTenantStaffHoursWeeksParams) (int64, error)
+	// The owner's "staff may sign in to the app with a password" switch (M16-51, ADR 0051 §2.8, Q56 (b)), and
+	// signup.Provision's switching a NEW business on in its registration's transaction. The one column 00182
+	// grants on tenants. It opens nothing alone: the business must also be in TAPPA_STAFF_PASSWORD_TENANTS.
+	SetTenantStaffPasswordSignin(ctx context.Context, arg SetTenantStaffPasswordSigninParams) (int64, error)
 	// The owner's switch (M16-45, ADR 0050 (iv)). The one column 00116 grants.
 	SetTenantStaffShiftVisible(ctx context.Context, arg SetTenantStaffShiftVisibleParams) (int64, error)
 	// Switch the endpoint off or on. Only a change matches: switching off an endpoint that is off writes
@@ -8811,6 +8895,15 @@ type Querier interface {
 	// name the panel's roster shows -- so a rename reaches the panel. updated_at moves through
 	// 00037's trigger (K-21): every column named here is a directory column.
 	UpdateEmployeeNamesFromAPI(ctx context.Context, arg UpdateEmployeeNamesFromAPIParams) (uuid.UUID, error)
+	// A new password over an old one: the digest, the address it belongs to and the instant, together.
+	//
+	// 🔴 THE ADDRESS IS THE LINK'S, NOT A FRESH READ OF employees.email ([B2-H2], the M16-51 security lens).
+	// GetStaffPasswordLinkForUse locks only the link and checks link_email = employees.email; under READ
+	// COMMITTED an address change committed between that statement and this one (the panel, /v1, an import)
+	// would bind the password to the NEW address if this read employees.email again. Written from the link's
+	// own link_email, such a race leaves a password bound to the OLD address -- one the sign-in's resolver no
+	// longer matches (p.set_email = e.email): a dead password, the safe side.
+	UpdateEmployeePassword(ctx context.Context, arg UpdateEmployeePasswordParams) (int64, error)
 	UpdateEmployeePersonalDetails(ctx context.Context, arg UpdateEmployeePersonalDetailsParams) (uuid.UUID, error)
 	// The value never moves; only its label does.
 	UpdateEmploymentTypeLabel(ctx context.Context, arg UpdateEmploymentTypeLabelParams) (string, error)
@@ -8878,6 +8971,9 @@ type Querier interface {
 	// what was stored rather than from what was posted -- so a value the database
 	// normalised, or a column somebody else changed in between, is what the customer sees.
 	UpdateTenantAccount(ctx context.Context, arg UpdateTenantAccountParams) (UpdateTenantAccountRow, error)
+	// Spends the link -- ONE statement whose WHERE carries the state test (§4.4's shape): two requests with
+	// one token, one spends it.
+	UseStaffPasswordLink(ctx context.Context, arg UseStaffPasswordLinkParams) (uuid.UUID, error)
 	// Opening a new request withdraws the invitation's open one first, in the same transaction
 	// (00115's one-open UNIQUE): the newest request is the one the panel shows.
 	WithdrawOpenActivationRequests(ctx context.Context, arg WithdrawOpenActivationRequestsParams) (int64, error)
@@ -8898,6 +8994,13 @@ type Querier interface {
 	// retired one keeps its first retirement time. Nothing is deleted (section 4.6); the
 	// undelivered row in audit_log says why the link was retired.
 	WithdrawPasswordReset(ctx context.Context, arg WithdrawPasswordResetParams) error
+	// A minted link that could not be handed to its sender (the outbox full or closing, the relay refusing)
+	// is DELETED, not revoked: a revoked row would still count against the business's and the person's link
+	// budgets (CountStaffPasswordLinksFor*), and the person -- who received nothing -- could not ask again for
+	// an hour. Deleting it gives both budgets back, so they may ask again at once. The link never left; the
+	// trail keeps the attempt (staff.password_link.undelivered names the link's id). A link already spent is
+	// never deleted here.
+	WithdrawStaffPasswordLink(ctx context.Context, arg WithdrawStaffPasswordLinkParams) (int64, error)
 	// One membership's value for one key, in ONE statement: the first write inserts the row, a later one replaces
 	// its value (tappa_app's only UPDATE privilege). updated_at is the database's (00128's trigger), returned so a
 	// write that changed nothing is still seen to have happened. The DO UPDATE's WHERE repeats the membership: an

@@ -243,6 +243,11 @@ var auditKindWords = map[db.OperatorAuditKind]string{
 	db.OperatorAuditFeedCorrectionsClosed: "Asked to close a business's correction feed",
 	// M17-43 S4 (migration 00167): written on every accepted call, like the three edits above.
 	db.OperatorAuditOAuthClientScopesChanged: "Asked to change a connected app's scopes",
+	// M16-55 (00185; written as 00121). ⚠️ DRAFT WORDING, pending the user's approval.
+	db.OperatorAuditBusinessDeletionRead:       "Read the business deletion requests",
+	db.OperatorAuditBusinessDeletionApproved:   "Asked to approve a business deletion",
+	db.OperatorAuditBusinessDeletionCancelled:  "Asked to cancel a business deletion",
+	db.OperatorAuditBusinessDeletionRenotified: "Asked to run a business deletion again",
 }
 
 // auditScopeWords is the word for each read kind op_read_audit returns as a row's scope --
@@ -264,6 +269,8 @@ var auditScopeWords = map[string]string{
 	"tenant_vat":     "a tenant's VAT number",
 	"holdings":       "the holdings",
 	"oauth_clients":  "the connected-app registry",
+	// M16-55 (00185): the business deletion requests. ⚠️ DRAFT WORDING, pending the user's approval.
+	"deletion_requests": "the business deletion requests",
 }
 
 // auditSearchWords is the word for each search class a tenant-list read records (00029:

@@ -244,10 +244,10 @@ oldu; tablodaki sonraki öneriler de dört kaydı. ADR'ler: `main` 0046 (timeshe
 | ~~00120~~ | M16-45 — **00116 olarak uygulandı** (ölçüm aşağıda) | **koşullu — yalnız Q52 (2) (c):** `tenants.staff_shift_visible boolean NOT NULL DEFAULT false` + `GRANT UPDATE (staff_shift_visible) ON tenants TO tappa_app` + `SET LOCAL lock_timeout = '1s'` — `00064`'ün `day_cutoff` deseni | `DROP COLUMN` (yapılandırma; geçmişi `audit_log`'da) |
 | ~~00121~~ | M16-45 — **kullanılmadı** (Q51 (3) (a)) | **koşullu — yalnız Q51 (3) (b)** (öneri değil): `tenants.staff_reminders boolean NOT NULL DEFAULT true` + `GRANT UPDATE (staff_reminders)` + `lock_timeout` | `DROP COLUMN` |
 | ~~00122~~ | M16-49 — **kullanılmadı** (Q54 (3) (a)) | **koşullu — yalnız Q54 (3) (c)** (öneri değil): `tenants.staff_language text` (NULL = telefonun dili) + `CHECK` ADR 0050'nin dil listesi + `GRANT UPDATE (staff_language)` + `lock_timeout`; `/me`'ye `"language"` | `DROP COLUMN` |
-| 00118 | **M16-51** (Faz H) | `employee_passwords` (`set_email`) + `employee_password_links` (`link_email`) (§6 beşlisi; `tappa_app`'a `DELETE` dahil) + `employees.app_signin_revoked_at` + `employee_invites.origin` + `CHECK … NOT VALID` + `tenants.staff_password_signin` + iki çözümleyici (süzgeçler, yönetici dışlaması ve `set_email` `JOIN`'i `LIMIT`'ten önce; en eski önce) + yalnız yeni sütunların yetkileri | dolu satırda reddeder; yalnız verdiği yetkileri geri alır |
-| 00119 | **M16-51** | `VALIDATE CONSTRAINT` | `NOT VALID` hâline döner |
-| 00120 | **M16-51** | `DROP INDEX CONCURRENTLY IF EXISTS` + `CREATE INDEX CONCURRENTLY employees_email_idx` (`NO TRANSACTION`) | `DROP INDEX CONCURRENTLY` |
-| 00121 | **M16-55** | `business_deletion_requests` (§6 beşlisi; `confirm_to`, `confirm_attempts`; durum makinesi tetikleyicileri — `confirm_to` yalnız değer → `NULL`) · **yetkiler:** önce `REVOKE ALL ON business_deletion_requests FROM tappa_app` (`00007:89`'un varsayılan yetkileri dört DML'i verir), sonra `tappa_app` `SELECT`, `INSERT (id, tenant_id, requested_by, requested_at, confirm_to)`, `UPDATE (completed_at, confirm_to, confirm_attempts)`; `tappa_opdefiner` **yalnız bu tabloda** `SELECT`, `UPDATE (approved_at, cancelled_at)` · `op_read_deletion_requests(p_session, p_ticket)` (bilet türü `deletion_requests`; `op_begin_read` / `op_read_audit` yeniden), `op_approve_business_deletion`, `op_cancel_business_deletion`, `op_renotify_business_deletion` — üçü `(p_session, p_tenant_id, p_request_id)`, `void`, her çağrıda operatör satırı — ve `op_reinstate_tenant`'ın yeni tanımı (onaylı açık silmede sessiz no-op) · `operator_audit_log` türleri `business_deletion_read`, `_approved`, `_cancelled`, `_renotified` (+ `operator_audit_log_tenant_write_shape`) · `tenants`'a sütun yok, süpürücü yok | açık ya da tamamlanmış talep varken reddeder; `op_*`'ların önceki tanımlarını birebir geri koyar |
+| 00182 (yazıldığında 00118) | **M16-51** (Faz H) | `employee_passwords` (`set_email`) + `employee_password_links` (`link_email`) (§6 beşlisi; `tappa_app`'a `DELETE` dahil) + `employees.app_signin_revoked_at` + `employee_invites.origin` + `CHECK … NOT VALID` + `tenants.staff_password_signin` + iki çözümleyici (süzgeçler, yönetici dışlaması ve `set_email` `JOIN`'i `LIMIT`'ten önce; en eski önce) + yalnız yeni sütunların yetkileri | dolu satırda reddeder; yalnız verdiği yetkileri geri alır |
+| 00183 (00119) | **M16-51** | `VALIDATE CONSTRAINT` | `NOT VALID` hâline döner |
+| 00184 (00120) | **M16-51** | `DROP INDEX CONCURRENTLY IF EXISTS` + `CREATE INDEX CONCURRENTLY employees_email_idx` (`NO TRANSACTION`) | `DROP INDEX CONCURRENTLY` |
+| 00185 (00121) | **M16-55** | `business_deletion_requests` (§6 beşlisi; `confirm_to`, `confirm_attempts`; durum makinesi tetikleyicileri — `confirm_to` yalnız değer → `NULL`) · **yetkiler:** önce `REVOKE ALL ON business_deletion_requests FROM tappa_app` (`00007:89`'un varsayılan yetkileri dört DML'i verir), sonra `tappa_app` `SELECT`, `INSERT (id, tenant_id, requested_by, requested_at, confirm_to)`, `UPDATE (completed_at, confirm_to, confirm_attempts)`; `tappa_opdefiner` **yalnız bu tabloda** `SELECT`, `UPDATE (approved_at, cancelled_at)` · `op_read_deletion_requests(p_session, p_ticket)` (bilet türü `deletion_requests`; `op_begin_read` / `op_read_audit` yeniden), `op_approve_business_deletion`, `op_cancel_business_deletion`, `op_renotify_business_deletion` — üçü `(p_session, p_tenant_id, p_request_id)`, `void`, her çağrıda operatör satırı — ve `op_reinstate_tenant`'ın yeni tanımı (onaylı açık silmede sessiz no-op) · `operator_audit_log` türleri `business_deletion_read`, `_approved`, `_cancelled`, `_renotified` (+ `operator_audit_log_tenant_write_shape`) · `tenants`'a sütun yok, süpürücü yok | açık ya da tamamlanmış talep varken reddeder; `op_*`'ların önceki tanımlarını birebir geri koyar |
 | (sırası gelince) | **M16-61** | `identity_erase_member` + `identity_erase_tenant_invites` (`tappa_identitydefiner`, `EXECUTE` yalnız `tappa_app`; tanımcıya `admin_invites (email, full_name, cancelled_at)` `UPDATE`'i ve `business_deletion_requests` sütun `SELECT`'i) — numara commit anında; silici uygulama tarafında | onaylanmış, tamamlanmamış talep varken reddeder; yoksa iki fonksiyonu ve yetkileri düşürür |
 | (sırası gelince) | **M16-56** | **koşullu (Q55 (b))**: `store_review_flags` tablosu (§6 beşlisi; tek açık bayrak; `tenants`'a sütun yok) + `op_set_store_review` + `op_read_tenant_detail`'in yeni tanımı — numara commit anında, seçilmezse hiç yazılmaz | açık bayrak varken reddeder; `op_read_tenant_detail`'in önceki tanımını geri koyar |
 
@@ -3582,8 +3582,8 @@ code your employer sent"* der; (c) **sonra** → (b) gibi, karar bir config PR'�
 | 1 | M16-50 | — | — |
 | 2 | M16-62 — taban | PR #49 `main`'de | — |
 | 3 | M16-54 | M16-50, PR #49 | — |
-| 4 | M16-51 | M16-50, M16-54 | 00118, 00119, 00120 |
-| 5 | M16-55 | M16-50, M16-51, M16-54 | 00121 |
+| 4 | M16-51 | M16-50, M16-54 | 00118, 00119, 00120 → **00182, 00183, 00184** (Q13-S2) |
+| 5 | M16-55 | M16-50, M16-51, M16-54 | 00121 → **00185** (Q13-S2) |
 | 6 | M16-52 | M16-51 | — |
 | 7 | M16-61 | M16-55, Q13 + hukukçu + K-D sorusu | commit anında |
 | 8 | M16-56 | M16-52, Q55 = (b) | commit anında |
@@ -3591,6 +3591,10 @@ code your employer sent"* der; (c) **sonra** → (b) gibi, karar bir config PR'�
 | 10 | M16-58 | M16-53, M16-55, M16-61 | — |
 | 11 | M16-57 | M16-40, Faz H PR'ı `main`'de | — |
 | 12 | M16-59 | hepsi | — |
+
+**Q13-S2 (2026-12-26):** Faz H'nin dört dosyası ortak dala alınırken M17'nin son dosyasından (00180) sonraya, aynı sırayla
+**00182–00185**'e taşındı (00181 paralel Q13-S6'ya ayrılı); 00185 operatör gövdelerini ve tür CHECK'ini 00167'nin tanımları üstüne
+kurar. Aşağıdaki kart metinlerindeki 00118–00121 yazıldıkları anın numaralarıdır.
 
 **Numara kuralı:** goose `-allow-missing`'siz (`deploy/README.md:3085`, `00067:70`) — numara commit anında, yürütme sırası numara sırasıdır; koşullu kart açılmazsa
 numara yazılmaz.

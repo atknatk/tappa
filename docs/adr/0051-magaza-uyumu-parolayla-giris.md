@@ -135,7 +135,7 @@ uygulama modunda biter. 5. İşletme silme owner'ın uygulama içi talebi. 6. De
    işletmelerindeki **aktif** satırlar davetli kurbanın önüne geçebiliyordu; yaş tek başına yeter *[B2-H2]*. Yeni yetkiler yalnız yeni sütunlar:
    `employees (id, tenant_id, email, status, created_at, app_signin_revoked_at)`, `tenants (suspended_at, staff_password_signin, created_at)`,
    Q59 (b) ise `employee_invites (origin)`.
-4. **Link** `employee_password_links` (00118): 256 bit token, **`link_email citext NOT NULL`** (tüketimde `= employees.email` şartı — adres
+4. **Link** `employee_password_links` (00182; yazıldığında 00118): 256 bit token, **`link_email citext NOT NULL`** (tüketimde `= employees.email` şartı — adres
    arada değiştiyse link ölür); HMAC anahtarı **yeni bir sır değil**: `SessionHMACKey`'den etiketli HMAC ile türetilir (`deriveInviteKey`'in
    deseni, etiket **`"tappa/staff-password-link/v1/key-derivation"`** — `admininvite.go:64`, `signupclaim.go:68`'in biçimi) *[B2-LOW, A3-low]*; **token
    CLAUDE.md §7'nin asla-loglanmaz listesindedir**; **yeni basım önce kişinin süresi dolmuş canlı linklerini kapatır** *[A3-N22]*; ömür 1 sa; kişi başına tek canlı link; çıkış kutusu; bütçeler
@@ -147,6 +147,21 @@ uygulama modunda biter. 5. İşletme silme owner'ın uygulama içi talebi. 6. De
    aynı kilit → eşzamanlı bir basım ya önce biter ve iptal edilir ya sonra gelir ve yeni özeti görür) *[A2-A18]*. Kişiye *"password set"*.
 6. **Bildirimler** `personNotices` (kişiye; kuyruk 32, 2 işçi, `SendExempt`, kişi + tür başına günde 5). **Bütün yeni e-postalar `TenantVerified`
    kuralına uyar:** işletmenin adı yalnız KDV'si VIES doğrulanmışsa yazılır, aksi hâlde nötr metin (oltalama yolu) *[B2-O-d]*. 
+
+> **Not (2026-11-29, M16-51 güvenlik ve kabul mercekleri) — yalnız ekler, yukarıdaki maddeler değişmedi.**
+> - **Madde 1:** okunabilir JSON olmayan gövde (bozuk JSON, 8 KiB'ı aşan gövde, bilinmeyen alan, metin olmayan `email`, nesneden sonra
+>   ikinci bir değer — `readAppBody` / `decodeAppJSON`) kaynak kovasından sonra ve **adres okunmadan** `400 {"error":"bad_request"}` alır;
+>   kaynak kovası gibi o da adres hakkında hiçbir şey söylemez (`internal/handler/apppassword.go`).
+> - **Madde 5'in `set_email = güncel adres`'i daraltıldı:** özet, **linkin gittiği adrese** (`employee_password_links.link_email`) bağlanır —
+>   `employees.email`'in taze bir okumasına değil. Tüketim yalnız linki kilitler ve `link_email = employees.email`'i sınar; READ COMMITTED'da
+>   sınamayla yazma arasında commit edilen bir adres değişikliği (panel, `/v1`, içe aktarma) taze okumayla parolayı linkin hiç ulaşmadığı
+>   **yeni** adrese bağlardı. `link_email`'den yazılınca aynı yarış **ölü** bir parola bırakır (giriş çözümleyicisinin `p.set_email = e.email`'i
+>   artık tutmaz) — güvenli taraf (`db/queries/staffpasswords.sql` `UpdateEmployeePassword`/`InsertEmployeePassword`,
+>   `TestStaffPasswordAddress_TheRaceBindsThePasswordToTheLinksAddress`).
+> - **Madde 4'ün çıkış kutusu:** kutunun almadığı ya da teslim edilemeyen link **silinir** (`revoked_at` yazılmaz): iptal edilmiş satır §2.5'in
+>   kişi ve işletme bütçelerinde sayılmaya devam eder ve hiçbir şey almamış kişi bir saat yeniden isteyemezdi. Silinen link bütçeyi geri verir;
+>   iz `staff.password_link.undelivered` satırındadır (link id'siyle). Harcanmış link asla silinmez
+>   (`TestStaffPasswordLinks_AWithdrawnLinkGivesItsBudgetBack`).
 
 ### 2.4 Giriş: parola → aktivasyon daveti → ilk dokunuşta cihaz
 
@@ -203,6 +218,20 @@ Her bütçe karşılaştırmadan önce `TryCharge` ile ayrılır.
   dashboard* yalnız `SignupDone`'dadır, o sayfa sistem tarayıcısında açılır — uygulama modu oraya taşınmaz.)
   **Kalan:** `:277` (K-B), `:292` + yasal iç bağlantılar (`?client=app`), dış bağlantılar, `mailto:`, çapalar, **`signup.templ:765`** (onay linki — yalnız
   e-posta gönderimi kapalı sandbox/dev kurulumunda çizilir; sihirbazın kendi akışıdır). `/account-deletion?client=app` aynı testte.
+- **Not (2026-11-28, koordinatör kararı, M16-54 denetiminden sonra) — uygulama görünümü çerezi `tappa_app_view`.** Denetim ölçtü: sihirbazın
+  eşleme çerezi (`tappa_signup`) yalnız ilk adımda, 30 dk `Max-Age` ile yazılır; uygulama içi tarayıcı 30 dk'dan uzun açık kalınca gerçek tarayıcı
+  onu düşürür, imzalı durum doğrulanamaz, sonraki sayfa (*"start again"*) sitenin tüm bağlantılarıyla çizilir ve *Retry* çıplak `/signup`'a — uygulamanın
+  içinden tarayıcı modunda bir sihirbaz (3.1.1 yolu). Karar: **ayrı, yalnız sunum için bir oturum çerezi** — değeri `"1"`, `Max-Age`/`Expires` yok
+  (uygulamanın tarayıcısı kapanınca gider), `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` (`/signup*`, `/legal/*`, ileride `/account-deletion` görür).
+  `GET /signup?client=app` ve `/legal/*?client=app` yazar; **yalnız çizim kodu okur** (`Signup.appMode`, `Marketing.legal` — imzalı durumun yanında
+  ek kaynak), hiçbir kontrol okumaz (`TestAppMode_OnlyRenderCodeReadsTheFlag`). Onunla çizilen yasal sayfa `no-store` cevaplanır (URL'ye değil isteğe
+  bağlıdır). Bayrak da çerez de yoksa her sayfa bayt bayt eskisidir ([H54-b]); `/admin/signup/confirm` uygulamanın sayfası olmaz
+  (`TestAppMode_TheConfirmationPagesIgnoreTheAppsCookies`). Çerez bildirimine bir satır eklendi — **metin taslaktır, kullanıcı onayı bekler**.
+  `/signup/sent`'in yeniden yüklenmesi de artık uygulamanın sayfasıdır (sihirbaz çerezleri orada silinir, görünüm çerezi kalır). Kalan bedel:
+  uygulamanın tarayıcısı kapanıp bayraksız bir adresle yeniden açılırsa sayfa tarayıcınındır — uygulama her adresi bayrakla açar (M16-53).
+  **Ters yöndeki bedel (adlandırılmış, yalnız sunum):** Android'de Custom Tabs Chrome'un çerez kavanozunu paylaşır (Q58 (b)); uygulama sihirbazı
+  açtıktan sonra owner'ın **kendi Chrome'u** da `/signup` ve `/legal/*`'ı Chrome oturumu bitene dek uygulama modunda çizer (site gezintisi yok,
+  *"Go to sign in"* yok). Hiçbir kontrol değişmez, kayıt ve panel aynen çalışır; yalnız o sayfaların çerçevesi sadeleşir.
 
 ### 2.7 İnceleyici bağı — Q55
 
@@ -371,7 +400,9 @@ ve **owner panelden açar** (M16-57 adım 7). İnceleyici *"Create a business ac
   dalda ve PR'da gelir** (öneri dal `m16-store-erasure`, `main`'den; numarası commit anında) *[A4-D18]*.
 - **Migration'lar yürütme sırasıyla, commit anında:** öneri **00118, 00119, 00120** (M16-51) → **00121** (M16-55: `business_deletion_requests`, `op_*`, iki tür
   CHECK'i, `op_reinstate_tenant`'ın yeni tanımı) → commit anındaki ilk serbest: M16-61 (`identity_erase_member` ve `identity_erase_tenant_invites`), M16-56 (koşullu). goose `-allow-missing`'siz.
-- `Down`: 00121 açık ya da tamamlanmış talep varken reddeder ve `op_*`'ların önceki tanımlarını birebir geri koyar; **M16-61'inki onaylanmış ve tamamlanmamış bir talep varken
+- **Q13-S2 (2026-12-26):** dosyalar ortak dala alınırken aynı sırayla **00182, 00183, 00184** (M16-51) ve **00185** (M16-55) oldu
+  (00181 paralel Q13-S6'ya ayrılı); 00185 `op_begin_read` / `op_read_audit`'i ve tür CHECK'ini 00167'nin tanımları üstüne kurar.
+- `Down`: 00185 açık ya da tamamlanmış talep varken reddeder ve `op_*`'ların önceki tanımlarını birebir geri koyar; **M16-61'inki onaylanmış ve tamamlanmamış bir talep varken
   reddeder**, yoksa iki fonksiyonu ve yetkileri düşürür *[B4-rollback]*; M16-56'nınki **açık bir bayrak** (`store_review_flags`, `disabled_at IS NULL`) varken reddeder ve
   `op_read_tenant_detail`'in önceki tanımını geri koyar.
 - **Taban ölçümü** ayrı bir kart (M16-62), Faz H birleştirmesinden **önce**; SigNoz kurallarının sahibi de M16-62'dir.
@@ -456,3 +487,32 @@ devralınmadı; metin silinmez"*.
   `unlisted-app-distribution` hiç açılmadı; M16-55'in başlangıcında ilk kez okunur.)
 - **Açık kalan kapılar:** **KF/KM owner kararı** (mağaza üretim gönderiminden önce; Faz H başlığındaki tablo); **Q13** (saklama süresi) ve hukukçunun **K-A onayı** ile **K-D sorusu** (*"adı olmayan bir kayıt hâlâ delil midir?"*) — M16-55'in owner metni, M16-58 ve
   M16-61 bunları bekler.
+
+## 10. Uygulama notu — M16-55 (2026-11-30, migration 00121; Q13-S2'de 00185 oldu)
+
+- **§1.17'nin yeniden okuması (M16-55'in başlangıcı, 2026-11-30):** Apple *"Offering account deletion in your app"* sayfası
+  birebir okundu: *"If your process for account deletion is manual or otherwise takes a reasonable amount of time to complete,
+  this is acceptable. Inform the person how long it will take to delete the account and provide a confirmation when the deletion
+  is complete."* · *"If you're legally required to retain some user information, let people know what information will and won't
+  be retained."* · *"Apps not operating in highly regulated industries should not require people to make a phone call, send an
+  email, use a chat support flow, or go through other support flows."* · bir web sayfasına link, silmenin tamamlandığı sayfaya
+  doğrudan gitmeli. K-A / K-D biçimi (talep + 30 gün + saklananı söyleme + onay e-postası, ek doğrulama yok) **uyuyor**; Apple gün
+  sayısı vermez ("reasonable"). Yönergeler sayfasının 5.1.1(v) metni bu okumada kesik geldi — yeniden okuma M16-58'e kalır.
+- **Kararlar, kartın açık bıraktığı yerlerde:** (1) `business_deletion_read` satırını `op_read_deletion_requests` her tüketimde
+  yazar (`op_begin_read`'in `read` satırına ek; boş şekil `operator_audit_log_deletion_read_shape`); (2) `requested_at` §2.9.4'ün
+  INSERT listesindedir ama değerini tetikleyici yazar (`now()`) — CLAUDE.md §6: 30 günü sayan zaman sütununu uygulama yazmaz;
+  (3) `op_reinstate_tenant`'ın no-op yüklemi §2.9.6'nın birebir metnidir (`approved_at IS NOT NULL AND cancelled_at IS NULL`),
+  yani **tamamlanmış** bir silmenin işletmesi de yeniden açılmaz; (4) liste açık talepleri, onayı bekleyen ya da başarısız
+  tamamlanmışları ve son 30 günde kapananları döndürür — **önce açıklar**, her grup en eski önce; 200 tavanı yalnız kapalı bir satırı
+  düşürebilir (incelemenin F7'si, `TestBusinessDeletion_ACommittedTicketReadsTheListWithoutTheAddress`); (5) silme talebinin alındı e-postası isteyene
+  `personNotices`'in yönetici kipiyle (`PersonNotice.AdminUserID`, `NoticeAdmin`) gider — `TAPPA_INVITE_DELIVERY=email` ile.
+- **İnceleme turu 1'in kararları:** *"Approve and suspend"* askı ekranının onay kutusunu taşır (`confirm=yes`; S1); tamamlanmış ve
+  onayı gönderilmemiş talebin düğmesi de §2.9.10'un *"Run the erasure"*ıdır (F5); `tappa_account_deletion` çerez satırı
+  `/legal/cookies`'te yalnız bayrak açıkken çizilir (F3); açık bir talep varken yeni istek *"A request is already open"* der, kimseyi
+  çıkardığını söylemez (F4); `op_reinstate_tenant` tamamlanmış silmede de no-op'tur (S3, pinli).
+- **Adlandırılmış bedel (S2):** `/account-deletion`'da başarısız bir owner kanıtı (yanlış parola, yönetici, devre dışı satır, bilinmeyen
+  adres) **hiçbir `audit_log` satırı yazmaz** — [H55-a]'nın *"hiçbir şey yazılmaz"*ı; panel girişinin `admin.login.failed` satırları
+  burada yoktur. Sınır paylaşılan bütçelerdir (panel girişinin flood, deneme ve iş limitleri — `SignInBudgets`) ve süreç log'unun
+  adres içermeyen *"the owner was not proven"* satırı.
+- **Metin:** sayfanın, iki e-postanın, operatör ekranının ve çerez notunun bütün cümleleri *taslaktır* (kullanıcının toplu
+  onayı; owner bölümü ayrıca Q13 ve hukukçu onayı) ve owner bölümü yalnız `TAPPA_BUSINESS_DELETION=on` iken çizilir.

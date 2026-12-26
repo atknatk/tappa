@@ -19,7 +19,12 @@ func (s *Surface) home(w http.ResponseWriter, r *http.Request) {
 		s.redirect(w, pathSignIn)
 		return
 	}
-	s.render(w, r, http.StatusOK, operatorpages.Home())
+	// M16-55: the deletion requests' badge, one ticketed read per view (ADR 0051 §2.9.6, a named cost).
+	_, hash, ok := s.storeSession(w, r)
+	if !ok {
+		return
+	}
+	s.render(w, r, http.StatusOK, operatorpages.Home(s.deletionBadge(r, hash)))
 }
 
 // logout is POST /operator/logout: op_close_session revokes the session and writes its

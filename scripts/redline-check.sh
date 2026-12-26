@@ -508,7 +508,10 @@ report WARN R1 "R1 muafiyeti kullanildi (yola sinirli, ADR 0012) — muafiyet se
 # `<uses-permission android:name="...ACCESS_BACKGROUND_LOCATION" tools:node="remove"/>`
 # KORUYUCU bir satirdir ama burada FAIL verir. Muafiyet bugun EKLENMEDI (o satir yok);
 # M16-11 gerekirse yola VE satira bagli, gerekceli bir muafiyet yazar (kart Tuzaklar).
-R2_LINE='watchPosition|BackgroundGeolocation|(?i:geofenc)|ACCESS_BACKGROUND_LOCATION|FOREGROUND_SERVICE(_TYPE)?_LOCATION|foregroundServiceType\s*=\s*["\x27][^"\x27]*\blocation\b|requestLocationUpdates|requestAlwaysAuthorization|allowsBackgroundLocationUpdates|startMonitoringSignificantLocationChanges|startMonitoringVisits|startMonitoringForRegion:|CLCircularRegion|addProximityAlert|startRangingBeacons|CLBeaconRegion|startUpdatingLocation|CLMonitor|CLLocationUpdate|\.liveUpdates\(|CLBackgroundActivitySession|NSLocationAlways(AndWhenInUse)?UsageDescription'
+# M16-46 EKI: UNLocationNotificationTrigger -- bolgeye girisle tetiklenen yerel bildirim bir
+# geofence'tir (§4.2); hatirlatma yalniz UNTimeIntervalNotificationTrigger kullanir. Agacta 0
+# isabet olculdu (2026-11-28). Pin: TestRedline_M16_MobileBackgroundLocation.
+R2_LINE='watchPosition|BackgroundGeolocation|(?i:geofenc)|ACCESS_BACKGROUND_LOCATION|FOREGROUND_SERVICE(_TYPE)?_LOCATION|foregroundServiceType\s*=\s*["\x27][^"\x27]*\blocation\b|requestLocationUpdates|requestAlwaysAuthorization|allowsBackgroundLocationUpdates|startMonitoringSignificantLocationChanges|startMonitoringVisits|startMonitoringForRegion:|CLCircularRegion|addProximityAlert|startRangingBeacons|CLBeaconRegion|startUpdatingLocation|CLMonitor|CLLocationUpdate|\.liveUpdates\(|CLBackgroundActivitySession|NSLocationAlways(AndWhenInUse)?UsageDescription|UNLocationNotificationTrigger'
 # UIBackgroundModes icinde `location`: Info.plist'te anahtar ile deger AYRI satirlardadir,
 # bu yuzden -U ile ayri bir tarama. Dort yazim: plist dizisi (<key> ... <array> ...
 # <string>location</string>, dizideki baska modlar dahil) · ayni satirda deger
@@ -1392,6 +1395,20 @@ done
 # govdeleri; Up'in on kosulu (00166'nin yolu) CHECK'i ve degistirdigi bes govdeyi ozetle sinar. Pin dosyanin butun
 # govdelerinin (00161'in birim kemeri, 00166'dan ve 00107'den kopyalanan op_* govdeleri, 00105'in cozumleyicisi,
 # op_set_oauth_client_scopes, Up'in iki on kosul DO'su ve Down'un ret DO'su dahil) ozetidir.
+# 00182 (M16-51, ADR 0051 §2.2 [B3-N11]; 2026-11-28'de 00118 olarak yazildi, Q13-S2 yeniden numaraladi): 00077'nin sekli -- Up'ta tek bir DO
+# blogu, govdesinde 2 `revoke`: `REVOKE ALL ON public.employee_passwords, public.employee_password_links
+# FROM tappa_readonly` / `... FROM tappa_readwrite`, her biri yalniz o rol VARKEN (ADR 0048'in BYPASSRLS
+# okuyuculari yalniz uretim kumesinde; gelistirmede blok bir sey yapmaz). Statik, tablo ve rol adi
+# yazili, yetkiyi yalniz GERI ALIR (vermez; RLS/politika/sahiplik degistirmez); EXECUTE kodu yok. Pin
+# dosyanin butun govdelerinin (iki cozumleyici ve tanik DO bloklari dahil) ozetidir.
+# 00185 (M16-55, ADR 0051 §2.9.6; 2026-11-30'da 00121 olarak yazildi, Q13-S2 00167'nin uzerine yeniden yazdi):
+# 00107'nin sekli -- Up'ta iki, Down'da iki DO
+# blogu, govdelerinde 8 `alter`in 8'i `alter table public.operator_audit_log add constraint
+# operator_audit_log_kind_check` ya da `alter table public.operator_read_tickets add constraint
+# operator_read_tickets_kind_check` (NOT VALID / VALIDATED dallari); EXECUTE kodu yok; yetki/RLS/politika/
+# sahiplik degistirmiyor (yetkiler ve RLS govde disinda, duz ifadelerde). Pin dosyanin butun govdelerinin
+# (dort op_*, tetikleyici fonksiyonu, 00167/00063'ten birebir kopyalanan op_begin_read / op_read_audit /
+# op_reinstate_tenant ve tanik DO bloklari dahil) ozetidir.
 R5B_BODY_DDL='
 00027_move_legal_publishing_to_the_operator.sql ff642e7342eea75e9bd9e5a1f565ed86236a67bce4df45224a1f076ba82d6515
 00029_read_tenants_from_the_operator.sql 40dfbcc6552251d0262e558bafe6b232c9002f5aafa380ffd11dc05310258d1b
@@ -1410,6 +1427,8 @@ R5B_BODY_DDL='
 00144_record_leave_in_one_model.sql ff4680e6f865ad5a7eb3415f867b9eca5914c4f2e1a79a7fdbed78d651bd71a8
 00166_mark_a_connected_business.sql 25a85d14d1065d00b9d54fd38085aaf3c5434514cd029006c4c3603283261a5f
 00167_write_employment_from_the_api.sql 89644e7cd7b81e906e516c621dbe5f78329d0cd502da2c2c98fa07913927da3f
+00182_add_staff_passwords.sql 41ce83449823d3101a94c3c6eb31d842b18b18ffda5dde9004e059b3f5d6c61d
+00185_create_business_deletion_requests.sql a19c80fdb8115212acc262eec760bb71ab0ee3de1a185c693109b8ee72150c97
 '
 
 # R5B_SET_CONFIG -- bir migration'in `set_config` ile kurabilecegi ayarlar (fix1, 2026-10-19). Sevk
@@ -2883,14 +2902,17 @@ report WARN R7 "R7 muafiyeti kullanildi (yola VE belirtece sinirli) — muafiyet
 # yoktur (TestPackage_HasNoLogger) ve bu kol onu taramaz. Kapsam bir DOSYA ADI desenidir: /app/v1'e
 # app*.go adiyla eklenen her handler dosyasi kendiliginden taranir; baska adli bir dosya taranmaz --
 # sinir, adiyla. Pin: cmd/tappa/scripttest TestRedline_M16_AppSurfaceLogCalls.
+# M16-51 (ADR 0051 §4.7 + §7): ALTINCI KOK e_?mail -- POST /app/v1/password/request'in govdesi bir
+# ADRESTIR ve apppassword.go bu kalibin dosyasidir. GURULTU ONCE OLCULDU (2026-11-28, M16-51'in
+# agaci): app*.go'larda kok 0 isabet verdi (esik 5); kural kor kaldi.
 APP_SURFACE_SRC=(internal/handler)
-R7A_TRIGGERS='signature|\bsig\b|nonce|challenge|public_?key|binding'
+R7A_TRIGGERS='signature|\bsig\b|nonce|challenge|public_?key|binding|e_?mail'
 R7A_PATTERN="(slog|log|fmt)\\.[A-Za-z]+\\((?:[^()]|\\([^()]*\\))*(?i:$R7A_TRIGGERS)"
 r7a_hits=""
 if [[ -d internal/handler ]]; then
   r7a_hits=$(scan_in APP_SURFACE_SRC -U --glob 'app*.go' -e "$R7A_PATTERN")
 fi
-report FAIL R7 "Imza / nonce / challenge / acik anahtar / onay bagi uygulama yuzeyinin log cagrisinda (internal/handler/app*.go) — CLAUDE.md §7" \
+report FAIL R7 "Imza / nonce / challenge / acik anahtar / onay bagi / e-posta uygulama yuzeyinin log cagrisinda (internal/handler/app*.go) — CLAUDE.md §7" \
   "$r7a_hits"
 
 # --- R7, KISISEL VERI KOLU (M17-05, ADR 0052 K6 + CLAUDE.md §7) --------------
@@ -2959,8 +2981,15 @@ report FAIL R7 "Kisisel veri alani bir log / hata cagrisinda (kimlik, pasaport, 
 # `\burl\b` EKLENMEDI (API taban adresini loglamak olagan ve zararsiz; NDEF URL'si `url`
 # adli bir degiskende tasinirsa gorunmez -- adi `sunUrl`/`ndefUrl` koymak M16-13/M16-17'nin
 # isi).
+# M16-33 EKI (Saatlerim ve personel ekranlari): tetikleyicilere kisinin saatleri, mekani, adi ve
+# kayitlari -- workedMinutes · venue · employeeName · records. GURULTU OLCULDU (2026-11-28): bu dort
+# kelimenin R7M_CALLEE + R7M_WINDOW ile R7M_SRC'de tek basina isabeti 0; tam tarama eklemeden once
+# ve sonra cikis 0, sonrasinda R7 FAIL bolumu yok. Pin: TestRedline_M16_MobileLogCalls.
+# M16-44 EKI (unutulan saat talebi): claimedAt · anchorAt -- kisinin talep ettigi saat ve talebin
+# kaydinin saati. GURULTU OLCULDU (2026-11-28): R7M_SRC'de tek basina isabet 0 (Go'nun ClaimedAt
+# alanlari buyuk harfli slog yontemleriyle loglanir, R7M_CALLEE'ye girmez). Pin: ayni test.
 R7M_CALLEE='(?:(?:^|[^.\w])(?:os_log|NSLog|print|println|debugPrint|dump|fatalError|preconditionFailure|assertionFailure)|\bSwift\.(?:print|debugPrint|dump)|\bSystem\.(?:out|err)\.print(?:ln|f)?|\b(?:Timber|Napier)\.\w+|\b\w*(?:log|Log|logger|Logger)(?:\.\w+)?\.(?:trace|debug|info|notice|log|warning|error|critical|fault|v|d|i|w|e|wtf|println))(?:\(|\s*\{)'
-R7M_TRIGGERS="$R7_TRIGGERS|signature|\\bsig\\b|nonce|(pair(ing)?|approval|activation)_?code|e_?mail|latitude|longitude|coordinate|\\blat\\b|\\blng\\b|cookie|(ndef|sun)_?url"
+R7M_TRIGGERS="$R7_TRIGGERS|signature|\\bsig\\b|nonce|(pair(ing)?|approval|activation)_?code|e_?mail|latitude|longitude|coordinate|\\blat\\b|\\blng\\b|cookie|(ndef|sun)_?url|workedMinutes|venue|employeeName|records|claimedAt|anchorAt"
 R7M_WINDOW='(?:[^()]|\([^()]*\)|\\\(|\.format\(|\(\s*format:)*'
 R7M_PATTERN="$R7M_CALLEE$R7M_WINDOW(?i:$R7M_TRIGGERS)"
 # KAPSAM: SRC eksi scripts/ (2026-11-18, main birlestirmesi). Kalip Swift/Kotlin/Go cagri

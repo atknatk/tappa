@@ -1476,3 +1476,13 @@ satırını yazar. Liste **bayrak `off` iken on iki, `on` iken yirmi üç rotad�
   - `cmd/tappa`'nın `TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses` log'u: sınıf 2 = 14 / 26;
   - `internal/handler`'ın `TestSuspensionRoutes_EveryPanelWriteIsGatedOrANamedException`'ı (`suspensionExceptions`);
   - askıdaki gerçek HTTP: `TestManagerLinkDB_WhileSuspendedLinkingPassesAndUnlinkingIsStopped`.
+## Not (2026-11-29, M16-51, [ADR 0051](0051-magaza-uyumu-parolayla-giris.md)) — iki personel parolası çözümleyicisi `suspended_at` okur
+
+*Bu not yalnız ekler; yukarıdaki metin ve ekler değişmedi.* Koordinatör kararı (M16-51 güvenlik merceği, 2026-11-29).
+
+- **`resolve_staff_password_targets(citext, uuid[], boolean)`** ve **`resolve_staff_signin_candidates(citext, uuid[], boolean)`**
+  (migration 00182 — 2026-11-28'de 00118 olarak yazıldı, Q13-S2'de yeniden numaralandı; sahibi `tappa_resolver`, `SECURITY DEFINER`, `STABLE`) `tenants.suspended_at`'i **yalnız dışarıda bırakmak için**
+  okur: askıdaki bir işletme parola linki göndermez (ADR 0051 §2.3.3) ve parolayla giriş almaz (§2.4.2). İkisi de okuyucudur, hiçbir şey
+  yazmaz; çağıranı uygulamanın kimliksiz isteğidir, bir işçi ya da tetikleyici değil.
+- `internal/handler/api`'nin `TestSuspension_NoWorkerOrTriggerReadsIt`'i ikisini adıyla taşır (`suspendedAtReaders`: sahip, oynaklık,
+  gerekçe); başka her `suspended_at` okuyucusu yine yalnız operatörün `op_*`'ıdır.

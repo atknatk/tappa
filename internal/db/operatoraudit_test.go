@@ -102,8 +102,13 @@ const (
 // API-gate kinds; 00042 (M11 API-1a) the three holding kinds, opHoldingKinds; 00063 (M10 OP-15)
 // the two suspension kinds, tenant-writing kinds too; 00107 (issue #37) the four registry kinds,
 // opOAuthClientKinds; 00166 (M17-42) the connected business's four, opRMSKinds; 00167 (M17-43 S4) the app's scope
-// change.
-var opAuditKinds = append(slices.Clone(opAuditKinds166), "oauth_client_scopes_changed")
+// change; 00185 (M16-55, written as 00121) the business deletion's four.
+var opAuditKinds = append(slices.Clone(opAuditKinds167), "business_deletion_read", "business_deletion_approved",
+	"business_deletion_cancelled", "business_deletion_renotified")
+
+// opAuditKinds167 is the set at 00167 through 00184 -- what 00185's Down (M16-55) gives back, and what a test that walks
+// 00185 down pins.
+var opAuditKinds167 = append(slices.Clone(opAuditKinds166), "oauth_client_scopes_changed")
 
 // opAuditKinds166 is the set at 00166 -- what 00167's Down gives back, and what a test that walks 00167 down pins.
 var opAuditKinds166 = []string{"login_failed", "unknown_email", "totp_failed", "locked", "enrollment_failed",
@@ -179,6 +184,11 @@ var opAuditKinds33 = []string{"login_failed", "unknown_email", "totp_failed", "l
 // 00039's two, 00063's two): the kinds an op_* that CHANGES a tenant writes -- a row that names its
 // tenant and nothing else.
 var opTenantWriteKinds = []string{"tenant_vat_checked", "tenant_api_enabled", "tenant_api_disabled",
+	"tenant_suspended", "tenant_reinstated", "business_deletion_approved", "business_deletion_cancelled",
+	"business_deletion_renotified"}
+
+// opTenantWriteKinds63 is that list at 00063 through 00184 -- what 00185's Down (M16-55) gives back.
+var opTenantWriteKinds63 = []string{"tenant_vat_checked", "tenant_api_enabled", "tenant_api_disabled",
 	"tenant_suspended", "tenant_reinstated"}
 
 // opTenantWriteKinds39 is that list at 00039 through 00062 -- what 00063's Down gives back.
@@ -2219,7 +2229,7 @@ func TestOpReadAudit_TheDetailIsShownOnlyInAShapeOnTheList(t *testing.T) {
 	// The read kinds the ticket CHECK names, each with its shipped detail.
 	shipped := map[string]string{legalVersionsReadKind: "", tenantsReadKind: `{"search": "text"}`, tenantDetailReadKind: "",
 		tenantPlaquesReadKind: "", operatorAuditReadKind: `{"filter": "all"}`, tenantBillingReadKind: "", tenantVATReadKind: "",
-		holdingsReadKind: "", oauthClientsReadKind: ""}
+		holdingsReadKind: "", oauthClientsReadKind: "", deletionRequestsReadKind: ""}
 	ticketKinds, _ := opConstraint(t, ctx, tx, "operator_read_tickets", "operator_read_tickets_kind_check")
 	for _, arr := range opQuotedArrays(ticketKinds) {
 		for _, k := range arr {

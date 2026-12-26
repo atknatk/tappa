@@ -681,13 +681,16 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 	// 00167 replaces op_begin_read and op_read_audit on top of 00166's, and 00173 (M17-44) replaces 00167's two op_*
 	// scope functions and its CHECKs, and 00175 (M17-45) 00173's, and 00176 (M17-47) 00175's -- whose belt also reads
 	// 00166's rms_connected_at: goose's order walks 00176's Down, then 00175's, 00173's and 00167's, before 00166's,
-	// and their Ups after.
+	// and their Ups after. Since Q13-S2, 00185 (M16-55, written as 00121) replaces the two bodies and the kind CHECK on
+	// top of 00167's: its Down runs first and its Up last.
 	up167, down167 := opMigrationSections(t, employmentFile)
 	up173, down173 := opMigrationSections(t, shiftsReadFile)
 	up175, down175 := opMigrationSections(t, leaveReadFile)
 	up176, down176 := opMigrationSections(t, weekLockAPIFile)
 	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
-	walked := slices.Concat(opRMSDownTables, downTables(down167), downTables(down173), downTables(down175), downTables(down176), downTables(down177))
+	up185, down185 := opMigrationSections(t, businessDeletionFile)
+	walked := slices.Concat(opRMSDownTables, downTables(down167), downTables(down173), downTables(down175), downTables(down176), downTables(down177),
+		downTables(down185))
 	slices.Sort(walked)
 	walked = slices.Compact(walked)
 	lockForDowns(t, ctx, tx, walked)
@@ -697,6 +700,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
 	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
 	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
+	aiExec(t, ctx, tx, businessDeletionSetAsideSQL)
 	a := opNewActive(t, ctx, tx)
 	_, session := opNewSession(t, ctx, tx, a.id, true)
 
@@ -745,7 +749,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 		} {
 			var err error
 			if strings.Contains(s, "$1") {
-				_, err = q.Exec(ctx, s, append(slices.Clone(opRMSKinds), "oauth_client_scopes_changed"))
+				_, err = q.Exec(ctx, s, slices.Concat(opRMSKinds, []string{"oauth_client_scopes_changed"}, opAuditKindsAddedBy[opBusinessDeletionMigration]))
 			} else {
 				_, err = q.Exec(ctx, s)
 			}
@@ -797,6 +801,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 				named := uuid.New()
 				row = opLogInsert(t, ctx, sp, opLogRow{kind: "rms_connected_set", session: &session, actor: &a.id, tenant: &named})
 			}
+			opRunSection(t, ctx, sp, down185, "00185 Down")
 			opRunSection(t, ctx, sp, down177, "00177 Down")
 			opRunSection(t, ctx, sp, down176, "00176 Down")
 			opRunSection(t, ctx, sp, down175, "00175 Down")
@@ -827,6 +832,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 			opRunSection(t, ctx, sp, up175, "00175 Up again")
 			opRunSection(t, ctx, sp, up176, "00176 Up again")
 			opRunSection(t, ctx, sp, up177, "00177 Up again")
+			opRunSection(t, ctx, sp, up185, "00185 Up again")
 			atHead(read(sp), "after the Up again")
 		})
 	}
