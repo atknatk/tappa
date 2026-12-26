@@ -199,6 +199,19 @@ var (
 		Message: "This business cannot lock a week right now. Nothing was locked.",
 		Hint:    "Try again later.",
 	}
+	// problemWeekLockConnected: a connected business's weeks are locked by its connected system (M17-47 choice 6); the
+	// page draws no Lock press there, so only a form posted by hand reaches it.
+	problemWeekLockConnected = pages.ProblemView{
+		Title:   "Not locked",
+		Message: "This business's weeks are locked by its connected payroll system. Nothing was changed.",
+		Hint:    "Nothing was locked.",
+	}
+	// problemWeekLockedByConnected: the connected system's lock, while the business is connected (M17-47 choice 5).
+	problemWeekLockedByConnected = pages.ProblemView{
+		Title:   "Not unlocked",
+		Message: "This week was locked by the connected payroll system. Nothing was changed.",
+		Hint:    weekHintConnected,
+	}
 )
 
 // workHoursURL is the page's address for a unit's week.
@@ -691,7 +704,10 @@ func workHoursCellOf(c workhours.Cell, p workhours.Row, day workweek.Date, home 
 // in a locked week for everybody and, for a branch manager who has no button, in an open week too.
 func workHoursLockOf(l workhours.Lock, branch, canLock bool, unit uuid.UUID, week workweek.Week, zone *time.Location) pages.WorkHoursLock {
 	out := pages.WorkHoursLock{Locked: l.Locked, Unit: unit.String(), Week: week.Monday().String()}
-	if canLock {
+	// A connected business's weeks are its connected system's (M17-47 choices 5, 6): no Lock press, and no Unlock press
+	// on that system's lock; a lock made in the panel still unlocks here, and once the connection is gone every lock does.
+	fromConnected := l.Locked && l.Source == worklock.SourceAPI
+	if canLock && !(l.Connected && (!l.Locked || fromConnected)) {
 		out.Press, out.ConfirmHref, out.UnlockAction = true, workHoursLockHref, workHoursUnlockHref
 	}
 	switch {
@@ -709,6 +725,9 @@ func workHoursLockOf(l workhours.Lock, branch, canLock bool, unit uuid.UUID, wee
 			s += " since " + at.Format("Mon 2 Jan 2006, 15:04")
 		}
 		out.Sentence = s + "."
+		if canLock && l.Connected && fromConnected {
+			out.Sentence += " " + weekHintConnected
+		}
 		if l.Late == 0 {
 			out.Late = "No record has arrived after the lock."
 		} else {
@@ -899,6 +918,10 @@ func (a *AdminAuth) weekLockWrite(w http.ResponseWriter, r *http.Request, write 
 		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
 	case errors.Is(err, worklock.ErrNotAllowed):
 		a.renderProblem(w, r, http.StatusForbidden, problemHeadOfficeOnly)
+	case errors.Is(err, worklock.ErrConnectedLocks):
+		a.renderProblem(w, r, http.StatusConflict, problemWeekLockConnected)
+	case errors.Is(err, worklock.ErrLockedByConnectedSystem):
+		a.renderProblem(w, r, http.StatusConflict, problemWeekLockedByConnected)
 	case errors.Is(err, worklock.ErrInvalid):
 		a.renderProblem(w, r, http.StatusBadRequest, problemWorkHoursWeek)
 	default:

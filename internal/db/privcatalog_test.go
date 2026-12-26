@@ -331,12 +331,14 @@ SELECT line FROM (
 // -- 00168 -- M17-46 -- widens tappa_feedwriter on 00166's switch: SELECT (feed_corrections_from) on tenants, INSERT
 // (version, status) on punch_events and SELECT of the eighteen punch_events columns its void arm keys on and copies
 // (never seq, status, recorded_at or created_at); the feed writer's two lines widen and one is added;
-// tappa_holdingdefiner's lines do not move; no other role -- 00178 -- M17-44b -- adds the source
-// column to planned_shifts and shift_log (tappa_app SELECT alone: every row's value is the DEFAULT, which reads the
-// /v1 runner's marker), so the two SELECT lines widen by source and the INSERT lines do not move; it adds the
-// closure's INVOKER trigger function (shift_plan_follows_the_connection, execute=-) and redefines
-// shift_plan_names_the_actor with CREATE OR REPLACE and REVOKEs it again (its line does not move); no other role
-// -- and READ line by line before
+// tappa_holdingdefiner's lines do not move; no other role -- 00176 -- M17-47 -- widens tappa_app's SELECT on
+// work_week_locks by source (its INSERT stays 00161's six columns: source is its DEFAULT's, from the /v1 runner's
+// marker); its other changes (the scope CHECKs, the two replaced op_* bodies, the belt) change no privilege; no other
+// role -- 00178 -- M17-44b -- adds the source column to planned_shifts and shift_log (tappa_app SELECT alone: every
+// row's value is the DEFAULT, which reads the /v1 runner's marker), so the two SELECT lines widen by source and the
+// INSERT lines do not move; it adds the closure's INVOKER trigger function (shift_plan_follows_the_connection,
+// execute=-) and redefines shift_plan_names_the_actor with CREATE OR REPLACE and REVOKEs it again (its line does not
+// move); no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -587,7 +589,7 @@ column work_week_lock_days tappa_app SELECT id,tenant_id,lock_id,employee_id,wor
 column work_week_lock_people tappa_app INSERT tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes
 column work_week_lock_people tappa_app SELECT id,tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,created_at,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes
 column work_week_locks tappa_app INSERT tenant_id,location_id,department_id,week_start,action,actor_id
-column work_week_locks tappa_app SELECT id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id
+column work_week_locks tappa_app SELECT id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id,source
 database public CONNECT,TEMPORARY
 database tappa_app CONNECT,TEMPORARY
 database tappa_feedwriter CONNECT,TEMPORARY

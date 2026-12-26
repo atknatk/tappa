@@ -483,10 +483,11 @@ var m11Tables = map[string]map[string]m11TableACL{
 	// role (tappa_forbid_mutation, row and TRUNCATE). tappa_app reads every column and inserts an event by naming its
 	// unit, week, action and actor, a snapshot row by naming its lock, person and numbers; id, created_at
 	// (clock_timestamp(), the state's order) and tx_id (pg_current_xact_id(), the snapshot seal's anchor) are the
-	// database's; no UPDATE, no DELETE. No other role reaches them.
+	// database's; no UPDATE, no DELETE. No other role reaches them. 00176 (M17-47): source joins the SELECT and never the
+	// INSERT -- its DEFAULT reads the /v1 runner's marker.
 	"work_week_locks": {
 		"tappa_app": {
-			Select: "id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id",
+			Select: "id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id,source",
 			Insert: "tenant_id,location_id,department_id,week_start,action,actor_id",
 		},
 	},

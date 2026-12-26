@@ -156,7 +156,7 @@ func newShippedAPI(t *testing.T, name, apiCode string) *shippedAPI {
 		t.Fatal(err)
 	}
 	work := &noticed{}
-	surface, err := openAPISurface(cfg, data, work, venues, staff, nil, ledgerFor(t, data), nil, quiet, grantsFor(t, data))
+	surface, err := openAPISurface(cfg, data, work, venues, staff, nil, ledgerFor(t, data), nil, nil, quiet, grantsFor(t, data))
 	if err != nil || surface == nil {
 		t.Fatalf("openAPISurface: %v %v", surface, err)
 	}

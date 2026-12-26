@@ -129,6 +129,8 @@ onun için taşıdığı `punchId`'yi ve dokunuşun şu an bir punch olup olmad�
   panelinde yapılır ve akışa girmiş bir punch hiç değişmez. Taptime işletme için akışta
   düzeltmeleri açtıysa, işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir
   (`version` `2`, `status` `voided`); açmadıysa `version` hep `1` kalır.
+- Bordro sistemine bağlı bir işletme haftalarını API ile kilitler ([bölüm 4.1](#locations-weeks)): kilitli bir
+  haftadaki düzeltme hafta açılana dek bekler.
 - Departmanlar için ayrı uçları yoktur (KM'nin bir departmanı bir lokasyondur) ve bir lokasyonu
   silemez.
 - Webhook'u yönetmez: uç nokta, adresi ve imza anahtarı işletme sahibinindir, Taptime panelindedir.
@@ -225,7 +227,7 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 | `not_found` | 404 | Böyle bir kaynak yok (ayrıca: bilinmeyen bir yol ya da yolun almadığı bir yöntem). |
 | `email_unavailable` | 409 | İşletmenin başka bir aktif çalışanı bu e-posta adresine sahip. |
 | `already_activated` | 409 | Çalışan zaten aktive olmuş. |
-| `week_locked` | 409 | Ev lokasyonu kilitli bir haftada değişecekti; hiçbir şey değişmedi ([5.7](#employees-employment)). |
+| `week_locked` | 409 | Ev lokasyonu kilitli bir haftada değişecekti; hiçbir şey değişmedi ([5.7](#employees-employment)). Ya da lokasyonun bir birimi Taptime'da konmuş bir kilit taşıyor ([4.1](#locations-weeks)). |
 | `idempotency_key_reused` | 422 | Idempotency-Key başka bir istekle kullanılmış. |
 | `validation_failed` | 422 | Sözleşmenin reddettiği bir gövde alanı ya da yolun referansı. |
 | `timezone_mismatch` | 422 | Lokasyonun saat dilimi işletmeninki olmalı. |
@@ -266,6 +268,10 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 | `malformed_json` | `invalid_request` | Gövde tek bir JSON nesnesi değil. |
 | `invalid_utf8` | `invalid_request` | Gövde UTF-8 değil ya da bir dize eşsiz bir surrogate kaçışı taşıyor. |
 | `unencoded_plus` | `invalid_request` | Bir anın `+`'sı kodlanmadan gönderilmiş (boşluk olarak gelir). |
+| `not_a_monday` | `validation_failed` | Yoldaki `{monday}` bir Pazartesi değil. |
+| `week_out_of_range` | `validation_failed` | Hafta işletmenin ilk haftasından önce ya da bugünkü haftasından sonra. |
+| `locking_not_available` | `validation_failed` | İşletme henüz hafta kilitleyemiyor. |
+| `locked_in_taptime` | `week_locked` | Lokasyonun bir birimi Taptime'da konmuş bir kilit taşıyor; hiçbir şey açılmadı. |
 
 Bir **503 `unavailable`** her zaman Taptime'ın hatasıdır, sizin değil: kısa ve giderek uzayan bir
 beklemeyle yeniden deneyin. Aynı Idempotency-Key ile yeniden denenen bir yazma güvenlidir (başarısız
@@ -477,6 +483,29 @@ curl -sS -X PUT "$TAPTIME_API/v1/locations/KF-VLT" \
 ```
 
 KM, `DEP-1` ("Production") departmanını aynı biçimde yazar: KM'nin bir departmanı bir lokasyondur.
+
+<a id="locations-weeks"></a>
+### 4.1 Haftayı kilitlemek
+
+`PUT /v1/locations/{ref}/weeks/{monday}`, `{"locked": true}` gövdesiyle bir lokasyonun bir haftasını kilitler,
+`{"locked": false}` ile açar. Kapsamı `weeks:write`'tır.
+
+- Yalnız bordro sistemine bağlı bir işletmede açılır; başka yerde **404 `not_found`**, bilinmeyen yolun
+  cevabıdır.
+- `{monday}` haftanın Pazartesi'sidir, `YYYY-MM-DD`; başka bir gün 422 `validation_failed` alır, `reason`
+  `not_a_monday`. Hafta, işletmenin saat diliminde, işletmenin oluşturulduğu haftadan bugünkü haftasına kadar olmalıdır:
+  değilse `week_out_of_range`.
+- **Kilit lokasyonun bütün departmanlarını kapsar**, lokasyonun kendi birimi dahil. Haftayı kilitlemek saatlerini
+  dondurur ve haftayı Taptime'da düzeltmeye ve onaya kapatır. Zaten kilitli bir birim olduğu gibi kalır.
+- **Kilitten sonra gelen giriş ve çıkışlar kaydedilir** ve müdür incelemesine düşer; böyle bir kayıt hafta açılana dek
+  karar bekler.
+- **Açmak haftayı, bordrodan sonra bile, yeniden açar — ama yalnız sizin kilitlerinizi.** Lokasyonun bir birimi
+  Taptime'da konmuş bir kilit taşırken hiçbir şey açılmaz: **409 `week_locked`**, `reason` `locked_in_taptime`.
+- Zaten istenen durumdaki bir hafta hiçbir şey yazmaz ve 200'dür. Cevap lokasyonun birimleridir — lokasyonun kendi
+  birimi için `department` `null` — her biri `locked` ve `source` (`api`, `panel` ya da `null`) ile, ve `state`:
+  `locked`, `unlocked` ya da `partial`.
+- İşletme henüz hafta kilitleyemiyorsa cevap 422 `validation_failed`, `reason` `locking_not_available`'dır.
+  İşletme askıdayken bu uç 403 `tenant_suspended`'dır ([bölüm 11](#suspension)).
 
 <a id="employees"></a>
 ## 5. Çalışanlar ve aktivasyon
@@ -1666,6 +1695,7 @@ kaydedilmesini isteyin.
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
 | `leave:read` | `GET /v1/leave` |
+| `weeks:write` | `PUT /v1/locations/{ref}/weeks/{monday}` |
 
 - **`employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read` henüz verilemez**: onay
   cümleleri kullanıcının kararını bekliyor. O zamana dek birini adlandıran bir yetkilendirme isteği onay sayfası

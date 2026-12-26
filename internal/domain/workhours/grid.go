@@ -157,9 +157,15 @@ const (
 // Lock is the unit-week's lock as the grid draws it.
 type Lock struct {
 	Locked bool
-	// At and ActorName are the newest lock event's; ActorName "" when the actor's name does not read.
+	// At and ActorName are the newest lock event's; ActorName "" when the actor's name does not read, and
+	// tenant.ConnectedSystemLabel for a lock the connected system made (M17-47 choice 7).
 	At        time.Time
 	ActorName string
+	// Source is the lock event's source ("panel" | "api", 00176); "" when the week is not locked.
+	Source string
+	// Connected: the business is connected to its RMS (00166), read in the grid's transaction -- the page's presses
+	// follow it (M17-47 choices 5, 6).
+	Connected bool
 	// Late is the late counter (FD-4): the band's count.
 	Late int
 }

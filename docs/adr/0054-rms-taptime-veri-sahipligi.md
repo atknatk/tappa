@@ -78,6 +78,22 @@ replace-day yazma yolu kapanır.
 **yazılır** ve `flag` ile kuyruğa düşer (CLAUDE.md §4.6) · (b) hayır. Seçilen: (a). Kilit M17-31'in hafta kilidi yolunda uygulanır;
 tap karar motoruna girerse §5'in tablosu, `TestDecide_` vakası ve bu ADR'ye not gerekir — kart ölçüp seçer.
 
+> **Not (2026-12-26, M17-47; kullanıcı kararı U6 "evet", koordinatör aracılığıyla).** Kilit karar motoruna **politika motorunun
+> dışında tek bir adım** olarak girer (`internal/domain/tap/weeklock.go`, `lockedWeekReview`): RMS'ine bağlı ve parity anahtarı
+> açık işletmede, kişinin ev biriminin dokunuş günündeki ya da önceki gündeki haftası kilitliyse ve motorun sonucu `ok` ise
+> sonuç `flag`'dir; kayıt yazılır ve kuyruğa düşer (CLAUDE.md §4.6). Başka hiçbir sonuç değişmez — `reject` (işletmenin `deny`'ı
+> dahil), `ignored` (debounce önce gelir), `redirect` ve `flag` aynen kalır. Guardrail **değildir**: guardrail terminaldir, kanıt
+> notlarını düşürür ve işletmenin `deny`'ını `flag`'e çevirirdi (K2). Korunan: `MatchedSid`, `Layer`, politika sürümü,
+> `policy_context` (motorun girdisi; adım onun dışındadır), motorun notları ve güven puanı; kayıt notuna kilidin cümlesi eklenir
+> (USER metni, yer tutucu). Adlandırılmış bedel: izde kural `allow` derken kayıt `flag`'dir; açıklaması nottadır. Okuma
+> `checkin`'in karar işleminde, kişi kilidinin altında, işverenin bağlamında ve bir savepoint'tedir; düşerse sonuç motorunkidir
+> ve kayıt yazılır. Birim anahtarı alınmaz, hata yükselten kemer fonksiyonu çağrılmaz, kilit beklemesi 5 sn ile sınırlıdır (bir
+> migration'ın ACCESS EXCLUSIVE'i; 55P03 de düşen okumadır). Dokunuş yolu parity anahtarını yalnız bu adım için sorar, yön için asla
+> (ADR 0052 K1'in bekçisi `TestParityKey_OnlyTheClosedListAsks`'e adlı istisna); okumadan sonra commit eden kilit M17-31'in
+> geç sayacının işidir. Testler: `TestDecide_LockedWeekFlagsAnOkTapAndKeepsTheEngineTrail`,
+> `TestDecide_LockedWeekChangesNoOtherOutcome`, `TestDecide_TheWeekLockFacts`,
+> `TestCheckinDB_TheWeekLockStepReadsTheEmployersWeek`, `TestCheckinDB_AFailedWeekReadKeepsTheVerdictAndTheRecord`.
+
 ### K-6 — Düzeltmeler akışa girer mi (ADR 0028)
 
 **KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): iptal (a′) — aynı akışta aynı kaydın 2. sürümü; manuel kayıt (b) — ayrı okuma ucu (soru 11b (a2)).** (a) manuel kayıt, iptal ve onaylar `/v1` akışına sürüm numarasıyla girer · (b) ayrı uç, akış

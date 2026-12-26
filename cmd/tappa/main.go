@@ -1022,6 +1022,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// M17-47 (ADR 0054 D6): the tap engine's step after the verdict asks the same switch the week lock's writers ask.
+	checkins.UseWeekLockSwitch(records.UsesParity)
 	// The pre-lock list's leave counts are the leave domain's (M17-31 choice 13).
 	weekLocks.CountLeave(leaveWrites)
 	weekLocks.CountDays(workHoursGrid)
@@ -1158,7 +1160,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	integrationAPI, err := openAPISurface(cfg, data, work, venues, staff, extensions, records, leaveWrites, slog.Default(), oauthServer)
+	integrationAPI, err := openAPISurface(cfg, data, work, venues, staff, extensions, records, leaveWrites, weekLocks, slog.Default(), oauthServer)
 	if err != nil {
 		return err
 	}

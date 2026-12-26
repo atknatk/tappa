@@ -228,6 +228,74 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/locations/{ref}/weeks/{monday}:
+    put:
+      operationId: putWeek
+      summary: Lock or unlock one week of a location.
+      description: |
+        Opens only for a business connected to its RMS; elsewhere a request that passes the credential and
+        scope checks gets 404 `not_found` with the unknown-route message, and a token without the path's scope
+        gets 403 `insufficient_scope` first. The week is named by its Monday (`monday`, YYYY-MM-DD; any other day
+        is 422 `validation_failed`, `details.reason` `not_a_monday`) and must be from the week the business was
+        created in to its current week, in its time zone (422 `week_out_of_range` otherwise).
+
+        A lock covers every department of the location, the location's own unit included. Locking a week freezes
+        its hours and closes it to corrections and approvals in Taptime; clock-ins and clock-outs that arrive
+        after the lock are recorded and go to a manager for review. A unit already locked -- by this system or in
+        Taptime -- is left as it is. Unlocking reopens the week, even after payroll, but only this system's
+        locks: while a unit of the location holds a lock made in Taptime nothing is unlocked (409 `week_locked`,
+        `details.reason` `locked_in_taptime`). A week already in the asked state writes nothing and is 200.
+
+        While the business cannot lock weeks yet the answer is 422 `validation_failed` (`details.reason`
+        `locking_not_available`). While the business is suspended this endpoint is 403 `tenant_suspended`.
+      x-error-codes: [invalid_request, body_too_large, unauthorized, api_disabled, tenant_suspended, insufficient_scope, not_found, week_locked, idempotency_key_reused, validation_failed, rate_limited, unavailable]
+      security:
+        - bearer: []
+        - oauth: ["weeks:write"]
+      parameters:
+        - $ref: "#/components/parameters/LocationRef"
+        - $ref: "#/components/parameters/WeekMonday"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WeekPut"
+            examples:
+              lock:
+                summary: Lock the week of Monday 2 November at KF-VLT.
+                value: {"locked": true}
+      responses:
+        "200":
+          description: The location's week after the PUT.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Week"
+              examples:
+                locked:
+                  summary: KF-VLT's own unit, locked by this system (a location with departments answers one unit each).
+                  value: {"state": "locked", "units": [{"department": null, "locked": true, "source": "api"}]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/employees:
     get:
       operationId: listEmployees
@@ -1459,6 +1527,7 @@ components:
             "manual-records:read": The records the business's managers entered by hand, with their status (GET /v1/manual-records). punches:read does not open it. Not grantable yet -- its consent sentence is waiting for approval, and an authorization request that names it is refused with invalid_scope.
             "shifts:read": The business's planned shifts (GET /v1/shifts). timesheets:read and punches:read do not open it. Not grantable yet -- its consent sentence is waiting for approval, and an authorization request that names it is refused with invalid_scope.
             "leave:read": The business's approved leave, each record's class and never its type (GET /v1/leave). timesheets:read and shifts:read do not open it. Not grantable yet -- its consent sentence is waiting for approval, and an authorization request that names it is refused with invalid_scope.
+            "weeks:write": Locking and unlocking the weeks of the business's locations (PUT /v1/locations/{ref}/weeks/{monday}). locations:write does not open it.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -1489,6 +1558,15 @@ components:
       schema:
         $ref: "#/components/schemas/ExternalRef"
       example: KF-VLT
+    WeekMonday:
+      name: monday
+      in: path
+      required: true
+      description: The Monday that starts the week, YYYY-MM-DD (the business's weeks run Monday to Sunday).
+      schema:
+        type: string
+        format: date
+      example: "2026-11-02"
     EmployeeRef:
       name: ref
       in: path
@@ -1627,6 +1705,48 @@ components:
         externalRef:
           type: string
           description: Optional. When present it must be the reference in the path.
+    WeekPut:
+      type: object
+      additionalProperties: false
+      required: [locked]
+      properties:
+        locked:
+          type: boolean
+          description: true locks the week, false unlocks this system's locks.
+    Week:
+      type: object
+      additionalProperties: true
+      required: [state, units]
+      properties:
+        state:
+          type: string
+          description: locked (every unit), unlocked (none) or partial (some -- a lock made in Taptime before the connection, or a department added after the lock).
+          enum: [locked, unlocked, partial]
+        units:
+          type: array
+          description: The location's units in Taptime's order -- the location's own unit first, then its departments.
+          items:
+            type: object
+            additionalProperties: true
+            required: [department, locked, source]
+            properties:
+              department:
+                type: ["object", "null"]
+                description: The department, or null for the location's own unit.
+                additionalProperties: true
+                required: [id, name]
+                properties:
+                  id:
+                    type: string
+                    pattern: "^dep_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  name:
+                    type: string
+              locked:
+                type: boolean
+              source:
+                type: ["string", "null"]
+                description: Who made the lock -- api (this system) or panel (Taptime); null when the unit is not locked.
+                enum: [api, panel, null]
     EmploymentPut:
       type: object
       additionalProperties: false
@@ -2423,11 +2543,11 @@ components:
         field:
           type: string
           description: The body field (or `ref`, the path's reference) at fault -- validation_failed, timezone_mismatch.
-          enum: [name, active, timezone, externalRef, ref, firstName, lastName, email, employeeCode, locationRef, employmentType, registrationStatus, contractHours, standardHoursPerDay, payType, payTypeFrom, hireDate]
+          enum: [name, active, timezone, externalRef, ref, firstName, lastName, email, employeeCode, locationRef, employmentType, registrationStatus, contractHours, standardHoursPerDay, payType, payTypeFrom, hireDate, monday, locked]
         reason:
           type: string
-          description: "Why: required, type, invalid, mismatch, unknown_field, duplicate_field, hidden_character, administrator_address (validation_failed); malformed_json, invalid_utf8, unencoded_plus (invalid_request)."
-          enum: [required, type, invalid, mismatch, unknown_field, duplicate_field, hidden_character, administrator_address, malformed_json, invalid_utf8, unencoded_plus]
+          description: "Why: required, type, invalid, mismatch, unknown_field, duplicate_field, hidden_character, administrator_address, not_a_monday, week_out_of_range, locking_not_available (validation_failed); locked_in_taptime (week_locked); malformed_json, invalid_utf8, unencoded_plus (invalid_request)."
+          enum: [required, type, invalid, mismatch, unknown_field, duplicate_field, hidden_character, administrator_address, malformed_json, invalid_utf8, unencoded_plus, not_a_monday, week_out_of_range, locking_not_available, locked_in_taptime]
         parameter:
           type: string
           description: The query parameter at fault.
@@ -2468,7 +2588,7 @@ components:
         scope:
           type: string
           description: The OAuth scope the route needs (insufficient_scope; an OAuth access token only).
-          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write, manual-records:read, shifts:read, leave:read]
+          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write, manual-records:read, shifts:read, leave:read, weeks:write]
   responses:
     BadRequest:
       description: "invalid_request or body_too_large: a parameter, header or body the contract refuses."
@@ -2521,7 +2641,7 @@ components:
             not_found:
               value: {"code": "not_found", "message": "This business has no employee with that reference.", "details": {}}
     Conflict:
-      description: "email_unavailable: another active employee of the business has the address; already_activated: the employee has activated already; week_locked: the home location would change in a locked week."
+      description: "email_unavailable: another active employee of the business has the address; already_activated: the employee has activated already; week_locked: the home location would change in a locked week, or a unit of the location holds a lock made in Taptime (details.reason locked_in_taptime)."
       content:
         application/json:
           schema:

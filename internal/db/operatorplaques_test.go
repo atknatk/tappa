@@ -487,6 +487,15 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 				t.Fatalf("set aside the rows 00175's Down refuses over, inside the transaction: %v", err)
 			}
 		}
+		if f.n == weekLockAPIMigration {
+			// M17-47: 00176 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries weeks:write or a week lock came from the connected system -- rows the
+			// /v1 week lock tests commit. Set aside inside the transaction (its tables are held: its Down LOCKs them,
+			// work_week_locks among them), back with the rollback.
+			if _, err := tx.Exec(ctx, weekLockAPISetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00176's Down refuses over, inside the transaction: %v", err)
+			}
+		}
 		if f.n != opSuspensionMigration {
 			continue
 		}
