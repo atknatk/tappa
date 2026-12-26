@@ -7627,7 +7627,7 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00176 | M17-47 (`weeks:write` kapsamı, `work_week_locks.source`, kilit kemerinin bağlı sistem kolu) | ortak dalda, parti 19'dan beri (`00176_lock_a_week_from_the_rms.sql`); `main`'de değil, üretime uygulanmadı |
 | 00177 | M17-44b (`shifts:write` kapsamı) | ortak dalda, parti 20'den beri (`00177_add_the_shifts_write_scope.sql`); `main`'de değil, üretime uygulanmadı |
 | 00178 | M17-44b (plan kısmı) | ortak dalda, parti 20'den beri (`00178_take_the_plan_from_the_connected_system.sql`); `main`'de değil, üretime uygulanmadı |
-| 00179 | M17-54 (bağlı sistemin alanlarının kemeri) | dosya `m17-54-code` dalında (`00179_belt_the_connected_systems_fields.sql`); 00176–00178'den sonra birleşir |
+| 00179 | M17-54 (bağlı sistemin alanlarının kemeri) | ortak dalda, parti 21'den beri (`00179_belt_the_connected_systems_fields.sql`); `main`'de değil, üretime uygulanmadı |
 
 **Yeniden ölçüldü (2026-12-25, `842f8c98`; M17-48 satır 8).** `main`'in son dosyası 00117. M16 Faz H dalları en çok 00121'de (`m16-55-business-deletion`); dosyalar hâlâ eski adlarıyla. Hiçbir uzak dalda 00176 ya da üstü yok; en yüksek numara 00175 (ortak dal ve ondan kesilen dallar). Tablo ve bu bölüm tutarlı; birleştirme anındaki yeniden ölçüm kuralı sürer.
 
