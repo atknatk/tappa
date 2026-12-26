@@ -1,0 +1,106 @@
+# MEASUREMENT ONLY -- lives on the throwaway branch m17-tap-timing and is never landed.
+#
+# Batch 23's CI (run 51989486666, attempt 1) failed TestWorklockDB_ATapIsWrittenWhileTheWeekIsLockedOrBeingLocked:
+# "a tap waited 2.374150956s behind the locker's key" against a 2 s ceiling; the rerun passed. Before the ceiling
+# moves, the same tap is timed five times on the new code (shared tip cb45e35f), on the commit the test was born in
+# (B1, 078f266c), and -- through TestRecordDB_TheOpenCheckInIsReadAtTheDeclaredInstant, which is byte-identical on
+# all three -- on main (B2, 95392f9e). The Logf lines that expose the durations are this branch's only test change;
+# .github/tap-timing/*.patch carries the same lines onto B1 and main.
+#
+# The database is ci.yml's: `make up` (docker-compose.yml, the repo's own db-init), `make migrate`, `make seed`,
+# the same job env. No environment, no secrets (TAPPA_TAG_KEK is ci.yml's openly fake CI-only value).
+name: tap-timing
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [m17-tap-timing]
+
+concurrency:
+  group: tap-timing-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CGO_ENABLED: "1"
+      TZ: UTC
+      DATABASE_URL: postgres://tappa_app:tappa@localhost:5432/tappa?sslmode=disable
+      DATABASE_MIGRATE_URL: postgres://tappa_owner:tappa@localhost:5432/tappa?sslmode=disable
+      # ci.yml's value, verbatim, and the same class: base64("CI-ONLY-fake-KEK-not-a-secret!!!"). Not a secret.
+      TAPPA_TAG_KEK: Q0ktT05MWS1mYWtlLUtFSy1ub3QtYS1zZWNyZXQhISE=
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        id: go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+          cache: false
+
+      - name: Locate the Go caches
+        id: gocache
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: Go build and module cache (restore only)
+        # Restore only: the build cache saves compile time and cannot change a result (content-addressed); this
+        # throwaway branch writes no cache entry.
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.build }}
+          key: tap-timing-${{ runner.os }}-never-saved
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+            setup-go-${{ runner.os }}-
+
+      - name: Pre-pull Postgres from the Docker Hub mirror
+        run: |
+          docker pull mirror.gcr.io/library/postgres:17-alpine
+          docker tag mirror.gcr.io/library/postgres:17-alpine postgres:17-alpine
+
+      - name: Prepare B1 and main (worktrees + the Logf patches)
+        run: bash .github/tap-timing/measure.sh prepare
+
+      - name: "new: fresh database"
+        run: bash .github/tap-timing/measure.sh fresh "$GITHUB_WORKSPACE"
+      - name: "new: alone (-p 1, -count=5)"
+        run: bash .github/tap-timing/measure.sh iso new "$GITHUB_WORKSPACE"
+
+      - name: "B1: fresh database"
+        if: ${{ !cancelled() }}
+        run: bash .github/tap-timing/measure.sh fresh "$RUNNER_TEMP/src-b1"
+      - name: "B1: alone (-p 1, -count=5)"
+        if: ${{ !cancelled() }}
+        run: bash .github/tap-timing/measure.sh iso b1 "$RUNNER_TEMP/src-b1"
+
+      - name: "main: fresh database"
+        if: ${{ !cancelled() }}
+        run: bash .github/tap-timing/measure.sh fresh "$RUNNER_TEMP/src-main"
+      - name: "main: alone (-p 1, -count=5)"
+        if: ${{ !cancelled() }}
+        run: bash .github/tap-timing/measure.sh iso main "$RUNNER_TEMP/src-main"
+
+      - name: "new: fresh database for the load run"
+        if: ${{ !cancelled() }}
+        run: bash .github/tap-timing/measure.sh fresh "$GITHUB_WORKSPACE"
+      - name: "new: beside make test's whole suite (rounds of -count=5)"
+        if: ${{ !cancelled() }}
+        run: bash .github/tap-timing/measure.sh load "$GITHUB_WORKSPACE"
+
+      - name: Summary table
+        if: ${{ !cancelled() }}
+        run: bash .github/tap-timing/measure.sh summary

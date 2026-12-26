@@ -25,6 +25,7 @@ func TestRecordDB_TheOpenCheckInIsReadAtTheDeclaredInstant(t *testing.T) {
 	w := newHoldingWorld(t)
 	seed := func(employee uuid.UUID) {
 		t.Helper()
+		start := time.Now()
 		err := w.asOwner(w.kf, func(ctx context.Context, tx pgx.Tx) error {
 			for _, r := range []struct {
 				direction string
@@ -42,6 +43,7 @@ func TestRecordDB_TheOpenCheckInIsReadAtTheDeclaredInstant(t *testing.T) {
 		if err != nil {
 			t.Fatalf("seed: %v", err)
 		}
+		t.Logf("seed took %v", time.Since(start))
 	}
 	declared, live := w.employee(w.kf, "active"), w.employee(w.kf, "active")
 	seed(declared)
@@ -61,7 +63,9 @@ func TestRecordDB_TheOpenCheckInIsReadAtTheDeclaredInstant(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := w.nfc(w.kf, tc.employee, w.kfTag, w.kf, tc.ctr, w.kfOnNet)
 			req.OccurredAt = tc.at
+			start := time.Now()
 			res, err := w.svc.Record(w.ctx, req)
+			t.Logf("record %d took %v", tc.ctr, time.Since(start))
 			if err != nil {
 				t.Fatal(err)
 			}

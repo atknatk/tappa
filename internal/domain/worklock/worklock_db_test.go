@@ -566,6 +566,7 @@ func TestWorklockDB_ATapIsWrittenWhileTheWeekIsLockedOrBeingLocked(t *testing.T)
 	}
 	start := time.Now()
 	w.tap(w.owner)
+	t.Logf("tap took %v", time.Since(start))
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("a tap waited %v behind the locker's key; the tap waits on no unit key", took)
 	}
