@@ -204,7 +204,7 @@ var (
 	problemWeekLockConnected = pages.ProblemView{
 		Title:   "Not locked",
 		Message: "This business's weeks are locked by its connected system. Nothing was changed.",
-		Hint:    "Nothing was locked.",
+		Hint:    "Lock the week from the connected system.",
 	}
 	// problemWeekLockedByConnected: the connected system's lock, while the business is connected (M17-47 choice 5).
 	problemWeekLockedByConnected = pages.ProblemView{
@@ -714,7 +714,12 @@ func workHoursLockOf(l workhours.Lock, branch, canLock bool, unit uuid.UUID, wee
 	case l.Locked:
 		out.Band = true
 		s := "This week is locked"
-		if l.ActorName != "" {
+		switch {
+		case fromConnected:
+			// The connected system's lock names the system inside the sentence (lowercase, with its article); a panel
+			// lock keeps its member's name. Only the lock's own source decides (the coordinator's rule, 2026-12-26).
+			s += " by the connected system"
+		case l.ActorName != "":
 			s += " by " + l.ActorName
 		}
 		if !l.At.IsZero() {

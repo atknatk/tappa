@@ -11,9 +11,10 @@ package tap
 // the record is flag; the note says why.
 
 // WeekLockedNote is the record's note for such a tap. USER text, placeholder (the 2026-12-25 list): it enters the
-// immutable transactions row (§4.3), so it does not merge without the USER's word. The panel shows it; the person's
+// immutable transactions row (§4.3), so it does not merge without the USER's word. It names no source, as the step
+// asks none (the coordinator's wording, 2026-12-26). The panel shows it; the person's
 // result screen prints no note (CLAUDE.md §9).
-const WeekLockedNote = "Week locked by the connected system; decide after it is unlocked."
+const WeekLockedNote = "Week locked; decide after it is unlocked."
 
 // WeekLock is the facts the caller reads in the employer's context (a holding tap's record is the employer's, so its
 // connection, switch and home unit are): whether the business has a connected system (its RMS), whether its parity

@@ -22,6 +22,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // failingFreezer is countFreezer that fails on one unit: the venue lock's all-or-nothing probe.
@@ -229,8 +230,8 @@ func TestWorklockDB_ConnectedSystem_UnlockStopsAtAPanelLock(t *testing.T) {
 }
 
 // TestWorklockDB_ConnectedSystem_ThePanelsRules: in a connected business the panel's lock is refused and writes nothing;
-// its unlock of the connected system's lock is refused; once the connection is gone the same unlock passes and its
-// trail names the lock's source. CONTROL: before the connection the panel locks and unlocks as it does today, and its
+// its unlock of the connected system's lock is refused, while a lock made in the panel before the connection still
+// unlocks there; once the connection is gone the refused unlock passes and its trail names the lock's source. CONTROL: before the connection the panel locks and unlocks as it does today, and its
 // trail says source panel with no locked_by_source.
 func TestWorklockDB_ConnectedSystem_ThePanelsRules(t *testing.T) {
 	w := newWLWorld(t)
@@ -248,7 +249,15 @@ func TestWorklockDB_ConnectedSystem_ThePanelsRules(t *testing.T) {
 		t.Errorf("CONTROL: the panel unlock's detail %s, want source panel and no locked_by_source", detail)
 	}
 
+	// The panel lock's arm (the coordinator's rule, 2026-12-26: the connected system's refusal and words only for its own
+	// lock): a lock made in the panel before the connection still unlocks in the panel while connected. The refusal
+	// below (ErrLockedByConnectedSystem) is this arm's CONTROL: the same unlock over the connected system's lock.
+	w.lock()
 	w.connect(true)
+	dbenv.RetryLockWait(t, "a panel lock's panel unlock while connected", worklock.ErrUnitBusy, func() error {
+		_, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week)
+		return err
+	})
 	before := w.count(`SELECT count(*) FROM work_week_locks WHERE tenant_id = $1`, w.tenant)
 	if _, err := w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week); !errors.Is(err, worklock.ErrConnectedLocks) {
 		t.Fatalf("a connected business's panel lock: %v, want ErrConnectedLocks", err)
