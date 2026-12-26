@@ -91,3 +91,45 @@ WHERE sqlc.narg(department_id)::uuid IS NULL
                  AND d.id = sqlc.narg(department_id)::uuid
                  AND d.location_id = @location_id::uuid)
 RETURNING id;
+
+-- name: ListAPIShiftsOfEntry :many
+-- The rows one API write created -- its parent entry's 'created' children -- in ListAPIShiftsPage's columns and order:
+-- PUT /v1/employees/{ref}/shifts' answer and its replay's (M17-44b choice 9, O1: the runner stores the parent's id
+-- alone). IT READS REPLACED ROWS ON PURPOSE: a later write may have removed a row this entry created, and the replay
+-- answers what the write did (Kabul 11) -- so this is the entry's history, never the live plan (internal/db's
+-- plannedShiftWriters names it). Only an API entry answers (kind replace_days, source 'api'); a panel entry's id
+-- answers no row. §4.5: tenant_id in every join and the WHERE.
+SELECT s.id,
+       s.employee_id,
+       e.external_ref  AS employee_external_ref,
+       e.employee_code AS employee_code,
+       s.location_id,
+       l.external_ref  AS location_external_ref,
+       l.name          AS location_name,
+       s.department_id,
+       d.name          AS department_name,
+       s.work_date,
+       s.start_time,
+       s.end_time
+FROM shift_log AS g
+JOIN shift_log AS c
+  ON c.tenant_id = @tenant_id
+ AND c.parent_id = g.id
+ AND c.kind = 'created'
+JOIN planned_shifts AS s
+  ON s.tenant_id = @tenant_id
+ AND s.id = c.shift_id
+JOIN employees e
+  ON e.tenant_id = @tenant_id
+ AND e.id = s.employee_id
+JOIN locations l
+  ON l.tenant_id = @tenant_id
+ AND l.id = s.location_id
+LEFT JOIN departments d
+       ON d.tenant_id = @tenant_id
+      AND d.id = s.department_id
+WHERE g.tenant_id = @tenant_id
+  AND g.id = @entry_id
+  AND g.kind = 'replace_days'
+  AND g.source = 'api'
+ORDER BY s.work_date, s.start_time, s.id;

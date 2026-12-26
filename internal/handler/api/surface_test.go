@@ -854,6 +854,7 @@ func TestWrite_ACommitWithoutTheCheckpointIsRefused(t *testing.T) {
 		{"suspended, employee change", true, WriteEmployeeChange, false, 403},
 		{"suspended, employee delete", true, WriteEmployeeDelete, false, 403},
 		{"suspended, week lock", true, WriteWeekLock, false, 403},
+		{"suspended, shift plan", true, WriteShiftPlan, false, 403},
 		{"suspended, unnamed", true, writeUnnamed, false, 403},
 		{"suspended, a class nobody declared", true, WriteClass(200), false, 403},
 		{"suspended, employee create", true, WriteEmployeeCreate, false, 201},
@@ -1299,9 +1300,10 @@ func TestWrites_EveryWriteRefusesAQueryString(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(writes) != 6 {
-		t.Fatalf("PREMISE: the shipped surface has %d writes %v, want the six (PUT location, PUT and DELETE "+
-			"employee, POST resend, PUT employment -- M17-43, PUT a week lock -- M17-47) -- a new write is covered by the walk; update the count", len(writes), writes)
+	if len(writes) != 7 {
+		t.Fatalf("PREMISE: the shipped surface has %d writes %v, want the seven (PUT location, PUT and DELETE "+
+			"employee, POST resend, PUT employment -- M17-43, PUT a week lock -- M17-47, PUT a person's planned shifts -- "+
+			"M17-44b) -- a new write is covered by the walk; update the count", len(writes), writes)
 	}
 	k := "Bearer " + liveKey(t)
 	for _, wr := range writes {

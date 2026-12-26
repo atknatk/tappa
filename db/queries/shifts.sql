@@ -44,7 +44,8 @@ WHERE l.tenant_id = @tenant_id
 -- name: ListLivePersonShiftsOnDays :many
 -- One person's live rows on the given days, at EVERY unit, with the unit's names: the write's ownership split (a
 -- row of the target unit is replaced, any other is kept) and its cross-unit clash (SH-12), whose sentence names
--- the other unit, its date and its time (Q85 (a)). The person × day reader.
+-- the other unit, its date and its time (Q85 (a)). The person × day reader. location_external_ref is for /v1's clash
+-- answer alone (M17-44b choice 8 B8: the other unit's venue by its ref); the panel's sentence names the venue.
 SELECT s.id,
        s.location_id,
        s.department_id,
@@ -52,7 +53,8 @@ SELECT s.id,
        s.start_time,
        s.end_time,
        l.name AS location_name,
-       d.name AS department_name
+       d.name AS department_name,
+       l.external_ref AS location_external_ref
 FROM planned_shifts AS s
 JOIN locations l ON l.tenant_id = s.tenant_id AND l.id = s.location_id
 LEFT JOIN departments d ON d.tenant_id = s.tenant_id AND d.id = s.department_id

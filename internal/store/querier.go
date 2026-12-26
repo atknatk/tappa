@@ -4531,6 +4531,13 @@ type Querier interface {
 	// The creator's role rides along for one reason (T189): internal/apikey's mark of a creator who
 	// cannot sign in is the members page's rule, and that rule asks about active OWNER rows alone.
 	ListAPIKeys(ctx context.Context, tenantID uuid.UUID) ([]ListAPIKeysRow, error)
+	// The rows one API write created -- its parent entry's 'created' children -- in ListAPIShiftsPage's columns and order:
+	// PUT /v1/employees/{ref}/shifts' answer and its replay's (M17-44b choice 9, O1: the runner stores the parent's id
+	// alone). IT READS REPLACED ROWS ON PURPOSE: a later write may have removed a row this entry created, and the replay
+	// answers what the write did (Kabul 11) -- so this is the entry's history, never the live plan (internal/db's
+	// plannedShiftWriters names it). Only an API entry answers (kind replace_days, source 'api'); a panel entry's id
+	// answers no row. §4.5: tenant_id in every join and the WHERE.
+	ListAPIShiftsOfEntry(ctx context.Context, arg ListAPIShiftsOfEntryParams) ([]ListAPIShiftsOfEntryRow, error)
 	// THE SHIFT PLAN'S PERIOD READ (M17-44; docs/plan/m17-ik.md M17-44 choices 1, 2, 7, 8 and 12): GET /v1/shifts.
 	//
 	// A page of the business's LIVE planned slices whose work_date is in [from_date, to_date] -- the plan's own calendar
@@ -5273,7 +5280,8 @@ type Querier interface {
 	ListLivePersonLeave(ctx context.Context, arg ListLivePersonLeaveParams) ([]ListLivePersonLeaveRow, error)
 	// One person's live rows on the given days, at EVERY unit, with the unit's names: the write's ownership split (a
 	// row of the target unit is replaced, any other is kept) and its cross-unit clash (SH-12), whose sentence names
-	// the other unit, its date and its time (Q85 (a)). The person × day reader.
+	// the other unit, its date and its time (Q85 (a)). The person × day reader. location_external_ref is for /v1's clash
+	// answer alone (M17-44b choice 8 B8: the other unit's venue by its ref); the panel's sentence names the venue.
 	ListLivePersonShiftsOnDays(ctx context.Context, arg ListLivePersonShiftsOnDaysParams) ([]ListLivePersonShiftsOnDaysRow, error)
 	// The screens of one location, newest first (the panel's list, M16-20): when each was created,
 	// whether it is waiting for its code (paired_at NULL, until pairing_expires_at), paired, or revoked,

@@ -286,11 +286,12 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 }
 
 // approvedSentences names the known words whose consent sentence the USER approved: the five on main when the guard was
-// written (2026-12-25), and weeks:write (M17-47 U12: USER 2026-12-26: yes -- it was never pending). 🔴 A word moves in
+// written (2026-12-25), weeks:write (M17-47 U12: USER 2026-12-26: yes -- it was never pending) and shifts:write (M17-44b
+// S2: USER 2026-12-26: yes -- it was never pending either). 🔴 A word moves in
 // here only in the change that records the USER's approval of its sentence, written by the coordinator -- the same change
 // that takes it off pendingUserApproval.
 var approvedSentences = []string{"employees:read", "employees:write", "locations:write", "punches:read", "timesheets:read",
-	"weeks:write"}
+	"weeks:write", "shifts:write"}
 
 // unapprovedOutsideTheList is every known word whose sentence is not approved and that pending does not hold. It takes the
 // list as an argument so the CONTROL below never writes the package's pendingUserApproval (a parallel reader cannot race).
@@ -751,9 +752,10 @@ func TestOAuthRequest_TheScopeBitsAreFrozen(t *testing.T) {
 		5:  "employment:read",
 		6:  "employment:write",
 		7:  "manual-records:read",
-		8:  "shifts:read", // 00173 (M17-44)
-		9:  "leave:read",  // 00175 (M17-45); the coordinator fixed 9 for leave:read and 10 for weeks:write (2026-12-25)
-		10: "weeks:write", // 00176 (M17-47)
+		8:  "shifts:read",  // 00173 (M17-44)
+		9:  "leave:read",   // 00175 (M17-45); the coordinator fixed 9 for leave:read and 10 for weeks:write (2026-12-25)
+		10: "weeks:write",  // 00176 (M17-47)
+		11: "shifts:write", // 00177 (M17-44b)
 	}
 	if len(scopeBits) < len(frozen) {
 		t.Fatalf("scopeBits has %d positions, %d were given: a position was removed", len(scopeBits), len(frozen))
@@ -906,7 +908,8 @@ func TestOAuthRequest_AnUnreadableScopeSetIsRefused(t *testing.T) {
 // must fit too. The list's own case is computed, never pinned: since 00175 (M17-45) it has ten
 // positions, a set of 1023 -- four digits, one more than eight or nine positions' 255 and 511 -- so it
 // seals to 3687 bytes (the arithmetic: the raw base64 of one plaintext byte more, from the plaintext
-// length the 3686 and 3688 imply); since 00176 (M17-47) eleven, a set of 2047 -- still four digits, so 3687 too;
+// length the 3686 and 3688 imply); since 00176 (M17-47) eleven, a set of 2047 -- still four digits, so 3687 too; since
+// 00177 (M17-44b) twelve, a set of 4095 -- four digits, 3687 again;
 // eight positions seal to 3686 and sixteen (65535, five digits) to 3688.
 // Those three encodings are pinned by position count, not by the list. The bound stays 3900.
 func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
@@ -950,9 +953,10 @@ func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 			t.Fatalf("with %d scopes the worst case is %d bytes, past the bound %d", positions, n, MaxRequestCookieBytes)
 		}
 	}
-	if n8, n10, n11, n16 := sized(8), sized(10), sized(11), sized(16); n8 != 3686 || n10 != 3687 || n11 != 3687 || n16 != 3688 {
-		t.Fatalf("the worst case is %d bytes with eight positions, %d with ten, %d with eleven and %d with sixteen (the "+
-			"comment's 3686, 3687, 3687 and 3688)", n8, n10, n11, n16)
+	if n8, n10, n11, n12, n16 := sized(8), sized(10), sized(11), sized(12), sized(16); n8 != 3686 || n10 != 3687 || n11 != 3687 ||
+		n12 != 3687 || n16 != 3688 {
+		t.Fatalf("the worst case is %d bytes with eight positions, %d with ten, %d with eleven, %d with twelve and %d with "+
+			"sixteen (the comment's 3686, 3687, 3687, 3687 and 3688)", n8, n10, n11, n12, n16)
 	}
 	r.State = strings.Repeat(`"`, MaxStateBytes+100)
 	if _, err := h.SealRequest(r); err != ErrRequestTooLarge {

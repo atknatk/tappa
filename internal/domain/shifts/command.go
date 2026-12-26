@@ -68,6 +68,15 @@ func (c ReplaceDays) check() error {
 	if c.EmployeeID == uuid.Nil || c.LocationID == uuid.Nil || (c.DepartmentID != nil && *c.DepartmentID == uuid.Nil) {
 		return ErrInvalid
 	}
+	return c.checkShape()
+}
+
+// checkShape is check without the ids: /v1 names the person and the venue by their refs (APIReplaceDays) and checks
+// the dates and slices before the transaction's first statement.
+func (c ReplaceDays) checkShape() error {
+	if c.DepartmentID != nil && *c.DepartmentID == uuid.Nil {
+		return ErrInvalid
+	}
 	if len(c.Dates) == 0 || len(c.Dates) > MaxDates || len(c.Slices) > MaxSlices {
 		return ErrInvalid
 	}

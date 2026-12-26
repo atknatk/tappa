@@ -409,7 +409,9 @@ func otherUnits(ctx context.Context, q *store.Queries, tenantID uuid.UUID, cmd R
 	}
 	for _, f := range fresh {
 		if j, clash := shiftplan.Clash(f, others); clash {
-			e := &ClashError{Date: others[j].Day, Shift: others[j].Shift, Venue: otherRows[j].LocationName}
+			e := &ClashError{Date: others[j].Day, Shift: others[j].Shift, Venue: otherRows[j].LocationName,
+				Unit:     Unit{LocationID: otherRows[j].LocationID, DepartmentID: otherRows[j].DepartmentID},
+				VenueRef: otherRows[j].LocationExternalRef}
 			if otherRows[j].DepartmentName != nil {
 				e.Department = *otherRows[j].DepartmentName
 			}

@@ -419,6 +419,14 @@ func runExampleStory(t *testing.T) exampleStory {
 	must("listLeave", leaveAnswer.Code, http.StatusOK, leaveAnswer.Body.String())
 	record("listLeave 200", leaveAnswer, leaveAnswer.Body.Bytes(), nil, tq)
 
+	// The connected system's plan (section 9.8, M17-44b), after employment: KF is connected above (the write opens only
+	// there). Jane's slice at Valletta's own unit on next week's Monday, 09:00-17:00 -- a week ahead, because a week's
+	// plan locks when the week begins. Before the week lock below, which locks this week alone.
+	planBody := `{"location":"KF-VLT","department":null,"dates":["` + planNextMonday() + `"],"slices":[{"start":"09:00","end":"17:00"}]}`
+	planAnswer := r.do(http.MethodPut, "/v1/employees/E-1042/shifts", kf.raw, planBody)
+	must("putShifts", planAnswer.Code, http.StatusOK, planAnswer.Body.String())
+	record("putShifts 200", planAnswer, planAnswer.Body.Bytes(), []byte(planBody), "")
+
 	// The week lock (section 4.1, M17-47), LAST so no answer above meets a locked week: KF is connected above, and the
 	// connected system locks Valletta's current week (KF was created today, so its first week is the only one in range).
 	weekBody := `{"locked":true}`
@@ -439,6 +447,8 @@ var volatileExampleKeys = map[string]bool{
 	"workDate": true, "startsAt": true, "endsAt": true,
 	// So is the approved leave's record (M17-45): its last day and, once cancelled, the cancellation's instant.
 	"through": true, "cancelledAt": true,
+	// So are the plan write's dates (M17-44b): a week ahead of the run's (a list: each date is compared by kind).
+	"dates": true,
 }
 
 // sameExample compares an example with an answer (both in the subset's types), path naming where.
@@ -464,7 +474,8 @@ func sameExample(path string, example, answer any, volatile bool) error {
 			return fmt.Errorf("%s: the example is a list of %d, the answer %v", path, len(e), answer)
 		}
 		for i := range e {
-			if err := sameExample(fmt.Sprintf("%s[%d]", path, i), e[i], a[i], false); err != nil {
+			// A volatile key's list is volatile item by item (the plan write's dates); every other list is compared exactly.
+			if err := sameExample(fmt.Sprintf("%s[%d]", path, i), e[i], a[i], volatile); err != nil {
 				return err
 			}
 		}
@@ -545,6 +556,9 @@ var storyExamples = map[string]struct{ request, answer []string }{
 		request: []string{"paths", "/v1/employees/{ref}/employment", "put", "requestBody", "content", "application/json", "examples", "jane", "value"},
 		answer:  []string{"paths", "/v1/employees/{ref}/employment", "put", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
 	"getEmployment 200": {answer: []string{"paths", "/v1/employees/{ref}/employment", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"putShifts 200": {
+		request: []string{"paths", "/v1/employees/{ref}/shifts", "put", "requestBody", "content", "application/json", "examples", "jane", "value"},
+		answer:  []string{"paths", "/v1/employees/{ref}/shifts", "put", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
 	"putWeek 200": {
 		request: []string{"paths", "/v1/locations/{ref}/weeks/{monday}", "put", "requestBody", "content", "application/json", "examples", "lock", "value"},
 		answer:  []string{"paths", "/v1/locations/{ref}/weeks/{monday}", "put", "responses", "200", "content", "application/json", "examples", "locked", "value"}},

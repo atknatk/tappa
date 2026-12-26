@@ -37,6 +37,7 @@ import (
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/shifts"
+	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/permission"
@@ -701,7 +702,7 @@ func (a *AdminAuth) shiftsLog(w http.ResponseWriter, r *http.Request) {
 	for _, e := range entries {
 		writer := e.Writer
 		if e.FromConnectedSystem {
-			writer = shiftLogConnectedSystem
+			writer = tenant.ConnectedSystemLabel
 		}
 		le := pages.ShiftsLogEntry{
 			At: e.At.In(zone).Format("02 Jan 2006 15:04"), Kind: shiftLogKinds[e.Kind], Unit: e.Unit, Writer: writer,

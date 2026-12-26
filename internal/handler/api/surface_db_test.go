@@ -30,6 +30,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/worklock"
@@ -156,9 +157,15 @@ func newDBRig(t *testing.T, opts ...func(*Config)) *dbRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// As run() wires it (M17-44b): the shift plan's writer, the panel's own service with its leave half and its trail,
+	// behind the employment gate; the slices a write created are read back through the ledger reader.
+	plan, err := shifts.New(d, shifts.WithLabels(leaves), shifts.WithLeave(leaves), shifts.WithLogLabels(leaves), shifts.WithTrail(trail))
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := Config{Host: apiHost, Keys: chain, Grants: grants, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: work,
 		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, ManualRecords: timesheets, Shifts: timesheets, Leave: leaves,
-		Weeks: weeks, Business: business, Log: slog.New(slog.DiscardHandler)}
+		Weeks: weeks, ShiftPlan: plan, PlanEntries: timesheets, Business: business, Log: slog.New(slog.DiscardHandler)}
 	for _, o := range opts {
 		o(&cfg)
 	}

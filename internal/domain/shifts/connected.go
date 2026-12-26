@@ -28,6 +28,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
@@ -101,15 +103,121 @@ func connectionRefused(err error) bool {
 // plan lock (B4), the write's own slices (B5), the person (B6), leave on a day (B7), another unit's slice (B8).
 //
 // The command carries slices alone: a label is the panel's (N1). A refusal writes nothing. An error the runner's
-// commit returns (00143's commit-time plan lock) is APIRefusal's to map.
+// commit returns (00143's commit-time plan lock) is APIRefusal's to map. It writes NO audit_log row: it is the ids'
+// entry the plan's leave-half tests drive; the route's entry is ReplaceDaysByRefTx, which writes choice 11's row.
 func (s *Service) ReplaceDaysTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cmd ReplaceDays, admit func(context.Context) error) (Written, error) {
-	if tx == nil || tenantID == uuid.Nil {
-		return Written{}, ErrInvalid
-	}
 	if err := cmd.check(); err != nil {
 		return Written{}, err
 	}
-	if cmd.Label != "" {
+	return s.replaceAPI(ctx, tx, tenantID, cmd, nil, admit, func(context.Context, *store.Queries) (ReplaceDays, error) { return cmd, nil })
+}
+
+// APIReplaceDays is the /v1 body's command (PUT /v1/employees/{ref}/shifts): the person and the venue by the
+// integrator's refs, the department by its id (choice 2), the dates and the slices as ReplaceDays carries them, and
+// who acted (the audit row's).
+type APIReplaceDays struct {
+	EmployeeRef, LocationRef string
+	// DepartmentID is nil for the venue's own unit.
+	DepartmentID *uuid.UUID
+	Dates        []workweek.Date
+	Slices       []shiftplan.Shift
+	Act          APIAct
+}
+
+// APIAct is who wrote through /v1 (K-23): the key's or the grant's id -- the audit row's actor and detail.credential
+// --, detail.via ("api") and, for an OAuth grant, detail.client_id ("" for an API key).
+type APIAct struct {
+	CredentialID  uuid.UUID
+	Via, ClientID string
+}
+
+// ActionPlanReplaced is the /v1 plan write's audit action (choice 11, O2): one row per write. The panel's slice arm
+// writes none (its trail is shift_log).
+const ActionPlanReplaced = "shift_plan.replaced"
+
+// apiPlanDetail is the audit row's detail, a CLOSED key list (choice 11): the person's id, the unit's ids, the week,
+// how many days and how many slices -- and the /v1 act's keys. No time, no name, no ref and no body (CLAUDE.md §7).
+type apiPlanDetail struct {
+	EmployeeID    string      `json:"employee_id"`
+	Unit          apiPlanUnit `json:"unit"`
+	Week          string      `json:"week"`
+	Days          int         `json:"days"`
+	SlicesCreated int         `json:"slices_created"`
+	Via           string      `json:"via"`
+	Credential    string      `json:"credential"`
+	ClientID      string      `json:"client_id,omitempty"`
+}
+
+// apiPlanUnit is the unit key: the venue's id and the department's, null for the venue's own unit.
+type apiPlanUnit struct {
+	LocationID   string  `json:"location_id"`
+	DepartmentID *string `json:"department_id"`
+}
+
+func (a APIAct) detailOf(cmd ReplaceDays, out Written) apiPlanDetail {
+	d := apiPlanDetail{
+		EmployeeID: cmd.EmployeeID.String(), Unit: apiPlanUnit{LocationID: cmd.LocationID.String()},
+		Week: cmd.Week().String(), Days: len(cmd.Dates), SlicesCreated: len(out.Created),
+		Via: a.Via, Credential: a.CredentialID.String(), ClientID: a.ClientID,
+	}
+	if cmd.DepartmentID != nil {
+		dep := cmd.DepartmentID.String()
+		d.Unit.DepartmentID = &dep
+	}
+	return d
+}
+
+// ReplaceDaysByRefTx is ReplaceDaysTx with the refs resolved inside the transaction, each at its step: the venue's
+// ref after the suspension (B3: no venue under it is ErrUnknownUnit), the person's with the person (B6: no row under
+// it is ErrUnknownPerson). A ref nobody holds is never answered early -- a write whose venue is unknown says so before
+// anything about the person, and a person nobody holds waits for the plan lock and the write's own slices like any
+// other (choice 8, Kabul 9).
+func (s *Service) ReplaceDaysByRefTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c APIReplaceDays, admit func(context.Context) error) (Written, error) {
+	if c.EmployeeRef == "" || c.LocationRef == "" || c.Act.CredentialID == uuid.Nil || c.Act.Via == "" {
+		return Written{}, ErrInvalid
+	}
+	if s.trail == nil {
+		return Written{}, ErrNoTrail
+	}
+	shape := ReplaceDays{Unit: Unit{DepartmentID: c.DepartmentID}, Dates: c.Dates, Slices: c.Slices}
+	if err := shape.checkShape(); err != nil {
+		return Written{}, err
+	}
+	return s.replaceAPI(ctx, tx, tenantID, shape, &c.Act, admit, func(ctx context.Context, q *store.Queries) (ReplaceDays, error) {
+		cmd := shape
+		venueRef := c.LocationRef
+		venue, err := q.GetLocationIDByExternalRef(ctx, store.GetLocationIDByExternalRefParams{TenantID: tenantID, ExternalRef: &venueRef})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ReplaceDays{}, ErrUnknownUnit
+		}
+		if err != nil {
+			return ReplaceDays{}, fmt.Errorf("shifts: resolve the venue: %w", err)
+		}
+		cmd.LocationID = venue
+		personRef := c.EmployeeRef
+		person, err := q.GetLatestEmployeeByExternalRef(ctx, store.GetLatestEmployeeByExternalRefParams{TenantID: tenantID, ExternalRef: &personRef})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			// An id no row holds: replaceLocked's LockPlanPerson finds nobody, takes no lock, and step 5 answers
+			// ErrUnknownPerson after every refusal that needs no knowledge of the person.
+			person = uuid.New()
+		case err != nil:
+			return ReplaceDays{}, fmt.Errorf("shifts: resolve the person: %w", err)
+		}
+		cmd.EmployeeID = person
+		return cmd, nil
+	})
+}
+
+// replaceAPI is the /v1 entries' one body: the leave half, the mark (B1), the suspension (B2), resolve -- the ids
+// (ReplaceDaysByRefTx's refs, B3's venue among them) --, then replaceLocked and, with an act, the audit row. The
+// command's shape is checked by the caller.
+func (s *Service) replaceAPI(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, shape ReplaceDays, act *APIAct, admit func(context.Context) error,
+	resolve func(context.Context, *store.Queries) (ReplaceDays, error)) (Written, error) {
+	if tx == nil || tenantID == uuid.Nil {
+		return Written{}, ErrInvalid
+	}
+	if shape.Label != "" {
 		return Written{}, ErrInvalid
 	}
 	if s.leave == nil {
@@ -128,6 +236,13 @@ func (s *Service) ReplaceDaysTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 			return Written{}, err
 		}
 	}
+	cmd, err := resolve(ctx, q)
+	if err != nil {
+		return Written{}, err
+	}
+	if err := cmd.check(); err != nil {
+		return Written{}, err
+	}
 	out, err := s.replaceLocked(ctx, tx, tenantID, cmd, replacePath{
 		api: true,
 		unit: func(ctx context.Context, q *store.Queries) (permission.Actor, error) {
@@ -136,6 +251,15 @@ func (s *Service) ReplaceDaysTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 	})
 	if err != nil {
 		return Written{}, APIRefusal(err, cmd.Week())
+	}
+	if act != nil {
+		credential := act.CredentialID
+		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
+			TenantID: tenantID, ActorID: &credential, Action: ActionPlanReplaced, Target: out.Entry.String(),
+			Detail: act.detailOf(cmd, out),
+		}); err != nil {
+			return Written{}, fmt.Errorf("shifts: write the trail: %w", err)
+		}
 	}
 	return out, nil
 }

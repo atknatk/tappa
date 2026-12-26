@@ -70,11 +70,9 @@ const (
 	shiftSentencePlanFromConnected = "This business takes its shift plan from its connected system."
 )
 
-// M17-44b (choice 15, choice 5) -- the connected business's two texts on the Shifts page.
+// M17-44b (choice 5) -- the Shifts page's note at a connected business. The plan log's writer for an entry the
+// connected system wrote is M17-47's shared label, tenant.ConnectedSystemLabel (USER 2026-12-26: yes).
 const (
-	// shiftLogConnectedSystem is the plan log's writer for an entry the connected system wrote through /v1.
-	// USER 2026-12-26: yes. Shared label: M17-47's constant ("Connected system") replaces this one at the merge.
-	shiftLogConnectedSystem = "Connected system"
 	// shiftsConnectedNote is the Shifts page's note at a connected business. UNPUBLISHED: the USER has not seen it yet
 	// (the coordinator's placeholder, 2026-12-26); no template draws it until the USER approves it
 	// (TestShiftsConnectedNote_IsUnpublished).

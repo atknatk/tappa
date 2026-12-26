@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/domain/shifts"
+	"github.com/atknatk/tappa/internal/domain/tenant"
 )
 
 // TestShiftAnswer_TheConnectedBusiness: the closure (shifts.ErrPlanFromRMS) is 409 with its sentence; an unreadable
@@ -51,7 +52,7 @@ func TestShiftAnswer_TheConnectedBusiness(t *testing.T) {
 }
 
 // TestShifts_TheLogLabelsTheConnectedSystem (choice 15): an entry the connected system wrote names no member and is
-// drawn as "by Connected system". CONTROL: a member's entry beside it keeps the member's name.
+// drawn as "by " + tenant.ConnectedSystemLabel, M17-47's shared label. CONTROL: a member's entry beside it keeps the member's name.
 func TestShifts_TheLogLabelsTheConnectedSystem(t *testing.T) {
 	grid := newGrid()
 	at := time.Date(2026, 6, 16, 9, 30, 0, 0, time.UTC)
@@ -65,7 +66,7 @@ func TestShifts_TheLogLabelsTheConnectedSystem(t *testing.T) {
 		t.Fatalf("the log: %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"by " + shiftLogConnectedSystem, "by Anna Vella"} {
+	for _, want := range []string{"by " + tenant.ConnectedSystemLabel, "by Anna Vella"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the log lacks %q", want)
 		}
