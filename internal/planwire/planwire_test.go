@@ -10,7 +10,7 @@ import (
 )
 
 // TestPlanwire_LinksOnlyItsFourDependencies (M17-44b): the wire's closure is the standard library, uuid, workweek and
-// shiftplan -- never internal/domain/shifts (the day labels' entry point, Q94) and no database or network package.
+// shiftplan -- never internal/domain/shifts (the day labels' entry point, Q94), no driver and no HTTP.
 //
 // POSITIVE CONTROL: internal/domain/shifts' own closure is flagged, so the listing sees the module's packages and the
 // check reads the forbidden one.
@@ -42,7 +42,9 @@ func TestPlanwire_LinksOnlyItsFourDependencies(t *testing.T) {
 			case slices.Contains(allowed, d[0]):
 			case d[1] != "true":
 				bad = append(bad, d[0]+" (not the standard library or one of the four)")
-			case slices.Contains([]string{"database/sql", "database/sql/driver", "net", "net/http", "os/exec"}, d[0]):
+			// uuid itself links database/sql/driver (its Scanner and Valuer) and net (its node id): measured in CI,
+			// run 51918043328. No driver and no HTTP: database/sql, net/http and os/exec stay forbidden.
+			case slices.Contains([]string{"database/sql", "net/http", "os/exec"}, d[0]):
 				bad = append(bad, d[0]+" (a database or network package)")
 			}
 		}
