@@ -313,6 +313,12 @@ type Config struct {
 	// is a start-up failure.
 	Parity ParitySwitch
 
+	// Retention is Q13's retention switch (TAPPA_RETENTION_DAYS, step S1; retention.go): the days after a person's
+	// termination_date before their personal data may be anonymised. OPTIONAL, NO DEFAULT: unset, empty or blanks is
+	// off, and while it is off nothing is erased or anonymised. Nothing reads it yet (Q13 S6/S7 will). A malformed or
+	// out-of-range value is a start-up failure.
+	Retention Retention
+
 	// AdminIdentity is the panel identity flag (TAPPA_ADMIN_IDENTITY, ADR 0031 §8): true when every
 	// surface where a session linked to a person's identity could look different from an unlinked
 	// one is open -- the identity sign-in, "Switch business", the account page's identity sections,
@@ -340,6 +346,10 @@ type Config struct {
 	// DEVELOPMENT PLACEHOLDER, not legal advice, and no default exists because a figure out of a
 	// Go constant would be this repo inventing a legal claim on a customer's behalf (user
 	// decision 2026-07-31). The variable stays until the user decides what to do with it.
+	//
+	// 🔴 IT IS NOT Q13'S SWITCH. Still unread; Q13's switch is TAPPA_RETENTION_DAYS (the
+	// Retention field, retention.go), which is off unless set. Removing this key is a separate
+	// decision, not taken in Q13 S1; production's manifest keeps its placeholder until then.
 	RetentionYears int
 
 	LogLevel string
@@ -490,7 +500,8 @@ func Load() (*Config, error) {
 	if c.RedirectHosts, err = redirectHosts(redirectHostList, c.BaseURL, c.OperatorHost, c.APIHost); err != nil {
 		push(err)
 	}
-	// RetentionYears is required (no default): see the field comment.
+	// RetentionYears is required (no default) and unread: see the field comment. It is not
+	// TAPPA_RETENTION_DAYS, Q13's switch, which is read below beside the parity switch.
 	if c.RetentionYears, err = intEnvRequiredRange("TAPPA_RETENTION_YEARS", retentionYearsMin, retentionYearsMax); err != nil {
 		push(err)
 	}
@@ -539,6 +550,9 @@ func Load() (*Config, error) {
 		push(err)
 	}
 	if c.Parity, err = parityFromEnv(); err != nil {
+		push(err)
+	}
+	if c.Retention, err = retentionFromEnv(); err != nil {
 		push(err)
 	}
 	if c.AdminIdentity, err = adminIdentityFlag(os.Getenv(EnvAdminIdentity)); err != nil {

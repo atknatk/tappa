@@ -129,7 +129,20 @@ data:
   # anonimleştirme akışı karara bağlı (Q13)" among the boxes that must be ticked BEFORE
   # real employees tap, and the privacy policy must now carry the period (ADR 0026's
   # note of 2026-11-03). Changing this number changes nothing an employee sees.
+  #
+  # IT IS NOT Q13'S SWITCH: nothing reads it, and removing it is a separate decision. The switch
+  # is TAPPA_RETENTION_DAYS, below.
   TAPPA_RETENTION_YEARS: "2"
+
+  # 🔴 TAPPA_RETENTION_DAYS — Q13'S RETENTION SWITCH (Q13 S1), DELIBERATELY ABSENT: OFF.
+  #
+  # The days after a person's termination_date before their personal data may be anonymised.
+  # No default: unset is OFF, and while it is off nothing is erased or anonymised. Nothing reads
+  # it yet. It is named here only as a comment, with no key and no value, so production stays
+  # off. It is set only after the USER's dated word AND Q13's legal answer
+  # (docs/plan/open-questions.md Q13; deploy/README.md, "Q13 hukuk kapısı"). ASCII digits,
+  # 1-36500; a malformed value stops the boot. The start-up line says "retention":"off"|"set",
+  # never the number (config.AnnounceRetention).
 
   # 🔴 TRANSACTIONAL E-MAIL (ADR 0022; M10 EM-3) — BOTH FLOWS ON SINCE 2026-10-09, BY
   # THE USER'S DECISION (M10 EM-5B; ADR 0022's EM-5B note). Each mode is a closed set

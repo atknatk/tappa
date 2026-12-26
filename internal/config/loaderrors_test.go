@@ -58,6 +58,7 @@ var loadErrorVariables = map[string]bool{
 	"TAPPA_FRESHNESS_SECONDS":         true,
 	"TAPPA_BUSINESS_DAY_FROM":         true,
 	"TAPPA_PARITY_TENANTS":            true,
+	"TAPPA_RETENTION_DAYS":            true,
 	"TAPPA_ADMIN_IDENTITY":            true,
 	"TAPPA_APP_APPLE_TEAM_ID":         true,
 	"TAPPA_APP_ANDROID_SIGNER_SHA256": true,
