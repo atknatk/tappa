@@ -13203,7 +13203,8 @@ başka bir yazarı varsa kapatılabilir.
     `TestRMSOwnedDB_AVenuesNameIsClosedItsEvidenceAndRemovalAreNot` (Kabul 5),
     `TestRMSOwnedDB_AMarkCommittedAfterTheWriteLetsThatWriteThrough` (Kabul 7), `TestRMSOwnedDB_TheGoWallsRefuseWithTheBeltOff`
     (kemer kapalıyken Go duvarı tek başına), `TestRMSOwnedDB_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirst`
-    (seçim 8).
+    (seçim 8), `TestRMSGate_EachWriterAsksItsGateOnceAndNothingElseDoes` (kaynak sabiti, `go/ast`: dört yazar kapısını tam bir kez
+    çağırır, başka çağıran yok; her kesim CONTROL'le adlandırılır — re-lens LOW'u, O1'in `gateFindings` emsali).
   - Aynı Pazartesi (`internal/domain/worklock`): `TestRMSSameMondayDB_ThePanelsOpenMoveAndTheRMSsPutInOneWeek` (Kabul 3'ün ölçümü).
   - Kemer (`internal/db`, 00179): `TestConnectedSystem00179_ThePanelsWriteOfTheFieldsIsRefused`,
     `TestConnectedSystem00179_TheMarkTheMarkersAndTheRole`, `TestConnectedSystem00179_TheUpRefusesASecondRunAndTheDownTakesTheBeltsAway`.
