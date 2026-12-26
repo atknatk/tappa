@@ -13428,7 +13428,7 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 10. **Log:** yalnız kimlikler; tip ve tarih aralığı loglanmaz (M17-20, §7).
 11. **Ufuk — karar (koordinatör, 2026-12-26; denetçinin LOW'u):** çalışan en çok bugünden 18 ay sonrasına kadar ister (bugün
     işletmenin saat diliminde; ayın aynı günü, o ay kısaysa ayın son günü). Dışarısı var olan geçersiz tarih reddidir
-    (`leave.ErrBeyondHorizon`, bir `ErrInvalid`; 400, hiçbir satır yazılmaz); çalışanın cümlesi adlı, yayımlanmamış sabittir —
+    (`leave.ErrBeyondHorizon`, bir `ErrInvalid`; 400, hiçbir satır yazılmaz); çalışanın cümlesi adlı sabittir (USER-approved 2026-12-26 (text page)) —
     *"Pick dates within the next 18 months."* (`textBeyondHorizon`). Tam 18 ay kabul edilir (CONTROL). Kişi başına sınır yoktur.
     Testler: `TestRequestHorizon_IsEighteenMonthsToTheDay`, `TestRequestDB_RefusalsWriteNothing/past_the_horizon`,
     `TestMyLeave_PastTheHorizonIsItsOwnSentence`.
@@ -13599,7 +13599,9 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 ücretsiz + day off, U5-c hayır, U5-d hayır, U5-e yeni işaret yazarı). U5-e'nin önerisi *"yeni paketin tek bir işlem-yerel işaret
 yazarı"* idi; koordinatörün GO'su (2026-12-26) yazarı ve tek `set_config`'ini `internal/domain/leave/request.go`'ya koydu,
 `internal/handler/myleave/` yalnız HTTP'dir — küçük sapma, adıyla. İşaret `tappa.leave_requester`'dır (kaynak işareti genişletilmedi;
-gerekçe ADR 0052'nin M17-56 notunda). Metinler yayımlanmamıştır.
+gerekçe ADR 0052'nin M17-56 notunda). Metinler **USER-approved 2026-12-26 (text page)**: USER metin sayfasının tamamını 2026-12-26 10:39Z'de onayladı;
+kartın *"USER onayına bağlı"* ya da *"yer tutucu"* dediği her M17-56 metni (sayfa, My hours linki, ufuk cümlesi, panelin
+*"Requested by the employee"*'ı) bu onayla kapandı, sözler dondurulduğu gibidir.
 
 ---
 

@@ -1,37 +1,37 @@
 package myleave
 
 // texts.go -- EVERY SENTENCE THE PAGE SAYS, one named constant each (M17-56, the coordinator's text update of
-// 2026-12-26). 🔴 UNPUBLISHED: every text here is a placeholder until the USER confirms it; only head office decides the
-// wording. Five are given (textHeading, textSubmit, textSent, textWaiting, textNotApproved); the rest are PROPOSED. The
-// "Ask your manager" help sentences stay. If a sentence ever names the connected system, its only name is "connected
-// system". The template carries no sentence of its own: changing a word is changing this file.
+// 2026-12-26). USER-approved 2026-12-26 (text page): every text here, the given and the proposed alike, is the USER's
+// approved wording, frozen as written; a change goes to the coordinator first. The "Ask your manager" help sentences
+// stay. If a sentence ever names the connected system, its only name is "connected system". The template carries no
+// sentence of its own: changing a word is changing this file.
 const (
-	// textTitle is the browser tab's title. PROPOSED.
+	// textTitle is the browser tab's title.
 	textTitle = "Time off — Taptime"
-	// textHeading is the page's heading. GIVEN.
+	// textHeading is the page's heading.
 	textHeading = "Ask for time off"
-	// textSignedOut is the page for a browser with no live session. PROPOSED (My hours' sentence).
+	// textSignedOut is the page for a browser with no live session (My hours' sentence).
 	textSignedOut = "Open this on the phone you clock in with."
 
-	// The form. PROPOSED but textSubmit, which is GIVEN.
+	// The form.
 	textTypeLabel    = "Kind of time off"
 	textFromLabel    = "First day"
 	textThroughLabel = "Last day (leave empty for one day)"
 	textSubmit       = "Send request"
 	textHelp         = "Sick leave isn't asked for here. Ask your manager."
 
-	// textSent confirms a request that was written. GIVEN.
+	// textSent confirms a request that was written.
 	textSent = "Request sent."
 
-	// textMyHours is the link back to My hours (U5 YES, the mutual link). PROPOSED -- My hours' own heading.
+	// textMyHours is the link back to My hours (U5 YES, the mutual link): My hours' own heading.
 	textMyHours = "My hours"
 
-	// The kinds a person may ask for (U5-b). PROPOSED.
+	// The kinds a person may ask for (U5-b).
 	textAnnual = "Annual leave"
 	textUnpaid = "Unpaid leave"
 	textDayOff = "Day off"
 
-	// The list of the person's own requests. PROPOSED but textWaiting and textNotApproved, which are GIVEN.
+	// The list of the person's own requests.
 	textListHeading = "Your requests"
 	textEmpty       = "You haven't asked for time off yet."
 	textWaiting     = "Waiting for approval"
@@ -39,10 +39,9 @@ const (
 	textNotApproved = "Not approved"
 	textCancelled   = "Cancelled"
 
-	// Why a request was not sent: the person's own facts only. PROPOSED.
+	// Why a request was not sent: the person's own facts only.
 	textBadForm = "Choose a kind of time off and a first day. The last day can't be before the first."
-	// textBeyondHorizon is the request horizon's sentence (leave.RequestHorizonMonths). GIVEN by the coordinator
-	// (2026-12-26), unpublished like the rest.
+	// textBeyondHorizon is the request horizon's sentence (leave.RequestHorizonMonths).
 	textBeyondHorizon = "Pick dates within the next 18 months."
 	textExpired       = "This page was open too long. Check the days and send it again."
 	textTypeOff       = "This kind of time off can't be asked for here. Ask your manager."

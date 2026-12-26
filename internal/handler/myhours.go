@@ -39,7 +39,7 @@ const MyHoursPath = "/me/hours"
 
 // The link to the person's own leave request page (M17-56, U5 YES -- the user's decision of 2026-12-26: "a separate
 // page next to My hours"; the mutual link). The path is internal/handler/myleave's Path, pinned equal by
-// TestMyHours_TheLeaveLinkIsTheLeavePages. The word is UNPUBLISHED (PROPOSED: the leave page's own heading).
+// TestMyHours_TheLeaveLinkIsTheLeavePages. The word is the leave page's own heading, USER-approved 2026-12-26 (text page).
 const (
 	myHoursLeavePath = "/me/leave"
 	myHoursLeaveText = "Ask for time off" // myleave.Heading, pinned equal by TestMyHours_TheLeaveLinkIsTheLeavePages

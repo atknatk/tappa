@@ -90,8 +90,8 @@ var leaveOriginWords = map[string]string{"work_hours": "Work Hours", "shift_plan
 	"employee": leaveRequestedByEmployee}
 
 // leaveRequestedByEmployee is an employee's own request (M17-56) as the panel names its origin; the pending block says
-// it in the writer's place, since the request names no writer. UNPUBLISHED: a placeholder until the USER confirms the
-// text (M17-56 S1, coordinator 2026-12-25).
+// it in the writer's place, since the request names no writer. The text is USER-approved 2026-12-26 (text page)
+// (M17-56 S1).
 const leaveRequestedByEmployee = "Requested by the employee"
 
 // leaveDates is a record's day, or its range.

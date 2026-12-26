@@ -2081,5 +2081,5 @@ numara 00175 (bütün uzak dallar, 2026-12-25, yeniden ölçüldü). Uygulanmı�
 - **Ufuk.** İstek en çok bugünden 18 ay sonrasına uzanır, bugün işletmenin saat diliminde (koordinatör kararı, 2026-12-26);
   dışarısı geçersiz tarih reddidir (`ErrBeyondHorizon`), kendi cümlesiyle. Kişi başına sınır yoktur.
 - **Adlı bedeller.** Tap ve sonuç ekranından bağlantı yok (§9 ekranları bayt bayt aynı).
-  Metinler yayımlanmamıştır (her biri tek adlı sabit, `internal/handler/myleave/texts.go`). 00180, 00176–00179'dan sonra iner
+  Metinler USER-approved 2026-12-26 (text page) (her biri tek adlı sabit, `internal/handler/myleave/texts.go`). 00180, 00176–00179'dan sonra iner
   (`deploy/README.md` ayırma tablosu).
