@@ -119,6 +119,9 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
+                      RMS işaretleri (M17-42, 00166) genel bakışta, `tenantrms.go`: `tenants.rms_connected_at`'in tek
+                      yazarı `op_set_rms_connected`; akış düzeltme anahtarı `tenants.feed_corrections_from`'unki
+                      `op_set_feed_corrections` (M17-46, 00168: açıkken iptal akışa aynı punch'ın sürüm 2 olayıdır).
 internal/policy/      ⭐ policy motoru. Guardrail (kapatılamaz) + baseline +
                       tenant politikaları; effect döndürür, kayıt yazmaz.
                       Saf fonksiyon. Detay: docs/plan/m3-policy-motoru.md
@@ -148,7 +151,11 @@ internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; d�
                       00064 sütununun aynası + `audit_log`, tek işlem; hafta kilidinin ortak dili `unitweek.go` (M17-31) —
                       `UnitWeek`, `HeldWrite` (kümeyi önce okur, `Hold`'dan sonra yeniden okur; küme kaydıysa bir kez
                       yeniden, ikincide `ErrUnitChanged`), `InScope`, `WeekBelt` (kemerin DETAIL'ini `ErrWeekLocked`'a
-                      çevirir) ve tüketici arayüzü `WeekHolder` (`tenant` `worklock`'u import edemez)
+                      çevirir) ve tüketici arayüzü `WeekHolder` (`tenant` `worklock`'u import edemez);
+                      `/v1`'in istihdam yazması `employmentapi.go` (M17-43, 00167): `PUT`/`GET /v1/employees/{ref}/employment`
+                      — ev birimi ve tarihli birim satırı, istihdam alanları, tarihli ödeme tipi, `/v1` koşucusunun işleminde
+                      (`apikey.Writes`); yalnız RMS işaretli işletmede (`EmploymentOpen`); `terminationDate`'i yazmaz (tek
+                      yazarı arşiv). Akış anahtarının okuyucusu `feedcorrections.go` (`ledger.CorrectionsSwitch`'in eşi)
 internal/domain/void/  kaydın iptali (M17-29, ADR 0052 Ç3): kayıt `transactions`'ta değişmeden kalır; iptal ayrı, yalnız
                       ekleme alan bir `transaction_voids` satırıdır (00147; kayıt başına bir, gerekçe zorunlu — sınırda
                       kırpılır, 1–500 karakter). Tekil `Void`, toplu `VoidMany` (en çok 100). Kaydın `'punch-decision:'`
@@ -484,6 +491,11 @@ internal/handler/api/ /v1 yüzeyi (M11 API-4), ayrı host `TAPPA_API_HOST` — i
                       etmez, o da paneli import etmez (ADR 0028 §13). Uçların işi panelin domain'inden
                       geçer (ör. `PUT /v1/locations` → `tenant.Venues`); API kanıt (IP/GPS) yazmaz.
                       OAuth erişim token'ı da (ADR 0047 §8): rota başına kapsam (`scope.go`), eş süzgeci.
+                      Faz F okumaları (ADR 0054; askıda açık, yazmaz): `GET /v1/shifts` (`shifts.go`, M17-44; kapısız,
+                      bağlı işletmede `authoritative: false`), `GET /v1/leave` (`leave.go`, M17-45; tip değil sınıf; RMS
+                      işareti yoksa 404), `GET /v1/manual-records` (`manualrecords.go`, M17-53; akış anahtarı kapalıysa
+                      404). Dönem okumaları `internal/domain/ledger`'da (`shifts.go`, `manualrecords.go`), izninki
+                      `leave.Service.ApprovedForAPI`; kapsamları bekleyen listededir (`internal/oauth`).
 internal/oauth/       "Connected apps" yetkilendirme sunucusunun çekirdeği (ADR 0047): dört sır değerinin
                       biçimi ve HMAC'i, PKCE, bekleyen istek çerezi, onay/kod takası/refresh/revoke ve
                       /v1 token çözümlemesi; değerler her yazdırma yolunda yer tutucu basar.
