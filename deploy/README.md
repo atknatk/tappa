@@ -7529,8 +7529,8 @@ bir fonksiyonda `FROM PUBLIC`'tir.
   Hiçbir izin, kod ya da token yazmaz (`00175:11-12`); iki kapsam da bekleyen listededir ve hiçbir uygulamada yoktur. Eski binary'nin
   genişlemiş CHECK'lerle çalıştığı bu okumadan çıkarıldı, **ölçülmedi**.
 - **00174, 00175**'in indeksleri sütun ya da yetki değiştirmez. Eski binary'nin sorgularına etkisi **ölçülmedi**.
-- **00176–00180 — CI provası.** `rollback-drill` koşusu `52006438030` (`m17-rollback-drill` @ `e700573b`, 2026-12-26; ilk yeşil koşu
-  `51998725285`, `02583f16`, 26/26): `main`'in binary'si (`95392f9e`) 00180'e getirilmiş sentetik bir veritabanında açıldı, `/readyz` 200
+- **00176–00180 — CI provası.** `rollback-drill` koşusu `52006438030` (`m17-rollback-drill` @ `e700573b`, 2026-12-26; sayfa listeli ilk yeşil
+  koşu `51998725285`, `02583f16`, 26/26): `main`'in binary'si (`95392f9e`) 00180'e getirilmiş sentetik bir veritabanında açıldı, `/readyz` 200
   verdi, bir dokunuş yazdı (`transactions` +1) ve sayfa listesinin 32'sinin 32'sini 200 ile servis etti. O sırada veritabanında yeni
   yazarların aktörsüz satırları (00176 `'api'` kilidi ve açması, 00178 `'api'` plan dilimi ve günlüğü, 00180 çalışanın kendi izin isteği)
   ve eski sürümün tanımadığı kapsamlarla (00167, 00173, 00175, 00176, 00177) bir bağlı uygulama izni duruyordu; eski binary'nin logunda
@@ -7538,14 +7538,14 @@ bir fonksiyonda `FROM PUBLIC`'tir.
   rollout penceresinde iki binary'nin birlikte koşması) `m17-rollback-drill` dalının *"Geri alma provası"* bölümüne eklediği
   *"CI provası (sentetik veri)"* metnindedir.
 - **00176, 00177** yalnız genişletir: dört OAuth tablosunun kapsam CHECK'lerine ve iki `op_*` gövdesine birer kapsam (`weeks:write`,
-  `shifts:write`) ekler — 00173 ve 00175'in biçimi (`00176:110`, `:119`; `00177:79`, `:88`). Provada bu kapsamları taşıyan izin
+  `shifts:write`) ekler — 00173 ve 00175'in biçimi (`00176:134-162`, `:166-294`; `00177:96-124`, `:128-256`). Provada bu kapsamları taşıyan izin
   dururken eski binary onay sayfasını ve Developers bölümünü 200 ile çizdi (koşu `52006438030`).
 - **00176, 00178, 00180** M17'nin tablolarına (`work_week_locks`; `planned_shifts`, `shift_log`; `leave_records`, `leave_steps`) sütun ve
   kemer ekler. Eski ağaç (`95392f9e`) bu beş tablonun hiçbirini adlandırmaz (`git grep -w`, 0 dosya); aktörsüz satırları provada
   dururken eski binary yukarıdaki sonucu verdi.
 - **00179** `employees`, `employee_pay_periods` ve `locations`'a üç tetikleyici ekler. Her biri yalnız `tappa_app`'in, işletmesi bağlı
-  sistem işaretini (00166'nın `tenants.rms_connected_at`'i) taşıyan bir satırdaki yazmasını reddeder; işaret yoksa satırı olduğu gibi
-  geçirir (`00179:115-124`, `:182-191`, `:235-245`). Deploy işareti açmaz (aşağıda) ve eski ağaç sütunu adlandırmaz (`git grep -w`, 0
+  sistem işaretini (00166'nın `tenants.rms_connected_at`'i) taşıyan bir satırdaki yazmasını reddeder; işletme satırı okunamazsa da
+  reddeder (`00179:118-121`, `:185-188`, `:238-241`); işaret yoksa satırı olduğu gibi geçirir (`00179:115-124`, `:182-191`, `:235-245`). Deploy işareti açmaz (aşağıda) ve eski ağaç sütunu adlandırmaz (`git grep -w`, 0
   dosya). Bu kod okunarak çıkarıldı; eski binary'nin panel yazmaları provada koşulmadı, **ölçülmedi**.
 - **00180** `leave_records`'a `requester_link`'i ve `admin_users`'a `ON DELETE RESTRICT` bir anahtar ekler (`00180:89-91`). Eski ağaçta
   `admin_users`'tan satır silen sorgu yoktur (`git grep`, 0) ve eski ağaç `leave_records`'ı adlandırmaz. Bu da kod okunarak çıkarıldı;
