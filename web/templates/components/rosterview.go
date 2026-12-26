@@ -314,8 +314,13 @@ type RosterActionsView struct {
 	// draws a sentence instead). Unarchiving is the second step (UnarchiveHref is the first, a link);
 	// UnarchiveToken is the value that step minted, posted under ConfirmField to UnarchiveAction.
 	CanUnarchive bool
-	// AnonymisedMarker is the pill's word for an anonymised person (Q13 S6; the handler gives pages.AnonymisedMarker,
-	// "" draws none). Such a person is never CanUnarchive, and the pill stands where the way back would.
+	// Anonymised is the row's 00181 marker (Q13 S6), whatever the step's switch says: an anonymised person is drawn
+	// neither the way back nor the integration's sentence (an anonymised row with no home venue carries a placeholder
+	// reference), and the template picks this branch first. AnonymisedMarker is the pill's word drawn there (the
+	// handler gives pages.AnonymisedMarker; "" draws none). The roster template's comment above the branch is ONE line
+	// on purpose: each comment line there renders a space, and the panel mode's card is pinned by its bytes
+	// (TestRosterActions_ThePanelModeCardIsPinned).
+	Anonymised       bool
 	AnonymisedMarker string
 	Unarchiving      bool
 	UnarchiveToken   string

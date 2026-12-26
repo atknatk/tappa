@@ -372,3 +372,22 @@ func TestAnonymise_TheRosterDrawsNoWayBack(t *testing.T) {
 		t.Error("CONTROL: an archived, not anonymised person is not drawn the way back, or is drawn the pill")
 	}
 }
+
+// TestAnonymise_TheEmailAndReferenceRefusalsArePages (lens delta F4): the address change and the integration reference
+// change on an anonymised person (the domain's tenant.ErrAlreadyAnonymised) are the "Already anonymised" page, 409 --
+// not a roster word, not a 500.
+func TestAnonymise_TheEmailAndReferenceRefusalsArePages(t *testing.T) {
+	for path, refuse := range map[string]func(s *fakeStaff){
+		employeeEmailHref:       func(s *fakeStaff) { s.changeErr = tenant.ErrAlreadyAnonymised },
+		employeeExternalRefHref: func(s *fakeStaff) { s.refErr = tenant.ErrAlreadyAnonymised },
+	} {
+		staff := &fakeStaff{email: "card-person@example.com"}
+		refuse(staff)
+		b, _, _ := emailBrowser(t, "owner", staff, &fakeTrail{})
+		rec := b.do(http.MethodPost, path, url.Values{"id": {uuid.NewString()}, "email": {"back@example.com"},
+			"external_ref": {"HR-BACK"}})
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), pages.AnonymiseAlready) {
+			t.Errorf("POST %s on an anonymised person answered %d, want 409 and the sentence", path, rec.Code)
+		}
+	}
+}

@@ -641,6 +641,7 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		TerminationField: "termination_date",
 		Today:            workweek.DateIn(now, screen.Zone).String(),
 		CanUnarchive:     canUnarchive,
+		Anonymised:       person.Anonymised,
 		AnonymisedMarker: anonymisedMarker,
 		Unarchiving:      unarchiving,
 		UnarchiveToken:   unarchiveToken,

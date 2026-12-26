@@ -2,8 +2,8 @@ package db
 
 // anonymisecosts_test.go -- Q13 step S6's two confirmation-page reads on real Postgres (security delta MEDIUM-1,
 // MEDIUM-2, LOW-2, LOW-5), read as tappa_app in the business's own context:
-//   - GetTenantEverConnected: each of its five arms (an API key, an OAuth grant, a webhook endpoint, the RMS mark as
-//     it is, the RMS mark's trail row) turns it true alone, and none of them is false; another business's rows are
+//   - GetTenantEverConnected: each of its five arms (a revoked API key, a revoked OAuth grant, an inactive webhook
+//     endpoint, the RMS mark as it is, the RMS mark's trail row) turns it true alone, and none of them is false; another business's rows are
 //     invisible (RLS) even when the statement is asked about that business;
 //   - GetPersonAnonymiseCosts: at_partner_sites is true exactly when a record of the person names a partner's site,
 //     in_feed exactly when an event of theirs in the business's own feed carries a reference or a staff code; another
@@ -41,13 +41,13 @@ func acConnectedArms(t *testing.T) []struct {
 		sql  string
 		args func(tenant uuid.UUID) []any
 	}{
-		{"an API key", `INSERT INTO api_keys (tenant_id, name, token_hash, prefix_hint, created_by)
-		                VALUES ($1, 'q13 key', $2, 'tt_live_AbCd', $3)`,
+		{"a revoked API key", `INSERT INTO api_keys (tenant_id, name, token_hash, prefix_hint, created_by, revoked_at)
+		                VALUES ($1, 'q13 key', $2, 'tt_live_AbCd', $3, now())`,
 			func(tenant uuid.UUID) []any { return []any{tenant, randHash(t), uuid.New()} }},
-		{"an OAuth grant", `INSERT INTO oauth_grants (tenant_id, client_id, scopes, created_by)
-		                   VALUES ($1, $2, '{timesheets:read}', $3)`,
+		{"a revoked OAuth grant", `INSERT INTO oauth_grants (tenant_id, client_id, scopes, created_by, revoked_at)
+		                   VALUES ($1, $2, '{timesheets:read}', $3, now())`,
 			func(tenant uuid.UUID) []any { return []any{tenant, uuid.New(), uuid.New()} }},
-		{"a webhook endpoint", `INSERT INTO webhook_endpoints (tenant_id, url, signing_key_sealed, active)
+		{"an inactive webhook endpoint", `INSERT INTO webhook_endpoints (tenant_id, url, signing_key_sealed, active)
 		                       VALUES ($1, 'https://hooks.example.test/tappa', '\x00'::bytea, false)`,
 			func(tenant uuid.UUID) []any { return []any{tenant} }},
 		{"the RMS mark as it is", `UPDATE tenants SET rms_connected_at = now() WHERE id = $1`,
