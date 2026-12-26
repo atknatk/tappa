@@ -251,8 +251,10 @@ func TestWeekLockAPI00176_TheDown(t *testing.T) {
 			t.Fatalf("PREMISE: at HEAD %s is %s", name, def)
 		}
 	}
-	if !strings.Contains(headColumns, "source text notnull=true CASE") || !strings.Contains(headColumns, "actor_id uuid notnull=false") ||
-		!strings.Contains(headColumns, "work_week_locks_panel_names_an_actor CHECK") {
+	// pg_get_expr prints the CASE default over several lines (CI run 51899431660): the premise reads the dump with its
+	// whitespace folded.
+	if flat := strings.Join(strings.Fields(headColumns), " "); !strings.Contains(flat, "source text notnull=true CASE WHEN (current_setting('tappa.admin_actor_source'::text, true) = 'api'::text) THEN 'api'::text ELSE 'panel'::text END") ||
+		!strings.Contains(flat, "actor_id uuid notnull=false") || !strings.Contains(flat, "work_week_locks_panel_names_an_actor CHECK") {
 		t.Fatalf("PREMISE: at HEAD work_week_locks is\n%s", headColumns)
 	}
 
