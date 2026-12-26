@@ -77,7 +77,9 @@ replace-day yazma yolu kapanır.
 > bağlı sistem bir kişinin bir birimdeki tek haftalık günlerini replace-day olarak yazar, satırlar `source = 'api'` ve yazarsız doğar
 > (00178). Bağlı işletmede panelin vardiya yazması kapanır; gün etiketleri ve izin Taptime'da kalır, izinli güne vardiya yazılmaz
 > (`leave_on_day`). Planın haftası Pazartesi 00:00'da kilitlenir, `/v1` için de (`plan_week_begun`). Her başarılı yazma `audit_log`'a
-> `shift_plan.replaced` yazar.
+> `shift_plan.replaced` yazar. `/v1` yüzeyi gün etiketlerinin kapalı alanıdır (Q94): yazarına `internal/domain/shifts`'i import
+> etmeden, `internal/planwire`'ın tipleri (komut, kapalı ret ve arıza sınıfları) ve tüketici tarafı bir arayüzle ulaşır; tel paketi
+> de kapalı alandır.
 
 ### D6 — Kilit yayılımı
 

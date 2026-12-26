@@ -8,13 +8,15 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/planwire"
 )
 
 // The command's bounds (the card): the modal's seven day buttons are its one consumer (PAGES §A.7.1), and a bulk
 // write is M17-15's path; the slices are external input, so they are bounded too (CLAUDE.md §7).
+// They are planwire's, where the /v1 surface reads them (Q94: it may not import this package).
 const (
-	MaxDates  = 7
-	MaxSlices = 8
+	MaxDates  = planwire.MaxDates
+	MaxSlices = planwire.MaxSlices
 )
 
 // Unit is a plan row's unit: M17-08's pair, a venue and the department within it when there is one.

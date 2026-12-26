@@ -29,9 +29,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/audit"
-	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/internal/planwire"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -114,22 +114,13 @@ func (s *Service) ReplaceDaysTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 
 // APIReplaceDays is the /v1 body's command (PUT /v1/employees/{ref}/shifts): the person and the venue by the
 // integrator's refs, the department by its id (choice 2), the dates and the slices as ReplaceDays carries them, and
-// who acted (the audit row's).
-type APIReplaceDays struct {
-	EmployeeRef, LocationRef string
-	// DepartmentID is nil for the venue's own unit.
-	DepartmentID *uuid.UUID
-	Dates        []workweek.Date
-	Slices       []shiftplan.Shift
-	Act          APIAct
-}
+// who acted (the audit row's). It is planwire's Write: the /v1 surface may not import this package (Q94), so the
+// command's type lives on the wire.
+type APIReplaceDays = planwire.Write
 
 // APIAct is who wrote through /v1 (K-23): the key's or the grant's id -- the audit row's actor and detail.credential
-// --, detail.via ("api") and, for an OAuth grant, detail.client_id ("" for an API key).
-type APIAct struct {
-	CredentialID  uuid.UUID
-	Via, ClientID string
-}
+// --, detail.via ("api") and, for an OAuth grant, detail.client_id ("" for an API key). planwire's Act.
+type APIAct = planwire.Act
 
 // ActionPlanReplaced is the /v1 plan write's audit action (choice 11, O2): one row per write. The panel's slice arm
 // writes none (its trail is shift_log).
@@ -154,7 +145,7 @@ type apiPlanUnit struct {
 	DepartmentID *string `json:"department_id"`
 }
 
-func (a APIAct) detailOf(cmd ReplaceDays, out Written) apiPlanDetail {
+func apiDetailOf(a APIAct, cmd ReplaceDays, out Written) apiPlanDetail {
 	d := apiPlanDetail{
 		EmployeeID: cmd.EmployeeID.String(), Unit: apiPlanUnit{LocationID: cmd.LocationID.String()},
 		Week: cmd.Week().String(), Days: len(cmd.Dates), SlicesCreated: len(out.Created),
@@ -256,7 +247,7 @@ func (s *Service) replaceAPI(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 		credential := act.CredentialID
 		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: tenantID, ActorID: &credential, Action: ActionPlanReplaced, Target: out.Entry.String(),
-			Detail: act.detailOf(cmd, out),
+			Detail: apiDetailOf(*act, cmd, out),
 		}); err != nil {
 			return Written{}, fmt.Errorf("shifts: write the trail: %w", err)
 		}
@@ -273,6 +264,63 @@ func APIRefusal(err error, w workweek.Week) error {
 	}
 	if connectionRefused(err) {
 		return ErrNotConnected
+	}
+	return err
+}
+
+// WritePlanTx is ReplaceDaysByRefTx as the /v1 surface sees it (planwire, Q94): the entry the write logged -- never
+// Written, which names the day labels the panel's arm records -- and every error in PlanRefusal's closed form.
+func (s *Service) WritePlanTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, w planwire.Write, admit func(context.Context) error) (uuid.UUID, error) {
+	out, err := s.ReplaceDaysByRefTx(ctx, tx, tenantID, w, admit)
+	if err != nil {
+		week := workweek.Week{}
+		if len(w.Dates) > 0 {
+			week = workweek.WeekOf(w.Dates[0])
+		}
+		return uuid.Nil, s.PlanRefusal(err, week)
+	}
+	return out.Entry, nil
+}
+
+// PlanRefusal is a /v1 plan write's error -- the domain's, or a database refusal at an INSERT or at the runner's commit
+// (APIRefusal) -- in planwire's closed form: a *planwire.Refusal for a refusal, a *planwire.Failure for a write that
+// could not complete for a named cause, any other error as it is. A method so the surface reaches it through its
+// consumer interface.
+func (s *Service) PlanRefusal(err error, w workweek.Week) error {
+	err = APIRefusal(err, w)
+	var outside *EmploymentError
+	var leave *LeaveOnDayError
+	var clash *ClashError
+	switch {
+	case errors.Is(err, ErrNotConnected):
+		return &planwire.Refusal{Kind: planwire.NotConnected}
+	case errors.Is(err, ErrUnknownUnit):
+		return &planwire.Refusal{Kind: planwire.UnknownUnit}
+	case errors.Is(err, ErrUnitMismatch):
+		return &planwire.Refusal{Kind: planwire.UnitMismatch}
+	case errors.Is(err, ErrWeekLocked):
+		return &planwire.Refusal{Kind: planwire.WeekBegun}
+	case errors.Is(err, ErrSelfOverlap):
+		return &planwire.Refusal{Kind: planwire.SlicesOverlap}
+	case errors.Is(err, ErrSameStartEnd):
+		return &planwire.Refusal{Kind: planwire.StartIsEnd}
+	case errors.Is(err, ErrUnknownPerson):
+		return &planwire.Refusal{Kind: planwire.UnknownPerson}
+	case errors.As(err, &outside):
+		return &planwire.Refusal{Kind: planwire.OutsideEmployment, Date: outside.Date}
+	case errors.As(err, &leave):
+		return &planwire.Refusal{Kind: planwire.LeaveOnDay, Date: leave.Date}
+	case errors.As(err, &clash):
+		return &planwire.Refusal{Kind: planwire.ClashesElsewhere, Date: clash.Date, VenueRef: clash.VenueRef,
+			DepartmentID: clash.Unit.DepartmentID}
+	case errors.Is(err, ErrNoLeaveHalf):
+		return &planwire.Failure{Class: planwire.ClassNoLeaveHalf, Err: err}
+	case errors.Is(err, ErrNoTrail):
+		return &planwire.Failure{Class: planwire.ClassNoTrail, Err: err}
+	case errors.Is(err, ErrConnectionUnavailable):
+		return &planwire.Failure{Class: planwire.ClassConnection, Err: err}
+	case errors.Is(err, ErrInvalid):
+		return &planwire.Failure{Class: planwire.ClassInvalid, Err: err}
 	}
 	return err
 }

@@ -17,9 +17,9 @@ import (
 	"github.com/atknatk/tappa/internal/apikey"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
-	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/planwire"
 )
 
 // THE CONNECTED SYSTEM'S SHIFT PLAN (M17-44b; docs/plan/m17-ik.md M17-44b; USER 2026-12-26 S1 (a)):
@@ -28,7 +28,7 @@ import (
 //	                                  "dates": ["YYYY-MM-DD", ...], "slices": [{"start": "HH:MM", "end": "HH:MM"}, ...]}
 //
 // One person × one unit × one ISO week: on every date sent, the person's live slices AT THAT UNIT are replaced by the
-// slices sent (the panel's replace-day, M17-14 -- shifts.ReplaceDaysByRefTx); an empty slices list empties the days.
+// slices sent (the panel's replace-day, M17-14 -- the shifts domain's WritePlanTx); an empty slices list empties the days.
 // Other units' slices are kept. Under shifts:write; open only at a business connected to its RMS (the employment
 // sub-resource's gate) -- elsewhere the unknown-route 404.
 //
@@ -44,12 +44,14 @@ import (
 // Idempotency-Key answers the same slices -- read from the write's log entry (the runner's Ref), whatever was written
 // since (choice 9, O1). Every write writes new ids (M17-44 choice 6): match a slice by its fields.
 
-// ShiftPlan is the plan's /v1 writer (*shifts.Service), declared at the consumer (§7).
+// ShiftPlan is the plan's /v1 writer (the shifts domain's Service), declared at the consumer (§7) in planwire's types:
+// this package is a closed area of the day labels and does not import the shifts domain (Q94; internal/db's
+// leaveNeverHere). WritePlanTx answers the entry the write logged; PlanRefusal puts any error -- the write's, or the
+// runner's commit's -- in planwire's closed form (*planwire.Refusal, *planwire.Failure).
 type ShiftPlan interface {
-	ReplaceDaysByRefTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c shifts.APIReplaceDays, admit func(context.Context) error) (shifts.Written, error)
+	WritePlanTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, w planwire.Write, admit func(context.Context) error) (uuid.UUID, error)
+	PlanRefusal(err error, w workweek.Week) error
 }
-
-var _ ShiftPlan = (*shifts.Service)(nil)
 
 // PlanEntries reads the slices one /v1 plan write created (*ledger.Reader): in the write's transaction for its answer,
 // on its own for a replay.
@@ -204,7 +206,7 @@ func parseShiftsWriteBody(body []byte) (planPut, *Problem) {
 	}
 	var dates []json.RawMessage
 	if bytes.Equal(bytes.TrimSpace(v), []byte("null")) || json.Unmarshal(v, &dates) != nil ||
-		len(dates) == 0 || len(dates) > shifts.MaxDates {
+		len(dates) == 0 || len(dates) > planwire.MaxDates {
 		return planPut{}, problemPlanDatesInvalid
 	}
 	seen := make(map[workweek.Date]bool, len(dates))
@@ -232,7 +234,7 @@ func parseShiftsWriteBody(body []byte) (planPut, *Problem) {
 		return planPut{}, problemPlanSlicesRequired
 	}
 	var slices []json.RawMessage
-	if bytes.Equal(bytes.TrimSpace(v), []byte("null")) || json.Unmarshal(v, &slices) != nil || len(slices) > shifts.MaxSlices {
+	if bytes.Equal(bytes.TrimSpace(v), []byte("null")) || json.Unmarshal(v, &slices) != nil || len(slices) > planwire.MaxSlices {
 		return planPut{}, problemPlanSlicesInvalid
 	}
 	out.slices = make([]shiftplan.Shift, 0, len(slices))
@@ -306,47 +308,49 @@ func departmentID(s string) (uuid.UUID, bool) {
 	return id, true
 }
 
-// planProblem turns a domain refusal into the API's answer; ok=false for an error that is not a refusal.
+// planProblem turns a planwire refusal into the API's answer; ok=false for an error that is not one.
 func planProblem(err error) (*Problem, bool) {
-	var outside *shifts.EmploymentError
-	var leave *shifts.LeaveOnDayError
-	var clash *shifts.ClashError
-	switch {
-	case errors.Is(err, shifts.ErrNotConnected):
+	var refusal *planwire.Refusal
+	if !errors.As(err, &refusal) {
+		return nil, false
+	}
+	switch refusal.Kind {
+	case planwire.NotConnected:
 		return problemNotFound, true
-	case errors.Is(err, shifts.ErrUnknownUnit):
+	case planwire.UnknownUnit:
 		return problemPlanUnitUnknown, true
-	case errors.Is(err, shifts.ErrUnitMismatch):
+	case planwire.UnitMismatch:
 		return problemPlanUnitMismatch, true
-	case errors.Is(err, shifts.ErrWeekLocked):
+	case planwire.WeekBegun:
 		return problemPlanWeekBegun, true
-	case errors.Is(err, shifts.ErrSelfOverlap):
+	case planwire.SlicesOverlap:
 		return problemPlanSlicesOverlap, true
-	case errors.Is(err, shifts.ErrSameStartEnd):
+	case planwire.StartIsEnd:
 		return problemPlanStartIsEnd, true
-	case errors.Is(err, shifts.ErrUnknownPerson):
+	case planwire.UnknownPerson:
 		return problemEmployeeNotFound, true
-	case errors.As(err, &outside):
+	case planwire.OutsideEmployment:
 		return &Problem{Code: CodeValidationFailed, Message: "A date is outside the employee's employment.",
-			Details: map[string]any{"field": fieldDates, "reason": reasonOutsideEmploy, detailDate: outside.Date.String()}}, true
-	case errors.As(err, &leave):
+			Details: map[string]any{"field": fieldDates, "reason": reasonOutsideEmploy, detailDate: refusal.Date.String()}}, true
+	case planwire.LeaveOnDay:
 		return &Problem{Code: CodeValidationFailed,
 			Message: "The employee has leave on a date; Taptime keeps the leave, so no shift is written on it.",
-			Details: map[string]any{"field": fieldDates, "reason": reasonLeaveOnDay, detailDate: leave.Date.String()}}, true
-	case errors.As(err, &clash):
+			Details: map[string]any{"field": fieldDates, "reason": reasonLeaveOnDay, detailDate: refusal.Date.String()}}, true
+	case planwire.ClashesElsewhere:
 		// The other unit by its location's reference (null for one with none) and its department's id (null for the
 		// location's own unit) -- the ids GET /v1/shifts gives; never the names (they are the panel's sentence).
 		var dep, ref any
-		if clash.Unit.DepartmentID != nil {
-			dep = departmentIDPrefix + clash.Unit.DepartmentID.String()
+		if refusal.DepartmentID != nil {
+			dep = departmentIDPrefix + refusal.DepartmentID.String()
 		}
-		if clash.VenueRef != nil {
-			ref = *clash.VenueRef
+		if refusal.VenueRef != nil {
+			ref = *refusal.VenueRef
 		}
 		return &Problem{Code: CodeValidationFailed, Message: "A shift overlaps the employee's shift at another unit on a date.",
-			Details: map[string]any{"field": fieldSlices, "reason": reasonClashesElsewhere, detailDate: clash.Date.String(),
+			Details: map[string]any{"field": fieldSlices, "reason": reasonClashesElsewhere, detailDate: refusal.Date.String(),
 				fieldLocation: ref, fieldDepartment: dep}}, true
 	}
+	// A kind outside the set is no answer this surface knows: a 503, never a guess.
 	return nil, false
 }
 
@@ -377,9 +381,9 @@ func (s *Surface) putShifts(w http.ResponseWriter, r *http.Request) {
 	week := workweek.WeekOf(in.dates[0])
 	var done []ledger.PlannedShift
 	out, replayed, ok := s.writeWith(w, r, body, func(ctx context.Context, tx pgx.Tx, g *Gate) (apikey.Outcome, error) {
-		written, err := s.plan.ReplaceDaysByRefTx(ctx, tx, p.TenantID, shifts.APIReplaceDays{
+		entry, err := s.plan.WritePlanTx(ctx, tx, p.TenantID, planwire.Write{
 			EmployeeRef: ref, LocationRef: in.location, DepartmentID: in.department, Dates: in.dates, Slices: in.slices,
-			Act: shifts.APIAct{CredentialID: *p.Actor(), Via: p.Attribution().Via, ClientID: p.Attribution().ClientID},
+			Act: planwire.Act{CredentialID: *p.Actor(), Via: p.Attribution().Via, ClientID: p.Attribution().ClientID},
 		}, func(ctx context.Context) error { return g.Admit(ctx, WriteShiftPlan) })
 		if err != nil {
 			if prob, refusal := planProblem(err); refusal {
@@ -387,16 +391,15 @@ func (s *Surface) putShifts(w http.ResponseWriter, r *http.Request) {
 			}
 			return apikey.Outcome{}, err
 		}
-		got, err := s.planEntries.EntryShiftsTx(ctx, tx, p.TenantID, written.Entry)
+		got, err := s.planEntries.EntryShiftsTx(ctx, tx, p.TenantID, entry)
 		if err != nil {
 			return apikey.Outcome{}, err
 		}
 		done = got
-		entry := written.Entry
 		return apikey.Outcome{Status: http.StatusOK, Ref: &entry}, nil
 	}, func(w http.ResponseWriter, r *http.Request, err error) {
 		// The commit's refusals (00143's commit-time plan lock, 00178's closure belt) are the domain's answers.
-		if prob, refusal := planProblem(shifts.APIRefusal(err, week)); refusal {
+		if prob, refusal := planProblem(s.plan.PlanRefusal(err, week)); refusal {
 			writeProblem(w, prob)
 			return
 		}
@@ -432,19 +435,14 @@ func (s *Surface) planUnavailable(w http.ResponseWriter, r *http.Request, err er
 // planFailureClass is the closed word a failed plan write is logged by.
 func planFailureClass(err error) string {
 	var pg *pgconn.PgError
+	var failure *planwire.Failure
 	switch {
 	case errors.Is(err, errPlanReplayNoEntry):
 		return "replay_without_entry"
 	case errors.Is(err, errNoCheckpoint):
 		return "no_checkpoint"
-	case errors.Is(err, shifts.ErrNoLeaveHalf):
-		return "no_leave_half"
-	case errors.Is(err, shifts.ErrNoTrail):
-		return "no_trail"
-	case errors.Is(err, shifts.ErrConnectionUnavailable):
-		return "connection"
-	case errors.Is(err, shifts.ErrInvalid):
-		return "invalid_command"
+	case errors.As(err, &failure):
+		return failure.Class
 	case errors.Is(err, ledger.ErrShiftShape):
 		return "shape"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &pg) && pg.Code == "57014":

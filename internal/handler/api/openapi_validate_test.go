@@ -52,6 +52,7 @@ import (
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
+	"github.com/atknatk/tappa/internal/planwire"
 	"github.com/atknatk/tappa/internal/punchwire"
 	"github.com/atknatk/tappa/internal/webhook"
 	"github.com/atknatk/tappa/internal/webhook/delivery"
@@ -863,15 +864,24 @@ func (probeLeave) ApprovedForAPI(_ context.Context, _ uuid.UUID, q leave.APIQuer
 // right after the mark: a suspended business is refused before anything else of the write.
 type probeShiftPlan struct{ err error }
 
-func (p probeShiftPlan) ReplaceDaysByRefTx(ctx context.Context, _ pgx.Tx, _ uuid.UUID, _ shifts.APIReplaceDays, admit func(context.Context) error) (shifts.Written, error) {
+func (p probeShiftPlan) WritePlanTx(ctx context.Context, _ pgx.Tx, _ uuid.UUID, w planwire.Write, admit func(context.Context) error) (uuid.UUID, error) {
 	if err := admit(ctx); err != nil {
-		return shifts.Written{}, err
+		return uuid.Nil, p.PlanRefusal(err, workweek.WeekOf(w.Dates[0]))
 	}
 	if p.err != nil {
-		return shifts.Written{}, p.err
+		return uuid.Nil, p.PlanRefusal(p.err, workweek.WeekOf(w.Dates[0]))
 	}
-	return shifts.Written{Entry: uuid.New(), Created: []uuid.UUID{uuid.New(), uuid.New()}}, nil
+	return uuid.New(), nil
 }
+
+// PlanRefusal is the domain's own translation (it reads no field of the Service), so a probe's domain error reaches
+// the surface as the real writer's would.
+func (probeShiftPlan) PlanRefusal(err error, w workweek.Week) error {
+	return (*shifts.Service)(nil).PlanRefusal(err, w)
+}
+
+// The real writer satisfies the surface's consumer interface (the surface itself may not import the shifts domain).
+var _ ShiftPlan = (*shifts.Service)(nil)
 
 // probePlanEntries answers the slices a write created -- a venue unit's day slice with both identifiers and a
 // department's overnight slice with none -- so the answer exercises the whole Shift schema; replayErr is the replay's

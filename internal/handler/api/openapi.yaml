@@ -1795,17 +1795,13 @@ components:
           pattern: "^dep_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         dates:
           type: array
-          description: 1 to 7 different days of one week, Monday to Sunday.
-          minItems: 1
-          maxItems: 7
-          uniqueItems: true
+          description: 1 to 7 different days of one week, Monday to Sunday; outside that, 422 validation_failed.
           items:
             type: string
             format: date
         slices:
           type: array
-          description: The employee's shifts at the unit on every date sent, 0 to 8; [] empties the days.
-          maxItems: 8
+          description: The employee's shifts at the unit on every date sent, 0 to 8 (more is 422 validation_failed); [] empties the days.
           items:
             type: object
             additionalProperties: false
