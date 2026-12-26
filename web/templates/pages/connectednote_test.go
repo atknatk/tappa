@@ -27,7 +27,18 @@ func TestConnectedNote_OneTermAndOneConstant(t *testing.T) {
 				return err
 			}
 			name := d.Name()
-			if d.IsDir() || strings.HasSuffix(name, "_test.go") || (!strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, ".templ")) {
+			if d.IsDir() {
+				switch name {
+				case ".git", ".tools", "node_modules":
+					return fs.SkipDir
+				}
+				// A nested checkout (cmd/tappa's skipScanDir says why) is another tree's source.
+				if _, statErr := os.Lstat(filepath.Join(path, ".git")); statErr == nil && path != filepath.Join(root, dir) {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if strings.HasSuffix(name, "_test.go") || (!strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, ".templ")) {
 				return nil
 			}
 			b, err := os.ReadFile(path)
