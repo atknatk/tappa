@@ -6099,9 +6099,11 @@ uymayan satır yok. `internal/adminauth/resetrequest.go:52`'nin *"1 675"* adresi
 önce başlamaz. Ayarı okumak (yazmadan):
 ```bash
 gh api repos/atknatk/tappa/environments/production \
-  --jq '{can_admins_bypass, rules:[.protection_rules[]|{type, reviewers:[.reviewers[]?.reviewer.login]}]}'
+  --jq '{can_admins_bypass, deployment_branch_policy, rules:[.protection_rules[]|{type, wait_timer, prevent_self_review, reviewers:[.reviewers[]?.reviewer.login]}]}'
+gh api repos/atknatk/tappa/environments/production/deployment-branch-policies --jq '[.branch_policies[].name]'
 ```
-Beklenen: `can_admins_bypass: false`, kurallar `branch_policy` ve `required_reviewers` (kullanıcının hesabı).
+Beklenen: `can_admins_bypass: false`; `deployment_branch_policy` `custom_branch_policies: true`; kurallar `branch_policy` ve
+`required_reviewers` (kullanıcının hesabı, `prevent_self_review: false`; `wait_timer` 0 ya da yok); dal listesi yalnız `["main"]`.
 
 **Onayı yalnız kullanıcı, tarayıcıda verir.** Yereldeki `gh` oturumu onaycı hesabın kendisidir: hiçbir oturum, alt ajan
 ya da betik `pending_deployments` API'sini çağırmaz, Actions'ta *Approve*'a basmaz (CLAUDE.md §10). Kuralın canlı
@@ -6122,7 +6124,9 @@ asla.
   `cancel-in-progress: false`) koşan bir deploy'u öldürmez; bekleyen bir koşunun yanına yeni bir koşu açılırsa GitHub
   gruptaki **bekleyeni** yenisiyle değiştirebilir — onay beklerken bunun nasıl davrandığı **ölçülmedi**. Bir düzeltme
   gerekiyorsa önce kullanıcı bekleyeni *Reject* eder, sonra düzeltme `main`'e gider ve kendi koşusu yine onay bekler.
-- **Onay gelmezse** bekleyen iş GitHub'ın sınırında (30 gün) kendiliğinden düşer; canlı yine değişmez.
+- **Onay gelmezse** GitHub'ın belgesine göre bekleyen iş 30 gün sonra kendiliğinden **başarısız** olur (*Reject* de koşuyu
+  başarısız bitirir); canlı yine değişmez. Kaynak: GitHub'ın *"Reviewing deployments"* sayfası — bulunan metin eski bir
+  Enterprise Server sürümünün (3.3) kopyası; github.com'un güncel sayfasında bu sayı görülmedi, bu depoda **ölçülmedi**.
 - **Onaydan sonra** deploy her zamanki gibidir: migration → rollout → bu dosyanın ilgili deploy günü ölçümleri.
 
 ## Elle deploy / rollback
