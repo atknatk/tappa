@@ -251,8 +251,8 @@ func TestOperatorHeaders_TheDeletionClassesCarryThePolicy(t *testing.T) {
 		t.Errorf("classes %v loaded a script, want none", scripted)
 	}
 	for i, c := range classes {
-		if !strings.HasPrefix(c.name, "C"+strconv.Itoa(253+i)+" ") {
-			t.Fatalf("PREMISE: class %d is named %q", 253+i, c.name)
+		if !strings.HasPrefix(c.name, "C"+strconv.Itoa(272+i)+" ") {
+			t.Fatalf("PREMISE: class %d is named %q", 272+i, c.name)
 		}
 	}
 }

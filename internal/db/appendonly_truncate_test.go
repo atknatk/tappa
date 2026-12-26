@@ -189,8 +189,10 @@ const (
 // number). A migration that adds a table keyed to the closure updates it -- the gate's message names the new count.
 // 60 at 00144; 00160's three tables, each keyed to tenants and referenced by nothing, make it 63; 00147's
 // transaction_voids (keyed to tenants, referenced by nothing) makes the stack of M17-28 and M17-29 64 -- each branch
-// counted its own +n from 60, the merge adds both: 60 + 3 + 1; 00161's three (M17-31) make it 67.
-const tenantsClosureRelations = 67
+// counted its own +n from 60, the merge adds both: 60 + 3 + 1; 00161's three (M17-31) make it 67; Q13-S2's three --
+// 00182's employee_passwords and employee_password_links and 00185's business_deletion_requests (M16-51, M16-55) --
+// make it 70.
+const tenantsClosureRelations = 70
 
 // probeAttempts is the retry budget, and it is dated rather than derived because
 // nothing mechanical can pin "generous enough".

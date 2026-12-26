@@ -94,8 +94,10 @@ func opWithin(at *time.Time, start, end time.Time) bool {
 //   - the forward, frozen-clock and foreign-EXECUTE scans raise nothing and walked the new functions.
 func TestOperator00166_TheColumnsTheCheckAndTheWriters(t *testing.T) {
 	ctx, tx := opTx(t)
+	// 00182 (M16-51, Q13-S2) adds staff_password_signin after 00166's two columns: the last two before it are 00166's.
 	rows, err := tx.Query(ctx, `SELECT attname, format_type(atttypid, atttypmod), attnotnull, atthasdef FROM pg_attribute
-	                             WHERE attrelid = 'public.tenants'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum DESC LIMIT 2`)
+	                             WHERE attrelid = 'public.tenants'::regclass AND attnum > 0 AND NOT attisdropped
+	                               AND attname <> 'staff_password_signin' ORDER BY attnum DESC LIMIT 2`)
 	if err != nil {
 		t.Fatal(err)
 	}

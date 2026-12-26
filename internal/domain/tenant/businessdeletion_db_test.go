@@ -17,6 +17,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // bdOwnerConn is the owner role's connection: tappa_app cannot insert admin rows or panel sessions.
@@ -24,7 +26,7 @@ func bdOwnerConn(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the business deletion fixture inserts admin rows as the owner (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the business deletion fixture inserts admin rows as the owner (real Postgres required)")
 	}
 	c, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {

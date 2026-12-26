@@ -170,7 +170,7 @@ func routeScopes() map[string]scopeClass {
 		liveQRCreateHref, liveQRRevokeHref,
 		policyChangeHref, policyApplyHref,
 		billingCloseHref, billingFreezeHref,
-		accountHref, accountStaffShiftHref, accountStaffHoursHref,
+		accountHref, accountStaffShiftHref, accountStaffHoursHref, accountStaffPasswordHref, // M16-51: owner-only, a write to tenants
 		businessDayHref, businessDayApplyHref,
 		businessDayHistoryHref, businessDayExceptionHref, businessDayExceptionWithdrawHref, // M17-28: ActBusinessDayWrite
 		apiKeysHref, apiKeyRevokeHref, apiKeyRevokeAllHref, appDisconnectHref,
