@@ -52,7 +52,9 @@ func TestDecide_LockedWeekFlagsAnOkTapAndKeepsTheEngineTrail(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			open, locked := Decide(with(tc.in(), openWeek())), Decide(with(tc.in(), lockedWeek()))
+			// One input decided twice: its fixtures' ids (uuid.New) are the same in both decisions.
+			in := tc.in()
+			open, locked := Decide(with(in, openWeek())), Decide(with(in, lockedWeek()))
 			if open.Verdict != VerdictOK || open.MatchedSid != policy.SidIPOrGPSOK || strings.Contains(open.Note, WeekLockedNote) {
 				t.Fatalf("CONTROL: the open week: %q via %q, note %q; want ok without the lock's sentence", open.Verdict, open.MatchedSid, open.Note)
 			}
@@ -109,7 +111,9 @@ func TestDecide_LockedWeekChangesNoOtherOutcome(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			open, locked := Decide(with(tc.in(), openWeek())), Decide(with(tc.in(), lockedWeek()))
+			// One input decided twice: its fixtures' ids (uuid.New) are the same in both decisions.
+			in := tc.in()
+			open, locked := Decide(with(in, openWeek())), Decide(with(in, lockedWeek()))
 			if open.Verdict != tc.want || open.MatchedSid != tc.wantSid {
 				t.Fatalf("CONTROL: the open week: %q via %q, want %q via %q", open.Verdict, open.MatchedSid, tc.want, tc.wantSid)
 			}
