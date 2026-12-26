@@ -752,7 +752,7 @@ eğilim daha çok incelemedir) ve sonuç `ok` ise sonuç `flag`'dir — kayıt y
 sonuç değişmez: `reject` (işletmenin `deny`'ı dahil), `ignored` (satır 5 önce gelir), `redirect` ve `flag` aynen kalır; kanal fark
 etmez. Guardrail değildir (guardrail terminal olur, kanıt notlarını düşürür, `deny`'ı `flag`'e çevirirdi). `MatchedSid`, `Layer`,
 politika sürümü, `policy_context`, motorun notları ve güven puanı korunur; kayıt notuna *"Week locked; decide after it is
-unlocked."* eklenir (USER metni, yer tutucu — onaysız birleşmez; adlandırılmış bedel: izde kural
+unlocked."* eklenir (USER-approved 2026-12-26 (text page); adlandırılmış bedel: izde kural
 `allow`, kayıt `flag`). Ev birimi olmayan hafta
 kilitsizdir; lokasyonun haftası okunmaz; holding dokunuşunda işverenin bağlantısı, anahtarı ve ev birimi geçerlidir. Okuma
 `checkin`'de, kişi kilidinin altında, bir savepoint'te düz bir okumadır (birim anahtarı yok, hata yükselten kemer fonksiyonu

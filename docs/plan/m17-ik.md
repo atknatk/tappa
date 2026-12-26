@@ -13229,8 +13229,9 @@ başka bir yazarı varsa kapatılabilir.
 >   indirger; tek okuyucu kalır.
 > - `cmd/tappa/main.go`: `handler.Connection(staff)` satırı `handler.EmployeeCard(staff)`'ın hemen altındadır; aynı yere satır
 >   ekleyen kartla satır çakışması olur, iki satır da kalır.
-> - `db/queries/tenants.sql`: `GetTenantRMSConnected`'ın yorumunda yalnız okuyucu listesi satırı değişti (M17-54 de aynı satırı
->   değiştirir); birleşen satır bütün okuyucuları sayar. Ardından `make gen` (`internal/store`'un yorumu aynı satırın kopyasıdır).
+> - `db/queries/tenants.sql`: `GetTenantRMSConnected`'ın yorumunda yalnız okuyucu listesi satırı değişti (M17-47 de aynı satırı
+>   değiştirir); birleşen satır altı okuyucuyu sayar — bu kartın panel okuyucusu ve M17-47'nin beşi (parti 19, `39b4838e`).
+>   Ardından `make gen` (`internal/store`'un yorumu aynı satırın kopyasıdır).
 
 **Kapsam.** ADR 0054 D4 (a): bağlı işletmede RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bilgi amaçlıdır.
 Kart sayfalara bunu söyleyen tek bir satır ekler. **Hiçbir rakam, sütun ya da hesap değişmez.**
