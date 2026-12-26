@@ -195,7 +195,11 @@ func (r *Reader) Fine() int { return 1 }
 	sort.Strings(handed)
 	main := filepath.Join("cmd", "tappa", "main.go")
 	// M17-33 added the claim service's hand-off (its anchor follows the same switch as the hours).
-	want := []string{main + " -> claims.UseParity", main + " -> records.UseParity", main + " -> void.New"}
+	// M17-47 (ADR 0054 D6): the sandbox's own tap service (internal/sandbox's New, the tap page's code over the /v1
+	// runner) takes the week lock step's switch from the configuration it is built with -- production's tap page gets the
+	// same switch through records.UsesParity, which is not a hand-off of the value.
+	want := []string{main + " -> claims.UseParity", main + " -> records.UseParity", main + " -> void.New",
+		filepath.Join("internal", "sandbox", "sandbox.go") + " -> taps.UseWeekLockSwitch"}
 	if !slices.Equal(handed, want) {
 		t.Errorf("the switch is handed to %v; want %v", handed, want)
 	}

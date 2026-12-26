@@ -16,7 +16,7 @@ package checkin
 //
 // THE SWITCH (ADR 0052 K1's guard, internal/domain/ledger's TestParityKey_OnlyTheClosedListAsks): the tap path asks
 // the parity switch here only, for this step, never for its direction; cmd/tappa hands it the week lock's own switch
-// (UseWeekLockSwitch).
+// (UseWeekLockSwitch), and the sandbox's tap service the same switch from its configuration.
 
 import (
 	"context"
