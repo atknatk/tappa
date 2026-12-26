@@ -20,7 +20,7 @@ tarih uydurulmaz, ayrı sayılır, nasıl ele alınacağına M16-61 (kişi için
 
 | Veri sınıfı | Tablo · sütun (migration) | Önerilen işlem — kişi ayrıldıktan sonra | İşletme silmesinde | Süre |
 |---|---|---|---|---|
-| Kimlik (sicil alanları) | `employee_personal_details.id_card_number`, `birth_date`, `gender`, `address` (00123); `employees.full_name`, `first_name`, `last_name` (00003, 00037) | `NULL`; `full_name` → `Deleted person` (anonimleştirme; satır kalır, kayıtların yabancı anahtarı) | ADR 0051 §2.9 m. 9 (`employees`); 00123 satırları M16-61'in kapsamında | `[N: sicil alanları]` |
+| Kimlik (sicil alanları) | `employee_personal_details.id_card_number`, `birth_date`, `gender`, `address` (00123); `employees.full_name`, `first_name`, `last_name` (00003, 00037) | `NULL`; `full_name` → `Anonymised person` (anonimleştirme, Q13 S6; satır kalır, kayıtların yabancı anahtarı) | ADR 0051 §2.9 m. 9 (`employees`); 00123 satırları M16-61'in kapsamında | `[N: sicil alanları]` |
 | Kimlik (sicil dışı) | `employee_personal_details.passport_number`, `nationality`, `phone_primary`, `phone_secondary`, `nickname`, `greeting_language` (00123) | `NULL`; `greetings_enabled` varsayılanına | M16-61 | `[N: sicil dışı]` |
 | İletişim ve iş kimliği | `employees.email`, `employee_code`, `role`, `external_ref` (00003, 00037) | `NULL` (`external_ref` ADR 0051 §2.9 m. 9'un kuralıyla) | ADR 0051 §2.9 m. 9 | `[N: sicil dışı]` |
 | İstihdam | `employees.hire_date`, `termination_date`, `employment_type`, `registration_status`, `fixed_hours`, `standard_hours_per_day`, `position_id`, `company_label_id`, `default_pay_type` (00124); `employee_pay_periods` (00123) | kalır — kişisel değer değil, ücret hesabının girdisi; kişiye bağı anonim satır üzerinden | kalır | `[N: ücret kaydı]` |

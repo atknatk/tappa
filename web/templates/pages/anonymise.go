@@ -43,7 +43,7 @@ var AnonymiseExplanation = []string{
 		"(nickname, gender, date of birth, nationality, ID card and passport numbers, address, phone numbers and greeting " +
 		"settings). Their phone sign-ins, open invitations and approval requests end, and the card stops being linked to " +
 		"a panel sign-in.",
-	"Their time records and leave records stay, as the legal record of the hours worked and the leave taken. They will " +
+	"Their time records and leave records stay, as the record of the hours worked and the leave taken. They will " +
 		"show as \"" + AnonymisedName + "\".",
 	"This cannot be undone. The person cannot be brought back from the archive afterwards; if they return, add them " +
 		"again as a new person.",
