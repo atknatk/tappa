@@ -80,16 +80,18 @@ load() {
   local bg=$!
   sleep 60
   local round=1
-  while kill -0 "$bg" 2>/dev/null && [ "$round" -le 8 ]; do
+  # Run 51999254441 stopped at 8 rounds 20 s apart, i.e. at 229 s of a 2413 s suite -- the compile phase, before most
+  # database packages ran. Now the rounds go on, a minute apart, until the suite ends.
+  while kill -0 "$bg" 2>/dev/null && [ "$round" -le 80 ]; do
     echo "$(( $(date +%s) - t0 ))" > "$LOGS/new-load-r$round.start"
     echo "round $round starts $(cat "$LOGS/new-load-r$round.start") s into the suite"
     timed "$LOGS/new-load-r$round.log" -race -count=5 -timeout=10m -v -run "$WL_RUN" ./internal/domain/worklock/
     round=$((round + 1))
-    sleep 20
+    sleep 60
   done
   wait "$bg" || true
   echo "suite exit $(cat "$LOGS/new-load-suite.log.exit") after $(cat "$LOGS/new-load-suite.secs") s"
-  grep -E '(tap|seed|record [0-9]+) took |^(FAIL|ok) ' "$LOGS/new-load-suite.log" || true
+  grep -E '(tap|seed|record [0-9]+) took |^(FAIL|ok)[[:space:]]|^--- FAIL' "$LOGS/new-load-suite.log" || true
 }
 
 # values <file> <regex>: the durations a log printed for one measure, in milliseconds, in order.
@@ -116,7 +118,13 @@ row() {
   vals=$(values "$file" "$regex")
   status=$(cat "$file.exit" 2>/dev/null || echo "?")
   [ -n "$vals" ] || { echo "| $version | $measure | $mode | (none) | 0 | - | - | $status |"; return 0; }
-  echo "| $version | $measure | $mode | $(echo "$vals" | paste -sd, - | sed 's/,/, /g') | $(echo "$vals" | wc -l | tr -d ' ') | $(echo "$vals" | median) | $(echo "$vals" | sort -n | tail -1) | $status |"
+  local shown
+  if [ "$(echo "$vals" | wc -l)" -gt 10 ]; then
+    shown="largest five: $(echo "$vals" | sort -n | tail -5 | paste -sd, - | sed 's/,/, /g')"
+  else
+    shown=$(echo "$vals" | paste -sd, - | sed 's/,/, /g')
+  fi
+  echo "| $version | $measure | $mode | $shown | $(echo "$vals" | wc -l | tr -d ' ') | $(echo "$vals" | median) | $(echo "$vals" | sort -n | tail -1) | $status |"
 }
 
 summary() {
@@ -135,16 +143,28 @@ summary() {
       row "$name" "B2: checkin.Record, ctr 102 (live)" "alone, -p 1" "$LOGS/$v-iso-checkin.log" "record 102 took"
       row "$name" "B2: owner INSERT x2 into transactions (seed)" "alone, -p 1" "$LOGS/$v-iso-checkin.log" "seed took"
     done
-    for f in "$LOGS"/new-load-r*.log; do
-      [ -f "$f" ] || continue
-      r=${f##*-r}; r=${r%.log}
-      row "new ${NEW_BASE:0:8}" "worklock tap" "beside make test, round $r, from $(cat "${f%.log}.start") s into it" "$f" "tap took"
-    done
+    local rounds first last
+    rounds=$(ls "$LOGS"/new-load-r*.log 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$rounds" -gt 0 ]; then
+      cat "$LOGS"/new-load-r*.log > "$LOGS/new-load-all.log"
+      cat "$LOGS"/new-load-r*.log.exit | sort -n | tail -1 > "$LOGS/new-load-all.log.exit"
+      first=$(cat "$LOGS"/new-load-r*.start | sort -n | head -1)
+      last=$(cat "$LOGS"/new-load-r*.start | sort -n | tail -1)
+      row "new ${NEW_BASE:0:8}" "worklock tap" "beside make test, all $rounds rounds (from $first s to $last s)" "$LOGS/new-load-all.log" "tap took"
+      for f in "$LOGS"/new-load-r*.log; do
+        r=${f##*-r}; r=${r%.log}
+        if values "$f" "tap took" | awk '$1 > 50 { hit = 1 } END { exit !hit }'; then
+          row "new ${NEW_BASE:0:8}" "worklock tap" "round $r only (a value > 50 ms), from $(cat "${f%.log}.start") s" "$f" "tap took"
+        fi
+      done
+    fi
     row "new ${NEW_BASE:0:8}" "worklock tap" "inside make test's own run" "$LOGS/new-load-suite.log" "tap took"
     row "new ${NEW_BASE:0:8}" "B2: checkin.Record, ctr 101" "inside make test's own run" "$LOGS/new-load-suite.log" "record 101 took"
     row "new ${NEW_BASE:0:8}" "B2: checkin.Record, ctr 102" "inside make test's own run" "$LOGS/new-load-suite.log" "record 102 took"
     echo
-    echo "make test (background) exit $(cat "$LOGS/new-load-suite.log.exit" 2>/dev/null || echo '?') after $(cat "$LOGS/new-load-suite.secs" 2>/dev/null || echo '?') s."
+    echo "make test (background) exit $(cat "$LOGS/new-load-suite.log.exit" 2>/dev/null || echo '?') after $(cat "$LOGS/new-load-suite.secs" 2>/dev/null || echo '?') s. Its failures (no rg, no app.css and the like on this job are expected):"
+    echo
+    { grep -E '^--- FAIL|^FAIL[[:space:]]' "$LOGS/new-load-suite.log" 2>/dev/null || true; } | head -40 | sed 's/^/    /'
   } | tee -a "$GITHUB_STEP_SUMMARY"
 }
 
