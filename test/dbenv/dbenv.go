@@ -14,6 +14,9 @@
 // are called only after the caller has seen the variable empty:
 // TestDBEnv_EveryEnvSkipGoesThroughHere holds every test file to that.
 //
+// RetryLockWait (lockwait.go) is the other DB-test helper here: a precondition call retried while it meets a
+// parallel test's lock_timeout.
+//
 // Only test files import this package (TestDBEnv_NoProductCodeImportsIt). It imports neither
 // testing nor any package of this module, so any test package can import it without a cycle.
 package dbenv

@@ -27,6 +27,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // wlActor is a verified actor of its own business: it marks the transaction the way adminauth.Actor does (a _test.go
@@ -127,9 +128,10 @@ func TestWeekLockDB_ADecisionInALockedWeekIsRefused(t *testing.T) {
 	typed := w.flaggedAt(person, w.venue, owner, noon.Add(time.Hour))
 	locks := w.weekLocks()
 	unit := tenant.Unit{LocationID: w.venue}
-	if _, err := locks.Lock(w.ctx, wlActor{w.tenant, head}, unit, week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: head office locks the week", worklock.ErrUnitBusy, func() error {
+		_, err := locks.Lock(w.ctx, wlActor{w.tenant, head}, unit, week)
+		return err
+	})
 	trail := w.reviewTrail()
 
 	for _, c := range []struct {
@@ -154,9 +156,10 @@ func TestWeekLockDB_ADecisionInALockedWeekIsRefused(t *testing.T) {
 		t.Errorf("the refusals wrote %d review trail rows, want none", n-trail)
 	}
 
-	if _, err := locks.Unlock(w.ctx, wlActor{w.tenant, head}, unit, week); err != nil {
-		t.Fatalf("unlock: %v", err)
-	}
+	dbenv.RetryLockWait(t, "unlock", worklock.ErrUnitBusy, func() error {
+		_, err := locks.Unlock(w.ctx, wlActor{w.tenant, head}, unit, week)
+		return err
+	})
 	if err := w.decide(tapped, head, Approved, false); err != nil {
 		t.Errorf("CONTROL: the tap's decision after the unlock: %v", err)
 	}
@@ -187,9 +190,10 @@ func TestWeekLockDB_AnotherBranchsRecordInALockedWeekIsNotReviewable(t *testing.
 	w.homeUnit(person, w.venue)
 	week, noon := w.lastWeek()
 	record := w.flaggedAt(person, w.venue, uuid.Nil, noon)
-	if _, err := w.weekLocks().Lock(w.ctx, wlActor{w.tenant, head}, tenant.Unit{LocationID: w.venue}, week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: head office locks the week", worklock.ErrUnitBusy, func() error {
+		_, err := w.weekLocks().Lock(w.ctx, wlActor{w.tenant, head}, tenant.Unit{LocationID: w.venue}, week)
+		return err
+	})
 	trail := w.reviewTrail()
 
 	for _, o := range []Outcome{Approved, Rejected} {
@@ -298,9 +302,10 @@ func TestWeekLockDB_TheQuestionWaitsOnNoLocker(t *testing.T) {
 	locked := last.Prev()
 	inLocked := w.flaggedAt(person, w.venue, uuid.Nil, noon.AddDate(0, 0, -7))
 	inOpen := w.flaggedAt(person, w.venue, uuid.Nil, noon)
-	if _, err := w.weekLocks().Lock(w.ctx, wlActor{w.tenant, head}, tenant.Unit{LocationID: w.venue}, locked); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: head office locks the week", worklock.ErrUnitBusy, func() error {
+		_, err := w.weekLocks().Lock(w.ctx, wlActor{w.tenant, head}, tenant.Unit{LocationID: w.venue}, locked)
+		return err
+	})
 	trail := w.reviewTrail()
 
 	locker, err := pgx.Connect(w.ctx, os.Getenv("DATABASE_MIGRATE_URL"))

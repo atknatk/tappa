@@ -11,6 +11,7 @@ package worklock_test
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/void"
 	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // lastWeekNoon is noon on the Wednesday of the week before w.week, in the business's zone.
@@ -34,10 +36,12 @@ func (w *wlWorld) lastWeekNoon() (workweek.Week, time.Time) {
 // lockAs locks (unit, week) as head office and fails the test when it does not.
 func (w *wlWorld) lockAs(unit tenant.Unit, week workweek.Week) worklock.State {
 	w.t.Helper()
-	st, err := w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, unit, week)
-	if err != nil {
-		w.t.Fatalf("PREMISE: head office locks %s at %s: %v", week, unit.UnitText(), err)
-	}
+	var st worklock.State
+	dbenv.RetryLockWait(w.t, fmt.Sprintf("PREMISE: head office locks %s at %s", week, unit.UnitText()), worklock.ErrUnitBusy, func() error {
+		var err error
+		st, err = w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, unit, week)
+		return err
+	})
 	return st
 }
 

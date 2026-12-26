@@ -26,6 +26,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // wlActor is a verified actor of its own business: it marks the transaction the way adminauth.Actor does (a _test.go
@@ -82,9 +83,10 @@ func TestWeekLockDB_AClaimDecisionInALockedWeekIsRefused(t *testing.T) {
 	week, unit := w.scenarioWeek()
 	c := w.mustSubmit(w.tapAt("in", w.at(0, 9, 0), w.home), KindOut, w.at(0, 17, 0))
 	locks := w.weekLocks()
-	if _, err := locks.Lock(w.ctx, wlActor{w.tenant, w.admin}, unit, week); err != nil {
-		t.Fatalf("PREMISE: the owner locks the scenario week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: the owner locks the scenario week", worklock.ErrUnitBusy, func() error {
+		_, err := locks.Lock(w.ctx, wlActor{w.tenant, w.admin}, unit, week)
+		return err
+	})
 	for _, o := range []Outcome{Approved, Rejected} {
 		if _, err := w.decide(c.ID, o, nil, true); !errors.Is(err, tenant.ErrWeekLocked) {
 			t.Errorf("%s in the locked week: %v, want ErrWeekLocked", o, err)
@@ -97,9 +99,10 @@ func TestWeekLockDB_AClaimDecisionInALockedWeekIsRefused(t *testing.T) {
 		t.Errorf("the claim after the refusals: %+v (%v), want it undecided", in, err)
 	}
 
-	if _, err := locks.Unlock(w.ctx, wlActor{w.tenant, w.admin}, unit, week); err != nil {
-		t.Fatalf("unlock: %v", err)
-	}
+	dbenv.RetryLockWait(t, "unlock", worklock.ErrUnitBusy, func() error {
+		_, err := locks.Unlock(w.ctx, wlActor{w.tenant, w.admin}, unit, week)
+		return err
+	})
 	if _, err := w.decide(c.ID, Rejected, nil, false); err != nil {
 		t.Errorf("CONTROL: the rejection after the unlock: %v", err)
 	}
@@ -123,9 +126,10 @@ func TestWeekLockDB_AnotherBranchsClaimInALockedWeekIsUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := w.mustSubmit(w.tapAt("in", w.at(0, 9, 0), w.home), KindOut, w.at(0, 17, 0))
-	if _, err := w.weekLocks().Lock(w.ctx, wlActor{w.tenant, w.admin}, unit, week); err != nil {
-		t.Fatalf("PREMISE: the owner locks the scenario week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: the owner locks the scenario week", worklock.ErrUnitBusy, func() error {
+		_, err := w.weekLocks().Lock(w.ctx, wlActor{w.tenant, w.admin}, unit, week)
+		return err
+	})
 	for _, o := range []Outcome{Rejected, Approved} {
 		_, err := w.decideAs(stranger, c.ID, o)
 		if !errors.Is(err, ErrUnknownClaim) || errors.Is(err, tenant.ErrWeekLocked) {

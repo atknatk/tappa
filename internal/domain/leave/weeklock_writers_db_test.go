@@ -28,6 +28,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // wlFreezer stands in for M17-32's figures: every person of the membership with their raw rows seen, no minutes.
@@ -60,9 +61,10 @@ func (w *leaveWorld) lockBase() (*worklock.Service, tenant.Unit, workweek.Week) 
 	w.t.Helper()
 	svc := w.weekLocks()
 	unit, week := tenant.Unit{LocationID: w.venueA}, workweek.WeekOf(w.base)
-	if _, err := svc.Lock(context.Background(), w.as(w.head), unit, week); err != nil {
-		w.t.Fatalf("PREMISE: head office locks base's week at A: %v", err)
-	}
+	dbenv.RetryLockWait(w.t, "PREMISE: head office locks base's week at A", worklock.ErrUnitBusy, func() error {
+		_, err := svc.Lock(context.Background(), w.as(w.head), unit, week)
+		return err
+	})
 	return svc, unit, week
 }
 
@@ -178,9 +180,10 @@ func TestWeekLockDB_LeaveWritersRefuseALockedWeek(t *testing.T) {
 		t.Errorf("CONTROL: a record of the open week before: %+v, %v; want it decided", got, err)
 	}
 
-	if _, err := locks.Unlock(ctx, head, unit, week); err != nil {
-		t.Fatalf("unlock: %v", err)
-	}
+	dbenv.RetryLockWait(t, "unlock", worklock.ErrUnitBusy, func() error {
+		_, err := locks.Unlock(ctx, head, unit, week)
+		return err
+	})
 	if _, err := w.svc.Mark(ctx, head, MarkCmd{EmployeeID: w.employee, Code: leaveCode("sick"), From: w.day(4), Through: w.day(4)}); err != nil {
 		t.Errorf("CONTROL: the Mark after the unlock: %v", err)
 	}
