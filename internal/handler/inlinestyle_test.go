@@ -119,6 +119,8 @@ func cspLiteralSets(srcs map[string]string) map[string]string {
 // default-src is 'none': style-src falls back to default-src, so no style of any kind loads. A hash or
 // a nonce in another directive (script-src) admits no style. Names and keywords are read in any case,
 // as a browser reads them, and a repeated directive is ignored after its first, as a browser does.
+// One strictness is deliberate: 'unsafe-inline' is refused anywhere in the policy, even in an ignored
+// duplicate or in script-src, where a browser would admit no inline style by it.
 func cspDropsInlineStyle(csp string) bool {
 	csp = strings.ToLower(csp)
 	if strings.Contains(csp, "unsafe-inline") {
@@ -448,7 +450,11 @@ func TestInlineStyleNet_SeesAVarPolicyAndALiteralHeader(t *testing.T) {
 
 	for _, csp := range []string{"default-src 'none'; frame-ancestors 'none'", "default-src 'none'; style-src 'self'", tapCSP, adminCSP,
 		// A hash in script-src admits no style (the operator's enroll page sends one).
-		"default-src 'none'; style-src 'self'; script-src 'self' 'sha256-AbC='"} {
+		"default-src 'none'; style-src 'self'; script-src 'self' 'sha256-AbC='",
+		// The panel-pins lens (LOW 1): a name in capitals is read, so a reader without ToLower fails it.
+		"DEFAULT-SRC 'NONE'",
+		// The panel-pins lens (LOW 2): the first duplicate wins, so the nonce in the second is ignored.
+		"default-src 'none'; style-src 'self'; style-src 'self' 'nonce-x'"} {
 		if !cspDropsInlineStyle(csp) {
 			t.Errorf("cspDropsInlineStyle(%q) = false, want true", csp)
 		}
@@ -460,7 +466,11 @@ func TestInlineStyleNet_SeesAVarPolicyAndALiteralHeader(t *testing.T) {
 		"default-src 'none'; style-src 'self' 'sha512-AbC='", "default-src 'none'; style-src 'self' 'nonce-r4nd0m'",
 		"default-src 'none'; style-src 'self'; style-src-attr 'unsafe-hashes' 'sha256-AbC='",
 		"default-src 'none'; style-src 'self'; style-src-elem 'self' 'nonce-r4nd0m'",
-		"DEFAULT-SRC 'none'; STYLE-SRC 'self' 'SHA256-AbC='"} {
+		"DEFAULT-SRC 'none'; STYLE-SRC 'self' 'SHA256-AbC='",
+		// The panel-pins lens (LOW 1): a keyword in capitals is read; without ToLower each passes.
+		"default-src 'none'; style-src 'self' 'UNSAFE-INLINE'", "default-src 'none'; style-src 'self' 'NONCE-x'",
+		// The panel-pins lens (LOW 2): the first duplicate wins, so the 'self' in the second does not save it.
+		"default-src 'none'; style-src 'nonce-x'; style-src 'self'"} {
 		if cspDropsInlineStyle(csp) {
 			t.Errorf("cspDropsInlineStyle(%q) = true, want false", csp)
 		}
