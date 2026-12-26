@@ -1,6 +1,6 @@
 # Taptime integration API — integration guide
 
-Guide edition 10 (2026-12-25), for API version 1. This guide is served by the API itself, without a
+Guide edition 12 (2026-12-26), for API version 1. This guide is served by the API itself, without a
 key, at `GET /v1/guide.md`; its Turkish translation, the same document section by section, at
 `GET /v1/guide.tr.md`. The machine-readable contract is the OpenAPI 3.1 document at
 `GET /v1/openapi.yaml`; this guide explains it, and where they say the same thing they agree.
@@ -128,6 +128,8 @@ An `Idempotency-Key` works as on every write ([3.3](#idempotency)).
   Taptime panel, by the employer, and a punch already in the feed is never changed. When Taptime has
   turned on corrections in the feed for the business, a punch the employer voids comes again as its
   next version (`version` `2`, `status` `voided`); otherwise `version` stays `1`.
+- A business with a connected system locks its weeks through the API ([section 4.1](#locations-weeks)): a
+  correction in a locked week waits until the week is unlocked.
 - It has no endpoints for departments as such (a KM department is a location), and it cannot delete
   a location.
 - It does not manage the webhook: the endpoint, its address and its signing key are the business
@@ -225,7 +227,7 @@ Each operation of the OpenAPI document lists, in `x-error-codes`, exactly the co
 | `not_found` | 404 | No such resource (also: an unknown path, or a method the path does not take). |
 | `email_unavailable` | 409 | Another active employee of the business has this e-mail address. |
 | `already_activated` | 409 | The employee has activated already. |
-| `week_locked` | 409 | The home location would change in a locked week; nothing was changed ([5.7](#employees-employment)). |
+| `week_locked` | 409 | The home location would change in a locked week; nothing was changed ([5.7](#employees-employment)). Or a unit of the location holds a lock made in Taptime ([4.1](#locations-weeks)). |
 | `idempotency_key_reused` | 422 | The Idempotency-Key was used with a different request. |
 | `validation_failed` | 422 | A body field, or the path's reference, the contract refuses. |
 | `timezone_mismatch` | 422 | A location's time zone must be its business's. |
@@ -266,6 +268,10 @@ The values of `reason`:
 | `malformed_json` | `invalid_request` | The body is not one JSON object. |
 | `invalid_utf8` | `invalid_request` | The body is not UTF-8, or a string carries an unpaired surrogate escape. |
 | `unencoded_plus` | `invalid_request` | An instant's `+` was sent unencoded (it arrives as a space). |
+| `not_a_monday` | `validation_failed` | The path's `{monday}` is not a Monday. |
+| `week_out_of_range` | `validation_failed` | The week is before the business's first week or after its current week. |
+| `locking_not_available` | `validation_failed` | The business cannot lock weeks yet. |
+| `locked_in_taptime` | `week_locked` | A unit of the location holds a lock made in Taptime; nothing was unlocked. |
 
 A **503 `unavailable`** is Taptime's failure, never yours: retry it after a short, growing wait. A
 write retried with the same Idempotency-Key is safe (a failed write recorded nothing). A request
@@ -470,6 +476,29 @@ curl -sS -X PUT "$TAPTIME_API/v1/locations/KF-VLT" \
 ```
 
 KM puts its department `DEP-1` ("Production") the same way: a KM department is a location.
+
+<a id="locations-weeks"></a>
+### 4.1 Locking a week
+
+`PUT /v1/locations/{ref}/weeks/{monday}` with the body `{"locked": true}` locks one week of a location, and
+`{"locked": false}` unlocks it. Its scope is `weeks:write`.
+
+- It opens only for a business with a connected system; elsewhere it is **404 `not_found`**, the
+  unknown-route answer.
+- `{monday}` is the week's Monday, `YYYY-MM-DD`; any other day is 422 `validation_failed` with `reason`
+  `not_a_monday`. The week must be from the week the business was created in to its current week, in its time zone:
+  otherwise `week_out_of_range`.
+- **A lock covers every department of the location**, the location's own unit included. Locking a week freezes its
+  hours and closes it to corrections and approvals in Taptime. A unit already locked is left as it is.
+- **Clock-ins and clock-outs that arrive after the lock are recorded** and go to a manager for review; such a record
+  waits for a decision until the week is unlocked.
+- **Unlocking reopens the week, even after payroll — but only your own locks.** While a unit of the location holds a
+  lock made in Taptime nothing is unlocked: **409 `week_locked`**, `reason` `locked_in_taptime`.
+- A week already in the asked state writes nothing and is 200. The answer is the location's units — `department`
+  `null` for the location's own unit — each with `locked` and `source` (`api`, `panel` or `null`), and `state`:
+  `locked`, `unlocked` or `partial`.
+- While the business cannot lock weeks yet the answer is 422 `validation_failed`, `reason` `locking_not_available`.
+  While the business is suspended this endpoint is 403 `tenant_suspended` ([section 11](#suspension)).
 
 <a id="employees"></a>
 ## 5. Employees and activation
@@ -1652,6 +1681,7 @@ registered as well.
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
 | `leave:read` | `GET /v1/leave` |
+| `weeks:write` | `PUT /v1/locations/{ref}/weeks/{monday}` |
 
 - **No scope implies another**: `employees:write` does not open `GET /v1/employees`.
 - `GET /v1/business` opens to a token of any scope ([13.9](#oauth-api)).
@@ -1873,3 +1903,4 @@ once its credentials are accepted.
 | 9 | 2026-12-25 | §9.6 is new: `GET /v1/shifts` — the business's planned shifts in a period, as the plan is when read, each slice with its wall clock and its two instants, and `authoritative` (whether Taptime holds the plan of record), under the new scope `shifts:read` (§13.2). §3.1: `location` is a value of `details.parameter`. §3.8: two more identifiers, `dep_` and `shf_`. |
 | 10 | 2026-12-25 | §9.7 is new: `GET /v1/leave` — the business's approved leave in a period, each record with its class (`paid`, `unpaid` or `rest`, never the type of leave) and its status when read (`approved`, or `cancelled` with `cancelledAt`), for a business connected to its RMS, under the new scope `leave:read` (§13.2). §3.8: one more identifier, `lve_`. §5.7, §9.5, §9.6, §9.7 and §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` are not grantable yet — their consent sentences are waiting for approval, and an authorization request that names one is refused with `invalid_scope` before the consent page is shown. |
 | 11 | 2026-12-26 | §5.7, §9.5, §9.6, §9.7 and §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` can be granted: their consent sentences are approved, and an authorization request that names one, from an app registered with it, shows the consent page. |
+| 12 | 2026-12-26 | §4.1 is new: `PUT /v1/locations/{ref}/weeks/{monday}` — a business with a connected system locks and unlocks a week of a location, every department of it at once, under the new scope `weeks:write` (§13.2); clock-ins and clock-outs that arrive after the lock go to a manager for review. §1.5: a correction in a locked week waits until the week is unlocked. §3.1: `week_locked` also answers an unlock refused over a lock made in Taptime, and four new values of `reason` — `not_a_monday`, `week_out_of_range`, `locking_not_available` and `locked_in_taptime`. |

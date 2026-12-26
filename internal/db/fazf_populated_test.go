@@ -28,7 +28,8 @@ import (
 // fzFiles are Faz F's migrations, oldest first: the Downs run newest first, the Ups oldest first. 00173 (M17-44) rewrites
 // 00167's four scope CHECKs and its two op_* scope functions, so 00167's Down can only follow 00173's and the catalogue
 // is HEAD's again only after 00173's Up; 00175 (M17-45) rewrites 00173's the same way and adds the approved leave's
-// period index on leave_records.
+// period index on leave_records; 00176 (M17-47) rewrites 00175's the same way, adds work_week_locks.source and its two
+// CHECKs, and rewrites the week lock's belt, which reads 00166's rms_connected_at.
 //
 // "NEWEST FIRST" IS THE ORDER WITHIN fzFiles, NOT GOOSE'S ORDER OVER THE CHAIN. The walk runs 00173's Down while 00174
 // (M17-44's period index on planned_shifts) stays applied, where goose would take 00174 back first, after 00175. That is
@@ -36,7 +37,7 @@ import (
 // left out on purpose, because its Down takes planned_shifts' ACCESS EXCLUSIVE lock and no scope walk locks the plan. Its
 // own populated proof is TestShifts00174_TheIndexGoesBackOverAPopulatedPlan. A file added to fzFiles goes in goose's
 // place in this list.
-var fzFiles = []string{op00166File, employmentFile, fvFile, shiftsReadFile, leaveReadFile}
+var fzFiles = []string{op00166File, employmentFile, fvFile, shiftsReadFile, leaveReadFile, weekLockAPIFile}
 
 // fzCounted are the tables the walk touches whose rows are counted, each with the column naming its business ("" =
 // tenant-less: oauth_clients is the operator's register, ADR 0047).
@@ -49,6 +50,7 @@ var fzCounted = []struct{ table, business string }{
 	{"oauth_grants", "tenant_id"},
 	{"oauth_codes", "tenant_id"},
 	{"oauth_tokens", "tenant_id"},
+	{"work_week_locks", "tenant_id"},
 }
 
 // fzNew are the objects the Ups create and the Downs drop (punch_events_v1 is the other way round: 00168's Up replaces
@@ -61,6 +63,8 @@ var fzNew = []string{
 	"op_set_rms_connected(", "op_set_feed_corrections(", "op_set_oauth_client_scopes(",
 	"transaction_voids.transaction_voids_punch_feed ",
 	"leave_records." + leaveReadIndex + " ",
+	"work_week_locks.source ", "work_week_locks.work_week_locks_source_known ",
+	"work_week_locks.work_week_locks_panel_names_an_actor ",
 }
 
 // fzCatalogue is what the migrations create or replace, read from the catalogue: the two columns with their
@@ -84,7 +88,15 @@ func fzCatalogue(t *testing.T, ctx context.Context, q opQuerier) string {
 		                   'operator_audit_log_oauth_client_scopes_shape', 'employee_unit_assignments_source_known',
 		                   'oauth_clients_allowed_scopes_shape', 'oauth_codes_scopes_shape', 'oauth_grants_scopes_shape',
 		                   'oauth_tokens_scopes_shape', 'admin_preferences_key_known', 'punch_events_version_status',
-		                   'punch_events_v1')`) + "\n")
+		                   'punch_events_v1', 'work_week_locks_source_known', 'work_week_locks_panel_names_an_actor')`) + "\n")
+	// 00176's column with its type, NOT NULL, DEFAULT and grants, beside actor_id (NOT NULL at 00165, nullable at HEAD).
+	b.WriteString(fvStr(t, ctx, q, `
+		SELECT coalesce(string_agg('work_week_locks.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' notnull=' ||
+		                           a.attnotnull::text || ' ' || coalesce(pg_get_expr(d.adbin, d.adrelid), '-') || ' ' ||
+		                           coalesce((SELECT string_agg(x::text, ',' ORDER BY x::text) FROM unnest(a.attacl) AS x), '-'),
+		                           E'\n' ORDER BY a.attname), '')
+		  FROM pg_attribute AS a LEFT JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+		 WHERE a.attrelid = 'public.work_week_locks'::regclass AND NOT a.attisdropped AND a.attname IN ('source', 'actor_id')`) + "\n")
 	b.WriteString(fvStr(t, ctx, q, `
 		SELECT coalesce(string_agg(p.oid::regprocedure::text || ' ' || pg_get_userbyid(p.proowner) || ' ' || md5(p.prosrc) || ' ' ||
 		                           coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(p.proacl) AS a), '-') || ' ' ||
@@ -92,7 +104,8 @@ func fzCatalogue(t *testing.T, ctx context.Context, q opQuerier) string {
 		  FROM pg_proc AS p WHERE p.pronamespace = 'public'::regnamespace
 		   AND p.proname IN ('op_begin_read', 'op_read_audit', 'op_read_tenant_detail', 'op_set_rms_connected',
 		                     'op_set_feed_corrections', 'op_set_oauth_client_scopes', 'op_register_oauth_client',
-		                     'resolve_oauth_token_by_hash', 'tappa_hr_unit_assignment_week_is_open', 'punch_feed')`) + "\n")
+		                     'resolve_oauth_token_by_hash', 'tappa_hr_unit_assignment_week_is_open', 'punch_feed',
+		                     'work_week_locks_belt')`) + "\n")
 	b.WriteString(fvStr(t, ctx, q, `
 		SELECT coalesce(string_agg(tgrelid::regclass::text || '.' || tgname || ' ' || tgenabled::text || ' ' || tgfoid::regproc::text,
 		                           E'\n' ORDER BY tgname), '')
@@ -163,8 +176,8 @@ func fzCountsLine(m map[string]int64) string {
 // with its refresh and access tokens, and a code, all with scopes of the set at 00165; the PREMISE is that each of the
 // four oauth_* tables holds its rows. A row carrying shifts:read is tried in two savepoints: over it 00175's Down succeeds
 // and leaves 00173's CHECKs VALID, and 00173's Down refuses (55000, nothing changed), so it cannot ride the walk, and each
-// savepoint takes it back. Then 00175, 00173, 00168, 00167 and 00166 go Down -- the catalogue is 00165's, none of the
-// migrations' objects left -- and 00166, 00167, 00168, 00173 and 00175 go Up again. After it the catalogue is HEAD's,
+// savepoint takes it back. Then 00176, 00175, 00173, 00168, 00167 and 00166 go Down -- the catalogue is 00165's, none of
+// the migrations' objects left -- and 00166, 00167, 00168, 00173, 00175 and 00176 go Up again. After it the catalogue is HEAD's,
 // every counted table holds the same rows (the seed's and the whole table's), both CONTROLs' rows are byte for byte
 // what they were, the four scope CHECKs are VALID with HEAD's text, and a void of the CONTROL's tap with its business's
 // switch open writes the punch's version 2 (00168 works again over the populated rows).
@@ -213,6 +226,12 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 			`SELECT (SELECT count(*) FROM public.oauth_grants WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + leaveReadScope + `)
 			      + (SELECT count(*) FROM public.oauth_codes WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + leaveReadScope + `)
 			      + (SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + leaveReadScope + `)`},
+		{"00176", "a seed grant, code or token carrying weeks:write",
+			`SELECT (SELECT count(*) FROM public.oauth_grants WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + weeksWriteScope + `)
+			      + (SELECT count(*) FROM public.oauth_codes WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + weeksWriteScope + `)
+			      + (SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + weeksWriteScope + `)`},
+		{"00176", "a seed week lock from the connected system",
+			`SELECT count(*) FROM public.work_week_locks WHERE tenant_id = ANY ($1::uuid[]) AND source = 'api'`},
 	} {
 		if n := opInt(t, ctx, tx, c.sql, seed); n != 0 {
 			t.Errorf("FINDING: the seed carries %d of %s, which %s's Down refuses over; the walk stops here and sets nothing of the seed aside", n, c.what, c.migration)
@@ -224,6 +243,7 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 
 	// The rows outside the seed that the Downs refuse over -- committed by other packages' tests -- are set aside in
 	// this transaction, as every walk does; the rollback brings them back.
+	opRunSection(t, ctx, tx, weekLockAPISetAsideSQL, "set aside the rows 00176's Down refuses over")
 	opRunSection(t, ctx, tx, leaveReadSetAsideSQL, "set aside the rows 00175's Down refuses over")
 	opRunSection(t, ctx, tx, shiftsReadSetAsideSQL, "set aside the rows 00173's Down refuses over")
 	opRunSection(t, ctx, tx, fvSetAsideSQL, "set aside the rows 00168's Down refuses over")
@@ -232,6 +252,9 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 
 	// THE CONTROL: a world the walk must leave as it is.
 	w, r := fvWorld(t, ctx, tx)
+	// A panel lock event of the CONTROL's business (as the owner: 00161's belt binds tappa_app alone): 00176's Up gives
+	// it source 'panel' and validates the two CHECKs over it; the walk must leave it as it was.
+	aiExec(t, ctx, tx, weekLockEventSQL, w.km, w.kmVenue, "2026-11-02", "lock", w.owner)
 	control := func(q opQuerier) string {
 		t.Helper()
 		return fvStr(t, ctx, q, `SELECT jsonb_build_object(
@@ -239,15 +262,17 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 			'record',   (SELECT to_jsonb(x) FROM public.transactions AS x WHERE x.id = $1),
 			'employee', (SELECT to_jsonb(p) FROM public.employees AS p WHERE p.id = $2),
 			'units',    (SELECT jsonb_agg(to_jsonb(u) ORDER BY u.id) FROM public.employee_unit_assignments AS u WHERE u.employee_id = $2),
-			'business', (SELECT to_jsonb(b) FROM public.tenants AS b WHERE b.id = $3))::text`, r, w.eOther, w.km)
+			'business', (SELECT to_jsonb(b) FROM public.tenants AS b WHERE b.id = $3),
+			'locks',    (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM public.work_week_locks AS l WHERE l.tenant_id = $3))::text`, r, w.eOther, w.km)
 	}
 	controlBefore := control(tx)
-	if !strings.Contains(controlBefore, `"version": 1`) || !strings.Contains(controlBefore, `"employee": {`) {
+	if !strings.Contains(controlBefore, `"version": 1`) || !strings.Contains(controlBefore, `"employee": {`) ||
+		!strings.Contains(controlBefore, `"source": "panel"`) {
 		t.Fatalf("PREMISE: the CONTROL holds no version 1 event or no employee row: %s", controlBefore)
 	}
 
-	// THE OAUTH CONTROL. Its scopes are the app's own and belong to the set at 00165: 00167's three, 00173's shifts:read
-	// and 00175's leave:read are left out, because those Downs refuse over them. It is planted after the set-aside, which
+	// THE OAUTH CONTROL. Its scopes are the app's own and belong to the set at 00165: 00167's three, 00173's shifts:read,
+	// 00175's leave:read and 00176's weeks:write are left out, because those Downs refuse over them. It is planted after the set-aside, which
 	// would take none of it anyway.
 	ow := newOAuthWorld(t, ctx, tx)
 	oauthOld := []string{"timesheets:read", "employees:read", "employees:write"}
@@ -419,7 +444,7 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 		if t.Failed() {
 			verdict = "FAIL"
 		}
-		fzSummary(t, fmt.Sprintf("Faz F walk (00175..00166 Down to 00165, Up again) on the populated database: RAN, %s; "+
+		fzSummary(t, fmt.Sprintf("Faz F walk (00176..00166 Down to 00165, Up again) on the populated database: RAN, %s; "+
 			"rows before the walk: %s; after: %s", verdict, fzCountsLine(before), fzCountsLine(after)))
 	}()
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {

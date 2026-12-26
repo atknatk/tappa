@@ -45,6 +45,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/httpx"
@@ -856,6 +857,32 @@ func (probeLeave) ApprovedForAPI(_ context.Context, _ uuid.UUID, q leave.APIQuer
 	return leave.APIPage{Entries: entries, HasMore: true, Next: &leave.APICursor{Start: entries[1].From, ID: entries[1].ID}}, nil
 }
 
+// probeWeeks answers a venue-week of two units, the venue's own and a department, both locked by the connected system
+// (M17-47), or err; byIDErr is the replay's read's answer.
+type probeWeeks struct{ err, byIDErr error }
+
+func (p probeWeeks) state() worklock.LocationState {
+	venue, dept, name := uuid.New(), uuid.New(), "Kitchen"
+	return worklock.LocationState{State: worklock.LocationLocked, LocationID: venue, Changed: true, Units: []worklock.UnitLock{
+		{Unit: tenant.Unit{LocationID: venue}, Locked: true, Source: worklock.SourceAPI},
+		{Unit: tenant.Unit{LocationID: venue, DepartmentID: &dept}, DepartmentName: &name, Locked: true, Source: worklock.SourceAPI},
+	}}
+}
+
+func (p probeWeeks) SetLocationTx(context.Context, pgx.Tx, worklock.LocationCommand) (worklock.LocationState, error) {
+	if p.err != nil {
+		return worklock.LocationState{}, p.err
+	}
+	return p.state(), nil
+}
+
+func (p probeWeeks) LocationStateOf(context.Context, uuid.UUID, uuid.UUID, workweek.Week) (worklock.LocationState, error) {
+	if p.byIDErr != nil {
+		return worklock.LocationState{}, p.byIDErr
+	}
+	return p.state(), nil
+}
+
 // probe is one request against the shipped surface with fakes set up for one outcome.
 type probe struct {
 	name   string
@@ -892,6 +919,7 @@ func (p probe) run(t *testing.T) *httptest.ResponseRecorder {
 		c.ManualRecords = probeManualRecords{}
 		c.Shifts = probeShifts{}
 		c.Leave = probeLeave{}
+		c.Weeks = probeWeeks{}
 		c.Business = probeBusiness{}
 		if p.cfg != nil {
 			p.cfg(c)
@@ -956,6 +984,8 @@ func surfaceProbes() []probe {
 	empBody := `{"firstName":"Jane","lastName":"Example","email":"jane.example@example.com","active":true}`
 	jobBody := `{"locationRef":"KF-VLT","employmentType":"full_time","contractHours":"40","payType":"hourly","payTypeFrom":"2026-11-02"}`
 	job := func(e probeEmployment) func(*Config) { return func(c *Config) { c.Employment = e } }
+	weeks := func(e probeWeeks) func(*Config) { return func(c *Config) { c.Weeks = e } }
+	const weekPathOf, weekBodyOf = "/v1/locations/KF-VLT/weeks/2026-11-02", `{"locked":true}`
 	var out []probe
 	// The three documents.
 	for _, doc := range []string{"/v1/openapi.yaml", "/v1/guide.md", "/v1/guide.tr.md"} {
@@ -977,7 +1007,7 @@ func surfaceProbes() []probe {
 		{"GET", "/v1/punches?scope=employer", ""}, {"GET", "/v1/directory", ""}, {"GET", "/v1/timesheets?from=2026-11-02&to=2026-11-08", ""},
 		{"GET", "/v1/business", ""}, {"GET", "/v1/employees/E-1042/employment", ""}, {"PUT", "/v1/employees/E-1042/employment", jobBody},
 		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", ""}, {"GET", "/v1/shifts?from=2026-11-02&to=2026-11-08", ""},
-		{"GET", "/v1/leave?from=2026-11-02&to=2026-11-08", ""}}
+		{"GET", "/v1/leave?from=2026-11-02&to=2026-11-08", ""}, {"PUT", "/v1/locations/KF-VLT/weeks/2026-11-02", `{"locked":true}`}}
 	for _, rt := range routes {
 		out = append(out,
 			probe{name: "no key", method: rt.method, path: rt.path, body: rt.body, want: 401, code: CodeUnauthorized},
@@ -1000,9 +1030,11 @@ func surfaceProbes() []probe {
 		// M17-44: a grant for the timesheet or the feed does not reach the plan.
 		"shifts:read": {"timesheets:read", "punches:read"},
 		// M17-45: a grant for the timesheet or the plan does not reach the approved leave.
-		"leave:read": {"timesheets:read", "shifts:read"}}
+		"leave:read": {"timesheets:read", "shifts:read"},
+		// M17-47: a grant for the locations does not reach their weeks.
+		"weeks:write": {"locations:write"}}
 	for _, rt := range routes {
-		pattern := strings.NewReplacer("/KF-VLT", "/{ref}", "/E-1042", "/{ref}").Replace(strings.SplitN(rt.path, "?", 2)[0])
+		pattern := strings.NewReplacer("/KF-VLT", "/{ref}", "/E-1042", "/{ref}", "/2026-11-02", "/{monday}").Replace(strings.SplitN(rt.path, "?", 2)[0])
 		need, listed := RouteScope(rt.method, pattern)
 		if !listed {
 			panic("the probe route " + rt.method + " " + pattern + " is not in the scope table")
@@ -1121,6 +1153,24 @@ func surfaceProbes() []probe {
 		probe{name: "a business it is closed to", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08", auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
 		probe{name: "closed before a malformed query", method: "GET", path: "/v1/leave?x=1", auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
 		probe{name: "suspended is open", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08", auth: k, cfg: suspended, want: 200},
+		// PUT /v1/locations/{ref}/weeks/{monday} (M17-47): the gate's 404 before the path's and the body's 422.
+		probe{name: "a week", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, want: 200},
+		probe{name: "a replay", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, hdr: idem, cfg: replay, want: 200},
+		probe{name: "malformed JSON", method: "PUT", path: weekPathOf, body: `{"locked":`, auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown field", method: "PUT", path: weekPathOf, body: `{"locked":true,"unit":"x"}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "locked missing", method: "PUT", path: weekPathOf, body: `{}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "locked not a boolean", method: "PUT", path: weekPathOf, body: `{"locked":"yes"}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "not a Monday", method: "PUT", path: "/v1/locations/KF-VLT/weeks/2026-11-03", body: weekBodyOf, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a reference outside the pattern", method: "PUT", path: "/v1/locations/KF%2FVLT/weeks/2026-11-02", body: weekBodyOf, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a week out of range", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrWeekOutOfRange}), want: 422, code: CodeValidationFailed},
+		probe{name: "locking not available", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrNotAvailable}), want: 422, code: CodeValidationFailed},
+		probe{name: "a location never held", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrUnknownVenue}), want: 404, code: CodeNotFound},
+		probe{name: "a business it is closed to", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "a lock made in Taptime", method: "PUT", path: weekPathOf, body: `{"locked":false}`, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrLockedInTaptime}), want: 409, code: CodeWeekLocked},
+		probe{name: "suspended", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: suspended, want: 403, code: CodeTenantSuspended},
+		probe{name: "a key reused", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, hdr: idem, cfg: mismatch, want: 422, code: CodeIdempotencyKeyReused},
+		probe{name: "a replay whose location is gone", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, hdr: idem, cfg: func(c *Config) { replay(c); c.Weeks = probeWeeks{byIDErr: worklock.ErrUnknownUnit} }, want: 404, code: CodeNotFound},
+		probe{name: "a unit being locked", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrUnitBusy}), want: 503, code: CodeUnavailable},
 		// GET /v1/business (issue #37)
 		probe{name: "the business", method: "GET", path: "/v1/business", auth: k, want: 200},
 		probe{name: "a query parameter", method: "GET", path: "/v1/business?x=1", auth: k, want: 400, code: CodeInvalidRequest},

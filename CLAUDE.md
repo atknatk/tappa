@@ -744,6 +744,23 @@ plaketi aktivasyonu değil holding dokunuşunu üretir (K-35). **Sayaç atlamas�
 holding NFC dokunuşunda ilerletme ifadesinin içinde hesaplanır ve işverenin `base:ctr-gap-review`'ı
 onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
 
+**Kilitli hafta — politika motorunun dışındaki tek adım (M17-47, ADR 0054 D6; kullanıcı kararı U6, 2026-12-26).** Tablonun
+numaraları ve guardrail listesi değişmez. `tap.Decide` etkiyi verdict'e çevirdikten **sonra** tek bir adım koşar
+(`internal/domain/tap/weeklock.go`): RMS'ine bağlı ve parity anahtarı açık işletmede kişinin **ev biriminin** dokunuş günündeki
+ya da önceki gündeki haftası kilitliyse (kilidin kaynağı sorulmaz: işletme bağlanmadan önce panelden konmuş kilit de sayılır —
+eğilim daha çok incelemedir) ve sonuç `ok` ise sonuç `flag`'dir — kayıt yazılır, kuyruğa düşer (§4.6). Başka hiçbir
+sonuç değişmez: `reject` (işletmenin `deny`'ı dahil), `ignored` (satır 5 önce gelir), `redirect` ve `flag` aynen kalır; kanal fark
+etmez. Guardrail değildir (guardrail terminal olur, kanıt notlarını düşürür, `deny`'ı `flag`'e çevirirdi). `MatchedSid`, `Layer`,
+politika sürümü, `policy_context`, motorun notları ve güven puanı korunur; kayıt notuna *"Week locked; decide after it is
+unlocked."* eklenir (USER metni, yer tutucu — onaysız birleşmez; adlandırılmış bedel: izde kural
+`allow`, kayıt `flag`). Ev birimi olmayan hafta
+kilitsizdir; lokasyonun haftası okunmaz; holding dokunuşunda işverenin bağlantısı, anahtarı ve ev birimi geçerlidir. Okuma
+`checkin`'de, kişi kilidinin altında, bir savepoint'te düz bir okumadır (birim anahtarı yok, hata yükselten kemer fonksiyonu
+yok, kilit beklemesi 5 sn ile sınırlı); düşerse sonuç motorunkidir ve kayıt yazılır. Anahtar kapalıyken okuma yoktur ve davranış
+değişmez; dokunuş yolu anahtarı yalnız bu adım için sorar, yön için asla (`TestParityKey_OnlyTheClosedListAsks`'in adlı istisnası). Vakalar
+`TestDecide_LockedWeekFlagsAnOkTapAndKeepsTheEngineTrail`, `TestDecide_LockedWeekChangesNoOtherOutcome`,
+`TestDecide_TheWeekLockFacts`.
+
 - **Debounce KİŞİ bazlıdır, etiket bazlı değil.** Sıra halinde farklı kişiler
   aynı plakete art arda dokunabilmeli.
 - **Debounce'un "60 sn"si SUNUCU zamanıdır** (ADR 0006, 2026-08-01). Mesafe iki

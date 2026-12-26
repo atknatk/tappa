@@ -3751,9 +3751,12 @@ type Querier interface {
 	// table this statement reads names the tenant (section 4.5).
 	GetTenantPanelBrand(ctx context.Context, tenantID uuid.UUID) (GetTenantPanelBrandRow, error)
 	// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
-	// rms_connected_at). READERS: the panel's (M17-55; tenant.Staff.Connected), /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen) and, since
-	// M17-44, GET /v1/shifts' `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own
-	// transaction, beside its rows; it gates nothing there, false answers authoritative true). For the gate:
+	// rms_connected_at). SIX READERS: the panel's (M17-55; tenant.Staff.Connected), /v1's employment gate (M17-43;
+	// tenant.Staff.EmploymentOpen), since M17-44 GET /v1/shifts' `authoritative` (ledger.Reader.Shifts -- read in the
+	// shifts read's own transaction, beside its rows; it gates nothing there, false answers authoritative true), and since
+	// M17-47 the week lock's writers (worklock: the panel's lock and unlock rules, and the /v1 venue lock, each in its own
+	// write's transaction; a row-less business is an error), the Work Hours grid (its presses) and the tap's week lock step
+	// (checkin, in a savepoint of the decision's transaction, only while the parity switch is on). For the gate:
 	// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
 	// in its own bounded transaction, before the route's work: a mark cleared while a request is past
 	// this read lets that one request finish (the gate decides the next request, as the suspension gate
@@ -3791,6 +3794,12 @@ type Querier interface {
 	// one RLS hides, is no row: pgx.ErrNoRows, which the checkpoint answers as an outage (503), never
 	// as "not suspended".
 	GetTenantSuspended(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	// The business's zone and its first instant (00001's created_at): the range a connected system's week lock may name
+	// (M17-47 choice 1) -- from the week the business was created in, in its own zone, to the business's current week. Read
+	// in the /v1 week lock's own transaction, before any statement that carries the asked week (CLAUDE.md §7: the client's
+	// date is checked in Go, never sent to a query out of range). §4.5: `id = @tenant_id` is the explicit predicate and
+	// app.tenant_id is RLS's; a business with no row is pgx.ErrNoRows, an error, never "in range".
+	GetTenantWeekLockRange(ctx context.Context, tenantID uuid.UUID) (GetTenantWeekLockRangeRow, error)
 	// WHO decided this record, and how. Read ONLY after a unique violation, to answer
 	// the one question the refusal cannot answer on its own: was it you?
 	//
@@ -7800,6 +7809,16 @@ type Querier interface {
 	// (the LEFT JOIN carries the tenant), never a foreign read. The database re-reads all of it under the
 	// person's FOR SHARE in its triggers (00133, 00134): this read names the refusal, the trigger is the belt.
 	ReadMembershipOnPerson(ctx context.Context, arg ReadMembershipOnPersonParams) (ReadMembershipOnPersonRow, error)
+	// The tap's week lock facts (M17-47, ADR 0054 D6; the checkin decision's one read for its step after the verdict): the
+	// tap's candidate weeks -- the week of its local day and of the day before, in the business's zone (00161's
+	// tappa_hr_week_open, the belt's model; one row when both days are in one week) -- each with whether the person had a
+	// home unit on its Monday (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest
+	// created_at, then the largest id) and whether that unit-week's newest event is 'lock' -- of either source: the read does
+	// not ask work_week_locks.source, so a panel lock set before the business connected counts as well as the connected
+	// system's (more review, never less). A unit-less week is a row with homed false. A plain read: no row lock, no unit key, no function that raises -- the tap waits on nothing here, and a
+	// lock committed after it is the late counter's (M17-31). The location's own week is not read. The explicit tenant
+	// predicate is on every table it reads (§4.5).
+	ReadPersonWeekLockedForTap(ctx context.Context, arg ReadPersonWeekLockedForTapParams) ([]ReadPersonWeekLockedForTapRow, error)
 	// What the review's domain gates read about the record before the INSERT (M17-50): its person (whose
 	// link decides "own record"), its channel (tap or manual: the class), its writer (four eyes on a manual
 	// record), its verdict, and its direction and instant (a refused attempt's trail row names them -- ADR
@@ -7815,8 +7834,9 @@ type Querier interface {
 	ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error)
 	// Whether the unit is this business's: the venue, and the department under it (the pair read from departments, M17-08).
 	ReadUnitPair(ctx context.Context, arg ReadUnitPairParams) (bool, error)
-	// One unit-week's newest event (its state, its moment and its actor): the lock transaction's idempotent short-circuit
-	// and the page's state.
+	// One unit-week's newest event (its state, its moment, its actor and its source): the lock transaction's idempotent
+	// short-circuit, the unlock rule's source (M17-47 choice 5: 'panel' | 'api', 00176) and the page's state. actor_id is
+	// NULL exactly for an event from the connected system.
 	ReadUnitWeekEvent(ctx context.Context, arg ReadUnitWeekEventParams) (ReadUnitWeekEventRow, error)
 	// What the void's gates read about a record, under its decision key (M17-29 choice 3): its person, its venue and its
 	// business-day anchor (the scope's two facts), whether it is a holding peer's row, its verdict, channel, writer and

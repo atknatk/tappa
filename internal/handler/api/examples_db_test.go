@@ -418,6 +418,13 @@ func runExampleStory(t *testing.T) exampleStory {
 	leaveAnswer := r.do(http.MethodGet, "/v1/leave?"+tq, kf.raw, "")
 	must("listLeave", leaveAnswer.Code, http.StatusOK, leaveAnswer.Body.String())
 	record("listLeave 200", leaveAnswer, leaveAnswer.Body.Bytes(), nil, tq)
+
+	// The week lock (section 4.1, M17-47), LAST so no answer above meets a locked week: KF is connected above, and the
+	// connected system locks Valletta's current week (KF was created today, so its first week is the only one in range).
+	weekBody := `{"locked":true}`
+	weekAnswer := r.do(http.MethodPut, "/v1/locations/KF-VLT/weeks/"+s47ThisMonday(), kf.raw, weekBody)
+	must("putWeek", weekAnswer.Code, http.StatusOK, weekAnswer.Body.String())
+	record("putWeek 200", weekAnswer, weekAnswer.Body.Bytes(), []byte(weekBody), "")
 	return story
 }
 
@@ -537,7 +544,10 @@ var storyExamples = map[string]struct{ request, answer []string }{
 	"putEmployment 200": {
 		request: []string{"paths", "/v1/employees/{ref}/employment", "put", "requestBody", "content", "application/json", "examples", "jane", "value"},
 		answer:  []string{"paths", "/v1/employees/{ref}/employment", "put", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
-	"getEmployment 200":     {answer: []string{"paths", "/v1/employees/{ref}/employment", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"getEmployment 200": {answer: []string{"paths", "/v1/employees/{ref}/employment", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"putWeek 200": {
+		request: []string{"paths", "/v1/locations/{ref}/weeks/{monday}", "put", "requestBody", "content", "application/json", "examples", "lock", "value"},
+		answer:  []string{"paths", "/v1/locations/{ref}/weeks/{monday}", "put", "responses", "200", "content", "application/json", "examples", "locked", "value"}},
 	"listManualRecords 200": {answer: []string{"paths", "/v1/manual-records", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
 	"listShifts 200":        {answer: []string{"paths", "/v1/shifts", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
 	"listLeave 200":         {answer: []string{"paths", "/v1/leave", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},

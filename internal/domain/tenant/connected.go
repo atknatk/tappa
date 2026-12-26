@@ -1,5 +1,11 @@
 package tenant
 
+// connected.go -- the business's connection to its system of record, as the panel sees it: the panel's one name for
+// that system (M17-47 choice 7) and the panel's read of the operator's mark (M17-55). Both live here, beside the
+// connection's other readers (EmploymentOpen), because the pages that draw them -- the Work Hours lock band and the
+// Work Hours and Overtime pages (internal/handler, through internal/domain/workhours), the card's Work hours section and
+// the shift plan's log (internal/domain/shifts) -- import this package and none is imported by it.
+
 import (
 	"context"
 	"errors"
@@ -9,6 +15,12 @@ import (
 
 	"github.com/atknatk/tappa/internal/store"
 )
+
+// ConnectedSystemLabel is the panel's name for the connected system where a member's name would stand: an event the
+// connected system wrote through /v1 names no panel member (00176: a week lock's actor_id is NULL for source 'api'), so
+// the panel names the system instead. USER text, placeholder (M17-47 choice 7: the card's proposal, skill tappa-brand);
+// the USER's wording replaces it here, once.
+const ConnectedSystemLabel = "Connected system"
 
 // Connected reports whether the operator marked the business connected to its system of record (M17-42's mark,
 // tenants.rms_connected_at, migration 00166) -- the panel's read of the mark (M17-55, U9): on a connected business the

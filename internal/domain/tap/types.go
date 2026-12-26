@@ -734,6 +734,11 @@ type Input struct {
 	// purity holds (internal/policy is a pure layer). A zero PolicySet (no rules)
 	// makes tap:record fall to the fail-to-review default -> flag, never a silent ok.
 	PolicySet policy.Set
+
+	// WeekLock is the employer's week lock as the caller read it under the person lock (M17-47, ADR 0054 D6): the facts of
+	// the ONE step after the verdict (lockedWeekReview), never a policy key -- PolicyContext does not carry it. The zero
+	// value (no connection, the switch off, no week read) changes nothing.
+	WeekLock WeekLock
 }
 
 // Decision is Decide's output — a DESCRIPTION of what should happen, not a written

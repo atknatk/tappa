@@ -83,11 +83,13 @@ const (
 	ScopeShiftsRead = "shifts:read"
 	// M17-45's approved leave read (00175): the class, never the type.
 	ScopeLeaveRead = "leave:read"
+	// M17-47's week lock (00176): the connected system locks and unlocks its venues' weeks.
+	ScopeWeeksWrite = "weeks:write"
 )
 
 // KnownScopes is the closed set, sorted (the canonical order every stored scope array takes).
 var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeEmploymentRead, ScopeEmploymentWrite, ScopeLeaveRead,
-	ScopeLocationsWrite, ScopeManualRecordsRead, ScopePunchesRead, ScopeShiftsRead, ScopeTimesheetsRead}
+	ScopeLocationsWrite, ScopeManualRecordsRead, ScopePunchesRead, ScopeShiftsRead, ScopeTimesheetsRead, ScopeWeeksWrite}
 
 // pendingUserApproval is the "USER onayı bekleyen kapsamlar" list (karar (koordinatör yetkisiyle, 2026-12-25)): words of
 // the closed set -- the SQL lists carry them (00167 appended employment:read, employment:write and manual-records:read;
@@ -134,6 +136,11 @@ var scopeLabels = map[string]string{
 	ScopeManualRecordsRead: "Read the time records your managers entered by hand",
 	ScopeShiftsRead:        "See your employees' planned shifts",
 	ScopeLeaveRead:         "See when your employees are on approved leave, and whether it is rest, unpaid or paid. The reason is never shown.",
+	// M17-47 choice 14, the card's sentence word for word. U12: USER 2026-12-26: yes -- so weeks:write is not on
+	// pendingUserApproval.
+	ScopeWeeksWrite: "Lock and unlock the weeks of your locations. Locking a week freezes its hours and closes it to " +
+		"corrections and approvals in Taptime; clock-ins and clock-outs that arrive after the lock go to a manager for " +
+		"review. A lock covers every department of the location. Unlocking reopens the week, even after payroll.",
 }
 
 // ScopeLabel is the consent page's sentence for one scope; "" for a word outside the set.

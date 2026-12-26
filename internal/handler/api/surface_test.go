@@ -853,6 +853,7 @@ func TestWrite_ACommitWithoutTheCheckpointIsRefused(t *testing.T) {
 		{"suspended, location put", true, WriteLocationPut, false, 403},
 		{"suspended, employee change", true, WriteEmployeeChange, false, 403},
 		{"suspended, employee delete", true, WriteEmployeeDelete, false, 403},
+		{"suspended, week lock", true, WriteWeekLock, false, 403},
 		{"suspended, unnamed", true, writeUnnamed, false, 403},
 		{"suspended, a class nobody declared", true, WriteClass(200), false, 403},
 		{"suspended, employee create", true, WriteEmployeeCreate, false, 201},
@@ -1292,15 +1293,15 @@ func TestWrites_EveryWriteRefusesAQueryString(t *testing.T) {
 	var writes []route
 	if err := chi.Walk(mux, func(method, pattern string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if method != http.MethodGet {
-			writes = append(writes, route{method, strings.ReplaceAll(pattern, "{ref}", "E-1042")})
+			writes = append(writes, route{method, strings.NewReplacer("{ref}", "E-1042", "{monday}", "2026-11-02").Replace(pattern)})
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(writes) != 5 {
-		t.Fatalf("PREMISE: the shipped surface has %d writes %v, want the five (PUT location, PUT and DELETE "+
-			"employee, POST resend, PUT employment -- M17-43) -- a new write is covered by the walk; update the count", len(writes), writes)
+	if len(writes) != 6 {
+		t.Fatalf("PREMISE: the shipped surface has %d writes %v, want the six (PUT location, PUT and DELETE "+
+			"employee, POST resend, PUT employment -- M17-43, PUT a week lock -- M17-47) -- a new write is covered by the walk; update the count", len(writes), writes)
 	}
 	k := "Bearer " + liveKey(t)
 	for _, wr := range writes {
