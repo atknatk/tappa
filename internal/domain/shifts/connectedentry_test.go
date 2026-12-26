@@ -33,6 +33,10 @@ func TestReplaceDaysTx_OnlyATestNamesIt(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
+			// A nested checkout of this module (a worktree) is another tree's code, not this one's.
+			if _, e := os.Lstat(filepath.Join(path, ".git")); e == nil && path != root {
+				return filepath.SkipDir
+			}
 			if path != root && slices.Contains([]string{".git", ".claude", ".tools", "android", "mobile", "testdata"}, d.Name()) {
 				return filepath.SkipDir
 			}
