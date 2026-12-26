@@ -1590,12 +1590,14 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 50 -> 51 on 2026-12-25 (M17-44, the shift plan's read): db/queries/apishifts.sql, one page of the business's live
 	// planned slices, the whole business's or one venue's (one statement), over planned_shifts, shift_log, employees,
 	// locations and departments; it calls no definer.
-	if files != 51 {
-		t.Fatalf("read %d .sql file(s) under db/queries; FIFTY-ONE were there when this was "+
-			"pinned (2026-12-25; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 51 -> 52 on 2026-12-26 (Q13 S6, the panel's anonymisation): db/queries/anonymise.sql, the person's lock and the
+	// two clearing writes over employees and employee_personal_details; none calls a definer.
+	if files != 52 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FIFTY-TWO were there when this was "+
+			"pinned (2026-12-26; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql, workhours.sql, overtime.sql, overtimepage.sql, retention.sql, manualrecords.sql and apishifts.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql, workhours.sql, overtime.sql, overtimepage.sql, retention.sql, manualrecords.sql, apishifts.sql and anonymise.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -2162,9 +2164,11 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// the page read (in storeSurface). No result carries bytes or a digest; none reads tags.
 	// 51 -> 52 (2026-12-25, M17-44, the shift plan's read): db/queries/apishifts.sql adds apishifts.sql.go -- the
 	// page read (in storeSurface). No result carries bytes or a digest; none reads tags.
-	if len(out) != 52 {
-		t.Fatalf("parsed %d file(s) under %s; FIFTY-TWO were generated when this floor was last set "+
-			"(2026-12-25). If sqlc genuinely emits a different number now, change this number "+
+	// 52 -> 53 (2026-12-26, Q13 S6, the panel's anonymisation): db/queries/anonymise.sql adds anonymise.sql.go -- the
+	// lock and the two clearing writes (in storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 53 {
+		t.Fatalf("parsed %d file(s) under %s; FIFTY-THREE were generated when this floor was last set "+
+			"(2026-12-26). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
 	return out, fset

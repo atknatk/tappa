@@ -10,7 +10,7 @@ package tenant
 // archived before 00137) is anonymised only this way (U7). The period (config.Retention) is the switch that makes the
 // panel offer the step at all, and it is the later automatic job's (S7) measure -- not this step's.
 //
-// 🔴 WHAT IT DOES NOT TOUCH: transactions, punch_events, site_punches, leave_records, leave_steps (section 4.3, U4,
+// 🔴 WHAT IT DOES NOT TOUCH: transactions, punch_events, site_punches, the leave records and their steps (section 4.3, U4,
 // U5); admin_users and every identity table (U2) -- only the employee row's link to a login is cleared. It writes no
 // deletion of any record: a later step decided by the lawyer's answer (deleting nameless time records when the period
 // ends) stays possible, because this one is a separate, idempotent step that leaves its marker (00181's anonymised_at)

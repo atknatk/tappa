@@ -1889,6 +1889,10 @@ var employeeLocationReaders = []string{
 	// person with no home venue is head office's alone. The unit the badge reads is the dated one (M17-08), never the
 	// profile venue.
 	"ListLockedRecordsOfPage",
+	// Q13 S6: the anonymisation's write reads the home venue for one thing -- an employee with no home venue keeps a
+	// placeholder integration reference ('deleted-<id>'), because 00037's employees_home_or_external_ref needs one of
+	// the two; a person with a home venue has the reference cleared. No venue is guessed or written (K-14).
+	"AnonymiseEmployee",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees

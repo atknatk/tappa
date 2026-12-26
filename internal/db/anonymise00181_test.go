@@ -53,7 +53,7 @@ func TestAnonymise00181_AnAnonymisedRowStaysArchived(t *testing.T) {
 	}
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 		anMark(t, ctx, sp, person)
-		owner := opTry(t, ctx, sp, `UPDATE employees SET status = 'invited', termination_date = NULL WHERE id = $1`, person)
+		owner := opTry(t, ctx, sp, `UPDATE employees SET status = 'invited', termination_date = NULL, returned_at = COALESCE(returned_at, now()) WHERE id = $1`, person)
 		if !isTheCheck(owner) {
 			t.Errorf("the owner bringing a marked row back answered %v, want 23514 on employees_anonymised_stays_archived", owner)
 		}
@@ -61,7 +61,7 @@ func TestAnonymise00181_AnAnonymisedRowStaysArchived(t *testing.T) {
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 		anMark(t, ctx, sp, person)
 		err := mlApp(t, ctx, sp, tenant, mlMark{}, func(app pgx.Tx) error {
-			_, err := app.Exec(ctx, `UPDATE employees SET status = 'invited' WHERE id = $1`, person)
+			_, err := app.Exec(ctx, `UPDATE employees SET status = 'invited', termination_date = NULL, returned_at = COALESCE(returned_at, now()) WHERE id = $1`, person)
 			return err
 		})
 		if !isTheCheck(err) {
@@ -78,8 +78,9 @@ func TestAnonymise00181_AnAnonymisedRowStaysArchived(t *testing.T) {
 		aiExec(t, ctx, sp, `SET LOCAL session_replication_role = replica`)
 		aiExec(t, ctx, sp, `UPDATE employees SET status = 'deactivated' WHERE id = $1`, other)
 		aiExec(t, ctx, sp, `SET LOCAL session_replication_role = origin`)
-		if err := opTry(t, ctx, sp, `UPDATE employees SET status = 'invited', termination_date = NULL WHERE id = $1`, other); isTheCheck(err) {
-			t.Errorf("CONTROL: an unmarked archived row's return was refused by 00181's CHECK: %v", err)
+		// The statement is UnarchiveEmployee's own (00139's returned mark included), so the control is refused by nothing.
+		if err := opTry(t, ctx, sp, `UPDATE employees SET status = 'invited', termination_date = NULL, returned_at = COALESCE(returned_at, now()) WHERE id = $1`, other); err != nil {
+			t.Errorf("CONTROL: an unmarked archived row's return was refused: %v", err)
 		}
 	})
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
