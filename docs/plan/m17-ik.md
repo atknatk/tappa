@@ -13232,7 +13232,17 @@ başka bir yazarı varsa kapatılabilir.
 > `TestConnectedNote_AFailedReadIsTheSurfacesOwnFailure`, `TestWorkHoursSheet_AConnectedBusinessLeadsWithTheSentence`,
 > `TestPersonSheet_AConnectedBusinessPutsTheSentenceUnderTheTitle`, `TestPersonPDF_AConnectedBusinessDrawsTheSentenceUnderTheTitle`,
 > `TestConnectedNote_OneTermAndOneConstant`, `TestConnectedNote_OnlyThePanelsThreeSurfacesDrawIt`,
-> `TestConnectedNoteTemplate_NoClassNameInAComment`.
+> `TestConnectedNoteTemplate_NoClassNameInAComment`, `TestPersonPDF_EveryPageOfAConnectedBusinessCarriesTheSentence` (çok sayfalı
+> PDF'te cümle her sayfanın başlığının altında; `m17-55-2`).
+>
+> **Birleştirme notları (paralel kartlar, koordinatörün hakemliği).**
+> - `internal/domain/tenant/connected.go`: M17-47 aynı adla dosya ekler, yani add/add çakışması; çözümü A yapar.
+> - Çift okuyucu: M17-54'ün `Staff.RMSConnected`'ı aynı işareti okur. M17-54 kendisini bu kartın `Staff.Connected`'ına
+>   indirger; tek okuyucu kalır.
+> - `cmd/tappa/main.go`: `handler.Connection(staff)` satırı `handler.EmployeeCard(staff)`'ın hemen altındadır; aynı yere satır
+>   ekleyen kartla satır çakışması olur, iki satır da kalır.
+> - `db/queries/tenants.sql`: `GetTenantRMSConnected`'ın yorumunda yalnız okuyucu listesi satırı değişti (M17-54 de aynı satırı
+>   değiştirir); birleşen satır bütün okuyucuları sayar. Ardından `make gen` (`internal/store`'un yorumu aynı satırın kopyasıdır).
 
 **Kapsam.** ADR 0054 D4 (a): bağlı işletmede RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bilgi amaçlıdır.
 Kart sayfalara bunu söyleyen tek bir satır ekler. **Hiçbir rakam, sütun ya da hesap değişmez.**
