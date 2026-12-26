@@ -102,14 +102,20 @@ var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeEmploym
 // 🔴 A word leaves this list only in the change that records the USER's approval of its sentence, written by the
 // coordinator -- never on a builder's or an agent's judgment. Every word here must be in KnownScopes (the list is a gate,
 // never a way in for a name the server does not know).
-var pendingUserApproval = []string{ScopeEmploymentRead, ScopeEmploymentWrite, ScopeLeaveRead, ScopeManualRecordsRead,
-	ScopeShiftsRead}
+//
+// Empty since the USER approved the consent sentences of the five words it held (USER 2026-12-26, O1; ADR 0047 §8.2's
+// note); the gate stays for the next word whose sentence is not approved.
+var pendingUserApproval = []string{}
 
 // PendingUserApproval reports whether s waits for the USER's approval of its consent sentence (pendingUserApproval).
 func PendingUserApproval(s string) bool { return slices.Contains(pendingUserApproval, s) }
 
-// anyPending reports whether a word of s waits for the USER's approval.
-func anyPending(s []string) bool { return slices.ContainsFunc(s, PendingUserApproval) }
+// pendingIn reports whether a word of s is in pending. The gate's three checks (authorize, recheck, approve) take the
+// list as an argument so their tests can feed a list of their own without writing the package's: the exported Authorize,
+// Recheck and Approve pass pendingUserApproval, and only they call the three (TestOAuthScope_TheGateReadsTheRealList).
+func pendingIn(s, pending []string) bool {
+	return slices.ContainsFunc(s, func(w string) bool { return slices.Contains(pending, w) })
+}
 
 // scopeLabels names each scope in words for the consent page (§4.3) -- what the business allows, not
 // the wire word.
@@ -119,16 +125,13 @@ var scopeLabels = map[string]string{
 	ScopeEmployeesWrite: "Add, change and deactivate your employees, and send their activation invitations",
 	ScopeLocationsWrite: "Add and change your locations",
 	ScopePunchesRead:    "Read your employees' clock-ins and clock-outs",
-	// The four below are the card's wording, pending the USER's approval (M17-43 choice 1; M17-53 -- the third is the
-	// sentence that went to the USER, word for word; M17-44 S6 the fourth).
+	// The five below were approved by the USER (2026-12-26, O1): the first four are the cards' wording as it went to the
+	// USER (M17-43 choice 1; M17-53; M17-44 S6), the fifth the sentence the USER approved for leave:read (M17-45).
 	ScopeEmploymentRead:    "See your employees' branch, contract hours, employment details and pay type",
 	ScopeEmploymentWrite:   "Change your employees' branch, contract hours, employment details and pay type",
 	ScopeManualRecordsRead: "Read the time records your managers entered by hand",
 	ScopeShiftsRead:        "See your employees' planned shifts",
-	// A PLACEHOLDER, not the consent sentence (M17-45): leave:read is pending (pendingUserApproval), so Authorize refuses
-	// it before the page is drawn and this never renders; the USER's approved sentence replaces it in the change that
-	// takes the word off the list. It is here because Known reads this map.
-	ScopeLeaveRead: "See your approved leave",
+	ScopeLeaveRead:         "See when your employees are on approved leave, and whether it is rest, unpaid or paid. The reason is never shown.",
 }
 
 // ScopeLabel is the consent page's sentence for one scope; "" for a word outside the set.
