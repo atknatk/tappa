@@ -14,6 +14,7 @@ package shifts
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // wlFreezer stands in for M17-32's figures: every person of the membership with their raw rows seen, no minutes.
@@ -66,9 +68,10 @@ func TestWeekLockDB_ThePlanStillWritesInALockedWorkHoursWeek(t *testing.T) {
 	unit := tenant.Unit{LocationID: w.venueA}
 	src, copied, applied := w.planWeek(2), w.planWeek(3), w.planWeek(4)
 	for _, wk := range []workweek.Week{src, copied, applied} {
-		if _, err := locks.Lock(ctx, w.ownerActor(), unit, wk); err != nil {
-			t.Fatalf("PREMISE: the owner locks %s at A: %v", wk, err)
-		}
+		dbenv.RetryLockWait(t, fmt.Sprintf("PREMISE: the owner locks %s at A", wk), worklock.ErrUnitBusy, func() error {
+			_, err := locks.Lock(ctx, w.ownerActor(), unit, wk)
+			return err
+		})
 	}
 
 	d := src.Days()

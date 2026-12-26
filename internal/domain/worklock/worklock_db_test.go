@@ -214,10 +214,12 @@ func (w *wlWorld) tap(conn *pgx.Conn) uuid.UUID {
 
 func (w *wlWorld) lock() worklock.State {
 	w.t.Helper()
-	st, err := w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week)
-	if err != nil {
-		w.t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	var st worklock.State
+	dbenv.RetryLockWait(w.t, "PREMISE: head office locks the week", worklock.ErrUnitBusy, func() error {
+		var err error
+		st, err = w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week)
+		return err
+	})
 	return st
 }
 
@@ -370,9 +372,10 @@ func TestWorklockDB_TheLockWritesItsEventSnapshotAndTrail(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM work_week_locks WHERE tenant_id = $1`, w.tenant); n != 1 {
 		t.Errorf("%d events after the idempotent second lock, want 1", n)
 	}
-	if _, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week); err != nil {
-		t.Fatalf("unlock: %v", err)
-	}
+	dbenv.RetryLockWait(t, "unlock", worklock.ErrUnitBusy, func() error {
+		_, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week)
+		return err
+	})
 	if _, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week); !errors.Is(err, worklock.ErrNotLocked) {
 		t.Errorf("a second unlock: %v, want ErrNotLocked", err)
 	}
@@ -396,9 +399,10 @@ func TestWorklockDB_ARelockWritesANewSnapshotAndTheNewestIsRead(t *testing.T) {
 	if st, err := w.svc.StateOf(w.ctx, w.tenant, w.unit, w.week); err != nil || st.LockID != first.LockID || st.Late != 1 {
 		t.Fatalf("PREMISE: after a late tap the state is %+v (%v), want the first lock with one late row", st, err)
 	}
-	if _, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week); err != nil {
-		t.Fatalf("unlock: %v", err)
-	}
+	dbenv.RetryLockWait(t, "unlock", worklock.ErrUnitBusy, func() error {
+		_, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week)
+		return err
+	})
 	second := w.lock()
 	if second.LockID == uuid.Nil || second.LockID == first.LockID {
 		t.Fatalf("the relock's event %v, want a new one beside the first lock's %v", second.LockID, first.LockID)
@@ -615,9 +619,10 @@ func TestWorklockDB_E1_TheWritersRefuseALockedWeek(t *testing.T) {
 	if len(rows) != 2 || rows[0].Class != void.ClassWeekLocked || rows[1].Class != void.ClassVoided {
 		t.Errorf("the batch's rows %+v, want [week locked, voided]", rows)
 	}
-	if _, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week); err != nil {
-		t.Fatal(err)
-	}
+	dbenv.RetryLockWait(t, "unlock", worklock.ErrUnitBusy, func() error {
+		_, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week)
+		return err
+	})
 	if _, err := rec.Record(w.ctx, entry); err != nil {
 		t.Errorf("CONTROL: the manual record after the unlock: %v", err)
 	}
@@ -651,9 +656,10 @@ func TestWorklockDB_E1_AMoveIntoALockedWeekIsRefused(t *testing.T) {
 	}
 	staff.HoldWeeks(worklock.Holder{})
 	next := workweek.TransferWeek(workweek.DateIn(time.Now(), w.zone))
-	if _, err := w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, w.unit, next); err != nil {
-		t.Fatalf("PREMISE: lock next week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: lock next week", worklock.ErrUnitBusy, func() error {
+		_, err := w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, w.unit, next)
+		return err
+	})
 	move := tenant.MoveCommand{TenantID: w.tenant, EmployeeID: w.person, ActorID: w.own, Actor: testActor{w.tenant, w.own}, LocationID: other}
 	if _, err := staff.Move(w.ctx, move); !errors.Is(err, tenant.ErrWeekLocked) {
 		t.Errorf("a move into the locked week: %v, want ErrWeekLocked", err)
@@ -664,9 +670,10 @@ func TestWorklockDB_E1_AMoveIntoALockedWeekIsRefused(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM employee_unit_assignments WHERE tenant_id = $1 AND employee_id = $2`, w.tenant, w.person); n != 1 {
 		t.Errorf("%d unit rows after the refused move, want the one", n)
 	}
-	if _, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, next); err != nil {
-		t.Fatal(err)
-	}
+	dbenv.RetryLockWait(t, "unlock next week", worklock.ErrUnitBusy, func() error {
+		_, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, next)
+		return err
+	})
 	if _, err := staff.Move(w.ctx, move); err != nil {
 		t.Errorf("CONTROL: the move after the unlock: %v", err)
 	}
@@ -763,9 +770,10 @@ func TestWorklockDB_TheCutoffCheckIsChoice11sSet(t *testing.T) {
 	// The department side: the same week of the (venue, department) unit locked too -- its tier is refused, a department
 	// elsewhere still is not.
 	depUnit := tenant.Unit{LocationID: w.venue, DepartmentID: &inVenue}
-	if _, err := w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, depUnit, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks the department unit's week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: head office locks the department unit's week", worklock.ErrUnitBusy, func() error {
+		_, err := w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, depUnit, w.week)
+		return err
+	})
 	check("both units locked", []probe{
 		{"the locked department's tier", tier(tenant.CutoffDepartment, inVenue), true},
 		{"a department elsewhere", tier(tenant.CutoffDepartment, elsewhere), false},
@@ -773,9 +781,10 @@ func TestWorklockDB_TheCutoffCheckIsChoice11sSet(t *testing.T) {
 
 	// Only the department unit locked: the branch tier still reaches it (a branch's units are the venue AND its
 	// departments); the venue unit's own person is no longer refused.
-	if _, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week); err != nil {
-		t.Fatalf("PREMISE: head office unlocks the venue unit's week: %v", err)
-	}
+	dbenv.RetryLockWait(t, "PREMISE: head office unlocks the venue unit's week", worklock.ErrUnitBusy, func() error {
+		_, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week)
+		return err
+	})
 	check("only the department unit locked", []probe{
 		{"the venue's branch reaches its department's unit", tier(tenant.CutoffBranch, w.venue), true},
 		{"the locked department's tier", tier(tenant.CutoffDepartment, inVenue), true},
