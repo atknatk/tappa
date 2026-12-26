@@ -3460,8 +3460,9 @@ kez koşup aynı sonucu ölçer).
 🔴 **M17'nin kişisel tabloları ve kapsam sınırı (2026-12-22).** Betik kopyadan **sonra** iki küme geri alır (başlığı:
 *"THE M17 PERSONAL TABLES"*, *"THE SCOPE BOUNDARY"*). Var olmayan tablo ve sütun atlanır (`to_regclass` / `pg_attribute`).
 
-- **(a) Kişisel tablolar** — `employee_personal_details` (00123), `leave_records` ve `leave_steps` (00144): iki rolden **her**
-  yetki, SELECT dahil; migration'ların kendi `REVOKE ALL`'unun aynası.
+- **(a) Kişisel tablolar** — `employee_personal_details` (00123), `leave_records` ve `leave_steps` (00144); Q13-S2'den
+  (2026-12-26) beri `employee_passwords` ve `employee_password_links` (00182, M16-51: parola ve link özetleri, linkin gittiği
+  adres): iki rolden **her** yetki, SELECT dahil, **hiçbir GRANT yok**; migration'ların kendi `REVOKE ALL`'unun aynası.
 - **(b) Q84'ün sekiz kapsam yazması**, iki grup:
   - *kullanıcı kararı (a), 2026-12-14 — dört:* `admin_user_scopes` INSERT, `admin_user_scopes` DELETE,
     `admin_users (scope_mode)` UPDATE, `employees (admin_user_id)` UPDATE;
@@ -3508,7 +3509,8 @@ WITH RECURSIVE up(member, via) AS (
 )
 SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via, t.rel, v.verb
   FROM up
- CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps')) AS t(rel)
+ CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps'),
+                    ('public.employee_passwords'), ('public.employee_password_links')) AS t(rel)
  CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS v(verb)
  WHERE pg_catalog.to_regclass(t.rel) IS NOT NULL
    AND (pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(t.rel), v.verb)
@@ -7498,7 +7500,7 @@ paralel Q13-S6'ya ayrılı). 00169–00172 kullanılmadı.
 | 00178 | Faz F: M17-44b (plan kısmı — `planned_shifts` ve `shift_log`'un `source` sütunları ve kemerleri; sıcak tablo kuralıyla ayrı dosya). Koordinatör ayırdı, 2026-12-25 (M17-44b K-e) | ayrıldı |
 | 00179 | Faz F: M17-54 (bağlı sistemin alanlarının DB kemeri — `employees`, `employee_pay_periods` ve `locations` üzerinde üç INVOKER tetikleyici, 00132 kalıbı; S3). Koordinatör ayırdı, 2026-12-26. **Sıra bedeli:** goose `-allow-missing`'siz koştuğu için 00179 bir veritabanına ancak 00176 (M17-47) ve 00177–00178 (M17-44b) uygulandıktan sonra girebilir; o üç dosya 00179'dan önce birleşmezse 00179 onların üstüne yeniden numaralanır (tablonun kuralı) | ayrıldı; dosya `m17-54-code` dalında |
 | 00180 | M17-56 (U5, çalışanın kendi izin isteği — `leave_records`'a `origin='employee'`, `requester_link` sütunu, dört CHECK, 00144'ün üç kemer gövdesi; dal `m17-56-code`). Koordinatör ayırdı, 2026-12-26 (00179 M17-54'ündür). **Adlı bedel:** 00176–00179'dan **sonra** iner — goose `-allow-missing`'siz koştuğu için onlardan önce birleşemez; dördünden biri 00144'ün üç gövdesinden birini değiştirirse 00180'in Up'ı özet kontrolünde reddeder ve gövdeler o dosyanın üstünden yeniden üretilir | ayrıldı |
-| 00181 | Q13-S6 (paralel adım). Koordinatör ayırdı, 2026-12-26 | ayrıldı; Q13-S2 kullanmaz |
+| 00181 | Q13-S6 (paralel adım). Koordinatör ayırdı, 2026-12-26. **Sıra bedeli:** goose `-allow-missing`'siz koştuğu için 00182–00185'i zaten uygulamış kalıcı bir veritabanı (paylaşılan dev DB, bir ön-üretim kopyası) sonradan gelen 00181'i **reddeder**; üretim (00117) ve her koşuda taze kurulan CI etkilenmez. Bu yüzden **S6, 00182–00185'ten önce ya da onlarla birlikte iner**; gecikirse 00181 aralığın üstüne yeniden numaralanır (tablonun kuralı) | ayrıldı; Q13-S2 kullanmaz |
 | 00182–00184 | M16-51 (Faz H; çalışan parolası): 00182 `employee_passwords`, `employee_password_links`, `employees.app_signin_revoked_at`, `employee_invites.origin` (`NOT VALID`), `tenants.staff_password_signin` ve çözümleyiciler; 00183 `VALIDATE`; 00184 `employees_email_idx` (`CONCURRENTLY`). 2026-11-28'de `m16-55-business-deletion`'da 00118–00120 olarak yazıldı; Q13-S2 (2026-12-26) yeniden numaraladı | ortak dalda olacak (dal `q13-s2-fazh`), `main`'de değil, üretime uygulanmadı |
 | 00185 | M16-55 (Faz H; işletme silme talebi): `business_deletion_requests`, dört `op_*`, `op_begin_read` / `op_read_audit` / `op_reinstate_tenant`'ın yeni tanımları, dört `operator_audit_log` türü. 2026-11-30'da 00121 olarak yazıldı; Q13-S2 dosyayı 00167'nin operatör gövdeleri ve 31 türlük CHECK'i üstüne yeniden kurdu | ortak dalda olacak (dal `q13-s2-fazh`), `main`'de değil, üretime uygulanmadı |
 
@@ -7766,7 +7768,7 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00182 | M16-51 | **`tenants`, `employees`, `employee_invites` tek ifadede AE** (`00182:72`), commit'e dek; üç sütun değersiz ya da sabit varsayılanla (katalog değişikliği, `:118-126`), `employee_invites_origin_known` `NOT VALID` (`:123`, tarama yok); **her istek** `tenants`'ı okuduğu için bekler (00166'nın sınıfı). Süre **ölçülmedi** | reddeder: parola ya da link satırı, `origin <> 'employer'` davet ya da `app_signin_revoked_at` dolu çalışan (`00182:386-395`); beş tabloya AE alır (`:383-384`) |
 | 00183 | M16-51 | `employee_invites` SHARE UPDATE EXCLUSIVE, `VALIDATE` tarar (`00183:21`); DML beklemez | reddetmez; CHECK'i aynı metinle `NOT VALID` geri koyar, `employee_invites`'e AE (`:29-33`) |
 | 00184 | M16-51 | `NO TRANSACTION`, `CONCURRENTLY` (`00184:1`, `:24-27`) — 00131'in biçimi, `lock_timeout` yok; DML beklemez | reddetmez; `DROP INDEX CONCURRENTLY` (`:30`) |
-| 00185 | M16-55 | sıcak değil; `operator_audit_log` ve `operator_read_tickets` AE (`00185:307`, `:370`) — operatör okuması ve yazması dosya süresince bekler; dokunuş beklemez | reddeder: açık ya da tamamlanmış silme talebi (`00185:1176-1182`); altı tabloya AE alır (`:1172`) |
+| 00185 | M16-55 | `operator_audit_log` ve `operator_read_tickets` AE (`00185:307`, `:370`) — operatör okuması ve yazması dosya süresince bekler; ayrıca `CREATE TABLE`'ın iki yabancı anahtarı `tenants`'a ve `admin_users`'a commit'e dek **SHARE ROW EXCLUSIVE** alır (`00185:130`, `:140-141`): o iki tabloya **yazan** her istek (hesap ayarı, yönetici daveti, oturum açan girişin `admin_users` güncellemesi) dosya süresince bekler; okumalar ve dokunuşun INSERT'i beklemez. Süre **ölçülmedi** | reddeder: açık ya da tamamlanmış silme talebi (`00185:1176-1182`); **beş** tabloya AE alır (`:1172-1174`), aralarında `tenants` ve `admin_users` — Down süresince **her istek** bekler (00166'nın sınıfı) |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7948,7 +7950,7 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00178 | M17-44b (plan kısmı) | ortak dalda, parti 20'den beri (`00178_take_the_plan_from_the_connected_system.sql`); `main`'de değil, üretime uygulanmadı |
 | 00179 | M17-54 (bağlı sistemin alanlarının kemeri) | ortak dalda, parti 21'den beri (`00179_belt_the_connected_systems_fields.sql`); `main`'de değil, üretime uygulanmadı |
 | 00180 | M17-56 (çalışanın izin isteği) | ortak dalda, parti 22'den beri (`00180_let_an_employee_ask_for_leave.sql`); `main`'de değil, üretime uygulanmadı |
-| 00181 | Q13-S6 | ayrıldı; Q13-S2 kullanmaz |
+| 00181 | Q13-S6 | ayrıldı; Q13-S2 kullanmaz. **S6, 00182–00185'ten önce ya da onlarla birlikte iner:** onları uygulamış kalıcı bir veritabanı sonradan gelen 00181'i goose'un `-allow-missing`'siz koşusunda reddeder (üretim 00117'de ve taze CI etkilenmez; ayırma tablosunun 00181 satırı) |
 | 00182 | M16-51 (çalışan parolası; 2026-11-28'de 00118) | ortak dalda olacak (Q13-S2, dal `q13-s2-fazh`; `00182_add_staff_passwords.sql`); `main`'de değil, üretime uygulanmadı |
 | 00183 | M16-51 (2026-11-28'de 00119) | ortak dalda olacak (Q13-S2; `00183_validate_the_invite_origin.sql`); `main`'de değil, üretime uygulanmadı |
 | 00184 | M16-51 (2026-11-28'de 00120) | ortak dalda olacak (Q13-S2; `00184_index_employees_by_email.sql`); `main`'de değil, üretime uygulanmadı |
@@ -8000,10 +8002,11 @@ alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi 
   ortak dala ve `main`'e iner; 00181 hazır değilse 00182–00185 de beklenir ya da 00181 bu aralığın üstüne yeniden numaralanır
   (ayırma tablosunun kuralı: önce tabloya satır).
 - **Ops adımı — ADR 0048'in kapsamlı rolleri (`deploy/db/scoped-access.sql`).** 00182'nin iki tablosu, `employee_passwords`
-  (bcrypt özeti) ve `employee_password_links` (link özeti ve gittiği adres), betiğin **geri tutulan** (withheld) listesine eklenir;
+  (bcrypt özeti) ve `employee_password_links` (link özeti ve gittiği adres), betiğin **geri tutulan** (withheld) listesindedir
+  (bu dal, Q13-S2; `internal/db/scopedaccess_test.go`'nun (n) adımı iki rolün SELECT'inin 42501 ile reddedildiğini ölçer);
   `tappa_readonly` ve `tappa_readwrite`'a **hiçbir GRANT verilmez**. 00182 kendisi de iki rol varsa ikisinden de `REVOKE ALL` yapar
   (`00182:218-229`), ama betik her koşuda yetkileri yeniden kurar; listede olmayan tablo betiğin bir sonraki koşusunda okunur hâle
-  gelebilir. Betiğin değişikliği koordinatör üzerinden ops'a istendi; bu satır runbook'un kaydıdır. Koşudan sonra üretimde
+  gelebilir. Betiğin üretim koşusu ops'tadır (koordinatör üzerinden istendi); bu satır runbook'un kaydıdır. Koşudan sonra üretimde
   `has_table_privilege` / `has_any_column_privilege` ile iki rolün iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır).
 - **Anahtarlar kapalı doğar.** `TAPPA_STAFF_PASSWORD_TENANTS` boş: `/staff/password` (GET ve POST) ve `POST /app/v1/password/request`
   yoktur, 404'tür (`TestStaffPasswords_H51k_AnEmptyListIsAnUnknownPath`). `TAPPA_BUSINESS_DELETION` boş: owner formu yoktur.

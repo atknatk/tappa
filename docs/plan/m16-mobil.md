@@ -365,7 +365,7 @@ Bunlar ajanın yapamayacağı işlerdir; ilgili kart bunlar olmadan başlamaz.
 | G | M16-42 | Faz G ekleri: canlı taban ölçümü, Q50–Q54, ADR 0050 ve §9 kararları | iki |
 | G | M16-43 | Unutulan çıkış talebi: sunucu (`/app/v1/claims`, `/app/v1/claims/send`) | iki |
 | G | M16-44 | Unutulan çıkış talebi: uygulama ekranı — iOS + Android | iki |
-| G | M16-45 | `/app/v1/me`: içeride durumu, hatırlatma anı ve vardiyam (sunucu; koşullu 00120/00121) | iki |
+| G | M16-45 | `/app/v1/me`: içeride durumu, hatırlatma anı ve vardiyam (sunucu; koşullu 00120/00121 — Faz G numaraları, Faz H'ninkiler değil: 00120 00116 olarak uygulandı, 00121 kullanılmadı) | iki |
 | G | M16-46 | "Hâlâ içeridesin" hatırlatması — yerel bildirim (iOS + Android) | iki |
 | G | M16-47 | Kilit ekranında "içeride" sayacı — iOS Live Activity, Android süren bildirim | iki |
 | G | M16-48 | Vardiyam: olağan vardiya satırı — iOS + Android | tek |
@@ -373,11 +373,11 @@ Bunlar ajanın yapamayacağı işlerdir; ilgili kart bunlar olmadan başlamaz.
 | G | M16-39 | App Review hazırlığı: inceleme notu, basılabilir QR, inceleyicinin aktivasyonu — **yerini aldı: M16-57 (2026-11-25), ayrıca koşmaz** | tek |
 | G | M16-40 | Faz G kapanışı | iki |
 | H | M16-50 | ADR 0051'in kabulü, ADR 0049'un yerini alması, Q55–Q59, mağaza okuması ve canlı taban ölçümü | iki |
-| H | M16-51 | Çalışan parolası: şema, parola linki isteği ve `/staff/password` sayfası (00118, 00119, 00120) | iki |
+| H | M16-51 | Çalışan parolası: şema, parola linki isteği ve `/staff/password` sayfası (00118, 00119, 00120 → 00182–00184, Q13-S2) | iki |
 | H | M16-52 | Parolayla giriş: `POST /app/v1/signin`, tüketimde kardeş iptali | iki |
 | H | M16-53 | Uygulama ekranları: giriş, parola, işyeri seçici, işletme kaydı ve işletme silme girişleri — iOS + Android | iki |
 | H | M16-54 | Kayıt sihirbazının ve yasal sayfaların uygulama modu | tek |
-| H | M16-55 | İşletme hesabını silme talebi: tablo, sayfa, bildirimler, operatör onayı (00121) | iki |
+| H | M16-55 | İşletme hesabını silme talebi: tablo, sayfa, bildirimler, operatör onayı (00121 → 00185, Q13-S2) | iki |
 | H | M16-56 | İnceleme işletmesinde statik QR'la bağ — **yalnız Q55 (b)** (numara commit anında) | iki |
 | H | M16-57 | Demo işletme ve inceleyici runbook'u (**M16-39'un yerine**) | tek |
 | H | M16-58 | Mağaza beyanları ve gizlilik taslağı (M16-27 / M16-41'in yayım ve etiket adımlarının yerine) | tek |
