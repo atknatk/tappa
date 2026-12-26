@@ -7599,6 +7599,32 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 - [ ] **6. Yeniden ileri.** Yeni binary geri gelir. Faz A'nın ön koşulu (00136) ve Faz D'nin sırası (kilitli haftalar) provada
       ayrıca uygulanır.
 
+**CI provası (sentetik veri) — iş akışı `rollback-drill`.** `.github/workflows/rollback-drill.yml` elle (`workflow_dispatch`)
+ve yalnız `m17-rollback-drill` dalına push'ta koşar; `scripts/rollback-drill.sh`'ı çağırır. `environment:`, secret, kayıt defteri ya
+da küme yok; iki binary'nin anahtarları her koşuda `openssl rand` ile üretilir ve basılmaz. **Durum: ilk yeşil koşu bekleniyor —
+yeşil koşunun kimliği buraya yazılmadan prova yapılmış sayılmaz.** Sırası:
+- `main`'in ağacı (`95392f9e`, son migration 00117) taze bir compose veritabanını kendi migration'larıyla 00117'ye getirir ve
+  **kendi** seed'ini yükler (veri üretimdeki gibi eski biçimde yazılmıştır); bu ağaç onu başına götürür. 00117'nin üstündeki her
+  dosya diskteki dosyalarla tek tek karşılaştırılır (bugün 41 dosya, 00122–00180).
+- Yeni binary `/readyz` 200 verir ve gerçek yoldan bir NFC dokunuşu yazar (`GET /t` → `POST /api/checkin`: `sun.Verify`, atomik
+  `ctr`, `tap.Decide`; `transactions` +1). Çalışırken aktörsüz satırlar, yeni yazarların sütun biçimiyle, sahip rolüyle konur:
+  `'api'` hafta kilidi ve açması (00176, `actor_id` NULL), `'api'` plan dilimi ve günlüğü (00178, `created_by` NULL), çalışanın
+  kendi izin isteği (00180, `created_by` NULL).
+- Ön koşullar **bu dosyadan kesilip** koşulur: Faz A 1. ve 3. adım (00136'nın kapsam satırları; sentetik veride boştur — eski
+  seed'in yöneticisi yok ve 00122 var olan satırlara `'all'` yazar; ops bloğunun pozitif yolu `TestRollbackRehearsalDB_…`
+  testindedir), Faz D sayımı her işletmede (pozitif kontrol: `'api'` kilidi dururken **1**, açmadan sonra **0**) ve Faz F anahtar
+  sayımı `0 / 0`.
+- Eski binary aynı, kendisinden ileride olan veritabanında açılır (goose'a bağımlılığı yoktur; şema sürümünü okumaz), `/readyz`
+  200 verir, bir dokunuş yazar (`transactions` +1, sahip rolüyle sayılır), sahibin oturumuyla panodan erişilen her `/admin`
+  sayfası ve çalışanın `/me/hours`'u 5xx vermez, logunda `ERROR` satırı yoktur. Eski ağaç plan, izin ve kilit tablolarının
+  hiçbirini adlandırmaz (`git grep` 0 dosya); aktörsüz satırlar onun hiçbir okumasına girmez.
+
+**CI provasının kanıtlamadıkları.** Üretimin veri hacmi ve kilit süreleri (B13 ayrı); gerçek plaketler (seed anahtarları
+sahtedir); rollout penceresinde iki binary'nin aynı anda koşması; eski binary altında `/v1`, webhook ve operatör yüzeyi;
+`TAPPA_ENV=prod` (prova `dev`'de, loopback üzerinde düz http koşar); yukarıdaki 3. adım (anahtarlar açıkken geri) ve 5. adım
+(Down reddi). Çalışan oturumu aktivasyon sihirbazından değil sahip rolüyle yazılır; aktivasyon `transactions` yazmadığı için
+ölçülen hiçbir şey onun etrafından dolaşmaz.
+
 **Ops SQL'in yeri.** DB 2026-12-11'den beri db1'dedir. Eski runbook'ların `kubectl exec statefulset/tappa-postgres` yolu geçersizdir
 (yukarıdaki *"`db-role` kapısı (db1, 2026-12-11)"*). Bu bölümün sorguları psql ile `tappa_owner` olarak koşulur; bağlantı yolu
 kullanıcınındır.
