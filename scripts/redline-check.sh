@@ -1408,7 +1408,8 @@ done
 # operator_read_tickets_kind_check` (NOT VALID / VALIDATED dallari); EXECUTE kodu yok; yetki/RLS/politika/
 # sahiplik degistirmiyor (yetkiler ve RLS govde disinda, duz ifadelerde). Pin dosyanin butun govdelerinin
 # (dort op_*, tetikleyici fonksiyonu, 00167/00063'ten birebir kopyalanan op_begin_read / op_read_audit /
-# op_reinstate_tenant ve tanik DO bloklari dahil) ozetidir.
+# op_reinstate_tenant ve tanik DO bloklari dahil) ozetidir. Pin 2026-12-26'da yenilendi (M16-55'in son denetimi, Q13-S2): onay
+# tenants satirini suzgecsiz kilitler; alter sayisi (8) degismedi, 00185 kalici hicbir yerde uygulanmadi.
 R5B_BODY_DDL='
 00027_move_legal_publishing_to_the_operator.sql ff642e7342eea75e9bd9e5a1f565ed86236a67bce4df45224a1f076ba82d6515
 00029_read_tenants_from_the_operator.sql 40dfbcc6552251d0262e558bafe6b232c9002f5aafa380ffd11dc05310258d1b
@@ -1428,7 +1429,7 @@ R5B_BODY_DDL='
 00166_mark_a_connected_business.sql 25a85d14d1065d00b9d54fd38085aaf3c5434514cd029006c4c3603283261a5f
 00167_write_employment_from_the_api.sql 89644e7cd7b81e906e516c621dbe5f78329d0cd502da2c2c98fa07913927da3f
 00182_add_staff_passwords.sql 41ce83449823d3101a94c3c6eb31d842b18b18ffda5dde9004e059b3f5d6c61d
-00185_create_business_deletion_requests.sql a19c80fdb8115212acc262eec760bb71ab0ee3de1a185c693109b8ee72150c97
+00185_create_business_deletion_requests.sql 278d8892b7da0633460d051237e5ae58e1ae4c1be5a82a021500d06167bd75c7
 '
 
 # R5B_SET_CONFIG -- bir migration'in `set_config` ile kurabilecegi ayarlar (fix1, 2026-10-19). Sevk

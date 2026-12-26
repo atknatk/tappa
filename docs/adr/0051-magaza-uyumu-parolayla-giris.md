@@ -292,6 +292,12 @@ böylece ADR 0021'in `tenants` *"ASLA"* hücresi ve `opDefinerTenantsUpd63` prem
    - `op_approve_business_deletion(p_session, p_tenant_id, p_request_id)` → `void`: açık talepte `approved_at`; **tenant askıda değilse** (`suspended_at IS NULL`) aynı
      transaction'da `op_suspend_tenant`'ın gövdesindeki askı (`customer_request`, `00063:354`); **askıdaysa iki sütuna da dokunmaz** *[B7-M2]*. Zaten onaylanmış, iptal
      edilmiş ya da tamamlanmış talepte etki yok, yalnız operatör satırı.
+     **Onay ↔ yeniden açma yarışı** (M16-55'in son denetimi, Q13-S2, 2026-12-26): `tenants` satırı **süzgeçsiz** `FOR NO KEY UPDATE` ile
+     kilitlenir ve `suspended_at IS NULL` **kilidin altında** okunur. Kilidin `WHERE`'ine konan bir süzgeç ifadenin anlık görüntüsünde
+     sınanır: orada askıda olan ve o anda `op_reinstate_tenant` ile açılmakta olan satır süzgece uymaz, **beklenmeden** atlanır ve
+     yeniden açma onaylı bir talebin altında commit eder — askıda olmayan, silinmesi onaylanmış bir işletme. Süzgeçsiz kilit yeniden
+     açmayı bekler ve sonucunu görür (askı konur). Kilit sırası değişmez (talep → `tenants`). Yarış testi paylaşılan veritabanında
+     commit edilmiş işletme ister; bunun yerine gövde pinlidir (`TestBusinessDeletion_TheApprovalLocksTheTenantUnfiltered`).
    - `op_cancel_business_deletion(p_session, p_tenant_id, p_request_id)` → `void`: tamamlanmamış talepte `cancelled_at`; talep onaylanmışsa ve **güncel neden hâlâ
      `customer_request` ise** askı kalkar (`op_reinstate_tenant`'ın gövdesi); neden başkaysa (arada başka bir askı — `op_suspend_tenant` nedeni ezer, `00063:975-978`) durum
      **olduğu gibi kalır** ve operatör ekranı söyler *[B6-M3]*. **Kalan iki bedel** *[B7-M2]*: (i) onaydan önce **zaten `customer_request` ile** askıda olan bir işletme iptalde

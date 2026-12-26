@@ -9,6 +9,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -776,6 +777,30 @@ func TestBusinessDeletion_TheOperatorBodiesAre00167sWithTheirEdits(t *testing.T)
 		}
 		if live != opNewestUpBody(t, fn) {
 			t.Errorf("the live %s is not its newest migration's body", fn)
+		}
+	}
+}
+
+// TestBusinessDeletion_TheApprovalLocksTheTenantUnfiltered (M16-55's final review, Q13-S2): the approval's
+// tenants lock carries no suspended_at filter, and suspended_at is read INTO a variable under that lock. A
+// filter is judged on the statement's snapshot, so a row suspended there and being reinstated right now
+// would be skipped without waiting, and the reinstatement would commit under an approved request (ADR 0051
+// §2.9.6). Read off the live body; a race test would need committed businesses on the shared database.
+func TestBusinessDeletion_TheApprovalLocksTheTenantUnfiltered(t *testing.T) {
+	ctx, tx := opTx(t)
+	var body string
+	if err := tx.QueryRow(ctx, `SELECT prosrc FROM pg_proc WHERE proname = 'op_approve_business_deletion'
+	        AND pronamespace = 'public'::regnamespace`).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	locks := regexp.MustCompile(`(?s)SELECT\s+t\.suspended_at IS NOT NULL\s+INTO v_suspended\s+FROM public\.tenants AS t\s+`+
+		`WHERE t\.id = p_tenant_id\s+FOR NO KEY UPDATE;\s+IF FOUND AND NOT v_suspended THEN`).FindAllString(body, -1)
+	if len(locks) != 1 {
+		t.Errorf("the approval holds %d unfiltered tenants lock(s) read into v_suspended, want 1", len(locks))
+	}
+	for _, stmt := range regexp.MustCompile(`(?s)FROM public\.tenants AS t.*?FOR NO KEY UPDATE`).FindAllString(body, -1) {
+		if strings.Contains(stmt, "suspended_at") {
+			t.Errorf("the approval's tenants lock filters on the suspension: %q", stmt)
 		}
 	}
 }

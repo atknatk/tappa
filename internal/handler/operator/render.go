@@ -589,6 +589,10 @@ var (
 	problemDeletionUnconfirmed = operatorpages.ProblemView{Title: "The box was not ticked",
 		Message: "Approving a deletion suspends the business, so it needs the box beside the button ticked: a wrong click changes nothing. Nothing was changed.",
 		Back:    pathDeletions, BackLabel: "Back to the deletion requests", SignedIn: true}
+	// The cancellation's box (M16-55's final review, Q13-S2); the sentence awaits the user's text approval.
+	problemDeletionCancelUnconfirmed = operatorpages.ProblemView{Title: "The box was not ticked",
+		Message: "Cancelling a deletion request can lift the business's suspension, so it needs the box beside the button ticked: a wrong click changes nothing. Nothing was changed.",
+		Back:    pathDeletions, BackLabel: "Back to the deletion requests", SignedIn: true}
 	problemDeletionNotConfirmed = operatorpages.ProblemView{Title: "The change was not confirmed",
 		Message: "The database did not confirm it. Read the list to see what it holds.", Back: pathDeletions,
 		BackLabel: "Back to the deletion requests", SignedIn: true}
@@ -615,6 +619,6 @@ func problemPages() []operatorpages.ProblemView {
 		problemReinstateUnconfirmed, problemSuspendNotConfirmed, problemReinstateNotConfirmed,
 		problemAppsUnreadable, problemAppFormTooLarge, problemAppNotAnID, problemAppNotSaved,
 		problemAppRotateUnconfirmed, problemAppDisableUnconfirmed,
-		problemDeletionsUnreadable, problemDeletionUnknown, problemDeletionNotConfirmed, problemDeletionUnconfirmed,
+		problemDeletionsUnreadable, problemDeletionUnknown, problemDeletionNotConfirmed, problemDeletionUnconfirmed, problemDeletionCancelUnconfirmed,
 	}
 }

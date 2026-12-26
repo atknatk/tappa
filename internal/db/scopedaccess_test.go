@@ -72,7 +72,7 @@ func scopedAccessNameCount(code, name string) int {
 // a (pg_attribute) and v.p (the verb): the personal tables' every column, and Q84's scope writes
 // (deploy/db/scoped-access.sql, "THE M17 PERSONAL TABLES", "THE SCOPE BOUNDARY").
 const scopedAccessWithheldColumn = `(c.relname IN ('employee_personal_details', 'leave_records', 'leave_steps', 'employee_passwords',
-	                    'employee_password_links', 'admin_user_scopes')
+	                    'employee_password_links', 'business_deletion_requests', 'admin_user_scopes')
 	     OR (c.relname = 'admin_users' AND v.p = 'UPDATE' AND a.attname IN ('scope_gen', 'scope_mode', 'role'))
 	     OR (c.relname = 'admin_users' AND v.p = 'INSERT' AND a.attname = 'role')
 	     OR (c.relname = 'employees' AND v.p = 'UPDATE' AND a.attname = 'admin_user_id'))`
@@ -121,7 +121,8 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 // bare or schema-qualified, occurs once; (m) its three readers trust it only when this transaction
 // wrote it (scoped_access.txid = txid_current()): an empty list, an empty or earlier txid, and a
 // session-level value left by an earlier transaction are each refused; (n) the staff password tables
-// (00182) refuse either role's SELECT with 42501, beside a readable control table.
+// (00182) and the business deletion requests (00185) refuse either role's SELECT with 42501, beside a
+// readable control table.
 //
 // MUTANT (measured, 2026-11-17, second model): the table-level copy loop's `x.grantee =
 // 'tappa_app'::regrole` removed (every grantee's verbs copied) -> the file's postcondition (1)
@@ -153,7 +154,8 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 			t.Errorf("(l) %q occurs %d times in the file, want %d: the withheld list must have one source", want.text, got, want.n)
 		}
 	}
-	for _, name := range []string{"employee_personal_details", "leave_records", "leave_steps", "employee_passwords", "employee_password_links"} {
+	for _, name := range []string{"employee_personal_details", "leave_records", "leave_steps", "employee_passwords", "employee_password_links",
+		"business_deletion_requests"} {
 		if got := scopedAccessNameCount(code, name); got != 1 {
 			t.Errorf("(l) %s occurs %d times outside comments, want 1: the withheld list must have one source", name, got)
 		}
@@ -281,14 +283,14 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	         AND has_table_privilege('tappa_readwrite', c.oid, 'DELETE')
 	             <> (has_table_privilege('tappa_app', c.oid, 'DELETE')
 	                 AND c.relname NOT IN ('employee_personal_details', 'leave_records', 'leave_steps', 'employee_passwords',
-	                                       'employee_password_links', 'admin_user_scopes')
+	                                       'employee_password_links', 'business_deletion_requests', 'admin_user_scopes')
 	                 AND NOT EXISTS (SELECT 1 FROM pg_policy pol WHERE pol.polrelid = c.oid AND NOT pol.polpermissive
 	                                  AND pol.polcmd IN ('*', 'd')))
 	      UNION ALL
 	      SELECT c.relname || ' SELECT' FROM pg_class c
 	       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
 	         AND c.relname NOT IN ('tags', 'employee_personal_details', 'leave_records', 'leave_steps', 'employee_passwords',
-	                               'employee_password_links')
+	                               'employee_password_links', 'business_deletion_requests')
 	         AND NOT (has_table_privilege('tappa_readonly', c.oid, 'SELECT') AND has_table_privilege('tappa_readwrite', c.oid, 'SELECT'))`)
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +360,8 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	}
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM (VALUES ('tappa_readonly'), ('tappa_readwrite')) r(n)
 	        CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps'),
-	                           ('public.employee_passwords'), ('public.employee_password_links')) t(name)
+	                           ('public.employee_passwords'), ('public.employee_password_links'),
+	                           ('public.business_deletion_requests')) t(name)
 	        CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'),
 	                           ('MAINTAIN')) v(p)
 	        WHERE to_regclass(t.name) IS NOT NULL
@@ -378,13 +381,15 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 		t.Errorf("(j) tappa_readwrite can DELETE from admin_user_scopes")
 	}
 
-	// (n) the staff password tables (00182, M16-51; Q13-S2): withheld like the M17 personal tables, never
-	// GRANTed. Asked as the roles themselves: each role's SELECT on each table is refused with 42501, and
-	// -- the control that the refusal is the table's, not the role switch's -- the same role's SELECT on a
-	// table it may read succeeds.
-	if n := opInt(t, ctx, tx, `SELECT (to_regclass('public.employee_passwords') IS NOT NULL)::int
-	        + (to_regclass('public.employee_password_links') IS NOT NULL)::int`); n != 2 {
-		t.Fatalf("(n) anti-vacuity: %d of the two staff password tables exist (00182)", n)
+	// (n) the staff password tables (00182, M16-51) and the business deletion requests (00185, M16-55: a
+	// plain address in confirm_to; the copy would give tappa_readwrite tappa_app's completed_at UPDATE) --
+	// Q13-S2: withheld like the M17 personal tables, never GRANTed. Asked as the roles themselves: each
+	// role's SELECT on each table is refused with 42501, and -- the control that the refusal is the
+	// table's, not the role switch's -- the same role's SELECT on a table it may read succeeds.
+	withheldQ13 := []string{"employee_passwords", "employee_password_links", "business_deletion_requests"}
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM unnest($1::text[]) AS w(name) WHERE to_regclass('public.' || w.name) IS NOT NULL`,
+		withheldQ13); n != int64(len(withheldQ13)) {
+		t.Fatalf("(n) anti-vacuity: %d of %v exist (00182, 00185)", n, withheldQ13)
 	}
 	for _, role := range []string{"tappa_readonly", "tappa_readwrite"} {
 		as := func(stmt string) error {
@@ -402,7 +407,7 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 		if err := as(`SELECT count(*) FROM public.locations`); err != nil {
 			t.Errorf("(n) control: %s's SELECT on locations, a table it may read: %v", role, err)
 		}
-		for _, table := range []string{"employee_passwords", "employee_password_links"} {
+		for _, table := range withheldQ13 {
 			opWant(t, as(`SELECT count(*) FROM public.`+table), sqlstateInsufficientPrivi, "(n) "+role+" reading "+table)
 		}
 	}

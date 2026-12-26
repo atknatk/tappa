@@ -118,7 +118,7 @@ func TestOperatorDeletions_RenotifyChoosesTheEffectFromTheRead(t *testing.T) {
 	live := g.signIn(g.active())
 	post := func(id uuid.UUID, what string) *httptest.ResponseRecorder {
 		form := url.Values{}
-		if what == "approve" {
+		if what == "approve" || what == "cancel" {
 			form.Set("confirm", "yes")
 		}
 		return g.post("/operator/deletions/"+id.String()+"/"+what, form, live)
@@ -158,6 +158,19 @@ func TestOperatorDeletions_RenotifyChoosesTheEffectFromTheRead(t *testing.T) {
 	if w := post(pending.ID, "approve"); w.Code != http.StatusSeeOther || len(g.erasure.erased) != 1 || g.erasure.erased[0] != pair(pending) {
 		t.Errorf("an approval: %d, erased %v, want 303 and the pair handed on", w.Code, g.erasure.erased)
 	}
+	calls = len(g.deletions.calls)
+	if w := g.post("/operator/deletions/"+approved.ID.String()+"/cancel", url.Values{}, live); w.Code != http.StatusBadRequest ||
+		len(g.deletions.calls) != calls || !strings.Contains(w.Body.String(), "Cancelling a deletion request can lift") {
+		t.Errorf("a cancellation without the box: %d, %d store call(s); want 400, the cancellation's page and nothing", w.Code,
+			len(g.deletions.calls)-calls)
+	}
+	// An oversized form is the operator surface's "That form was too large", not a database refusal (final review).
+	calls = len(g.deletions.calls)
+	if w := g.post("/operator/deletions/"+pending.ID.String()+"/approve", url.Values{"confirm": {"yes"}, "x": {strings.Repeat("a", 32<<10)}},
+		live); w.Code != http.StatusRequestEntityTooLarge || len(g.deletions.calls) != calls ||
+		!strings.Contains(w.Body.String(), "That form was too large") {
+		t.Errorf("an oversized form: %d, %d store call(s); want 413, the too-large page and nothing", w.Code, len(g.deletions.calls)-calls)
+	}
 	g.erasure.erased = nil
 	if w := post(approved.ID, "cancel"); w.Code != http.StatusSeeOther || len(g.erasure.erased) != 0 {
 		t.Errorf("a cancellation: %d, erased %v, want 303 and nothing handed on", w.Code, g.erasure.erased)
@@ -165,7 +178,8 @@ func TestOperatorDeletions_RenotifyChoosesTheEffectFromTheRead(t *testing.T) {
 	// The list names each row's state and offers the actions it allows.
 	body := g.get("/operator/deletions", live).Body.String()
 	for _, want := range []string{"Waiting for approval — 28 days left", "Approved, not completed — 20 days left",
-		"Completed, confirmation not sent (2 of 5 tries)", "Run the erasure", "Approve and suspend"} {
+		"Completed, confirmation not sent (2 of 5 tries)", "Run the erasure", "Approve and suspend",
+		"Cancel this deletion request"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the list does not say %q", want)
 		}
@@ -204,7 +218,7 @@ func TestOperatorDeletions_TheConsoleBadgeCountsTheOpenRequests(t *testing.T) {
 	}
 }
 
-// TestOperatorHeaders_TheDeletionClassesCarryThePolicy drives classes C272..C281 (op8r5's table).
+// TestOperatorHeaders_TheDeletionClassesCarryThePolicy drives classes C272..C282 (op8r5's table).
 func TestOperatorHeaders_TheDeletionClassesCarryThePolicy(t *testing.T) {
 	g := newRig(t)
 	pending, approved, _, _ := deletionRows(time.Now())
@@ -238,7 +252,7 @@ func TestOperatorHeaders_TheDeletionClassesCarryThePolicy(t *testing.T) {
 				header: map[string]string{"Sec-Fetch-Site": "same-origin"}})
 		}},
 		{"C273 approve", 303, post(p+"/approve", confirm)},
-		{"C274 cancel", 303, post(p+"/cancel", url.Values{})},
+		{"C274 cancel", 303, post(p+"/cancel", confirm)},
 		{"C275 renotify", 303, post(a+"/renotify", url.Values{})},
 		{"C276 POST on the list", 405, wrong(http.MethodPost, "/operator/deletions")},
 		{"C277 GET on approve", 405, wrong(http.MethodGet, p+"/approve")},
@@ -246,6 +260,7 @@ func TestOperatorHeaders_TheDeletionClassesCarryThePolicy(t *testing.T) {
 		{"C279 GET on renotify", 405, wrong(http.MethodGet, p+"/renotify")},
 		{"C280 approve, an unknown id", 404, post("/operator/deletions/"+uuid.NewString()+"/approve", confirm)},
 		{"C281 approve, the box not ticked", 400, post(p+"/approve", url.Values{})},
+		{"C282 cancel, the box not ticked", 400, post(p+"/cancel", url.Values{})},
 	}
 	if scripted := runHeaderClasses(t, classes, last); len(scripted) != 0 {
 		t.Errorf("classes %v loaded a script, want none", scripted)

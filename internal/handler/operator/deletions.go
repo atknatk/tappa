@@ -121,7 +121,7 @@ func (s *Surface) deletionsPage(w http.ResponseWriter, r *http.Request) {
 // a request without confirm=yes is 400 and nothing is read or written (review S1).
 func (s *Surface) approveDeletion(w http.ResponseWriter, r *http.Request) {
 	confirmed := func(r *http.Request) bool { return r.PostForm.Get("confirm") == suspensionConfirmed }
-	s.writeDeletion(w, r, "approve", confirmed, func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
+	s.writeDeletion(w, r, "approve", confirmed, &problemDeletionUnconfirmed, func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
 		if err := s.deletionStore.ApproveBusinessDeletion(ctx, hash, row.TenantID, row.ID); err != nil {
 			return "", err
 		}
@@ -133,8 +133,12 @@ func (s *Surface) approveDeletion(w http.ResponseWriter, r *http.Request) {
 }
 
 // cancelDeletion is POST /operator/deletions/{id}/cancel.
+//
+// The cancellation can lift the approval's suspension, so it carries the approval's confirmation box: a request
+// without confirm=yes is 400 and nothing is read or written (M16-55's final review, Q13-S2).
 func (s *Surface) cancelDeletion(w http.ResponseWriter, r *http.Request) {
-	s.writeDeletion(w, r, "cancel", nil, func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
+	confirmed := func(r *http.Request) bool { return r.PostForm.Get("confirm") == suspensionConfirmed }
+	s.writeDeletion(w, r, "cancel", confirmed, &problemDeletionCancelUnconfirmed, func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
 		if err := s.deletionStore.CancelBusinessDeletion(ctx, hash, row.TenantID, row.ID); err != nil {
 			return "", err
 		}
@@ -145,7 +149,7 @@ func (s *Surface) cancelDeletion(w http.ResponseWriter, r *http.Request) {
 // renotifyDeletion is POST /operator/deletions/{id}/renotify -- "Run the erasure" (B7-M1): the operator's row
 // on every call, the effect by the read's state.
 func (s *Surface) renotifyDeletion(w http.ResponseWriter, r *http.Request) {
-	s.writeDeletion(w, r, "renotify", nil, func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
+	s.writeDeletion(w, r, "renotify", nil, nil, func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
 		if err := s.deletionStore.RenotifyBusinessDeletion(ctx, hash, row.TenantID, row.ID); err != nil {
 			return "", err
 		}
@@ -162,9 +166,10 @@ func (s *Surface) renotifyDeletion(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeDeletion is the three POSTs' shape: the session, the path's id, the ticketed read that yields the pair,
-// the write (detached, bounded), and a 303 to the list.
+// the write (detached, bounded), and a 303 to the list. A POST with a box passes confirmed and the page its
+// refusal answers with (unconfirmed); renotify has no box and passes nil for both.
 func (s *Surface) writeDeletion(w http.ResponseWriter, r *http.Request, what string, confirmed func(*http.Request) bool,
-	write func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error)) {
+	unconfirmed *operatorpages.ProblemView, write func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error)) {
 	id, hash, ok := s.storeSession(w, r)
 	if !ok {
 		return
@@ -174,12 +179,12 @@ func (s *Surface) writeDeletion(w http.ResponseWriter, r *http.Request, what str
 		s.problem(w, r, http.StatusNotFound, problemDeletionUnknown)
 		return
 	}
-	if !s.readForm(w, r, maxFormBytes, problemDeletionNotConfirmed) {
+	if !s.readForm(w, r, maxFormBytes, problemFormTooLarge) {
 		return
 	}
 	r = answered(r)
 	if confirmed != nil && !confirmed(r) {
-		s.problem(w, r, http.StatusBadRequest, problemDeletionUnconfirmed)
+		s.problem(w, r, http.StatusBadRequest, *unconfirmed)
 		return
 	}
 	rows, ok := s.readDeletions(w, r, id, hash)

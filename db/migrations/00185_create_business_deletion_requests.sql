@@ -850,9 +850,14 @@ GRANT EXECUTE ON FUNCTION public.op_read_deletion_requests(text, text) TO tappa_
 --   (c) THE REQUEST ROW FIRST (§2.9.6's lock order): by its id AND its tenant, OPEN -- not approved, not
 --       cancelled, not completed -- FOR UPDATE; nothing of it returned;
 --   (d) only IF FOUND: one clock read after the lock; approved_at; then the tenant's row FOR NO KEY
---       UPDATE, only while suspended_at IS NULL, and only IF that FOUND: op_suspend_tenant's body --
---       the suspension (customer_request) and the tenant's 'tenant.suspended' row. A tenant suspended
---       already (any reason) keeps both columns as they are (B7-M2);
+--       UPDATE, UNFILTERED, and suspended_at IS NULL decided under that lock; only if it is:
+--       op_suspend_tenant's body -- the suspension (customer_request) and the tenant's 'tenant.suspended'
+--       row. A tenant suspended already (any reason) keeps both columns as they are (B7-M2). The lock is
+--       unfiltered because a filter is judged on the statement's snapshot: a row suspended there and
+--       being reinstated right now does not match it, is skipped WITHOUT waiting, and the reinstatement
+--       then commits under an approved request -- an approved deletion of a business that is not
+--       suspended (M16-55's final review, Q13-S2). Locked whole, the read waits for the reinstatement
+--       and sees its result;
 --   (e) on EVERY accepted call, outside the IF: the operator's 'business_deletion_approved' row.
 -- An approved, cancelled or completed request and an id naming nothing change nothing; the trigger never
 -- raises here, because the state filter is the locking read's WHERE.
@@ -870,6 +875,7 @@ DECLARE
     v_at         timestamptz;
     v_constraint text;
     v_state      text;
+    v_suspended  boolean;
 BEGIN
     SELECT t.session_id, t.admin_id
       INTO v_session, v_admin
@@ -898,13 +904,13 @@ BEGIN
              WHERE r.id = p_request_id
                AND r.tenant_id = p_tenant_id;
 
-            PERFORM t.id
-               FROM public.tenants AS t
-              WHERE t.id = p_tenant_id
-                AND t.suspended_at IS NULL
-                FOR NO KEY UPDATE;
+            SELECT t.suspended_at IS NOT NULL
+              INTO v_suspended
+              FROM public.tenants AS t
+             WHERE t.id = p_tenant_id
+               FOR NO KEY UPDATE;
 
-            IF FOUND THEN
+            IF FOUND AND NOT v_suspended THEN
                 UPDATE public.tenants AS t
                    SET suspended_at = v_at,
                        suspension_reason = 'customer_request'

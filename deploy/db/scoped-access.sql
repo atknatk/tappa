@@ -82,7 +82,11 @@
 --                                     art. 9), the rejection reason is free text;
 --       employee_passwords, employee_password_links -- 00182 (M16-51, ADR 0051 §2.2 [B3-N11]): a
 --                                     staff app password's bcrypt digest, a link's token digest and
---                                     the address it went to. Never GRANTed (Q13-S2, 2026-12-26).
+--                                     the address it went to. Never GRANTed (Q13-S2, 2026-12-26);
+--       business_deletion_requests -- 00185 (M16-55, ADR 0051 §2.9.4): confirm_to is a plain e-mail
+--                                     address, and the copy would hand tappa_readwrite tappa_app's
+--                                     UPDATE (completed_at, confirm_to, confirm_attempts). Never GRANTed
+--                                     (M16-55's final review, Q13-S2, 2026-12-26).
 --     Every other table M17 creates stays readable on purpose (no personal data; the migrations
 --     say so): 00122 admin_user_scopes; 00123 positions, company_labels, employment_type_labels,
 --     employee_pay_periods; 00127 employee_unit_assignments; 00128 admin_preferences; 00142
@@ -213,7 +217,7 @@ REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
 DO $$
 BEGIN
     PERFORM pg_catalog.set_config('scoped_access.withheld',
-                                  'public.employee_personal_details,public.leave_records,public.leave_steps,public.employee_passwords,public.employee_password_links',
+                                  'public.employee_personal_details,public.leave_records,public.leave_steps,public.employee_passwords,public.employee_password_links,public.business_deletion_requests',
                                   true);
     PERFORM pg_catalog.set_config('scoped_access.txid', pg_catalog.txid_current()::text, true);
 END
@@ -396,7 +400,7 @@ BEGIN
     IF withheld IS NULL THEN
         RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set by this transaction; run the whole file in ONE transaction (psql -1), as the header says';
     END IF;
-    -- The personal tables: every privilege, both roles (00123's, 00144's and 00182's REVOKE ALL).
+    -- The personal tables: every privilege, both roles (00123's, 00144's and 00182's REVOKE ALL; 00185 revokes nothing from them, the list does).
     FOR rel IN
         SELECT pg_catalog.to_regclass(t.name)
           FROM unnest(withheld) AS t(name)
@@ -597,7 +601,7 @@ BEGIN
             OR (v.verb IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
                 AND pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(t.name), v.verb)));
     IF bad IS NOT NULL THEN
-        RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite reaches an M17 personal table (00123, 00144, 00182): %', bad;
+        RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite reaches an M17 personal table (00123, 00144, 00182, 00185): %', bad;
     END IF;
 
     -- (10) the scope boundary (Q84): none of the eight writes, for either role, through the same

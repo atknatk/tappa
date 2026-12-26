@@ -840,6 +840,8 @@ func TestFormValues_TheListedSitesAloneRevealOrReadTheForm(t *testing.T) {
 	deletionQueries := map[string]int{}
 	approveDeletion := tp.method(t, "Surface", "approveDeletion")
 	approveReads := map[string]int{}
+	cancelDeletion := tp.method(t, "Surface", "cancelDeletion")
+	cancelReads := map[string]int{}
 	// indexKey is the constant key of `r.PostForm["k"]` (a multi-valued field read whole), or "".
 	indexKey := func(id *ast.Ident) string {
 		sel, ok := tp.parents[id].(*ast.SelectorExpr)
@@ -997,6 +999,10 @@ func TestFormValues_TheListedSitesAloneRevealOrReadTheForm(t *testing.T) {
 				approveReads["confirm"]++
 				continue
 			}
+			if tp.in(cancelDeletion, id.Pos()) && tp.getKey(id) == "confirm" {
+				cancelReads["confirm"]++
+				continue
+			}
 			if tp.in(suspendTenant, id.Pos()) {
 				if k := tp.getKey(id); k == "confirm" || k == "reason" {
 					suspendReads[k]++
@@ -1107,6 +1113,9 @@ func TestFormValues_TheListedSitesAloneRevealOrReadTheForm(t *testing.T) {
 	}
 	if len(approveReads) != 1 || approveReads["confirm"] != 1 {
 		bad = append(bad, fmt.Sprintf("FV5 approveDeletion reads r.PostForm %v, want confirm once", approveReads))
+	}
+	if len(cancelReads) != 1 || cancelReads["confirm"] != 1 {
+		bad = append(bad, fmt.Sprintf("FV5 cancelDeletion reads r.PostForm %v, want confirm once", cancelReads))
 	}
 	if len(deletionQueries) != 1 || deletionQueries["done"] != 1 {
 		bad = append(bad, fmt.Sprintf("FV6 deletionsPage reads URL.Query %v, want done once", deletionQueries))

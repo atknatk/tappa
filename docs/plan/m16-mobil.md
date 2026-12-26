@@ -3796,7 +3796,9 @@ aynı. [H54-c] Bayrak kontrol gevşetmez. [H54-d] `appLinkPaths` tam `{/t, /q}`.
   `FOUND` deseni — **her** kabul edilen çağrıda `p_tenant_id`'yi adlandıran operatör satırı, etki yalnız duruma göre; satır `id = p_request_id AND tenant_id = p_tenant_id`;
   durum filtreleri `WHERE`'de, tetikleyici bu çağrılarda hiç hata vermez; handler çifti biletli `op_read_deletion_requests`'ten alır *[B7-M1]*. Kilit sırası talep satırı → `tenants`
   *[B7-M3b]*. Onay askıyı **yalnız `suspended_at IS NULL` iken** koyar *[B7-M2]*; iptal, onayın askısını **yalnız güncel neden hâlâ `customer_request` ise** kaldırır, değilse durumu
-  bırakır ve ekran söyler *[B6-M3]* (kalan iki bedel ADR 0051 §2.9.6'da). `op_read_deletion_requests`'in dönüş sütunları ADR 0051 §2.9.6'daki listedir. `privCatalogAllowed` satırları; ADR 0021
+  bırakır; ekran bunu **koşullu** cümleyle söyler — iptal bildirimi *"…unless the business was suspended again for another reason since, in which case it stays suspended:
+  check its overview"* der ve genel bakışa yönlendirir; durumu satır satır okumaz (M16-55'in son denetimi D1, Q13-S2: kod kalır, kart hizalandı) *[B6-M3]* (kalan iki bedel
+  ADR 0051 §2.9.6'da). `op_read_deletion_requests`'in dönüş sütunları ADR 0051 §2.9.6'daki listedir. `privCatalogAllowed` satırları; ADR 0021
   *"Tutar"* notu. `opDefinerTenantsUpd63` değişmez. `Down`: açık ya da tamamlanmış talep varken reddeder; önceki tanımları birebir geri koyar.
 - **Bayrak** `TAPPA_BUSINESS_DELETION` (boş / tanımsız = kapalı, `on` = açık, başka değer açılışı reddeder) *[A3-N19]*; kapalıyken owner formu ve POST'u yok, bcrypt ucu
   bağlanmaz, sayfa çalışan bölümünü çizer.
@@ -3822,7 +3824,8 @@ aynı. [H54-c] Bayrak kontrol gevşetmez. [H54-d] `appLinkPaths` tam `{/t, /q}`.
 - [H55-a] Manager, `disabled` satır ve yanlış parola → yanlış parolanın aynı cevabı; hiçbir şey yazılmaz.
 - [H55-b] Owner: tek satır, tek audit, isteyenin bu işletmedeki oturumları iptal; öteki owner'ların, personelin ve isteyenin öteki işletmelerdeki oturumları ve cihazları duruyor;
   `transactions` ve `billing_periods` sayıları aynı.
-- [H55-c] İkinci talep: açık talep varken yazım yok, bildirim yok, aynı cevap.
+- [H55-c] İkinci talep: açık talep varken yazım yok, bildirim yok; cevap ilk talebinkiyle **aynı değil** — *"A request is already open"* der, gönderildiğini ya da
+  birinin çıkarıldığını söylemez (ADR 0051 §10, ilk inceleme turunun F4 kararı; `TestAccountDeletion_ARepeatTellsNobody`; Q13-S2'de kart hizalandı).
 - [H55-d] Durum makinesi: `tappa_app` `approved_at` / `cancelled_at` yazamaz; dolu bir zaman damgası değiştirilemez; `cancelled_at` sonrası `completed_at` reddedilir;
   `INSERT`'te dolu zaman damgası reddedilir. Boz: tetikleyiciyi düşür → düşer.
 - [H55-e] RLS: A'nın bağlantısı B'nin talebini görmez (filtresiz sorgu).
@@ -3836,8 +3839,8 @@ aynı. [H54-c] Bayrak kontrol gevşetmez. [H54-d] `appLinkPaths` tam `{/t, /q}`.
 - [H55-m] `op_approve_business_deletion` **her** durumda `void` ve **her çağrıda** `p_tenant_id`'yi adlandıran operatör satırı: açık talepte onay + (askıda değilse) askı; **zaten
   onaylanmış, iptal edilmiş, tamamlanmış** talepte ve bilinmeyen id'de etki yok, tetikleyici hata vermez *[B7-M1]*. Onaylı açık silmesi olan işletmede `op_reinstate_tenant` sessiz
   no-op (aynı `void`, askı kalır, operatör satırı yazılır) *[B6-M1]*.
-- [H55-n] Onaydan sonra iptal: güncel neden `customer_request` ise askı kalkar; **arada başka bir askı** (`non_payment`) olduysa askı ve neden aynen kalır ve ekran söyler
-  *[B6-M3]*; **onaydan önce `non_payment` ile askıda** olan işletmede onay askı sütunlarına dokunmaz, iptal de dokunmaz *[B7-M2]*. İptalde `confirm_to` `NULL`.
+- [H55-n] Onaydan sonra iptal: güncel neden `customer_request` ise askı kalkar; **arada başka bir askı** (`non_payment`) olduysa askı ve neden aynen kalır; ekran
+  bunu koşullu cümleyle söyler ve genel bakışa yönlendirir (D1, Q13-S2) *[B6-M3]*; **onaydan önce `non_payment` ile askıda** olan işletmede onay askı sütunlarına dokunmaz, iptal de dokunmaz *[B7-M2]*. İptalde `confirm_to` `NULL`.
 - [H55-o] `op_renotify_business_deletion` her durumda `void` ve **her çağrıda** operatör satırı `business_deletion_renotified` *[B7-M1]*; handler etkiyi biletli okumadaki duruma göre
   seçer (silme bildirimi / yalnız-gönderim / hiçbiri); nil-güvenli `ErasureNotice` ile hiçbir şey çökmez.
 - [H55-p] `op_read_deletion_requests` adresi döndürmez (yalnız `confirm_to IS NOT NULL`).

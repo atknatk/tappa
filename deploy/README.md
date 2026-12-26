@@ -3462,7 +3462,8 @@ kez koşup aynı sonucu ölçer).
 
 - **(a) Kişisel tablolar** — `employee_personal_details` (00123), `leave_records` ve `leave_steps` (00144); Q13-S2'den
   (2026-12-26) beri `employee_passwords` ve `employee_password_links` (00182, M16-51: parola ve link özetleri, linkin gittiği
-  adres): iki rolden **her** yetki, SELECT dahil, **hiçbir GRANT yok**; migration'ların kendi `REVOKE ALL`'unun aynası.
+  adres) ve `business_deletion_requests` (00185, M16-55: `confirm_to` düz bir e-posta adresidir; kopya `tappa_readwrite`'a
+  `tappa_app`'ın `UPDATE (completed_at, …)`'ını verirdi): iki rolden **her** yetki, SELECT dahil, **hiçbir GRANT yok**; migration'ların kendi `REVOKE ALL`'unun aynası.
 - **(b) Q84'ün sekiz kapsam yazması**, iki grup:
   - *kullanıcı kararı (a), 2026-12-14 — dört:* `admin_user_scopes` INSERT, `admin_user_scopes` DELETE,
     `admin_users (scope_mode)` UPDATE, `employees (admin_user_id)` UPDATE;
@@ -3510,7 +3511,8 @@ WITH RECURSIVE up(member, via) AS (
 SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via, t.rel, v.verb
   FROM up
  CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps'),
-                    ('public.employee_passwords'), ('public.employee_password_links')) AS t(rel)
+                    ('public.employee_passwords'), ('public.employee_password_links'),
+                    ('public.business_deletion_requests')) AS t(rel)
  CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS v(verb)
  WHERE pg_catalog.to_regclass(t.rel) IS NOT NULL
    AND (pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(t.rel), v.verb)
@@ -8008,6 +8010,9 @@ alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi 
   (`00182:218-229`), ama betik her koşuda yetkileri yeniden kurar; listede olmayan tablo betiğin bir sonraki koşusunda okunur hâle
   gelebilir. Betiğin üretim koşusu ops'tadır (koordinatör üzerinden istendi); bu satır runbook'un kaydıdır. Koşudan sonra üretimde
   `has_table_privilege` / `has_any_column_privilege` ile iki rolün iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır).
+  **00185'in `business_deletion_requests`'i de listededir** (M16-55'in son denetimi, Q13-S2): `confirm_to` düz bir adrestir ve
+  kopya `tappa_readwrite`'a `tappa_app`'ın `UPDATE (completed_at, confirm_to, confirm_attempts)`'ını verirdi; 00185 ops rollerinden bir
+  şey geri almaz, geri tutma yalnız betiktedir. Aynı (n) adımı ve yukarıdaki ölçüm sorgusu üç tabloyu birlikte sorar.
 - **Anahtarlar kapalı doğar.** `TAPPA_STAFF_PASSWORD_TENANTS` boş: `/staff/password` (GET ve POST) ve `POST /app/v1/password/request`
   yoktur, 404'tür (`TestStaffPasswords_H51k_AnEmptyListIsAnUnknownPath`). `TAPPA_BUSINESS_DELETION` boş: owner formu yoktur.
 
