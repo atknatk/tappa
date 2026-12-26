@@ -13426,6 +13426,12 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
      (U5-d) ve ADR 0025 değişikliği ister.
 9. **Bildirim yoktur:** istek baş ofisin bekleyen bloğuna düşer (`pending.go:49`). E-posta ve push yoktur.
 10. **Log:** yalnız kimlikler; tip ve tarih aralığı loglanmaz (M17-20, §7).
+11. **Ufuk — karar (koordinatör, 2026-12-26; denetçinin LOW'u):** çalışan en çok bugünden 18 ay sonrasına kadar ister (bugün
+    işletmenin saat diliminde; ayın aynı günü, o ay kısaysa ayın son günü). Dışarısı var olan geçersiz tarih reddidir
+    (`leave.ErrBeyondHorizon`, bir `ErrInvalid`; 400, hiçbir satır yazılmaz); çalışanın cümlesi adlı, yayımlanmamış sabittir —
+    *"Pick dates within the next 18 months."* (`textBeyondHorizon`). Tam 18 ay kabul edilir (CONTROL). Kişi başına sınır yoktur.
+    Testler: `TestRequestHorizon_IsEighteenMonthsToTheDay`, `TestRequestDB_RefusalsWriteNothing/past_the_horizon`,
+    `TestMyLeave_PastTheHorizonIsItsOwnSentence`.
 
 **Kullanıcıya sorular (30 Ara paketi).**
 - **U5:** sayfa nerede olsun, metni ne olsun? **Öneri:** My hours'un yanında ayrı bir sayfa; tap ve sonuç ekranı değil. Başlık ve

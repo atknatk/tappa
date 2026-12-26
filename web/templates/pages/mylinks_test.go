@@ -10,8 +10,8 @@ import (
 )
 
 // The golden of the mutual link (M17-56, U5 YES -- the user's decision of 2026-12-26: "a separate page next to My
-// hours"). Written before the templates carried it: each page ends with one plain link to the other, in My hours'
-// own link style (its week links), the href and the word the handler's.
+// hours"). U5's expected link: each page ends with one plain link to the other, in My hours' own link style (its week
+// links), the href and the word the handler's.
 const (
 	myHoursLeaveLinkGolden = `<p><a href="/me/leave" class="font-display font-bold underline">Ask for time off</a></p>`
 	myLeaveHoursLinkGolden = `<p><a href="/me/hours" class="font-display font-bold underline">My hours</a></p>`

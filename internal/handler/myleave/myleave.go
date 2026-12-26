@@ -57,6 +57,10 @@ const sentQuery = "sent"
 // the mutual link).
 const HoursPath = "/me/hours"
 
+// Heading is the page's heading (textHeading, GIVEN), the words My hours links to the page with (internal/handler's
+// myHoursLeaveText, pinned equal by its test): one sentence, one source.
+const Heading = textHeading
+
 // maxBody bounds the form (three short fields and the token).
 const maxBody = 4 << 10
 
@@ -196,6 +200,8 @@ func (p *Page) post(w http.ResponseWriter, r *http.Request) {
 // refusal (500).
 func refusalOf(err error) (status int, sentence, class string) {
 	switch {
+	case errors.Is(err, leave.ErrBeyondHorizon):
+		return http.StatusBadRequest, textBeyondHorizon, "invalid"
 	case errors.Is(err, leave.ErrInvalid):
 		return http.StatusBadRequest, textBadForm, "invalid"
 	case errors.Is(err, leave.ErrSuspended):

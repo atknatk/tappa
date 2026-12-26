@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/domain/leaverules"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 )
 
 // requesterCalls is every call of NewRequester in src (a Go file): leave.NewRequester from another package, or a bare
@@ -120,6 +122,37 @@ func TestRequester_TheZeroValueCarriesNoOne(t *testing.T) {
 	}
 	if !NewRequester(uuid.New(), uuid.New()).Valid() {
 		t.Error("CONTROL: a full requester is not valid")
+	}
+}
+
+// TestRequestHorizon_IsEighteenMonthsToTheDay (the coordinator's choice, 2026-12-26): the last day a request may reach
+// is the same day of the month RequestHorizonMonths later, or that month's last day when it is shorter; a leap February
+// keeps its 29th. ErrBeyondHorizon is an ErrInvalid (the page tells it apart by its own sentence).
+func TestRequestHorizon_IsEighteenMonthsToTheDay(t *testing.T) {
+	d := func(y int, m time.Month, day int) workweek.Date { return workweek.Date{Year: y, Month: m, Day: day} }
+	tests := []struct {
+		name        string
+		today, want workweek.Date
+	}{
+		{"a plain day", d(2026, time.December, 26), d(2028, time.June, 26)},
+		{"into a leap February", d(2026, time.August, 31), d(2028, time.February, 29)},
+		{"into a common February", d(2027, time.August, 31), d(2029, time.February, 28)},
+		{"a 31st into a 31-day month", d(2026, time.January, 31), d(2027, time.July, 31)},
+		{"a leap day", d(2028, time.February, 29), d(2029, time.August, 29)},
+		{"the year's last day", d(2026, time.December, 31), d(2028, time.June, 30)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := requestHorizon(tt.today); got != tt.want {
+				t.Errorf("requestHorizon(%s) = %s, want %s", tt.today, got, tt.want)
+			}
+		})
+	}
+	if RequestHorizonMonths != 18 {
+		t.Errorf("RequestHorizonMonths = %d, want the coordinator's 18", RequestHorizonMonths)
+	}
+	if !errors.Is(ErrBeyondHorizon, ErrInvalid) {
+		t.Error("ErrBeyondHorizon is not an ErrInvalid")
 	}
 }
 

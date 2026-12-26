@@ -288,6 +288,24 @@ func TestMyLeave_ARefusalIsThePersonsOwnSentence(t *testing.T) {
 	}
 }
 
+// TestMyLeave_PastTheHorizonIsItsOwnSentence (the coordinator's horizon, 2026-12-26): a request past
+// leave.RequestHorizonMonths is the form's 400 with its own sentence, not the form's; CONTROL: a plain ErrInvalid keeps
+// the form's sentence.
+func TestMyLeave_PastTheHorizonIsItsOwnSentence(t *testing.T) {
+	w := newWorld(t)
+	w.reqs.err = leave.ErrBeyondHorizon
+	rec := w.do(t, http.MethodPost, w.form(t, "annual"), true, nil)
+	if body := rec.Body.String(); rec.Code != http.StatusBadRequest || !says(body, textBeyondHorizon) || says(body, textBadForm) {
+		t.Errorf("past the horizon: %d, want 400 with %q alone", rec.Code, textBeyondHorizon)
+	}
+	w = newWorld(t)
+	w.reqs.err = leave.ErrInvalid
+	rec = w.do(t, http.MethodPost, w.form(t, "annual"), true, nil)
+	if body := rec.Body.String(); rec.Code != http.StatusBadRequest || !says(body, textBadForm) || says(body, textBeyondHorizon) {
+		t.Errorf("CONTROL: a plain invalid request: %d, want 400 with %q alone", rec.Code, textBadForm)
+	}
+}
+
 // TestMyLeave_TheListSaysTheOutcomeNeverWhy (U5-a): a rejected request is "Not approved"; the page has no reason, writer
 // or decider to show -- leave.OwnRequest carries none.
 func TestMyLeave_TheListSaysTheOutcomeNeverWhy(t *testing.T) {

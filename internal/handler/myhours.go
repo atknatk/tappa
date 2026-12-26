@@ -42,7 +42,7 @@ const MyHoursPath = "/me/hours"
 // TestMyHours_TheLeaveLinkIsTheLeavePages. The word is UNPUBLISHED (PROPOSED: the leave page's own heading).
 const (
 	myHoursLeavePath = "/me/leave"
-	myHoursLeaveText = "Ask for time off"
+	myHoursLeaveText = "Ask for time off" // myleave.Heading, pinned equal by TestMyHours_TheLeaveLinkIsTheLeavePages
 )
 
 // myHoursReader is the consumer's view of ledger.Reader (CLAUDE.md §7).

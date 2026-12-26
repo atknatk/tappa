@@ -18,8 +18,10 @@ package leave
 //	1 the boundary (ParseRequest): one of the three codes the person may ask for (U5-b: annual, unpaid, day off --
 //	  sick and maternity are health data, never asked here), real dates, at most MaxDays;
 //	2 the transaction: the unit keys of the days' weeks (tenant.HeldWrite; no scope narrowing -- the person is no panel
-//	  membership), the request marker, the business's suspension (U5-d: no request while suspended), the person's
-//	  'leave:' lock with their row held FOR SHARE (LockLeaveRequester: the link requester_link freezes is read under it);
+//	  membership), the request marker, the business's suspension (U5-d: no request while suspended), the horizon (no
+//	  day past today plus RequestHorizonMonths, today in the business's zone: ErrBeyondHorizon, an ErrInvalid), the
+//	  person's 'leave:' lock with their row held FOR SHARE (LockLeaveRequester: the link requester_link freezes is read
+//	  under it);
 //	3 the type: off is refused (the preset answers when the business has no rows; nothing is materialised -- a request
 //	  writes no configuration);
 //	4 the person: not on the roster or archived is ErrNoRequester (the session's person is gone); a day outside the
@@ -53,7 +55,25 @@ var (
 	ErrNoRequester = errors.New("leave: no verified requester for this request")
 	// ErrSuspended: the business is suspended (ADR 0025; U5-d). Nothing is written. 403.
 	ErrSuspended = errors.New("leave: the business is suspended")
+	// ErrBeyondHorizon: a day is past the request horizon (RequestHorizonMonths). It is ErrInvalid (errors.Is), with a
+	// sentence of its own on the page. Nothing is written. 400.
+	ErrBeyondHorizon = fmt.Errorf("%w: a day is past the request horizon", ErrInvalid)
 )
+
+// RequestHorizonMonths is how far ahead a person may ask (the coordinator's choice, 2026-12-26, the auditor's LOW): the
+// last day of a request is no later than today plus 18 months, today in the business's zone. No per-person cap.
+const RequestHorizonMonths = 18
+
+// requestHorizon is the last day a request may reach from today: the same day of the month RequestHorizonMonths
+// later, or that month's last day when it is shorter (31 August -> the end of February). Exactly the horizon is taken.
+func requestHorizon(today workweek.Date) workweek.Date {
+	m := workweek.MonthOf(workweek.Date{Year: today.Year, Month: today.Month + RequestHorizonMonths, Day: 1})
+	d := workweek.Date{Year: m.Year, Month: m.Month, Day: today.Day}
+	if last := m.Last(); d.After(last) {
+		return last
+	}
+	return d
+}
 
 // ActionRequested is the audit action of an employee's own request (origin employee, born pending).
 const ActionRequested = "leave.requested"
@@ -187,6 +207,18 @@ func (s *Service) Request(ctx context.Context, r Requester, cmd RequestCmd) (uui
 			return ErrSuspended
 		}
 		q := s.queries(tx)
+		// The horizon, today in the business's zone.
+		clock, err := q.GetTenantClock(ctx, tenantID)
+		if err != nil {
+			return fmt.Errorf("leave: read the business's zone: %w", err)
+		}
+		zone, err := time.LoadLocation(clock.Timezone)
+		if err != nil {
+			return fmt.Errorf("leave: load the business's zone: %w", err)
+		}
+		if cmd.Through.After(requestHorizon(workweek.DateIn(s.clock(), zone))) {
+			return ErrBeyondHorizon
+		}
 		p, onRoster, err := lockRequester(ctx, q, tenantID, employeeID)
 		if err != nil {
 			return err

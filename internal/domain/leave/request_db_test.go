@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/leaverules"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 )
 
 // requester is the world's person as a session names them (a _test.go may build one).
@@ -224,6 +226,52 @@ func TestRequestDB_RefusalsWriteNothing(t *testing.T) {
 		wantIs(t, err, ErrOverlap, "an overlap")
 		if n := w.recordCount(); n != 1 {
 			t.Errorf("%d records, want the fixture's one", n)
+		}
+	})
+	t.Run("a gate: annual leave used up", func(t *testing.T) {
+		w := newLeaveWorld(t)
+		w.exec(`INSERT INTO annual_leave_entitlements (tenant_id, employee_id, days, effective_from, created_by) VALUES ($1, $2, 1, $3, $4)`,
+			w.tenant, w.employee, pgDay(workweek.Date{Year: w.day(1).Year, Month: time.January, Day: 1}), w.owner)
+		w.record(rec{person: w.employee, code: "annual", from: w.day(0), to: w.day(0), born: "approved"})
+		_, err := w.request(w.employee, "annual", 1, 0)
+		var g *GateError
+		if !errors.As(err, &g) || g.Reason != leaverules.ReasonAnnualUsedUp {
+			t.Errorf("a second annual day of a one-day allowance: %v, want the gate's used up", err)
+		}
+		wantIs(t, err, ErrGate, "annual used up")
+		if n := w.recordCount(); n != 1 {
+			t.Errorf("%d records, want the fixture's one", n)
+		}
+		// CONTROL: unpaid opens once annual leave is used up -- the gate refused the code, not the day.
+		if _, err := w.request(w.employee, "unpaid", 1, 0); err != nil {
+			t.Errorf("CONTROL: unpaid after annual is used up: %v", err)
+		}
+	})
+	t.Run("past the horizon", func(t *testing.T) {
+		w := newLeaveWorld(t)
+		now := time.Now()
+		w.svc.now = func() time.Time { return now }
+		horizon := requestHorizon(workweek.DateIn(now, w.zone))
+		for _, c := range []struct {
+			name          string
+			from, through workweek.Date
+		}{
+			{"the day after the horizon", horizon.AddDays(1), horizon.AddDays(1)},
+			{"a span ending past it", horizon, horizon.AddDays(1)},
+		} {
+			_, err := w.svc.Request(ctx, w.requester(w.employee), RequestCmd{Code: leaverules.Annual, From: c.from, Through: c.through})
+			wantIs(t, err, ErrBeyondHorizon, c.name)
+			wantIs(t, err, ErrInvalid, c.name)
+		}
+		if n := w.recordCount(); n != 0 {
+			t.Errorf("%d records written past the horizon", n)
+		}
+		// CONTROL: exactly 18 months ahead is taken.
+		if _, err := w.svc.Request(ctx, w.requester(w.employee), RequestCmd{Code: leaverules.Annual, From: horizon, Through: horizon}); err != nil {
+			t.Errorf("CONTROL: exactly the horizon: %v", err)
+		}
+		if n := w.recordCount(); n != 1 {
+			t.Errorf("CONTROL: %d records, want the one request", n)
 		}
 	})
 	t.Run("a type turned off", func(t *testing.T) {
