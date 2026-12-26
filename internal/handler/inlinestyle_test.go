@@ -46,12 +46,19 @@ var inlineStyleExempt = map[string]string{
 // and one that can change after the net has read it.
 var cspDecl = regexp.MustCompile(`(?m)^(?:const\s+|var\s+|\t)(\w+CSP)(?:\s+string)?\s*=[^=]`)
 
-// cspLiteralSet is a Content-Security-Policy header write whose policy is a string literal in the
+// cspLiteralSet is a Content-Security-Policy header write whose policy is string literals in the
 // call itself (`w.Header().Set("Content-Security-Policy", "…")`, Set or Add, any case of the header
-// name). A policy passed as an identifier or a call is not read here: a *CSP name is held by
-// cspDecl, and the rest (a parameter, brandlogo.go's logoPolicy) is outside this net.
-var cspLiteralSet = regexp.MustCompile(`(?i)\.(?:Set|Add)\(\s*"content-security-policy"\s*,\s*("(?:[^"\\\n]|\\.)*"|` +
-	"`[^`]*`" + `)\s*\)`)
+// name), one literal or several joined by + (concatenation, across lines too: cspLiteralSets joins
+// them). A policy passed as an identifier or a call is not read here, and neither is a
+// concatenation that mixes a literal with one (`"a" + x`): a *CSP name is held by cspDecl, and the
+// rest (a parameter, brandlogo.go's logoPolicy, a mixed concatenation) is outside this net.
+var cspLiteralSet = regexp.MustCompile(`(?i)\.(?:Set|Add)\(\s*"content-security-policy"\s*,\s*(` + cspLiteral + `(?:\s*\+\s*` +
+	cspLiteral + `)*)\s*\)`)
+
+// cspLiteral is one Go string literal, interpreted or raw.
+const cspLiteral = `(?:"(?:[^"\\\n]|\\.)*"|` + "`[^`]*`" + `)`
+
+var cspLiteralPart = regexp.MustCompile(cspLiteral)
 
 // cspDirSources is the non-test Go files of one package directory (not its subdirectories), by path.
 func cspDirSources(t *testing.T, dir ...string) map[string]string {
@@ -91,42 +98,66 @@ func cspLiteralSets(srcs map[string]string) map[string]string {
 	out := map[string]string{}
 	for file, src := range srcs {
 		for _, m := range cspLiteralSet.FindAllStringSubmatchIndex(src, -1) {
-			lit := src[m[2]:m[3]]
-			csp, err := strconv.Unquote(lit)
-			if err != nil {
-				csp = lit
+			var csp strings.Builder
+			for _, lit := range cspLiteralPart.FindAllString(src[m[2]:m[3]], -1) {
+				part, err := strconv.Unquote(lit)
+				if err != nil {
+					part = lit
+				}
+				csp.WriteString(part)
 			}
-			out[file+":"+strconv.Itoa(1+strings.Count(src[:m[0]], "\n"))] = csp
+			out[file+":"+strconv.Itoa(1+strings.Count(src[:m[0]], "\n"))] = csp.String()
 		}
 	}
 	return out
 }
 
-// cspDropsInlineStyle: under csp the browser drops an inline style. Either style-src is 'self'
-// without 'unsafe-inline', or there is no style-src directive at all and default-src is 'none' --
-// style-src falls back to default-src, so no style of any kind loads.
+// cspDropsInlineStyle: under csp the browser drops every inline style. No style directive
+// (style-src, style-src-elem, style-src-attr) carries a source that admits one -- 'unsafe-inline'
+// (anywhere), a hash ('sha256-…', 'sha384-…', 'sha512-…'), a nonce ('nonce-…') or 'unsafe-hashes' --
+// and either style-src is there and begins with 'self', or no style directive is there at all and
+// default-src is 'none': style-src falls back to default-src, so no style of any kind loads. A hash or
+// a nonce in another directive (script-src) admits no style. Names and keywords are read in any case,
+// as a browser reads them, and a repeated directive is ignored after its first, as a browser does.
 func cspDropsInlineStyle(csp string) bool {
+	csp = strings.ToLower(csp)
 	if strings.Contains(csp, "unsafe-inline") {
 		return false
 	}
-	if strings.Contains(csp, "style-src 'self'") {
-		return true
-	}
-	none := false
+	dirs := map[string][]string{}
 	for _, d := range strings.Split(csp, ";") {
 		f := strings.Fields(d)
 		if len(f) == 0 {
 			continue
 		}
-		if strings.HasPrefix(f[0], "style-src") {
-			return false
-		}
-		if strings.Join(f, " ") == "default-src 'none'" {
-			none = true
+		if _, seen := dirs[f[0]]; !seen {
+			dirs[f[0]] = f[1:]
 		}
 	}
-	return none
+	styled := false
+	for _, name := range []string{"style-src", "style-src-elem", "style-src-attr"} {
+		srcs, ok := dirs[name]
+		if !ok {
+			continue
+		}
+		styled = true
+		for _, src := range srcs {
+			if src == "'unsafe-hashes'" || cspInlineSource.MatchString(src) {
+				return false
+			}
+		}
+	}
+	if srcs, ok := dirs["style-src"]; ok {
+		return len(srcs) > 0 && srcs[0] == "'self'"
+	}
+	if styled {
+		return false
+	}
+	return strings.Join(dirs["default-src"], " ") == "'none'"
 }
+
+// cspInlineSource is a source that admits an inline style by its content or its markup: a hash or a nonce.
+var cspInlineSource = regexp.MustCompile(`^'(?:sha(?:256|384|512)|nonce)-`)
 
 // TestTemplates_CarryNoInlineStyle is the product-wide net for CSP `style-src 'self'`: every
 // page this server renders -- the panel, the operator console, the tap, result and activation
@@ -208,7 +239,7 @@ func TestTemplates_CarryNoInlineStyle(t *testing.T) {
 		policies[name] = csp
 	}
 	for name, csp := range policies {
-		if !strings.Contains(csp, "style-src 'self'") || strings.Contains(csp, "unsafe-inline") {
+		if !strings.Contains(csp, "style-src 'self'") || !cspDropsInlineStyle(csp) {
 			t.Errorf("%s = %q: the inline-style net assumes style-src 'self' without 'unsafe-inline'", name, csp)
 		}
 	}
@@ -397,6 +428,10 @@ func TestInlineStyleNet_SeesAVarPolicyAndALiteralHeader(t *testing.T) {
 		{"a literal that admits inline style", "\nfunc mut(w http.ResponseWriter) {\n\tw.Header().Set(\"Content-Security-Policy\", \"default-src 'self'; style-src 'self' 'unsafe-inline'\")\n}\n"},
 		{"a raw literal through Add, lower-case name", "\nfunc mut(h http.Header) {\n\th.Add(\"content-security-policy\", `default-src 'self'`)\n}\n"},
 		{"default-src 'none' with its own style-src", "\nfunc mut(h http.Header) {\n\th.Set(\"Content-Security-Policy\", \"default-src 'none'; style-src *\")\n}\n"},
+		// The panel-pins lens (LOW 1): 'self' first no longer ends the read -- a nonce beside it is seen.
+		{"style-src 'self' with a nonce", "\nfunc mut(h http.Header) {\n\th.Set(\"Content-Security-Policy\", \"default-src 'none'; style-src 'self' 'nonce-r4nd0m'\")\n}\n"},
+		// LOW 2: literals joined by +, across a line, are read as one policy.
+		{"a concatenation of literals", "\nfunc mut(h http.Header) {\n\th.Set(\"Content-Security-Policy\", \"default-src 'self'; \" +\n\t\t`style-src 'self' 'unsafe-inline'`)\n}\n"},
 	}
 	for _, m := range setMutants {
 		got := cspLiteralSets(with(product, "internal/handler/app.go", m.add))
@@ -411,13 +446,21 @@ func TestInlineStyleNet_SeesAVarPolicyAndALiteralHeader(t *testing.T) {
 		}
 	}
 
-	for _, csp := range []string{"default-src 'none'; frame-ancestors 'none'", "default-src 'none'; style-src 'self'", tapCSP, adminCSP} {
+	for _, csp := range []string{"default-src 'none'; frame-ancestors 'none'", "default-src 'none'; style-src 'self'", tapCSP, adminCSP,
+		// A hash in script-src admits no style (the operator's enroll page sends one).
+		"default-src 'none'; style-src 'self'; script-src 'self' 'sha256-AbC='"} {
 		if !cspDropsInlineStyle(csp) {
 			t.Errorf("cspDropsInlineStyle(%q) = false, want true", csp)
 		}
 	}
 	for _, csp := range []string{"", "default-src 'self'", "default-src 'none'; style-src *", "default-src 'none'; style-src-attr 'unsafe-hashes'",
-		"default-src 'none'; style-src 'self' 'unsafe-inline'"} {
+		"default-src 'none'; style-src 'self' 'unsafe-inline'",
+		// The panel-pins lens (LOW 1): each source a browser admits an inline style by, beside 'self'.
+		"default-src 'none'; style-src 'self' 'sha256-AbC='", "default-src 'none'; style-src 'self' 'sha384-AbC='",
+		"default-src 'none'; style-src 'self' 'sha512-AbC='", "default-src 'none'; style-src 'self' 'nonce-r4nd0m'",
+		"default-src 'none'; style-src 'self'; style-src-attr 'unsafe-hashes' 'sha256-AbC='",
+		"default-src 'none'; style-src 'self'; style-src-elem 'self' 'nonce-r4nd0m'",
+		"DEFAULT-SRC 'none'; STYLE-SRC 'self' 'SHA256-AbC='"} {
 		if cspDropsInlineStyle(csp) {
 			t.Errorf("cspDropsInlineStyle(%q) = true, want false", csp)
 		}
