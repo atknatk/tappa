@@ -1180,6 +1180,13 @@ değişiklik yine önce sorulur.
   okunur — depo düzeyinde deploy secret'ı tutulmaz, iş düzeyi `env:`'de `secrets.*` olmaz. İmajlar private Harbor'dadır
   (`registry.everva.com.tr/tappa`); küme `harbor-pull` ile çeker, derlemenin taban imajı Harbor'ın Docker Hub
   proxy'sinden digest'le gelir (OPS-2). Kimliksiz çekme reddedilmelidir — deploy bunu ölçer.
+- **Deploy kullanıcının elle onayını bekler; onayı yalnız kullanıcı tarayıcıda verir** (kullanıcı kararı,
+  2026-12-26). `production` ortamında `required_reviewers` kuralı vardır, onaycı kullanıcının GitHub hesabıdır;
+  `deploy.yml`'in tek işi (`deploy`) bu ortamda koştuğu için derleme, migration ve rollout dahil hepsi onayı bekler.
+  Yereldeki `gh` oturumu **onaycı hesabın kendisidir**: bu yüzden hiçbir oturum, alt ajan ya da betik bir dağıtımı
+  onaylamaz (`pending_deployments` API'si, Actions'taki *Approve*) ve yönetici geçişini (*admin bypass*) kullanmaz.
+  Kuralın canlı denemesi canlıya istek açarak yapılmaz. `can_admins_bypass` bugün açıktır; kapatılması ayrı bir
+  kullanıcı sözü ister.
 - **Yeni bir host'u uygulamaya yönlendiren Ingress, deploy'da rollout beklemesinden SONRA uygulanır** —
   önce uygulanırsa ad, ilk deploy'da o host'u tanımayan eski pod'lara gider (T119, M11 API-13a ölçtü).
 - **İş feature dalında yapılır** (kullanıcı kararı, 2026-09-09 — bu, *"doğrudan
