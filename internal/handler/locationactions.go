@@ -129,7 +129,7 @@ func (a *AdminAuth) saveVenue(w http.ResponseWriter, r *http.Request) {
 	// Wi-Fi are still saved here. The early refusal reads the venue only when the business is connected, and it compares
 	// the name the domain would store (tenant.CleanName, SaveVenue's venueName) with the stored one -- the domain's own
 	// comparison, so the two walls refuse the same presses.
-	if sub.VenueID != uuid.Nil && a.rms != nil && a.rmsConnected(r) {
+	if sub.VenueID != uuid.Nil && a.connection != nil && a.rmsConnected(r) {
 		if ven, err := a.venues.Venue(r.Context(), id.TenantID(), sub.VenueID); err == nil && ven.ExternalRef != "" &&
 			tenant.CleanName(sub.Name) != ven.Name {
 			a.log.Info("panel venue save refused: the connected system's name", "venue_id", sub.VenueID)

@@ -41,25 +41,6 @@ import (
 // own-card refusal (choice 8), and an owner gets it too.
 var ErrRMSOwned = errors.New("tenant: this field comes from the business's connected system")
 
-// RMSConnected is the panel's read of the connection mark for drawing a page (M17-54 choice 5): its own transaction,
-// GetTenantRMSConnected's statement. A failure is an error; the page then draws the fields open and the write's own
-// read refuses -- nothing reads a failure as "not connected" for a write.
-func (s *Staff) RMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error) {
-	if tenantID == uuid.Nil {
-		return false, errors.New("tenant: tenant id is required")
-	}
-	var on bool
-	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		on, err = rmsConnectedTx(ctx, store.New(tx), tenantID)
-		return err
-	})
-	if err != nil {
-		return false, fmt.Errorf("tenant: read the connection mark: %w", err)
-	}
-	return on, nil
-}
-
 // rmsConnectedTx reads the mark inside a write's transaction. No row (a business RLS hides) is an error, never "not
 // connected".
 func rmsConnectedTx(ctx context.Context, q *store.Queries, tenantID uuid.UUID) (bool, error) {

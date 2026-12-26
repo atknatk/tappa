@@ -137,6 +137,13 @@ func appRedirects(raw string) ([]string, error) {
 // approval of its consent sentence (oauth.PendingUserApproval) is refused in Go here, with its own sentence: the SQL
 // lists accept it (00173 put it in the closed set), but no app is given it until the approval is recorded.
 func appScopes(vs []string) ([]string, int) {
+	return appScopesUnless(vs, func(v string) bool { return oauth.PendingUserApproval(v) })
+}
+
+// appScopesUnless is appScopes with the pending check as an argument, so a test can name a word of its own pending
+// without writing oauth's list; appScopes passes oauth.PendingUserApproval, and only it calls this
+// (TestOperatorApps_TheFormAndTheRegistrationReadTheRealPendingCheck).
+func appScopesUnless(vs []string, pending func(string) bool) ([]string, int) {
 	if len(vs) == 0 {
 		return nil, appNoticeScopes
 	}
@@ -146,7 +153,7 @@ func appScopes(vs []string) ([]string, int) {
 		}
 	}
 	for _, v := range vs {
-		if oauth.PendingUserApproval(v) {
+		if pending(v) {
 			return nil, appNoticeScopePending
 		}
 	}
@@ -249,9 +256,15 @@ func (s *Surface) renderApps(w http.ResponseWriter, r *http.Request, status int,
 // appScopeOptions is the registration form's checkboxes: the closed set, each in words, less the words waiting for the
 // USER's approval (appScopes refuses them).
 func appScopeOptions() []operatorpages.AppScopeOption {
+	return appScopeOptionsUnless(func(w string) bool { return oauth.PendingUserApproval(w) })
+}
+
+// appScopeOptionsUnless is appScopeOptions with the pending check as an argument (appScopesUnless's seam); only
+// appScopeOptions calls it.
+func appScopeOptionsUnless(pending func(string) bool) []operatorpages.AppScopeOption {
 	out := make([]operatorpages.AppScopeOption, 0, len(oauth.KnownScopes))
 	for _, w := range oauth.KnownScopes {
-		if oauth.PendingUserApproval(w) {
+		if pending(w) {
 			continue
 		}
 		out = append(out, operatorpages.AppScopeOption{Word: w, Label: oauth.ScopeLabel(w)})

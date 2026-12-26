@@ -188,7 +188,7 @@ func TestEmployment_NotFoundTellsNothing(t *testing.T) {
 
 // TestEmployment_ScopesAndSuspension (choice 10 (ii), ADR 0028 §10): a grant of employees:read and employees:write
 // is 403 insufficient_scope on both routes, details.scope naming the route's own; a grant of the employment scopes
-// (seeded: seedPendingGrant -- their consent sentences wait for the USER) passes. While suspended a PUT is 403 tenant_suspended and writes nothing; a GET reads.
+// (seeded: seedPendingGrant) passes. While suspended a PUT is 403 tenant_suspended and writes nothing; a GET reads.
 func TestEmployment_ScopesAndSuspension(t *testing.T) {
 	r := newEmploymentRig(t)
 	biz, owner := r.business(true)

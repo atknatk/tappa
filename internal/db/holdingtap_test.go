@@ -1822,6 +1822,10 @@ var holdingDownTables = []string{
 	// drops leave_records_tenant_start_idx; 00144, which would drop the table, is not walked (opAtVersionSkips), so the
 	// table is still there at 00062 and its lock is named (CI run 51788705461).
 	"leave_records",
+	// 00176 (M17-47): its Down LOCKs work_week_locks (with the four OAuth tables, above) before it looks at its rows, then
+	// drops the source column and its CHECKs and sets actor_id NOT NULL (ALTER TABLE); 00161, which would drop the table,
+	// is not walked, so the table is still there at 00062 and its lock is named (CI run 51899431660).
+	"work_week_locks",
 	// 00179 (M17-54): its Down drops the connected system's three belt triggers -- DROP TRIGGER on employees,
 	// employee_pay_periods and locations (above); the walk to 00062 runs it first (CI run 51904321480).
 	"employees", "employee_pay_periods",

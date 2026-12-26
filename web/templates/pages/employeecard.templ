@@ -506,6 +506,9 @@ templ listEntries(action, kind string, rows []ListRow) {
 templ cardWorkHours(v CardWorkHoursView) {
 	<section class="panel-card min-w-0" aria-labelledby="card-work-hours">
 		<h2 id="card-work-hours" class="font-display text-lg font-bold tracking-tight text-ink">Work hours</h2>
+		if v.Connected {
+			@connectedNote()
+		}
 		<form method="get" action={ templ.URL(v.Action) } class="flex flex-wrap items-end gap-2">
 			<input type="hidden" name="id" value={ v.EmployeeID }/>
 			<div class="flex flex-col gap-1">

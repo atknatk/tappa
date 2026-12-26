@@ -6,7 +6,7 @@ package handler
 // and refused. A row with no ref, and a business that is not connected, are drawn and answered as before
 // (rmsowned_golden_test.go).
 //
-// TWO LAYERS, AND THE UI IS NEVER ENOUGH (choice 4): the page draws the fields read only from its own read of the mark;
+// TWO LAYERS, AND THE UI IS NEVER ENOUGH (choice 4): the page draws the fields read only from the panel's read of the mark;
 // the handler refuses a change early, where the own-card refusal sits; the domain refuses again in the write's own
 // transaction; 00179's belt a third time. A draw read that fails draws the fields open -- the refusals stay. Nothing
 // a failure prints says "not connected".
@@ -14,7 +14,6 @@ package handler
 // THE REFUSAL WRITES NO TRAIL (choice 7, the own-card refusal's precedent) and its log line carries ids only (§7).
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -25,33 +24,14 @@ import (
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
-// rmsMark is the panel's read of the business's RMS connection mark (tenant.Staff.RMSConnected).
-type rmsMark interface {
-	RMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
-}
-
-// RMSMark gives the panel the connection mark's reader (M17-54). Without it every page is drawn as for a business
-// that is not connected, and only the domain refuses.
-func RMSMark(m rmsMark) AdminAuthOption {
-	return func(a *AdminAuth) {
-		if !isNil(m) {
-			a.rms = m
-		}
-	}
-}
-
-// rmsConnected answers whether the request's business is connected, for drawing a page and for the early refusal. No
-// reader, or a read that fails (logged), is false: the page draws the fields open and the domain's own read decides.
+// rmsConnected answers whether the request's business is connected, for drawing a page and for the early refusal. It
+// is M17-55's one reader (connected.go: the Connection option, tenant.Staff.Connected) with this card's own policy on a
+// failure (the merge's choice, docs/plan/m17-ik.md M17-54): no reader, or a read that fails (logged there by its
+// class), is false -- the page draws the fields open and refuses nothing early, and the domain's own read in the
+// write's transaction decides. M17-55's pages answer the same failure their own way (a "Try again", a 503).
 func (a *AdminAuth) rmsConnected(r *http.Request) bool {
-	if a.rms == nil {
-		return false
-	}
-	on, err := a.rms.RMSConnected(r.Context(), httpx.AdminOf(r).TenantID())
-	if err != nil {
-		a.log.Error("panel: could not read the RMS connection mark; the page is drawn open", "err", err)
-		return false
-	}
-	return on
+	on, ok := a.businessConnected(r, httpx.AdminOf(r).TenantID())
+	return ok && on
 }
 
 // rmsOwned reports whether a row with ref is the connected system's on the request's business (choice 1). A row with
@@ -111,7 +91,7 @@ func venueRefsOf(screen tenant.VenueScreen) (refs, deptVenue map[string]string) 
 // business, moved to another venue that has a ref. A read that fails refuses nothing here -- Staff.Move reads again in
 // its own transaction and refuses there.
 func (a *AdminAuth) rmsMoveRefused(r *http.Request, employeeID, locationID uuid.UUID) bool {
-	if a.rms == nil {
+	if a.connection == nil {
 		return false
 	}
 	tenantID := httpx.AdminOf(r).TenantID()

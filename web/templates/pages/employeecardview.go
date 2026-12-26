@@ -232,6 +232,9 @@ type CardWorkHoursView struct {
 	Total, Unbucketed string
 	// ExcelHref and PDFHref are the two files of the drawn range ("" when there is no figure to export).
 	ExcelHref, PDFHref string
+	// Connected: the business is connected to its system of record (M17-55, U9-b) -- the section says its figures are
+	// for information, under its heading.
+	Connected bool
 }
 
 // CardWorkDayRow is one business day.

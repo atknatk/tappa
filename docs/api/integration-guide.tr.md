@@ -1,6 +1,6 @@
 # Taptime entegrasyon API'si — entegrasyon rehberi
 
-Rehber 10. baskı (2026-12-25), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
+Rehber 12. baskı (2026-12-26), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
 `GET /v1/guide.tr.md` adresinde sunar; asıl metin olan İngilizcesi — bölüm bölüm aynı belge —
 `GET /v1/guide.md` adresindedir. Makinenin okuduğu sözleşme `GET /v1/openapi.yaml` adresindeki
 OpenAPI 3.1 belgesidir; bu rehber onu açıklar ve ikisinin aynı şeyi söylediği her yerde ikisi
@@ -129,6 +129,8 @@ onun için taşıdığı `punchId`'yi ve dokunuşun şu an bir punch olup olmad�
   panelinde yapılır ve akışa girmiş bir punch hiç değişmez. Taptime işletme için akışta
   düzeltmeleri açtıysa, işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir
   (`version` `2`, `status` `voided`); açmadıysa `version` hep `1` kalır.
+- Bağlı sistemi olan bir işletme haftalarını API ile kilitler ([bölüm 4.1](#locations-weeks)): kilitli bir
+  haftadaki düzeltme hafta açılana dek bekler.
 - Departmanlar için ayrı uçları yoktur (KM'nin bir departmanı bir lokasyondur) ve bir lokasyonu
   silemez.
 - Webhook'u yönetmez: uç nokta, adresi ve imza anahtarı işletme sahibinindir, Taptime panelindedir.
@@ -225,7 +227,7 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 | `not_found` | 404 | Böyle bir kaynak yok (ayrıca: bilinmeyen bir yol ya da yolun almadığı bir yöntem). |
 | `email_unavailable` | 409 | İşletmenin başka bir aktif çalışanı bu e-posta adresine sahip. |
 | `already_activated` | 409 | Çalışan zaten aktive olmuş. |
-| `week_locked` | 409 | Ev lokasyonu kilitli bir haftada değişecekti; hiçbir şey değişmedi ([5.7](#employees-employment)). |
+| `week_locked` | 409 | Ev lokasyonu kilitli bir haftada değişecekti; hiçbir şey değişmedi ([5.7](#employees-employment)). Ya da lokasyonun bir birimi Taptime'da konmuş bir kilit taşıyor ([4.1](#locations-weeks)). |
 | `idempotency_key_reused` | 422 | Idempotency-Key başka bir istekle kullanılmış. |
 | `validation_failed` | 422 | Sözleşmenin reddettiği bir gövde alanı ya da yolun referansı. |
 | `timezone_mismatch` | 422 | Lokasyonun saat dilimi işletmeninki olmalı. |
@@ -266,6 +268,10 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 | `malformed_json` | `invalid_request` | Gövde tek bir JSON nesnesi değil. |
 | `invalid_utf8` | `invalid_request` | Gövde UTF-8 değil ya da bir dize eşsiz bir surrogate kaçışı taşıyor. |
 | `unencoded_plus` | `invalid_request` | Bir anın `+`'sı kodlanmadan gönderilmiş (boşluk olarak gelir). |
+| `not_a_monday` | `validation_failed` | Yoldaki `{monday}` bir Pazartesi değil. |
+| `week_out_of_range` | `validation_failed` | Hafta işletmenin ilk haftasından önce ya da bugünkü haftasından sonra. |
+| `locking_not_available` | `validation_failed` | İşletme henüz hafta kilitleyemiyor. |
+| `locked_in_taptime` | `week_locked` | Lokasyonun bir birimi Taptime'da konmuş bir kilit taşıyor; hiçbir şey açılmadı. |
 
 Bir **503 `unavailable`** her zaman Taptime'ın hatasıdır, sizin değil: kısa ve giderek uzayan bir
 beklemeyle yeniden deneyin. Aynı Idempotency-Key ile yeniden denenen bir yazma güvenlidir (başarısız
@@ -478,6 +484,29 @@ curl -sS -X PUT "$TAPTIME_API/v1/locations/KF-VLT" \
 
 KM, `DEP-1` ("Production") departmanını aynı biçimde yazar: KM'nin bir departmanı bir lokasyondur.
 
+<a id="locations-weeks"></a>
+### 4.1 Haftayı kilitlemek
+
+`PUT /v1/locations/{ref}/weeks/{monday}`, `{"locked": true}` gövdesiyle bir lokasyonun bir haftasını kilitler,
+`{"locked": false}` ile açar. Kapsamı `weeks:write`'tır.
+
+- Yalnız bağlı sistemi olan bir işletmede açılır; başka yerde **404 `not_found`**, bilinmeyen yolun
+  cevabıdır.
+- `{monday}` haftanın Pazartesi'sidir, `YYYY-MM-DD`; başka bir gün 422 `validation_failed` alır, `reason`
+  `not_a_monday`. Hafta, işletmenin saat diliminde, işletmenin oluşturulduğu haftadan bugünkü haftasına kadar olmalıdır:
+  değilse `week_out_of_range`.
+- **Kilit lokasyonun bütün departmanlarını kapsar**, lokasyonun kendi birimi dahil. Haftayı kilitlemek saatlerini
+  dondurur ve haftayı Taptime'da düzeltmeye ve onaya kapatır. Zaten kilitli bir birim olduğu gibi kalır.
+- **Kilitten sonra gelen giriş ve çıkışlar kaydedilir** ve müdür incelemesine düşer; böyle bir kayıt hafta açılana dek
+  karar bekler.
+- **Açmak haftayı, bordrodan sonra bile, yeniden açar — ama yalnız sizin kilitlerinizi.** Lokasyonun bir birimi
+  Taptime'da konmuş bir kilit taşırken hiçbir şey açılmaz: **409 `week_locked`**, `reason` `locked_in_taptime`.
+- Zaten istenen durumdaki bir hafta hiçbir şey yazmaz ve 200'dür. Cevap lokasyonun birimleridir — lokasyonun kendi
+  birimi için `department` `null` — her biri `locked` ve `source` (`api`, `panel` ya da `null`) ile, ve `state`:
+  `locked`, `unlocked` ya da `partial`.
+- İşletme henüz hafta kilitleyemiyorsa cevap 422 `validation_failed`, `reason` `locking_not_available`'dır.
+  İşletme askıdayken bu uç 403 `tenant_suspended`'dır ([bölüm 11](#suspension)).
+
 <a id="employees"></a>
 ## 5. Çalışanlar ve aktivasyon
 
@@ -661,7 +690,7 @@ tipini yazar, `GET /v1/employees/{ref}/employment` okur. İkisi de yalnız RMS'i
 işletmeye açılır; başka her işletmede kimlik ve kapsam kontrolünü geçen istek, bilinmeyen rota
 mesajıyla **404 `not_found`** alır, yolun kapsamı olmayan token ise önce
 **403 `insufficient_scope`** alır. Kendi kapsamları vardır, `employment:write` ve `employment:read`
-([13.2](#oauth-scopes)); bu kapsamlar henüz hiçbir uygulamaya verilemez: onay cümleleri kullanıcının kararını bekliyor.
+([13.2](#oauth-scopes)).
 `employees:write` onları açmaz.
 
 | Alan | Tür | |
@@ -1303,7 +1332,7 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   ulaşırsa o da **503 `unavailable`**'dır, o zaman daha kısa bir dönem okuyun.
 - Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
   kalır ([11](#suspension)). Bir tokenın `manual-records:read`'e ihtiyacı vardır
-  ([13.2](#oauth-scopes)); bu kapsam henüz hiçbir uygulamaya verilemez: onay cümlesi kullanıcının kararını bekliyor.
+  ([13.2](#oauth-scopes)).
 
 <a id="timesheets-shifts"></a>
 ### 9.6 Vardiya planı
@@ -1354,7 +1383,7 @@ curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
   sonraki okumasında doğru gelir.
 - Yalnız `from`, `to`, `location`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme
   askıdayken bu uç açık kalır ([11](#suspension)). Bir tokenın `shifts:read`'e ihtiyacı vardır
-  ([13.2](#oauth-scopes)); bu kapsam henüz hiçbir uygulamaya verilemez: onay cümlesi kullanıcının kararını bekliyor.
+  ([13.2](#oauth-scopes)).
 
 <a id="timesheets-leave"></a>
 ### 9.7 Onaylı izin
@@ -1395,9 +1424,8 @@ curl -sS "$TAPTIME_API/v1/leave?from=2026-11-02&to=2026-11-08" \
 - **Tamamlanamayan bir okuma** bütünüyle **503 `unavailable`**'dır — asla bir kaydı dışarıda bırakan bir
   sayfa değil; yeniden deneyin.
 - Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
-  kalır ([11](#suspension)). Bir tokenın `leave:read`'e ihtiyacı vardır ([13.2](#oauth-scopes)); bu kapsam
-  henüz hiçbir uygulamaya verilemez: onay cümlesi kullanıcının kararını bekliyor. Bir anahtar onu kapsamsız
-  okur.
+  kalır ([11](#suspension)). Bir tokenın `leave:read`'e ihtiyacı vardır ([13.2](#oauth-scopes)). Bir
+  anahtar onu kapsamsız okur.
 
 <a id="webhooks"></a>
 ## 10. Webhook'lar
@@ -1666,10 +1694,8 @@ kaydedilmesini isteyin.
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
 | `leave:read` | `GET /v1/leave` |
+| `weeks:write` | `PUT /v1/locations/{ref}/weeks/{monday}` |
 
-- **`employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read` henüz verilemez**: onay
-  cümleleri kullanıcının kararını bekliyor. O zamana dek birini adlandıran bir yetkilendirme isteği onay sayfası
-  gösterilmeden `invalid_scope` ile reddedilir, bu yüzden hiçbir işletme onu bir uygulamaya veremez.
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).
 - Tokenın kapsamlarının açmadığı bir rota **403 `insufficient_scope`**'tur: `details.scope` rotanın
@@ -1890,3 +1916,5 @@ başına dakikada 600.
 | 8 | 2026-12-25 | §9.5 yeni: `GET /v1/manual-records` — işletmenin müdürlerinin bir dönemde elle girdiği kayıtlar, her biri okuma anındaki durumuyla (`counted`, `awaiting`, `rejected`, `voided`) ve `fromClaim` ile; Taptime işletme için düzeltmeleri açtığında, `manual-records:read` kapsamı altında (§13.2). §6.1: manuel kayıtlar artık orada okunur, sisteminize bırakılmaz. |
 | 9 | 2026-12-25 | §9.6 yeni: `GET /v1/shifts` — işletmenin bir dönemdeki planlanmış vardiyaları, planın okuma anındaki hâliyle, her dilim duvar saati ve iki anıyla, ve `authoritative` (kayıttaki planı Taptime mı tutuyor), yeni kapsam `shifts:read` altında (§13.2). §3.1: `location` artık `details.parameter`'ın bir değeridir. §3.8: iki yeni kimlik, `dep_` ve `shf_`. |
 | 10 | 2026-12-25 | §9.7 yeni: `GET /v1/leave` — işletmenin bir dönemdeki onaylı izni, her kayıt sınıfıyla (`paid`, `unpaid` ya da `rest`, asla izin tipi değil) ve okuma anındaki durumuyla (`approved`, ya da `cancelledAt` ile `cancelled`), RMS'ine bağlı bir işletmede, yeni kapsam `leave:read` altında (§13.2). §3.8: bir yeni kimlik, `lve_`. §5.7, §9.5, §9.6, §9.7 ve §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read` henüz verilemez — onay cümleleri kullanıcının kararını bekliyor; birini adlandıran bir yetkilendirme isteği onay sayfası gösterilmeden `invalid_scope` ile reddedilir. |
+| 11 | 2026-12-26 | §5.7, §9.5, §9.6, §9.7 ve §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read` artık verilebilir: onay cümleleri onaylandı ve onunla kaydedilmiş bir uygulamadan gelen, birini adlandıran bir yetkilendirme isteği onay sayfasını gösterir. |
+| 12 | 2026-12-26 | §4.1 yeni: `PUT /v1/locations/{ref}/weeks/{monday}` — bağlı sistemi olan bir işletme bir lokasyonun bir haftasını, bütün departmanlarıyla birlikte, yeni kapsam `weeks:write` altında (§13.2) kilitler ve açar; kilitten sonra gelen girişler ve çıkışlar incelenmek üzere bir yöneticiye düşer. §1.5: kilitli bir haftadaki düzeltme, hafta açılana dek bekler. §3.1: `week_locked` Taptime'da konmuş bir kilit yüzünden reddedilen açmayı da karşılar; `reason`'ın dört yeni değeri — `not_a_monday`, `week_out_of_range`, `locking_not_available` ve `locked_in_taptime`. |

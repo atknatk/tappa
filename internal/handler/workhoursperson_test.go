@@ -59,15 +59,16 @@ func whPersonDays() workhours.PersonDays {
 	}}
 }
 
-// personCardWorld is the card's rig with the Work hours deps: the switch as on says, the reader as p.
-func personCardWorld(t *testing.T, role string, scope permission.Scope, p *fakeWorkHoursPerson, on bool) *cardWorld {
+// personCardWorld is the card's rig with the Work hours deps: the switch as on says, the reader as p; more are further
+// options (M17-55's connection mark).
+func personCardWorld(t *testing.T, role string, scope permission.Scope, p *fakeWorkHoursPerson, on bool, more ...AdminAuthOption) *cardWorld {
 	t.Helper()
 	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
 		On: func(uuid.UUID) bool { return on }}
 	if p != nil {
 		deps.Person = p
 	}
-	return newCardWorldWith(t, role, scope, nil, WorkHours(deps))
+	return newCardWorldWith(t, role, scope, nil, append([]AdminAuthOption{WorkHours(deps)}, more...)...)
 }
 
 func personFile(base string, id uuid.UUID, from, to string) string {

@@ -298,10 +298,6 @@ type AdminAuth struct {
 	// card is the person card's service (M17-06, employeecard.go). Given by the EmployeeCard option; nil: the card's
 	// routes answer "not available" and the People page draws no card filter, stat card or card link.
 	card panelCard
-	// rms reads the business's RMS connection mark for the panel (M17-54, rmsowned.go). Given by the RMSMark option;
-	// nil: every page draws the connected system's fields open and the handlers refuse nothing early -- the domain's
-	// own read in the write's transaction still refuses.
-	rms rmsMark
 	// scopes is the owner's mode-and-scope press on the Managers page (M17-04); nil: the press is not offered.
 	scopes managerScopes
 	// shifts is the shift plan's one write (M17-14, shiftwrite.go). Given by the ShiftPlan option; nil: the route
@@ -330,6 +326,11 @@ type AdminAuth struct {
 	// overtime is the Overtime page's reads (M17-40, overtime.go). Given by the Overtime option; without one of its
 	// readers or its switch the tab is not drawn (PanelChrome.Overtime) and the route answers 404.
 	overtime overtimeDeps
+	// connection is the business's connection mark (M17-55, connected.go). Given by the Connection option; nil: no
+	// business is connected, and the Work Hours and Overtime pages, the card's Work hours and the files are as before.
+	// M17-54 reads it too (rmsowned.go): nil, every page draws the connected system's fields open and the handlers
+	// refuse nothing early -- the domain's own read in the write's transaction still refuses.
+	connection panelConnection
 	// shiftBulk is the Shifts page's bulk presses and template list (M17-15, shiftbulk.go). Given by the ShiftBulk option;
 	// nil: the tools are not drawn and the presses answer 503.
 	shiftBulk panelShiftBulk

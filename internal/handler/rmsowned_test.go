@@ -22,7 +22,8 @@ import (
 	"github.com/atknatk/tappa/web/templates/components"
 )
 
-// fakeRMSMark is the business's connection mark as the panel reads it.
+// fakeRMSMark is the business's connection mark as the panel reads it: panelConnection, M17-55's one reader
+// (connected.go), wired by the Connection option.
 type fakeRMSMark struct {
 	mu        sync.Mutex
 	connected bool
@@ -30,7 +31,7 @@ type fakeRMSMark struct {
 	reads     int
 }
 
-func (f *fakeRMSMark) RMSConnected(context.Context, uuid.UUID) (bool, error) {
+func (f *fakeRMSMark) Connected(context.Context, uuid.UUID) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
@@ -54,13 +55,13 @@ func TestRMSOwned_TheGoldensHoldWhereTheMarkOrTheRefIsMissing(t *testing.T) {
 		{"not connected, a ref", true, &fakeRMSMark{}},
 		{"the mark unreadable, a ref", true, &fakeRMSMark{err: errors.New("boom")}},
 	} {
-		b := rmsGoldenWorld{refs: c.refs, more: []AdminAuthOption{RMSMark(c.mark)}}.panel(t)
+		b := rmsGoldenWorld{refs: c.refs, more: []AdminAuthOption{Connection(c.mark)}}.panel(t)
 		for _, p := range rmsGoldenPages() {
 			rmsGoldenCompare(t, c.name+" "+p.name, rmsGoldenFile(p.name, c.refs), rmsGoldenGet(t, b, p.name, p.href))
 		}
 	}
 
-	b := rmsGoldenWorld{refs: true, more: []AdminAuthOption{RMSMark(&fakeRMSMark{connected: true})}}.panel(t)
+	b := rmsGoldenWorld{refs: true, more: []AdminAuthOption{Connection(&fakeRMSMark{connected: true})}}.panel(t)
 	for _, name := range []string{"card-edit", "venue-form"} {
 		for _, p := range rmsGoldenPages() {
 			if p.name != name {
@@ -85,9 +86,9 @@ func TestRMSOwned_TheMoveFormOffersNoOtherVenueWithARef(t *testing.T) {
 	href := employeesHref + "?manage=" + goldenPersonA.String()
 	beta := `value="` + goldenVenueB.String() + `"`
 	on := string(rmsGoldenGet(t, rmsGoldenWorld{refs: true, betaRef: true,
-		more: []AdminAuthOption{RMSMark(&fakeRMSMark{connected: true})}}.panel(t), "people-card", href))
+		more: []AdminAuthOption{Connection(&fakeRMSMark{connected: true})}}.panel(t), "people-card", href))
 	off := string(rmsGoldenGet(t, rmsGoldenWorld{refs: true, betaRef: true,
-		more: []AdminAuthOption{RMSMark(&fakeRMSMark{})}}.panel(t), "people-card", href))
+		more: []AdminAuthOption{Connection(&fakeRMSMark{})}}.panel(t), "people-card", href))
 	if strings.Count(on, beta) >= strings.Count(off, beta) {
 		t.Errorf("Beta is offered %d times connected and %d times not, want fewer connected", strings.Count(on, beta), strings.Count(off, beta))
 	}
@@ -101,7 +102,7 @@ func TestRMSOwned_TheMoveFormOffersNoOtherVenueWithARef(t *testing.T) {
 func rmsPressWorld(t *testing.T, connected bool) (*browser, *rmsGoldenFakes) {
 	t.Helper()
 	var got rmsGoldenFakes
-	b := rmsGoldenWorld{refs: true, betaRef: true, more: []AdminAuthOption{RMSMark(&fakeRMSMark{connected: connected})},
+	b := rmsGoldenWorld{refs: true, betaRef: true, more: []AdminAuthOption{Connection(&fakeRMSMark{connected: connected})},
 		tweak: func(f rmsGoldenFakes) {
 			got = f
 			f.venues.beyondVenues = map[uuid.UUID]tenant.Venue{}
@@ -181,7 +182,7 @@ func TestRMSOwned_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirs
 		{employeeCardPayHref, url.Values{"id": {own.String()}, "pay_type": {"daily"}, "start_date": {"2026-01-05"}}},
 	}
 	for _, connected := range []bool{true, false} {
-		w := newCardWorldWith(t, "manager", cardAllScope, &own, RMSMark(&fakeRMSMark{connected: connected}))
+		w := newCardWorldWith(t, "manager", cardAllScope, &own, Connection(&fakeRMSMark{connected: connected}))
 		c := w.card.cards[own]
 		c.ExternalRef = "emp-own"
 		w.card.cards[own] = c

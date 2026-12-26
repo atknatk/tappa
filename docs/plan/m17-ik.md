@@ -13029,6 +13029,15 @@ CONTROL taşır.
 > yeni sorgu yok — `GetTenantRMSConnected`); S3 EVET — DB kemeri 00179 (`deploy/README.md` ayırma tablosu; 00176–00178'den sonra
 > birleşir). Metin tek terimle (*"connected system"*), tek sabitte (`components.RMSOwnedSentence`), USER-approved 2026-12-26 (text page).
 > Altın dosyalar koddan önce CI'da kaydedildi (`internal/handler/testdata/m1754/`).
+>
+> **Tek okuyucu birleştirmesi (2026-12-26, ortak dal `90d1e566` birleşti, rebase yok).** Panelin işaret okuması M17-55'in tek
+> okuyucusudur: `tenant.Staff.Connected`, tek `AdminAuth` seçeneği `handler.Connection(staff)` (`internal/handler/connected.go`).
+> M17-54'ün `Staff.RMSConnected`'ı ve `RMSMark` seçeneği kalktı; `cmd/tappa/main.go`'da tek satır kalır. Yeni sorgu yok,
+> `GetTenantRMSConnected`'ın okuyucu sayısı ve biçimi değişmedi (`tenants.sql`'in yorumuna dokunulmadı).
+> **Seçim (adlı):** okuyucu tek, başarısızlık politikası çağıranındır. M17-54'ün çağıranları (`rmsConnected`, `rmsOwned`,
+> `rmsMoveRefused`, mekân adının erken reddi) okuma düşerse **açık** çizer ve erken reddetmez; yazmanın kendi işlemindeki domain
+> okuması (`rmsConnectedTx`) yine reddeder, 00179 kemeri bir kez daha (seçim 4, 5). M17-55'in sayfaları aynı başarısızlığa kendi
+> cevabını verir (503, kart bölümünün uyarısı). Hata satırı artık `businessConnected`'ın tek satırıdır, sınıfıyla loglanır.
 
 **Kapsam.** ADR 0054 D1: çalışanın birim ataması ve lokasyon RMS'indir, *"öteki okur"* (ADR 0054 §1). Bugün bağlı işletmede panel bu
 alanları yazmaya devam eder, yani iki yazar vardır. Kart, panelin `/v1` karşılığı olan yazmalarını bağlı işletmede kapatır. Kapanış
@@ -13250,6 +13259,29 @@ başka bir yazarı varsa kapatılabilir.
 > **Durum: kart ONAY (2026-12-25); kod 30 Ara USER cevabından sonra.** Lens ve üçüncü göz ONAY (`312699cf`, `3d3fbf28`). Kod,
 > kullanıcının 30 Aralık cevabını (U9) bekler. U9 "hayır" derse kart düşer. Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında
 > satır 6 ve D4'ün boşluğudur. Numara yer tutucudur. **Kod yok.** Seçimler ÖNERİ'dir; her ekran cümlesi USER onayına bağlıdır.
+>
+> **Kod (2026-12-26, dal `m17-55-code`; USER U9 evet, U9-b evet, U9-c hayır).** Migration yok: `tappa_app` `rms_connected_at`'i
+> 00001'in tablo düzeyi SELECT'iyle okur (00166 dokunmadı). Bayrak okuması `tenant.Staff.Connected` (`GetTenantRMSConnected`, kendi
+> işlemi; sayfaların okumaları da birer işlemdir), panelde `businessConnected` (`internal/handler/connected.go`, seçenek
+> `Connection`); sayfa alanı `WorkHoursView.Connected` (ve `OvertimeView.Connected`, `CardWorkHoursView.Connected`). Okunamazsa her
+> yüzeyin kendi hata dalı. Cümle **tek sabit**, yayımlanmamış yer tutucu: `pages.ConnectedFiguresNote` (tek terim "connected
+> system"). Golden'lar koddan önce CI'da kaydedildi (`internal/handler/testdata/m1755/`; PDF SHA-256 ile — CI logu PDF satırını
+> taşımıyor). Testler: `TestConnectedGolden_AnUnconnectedBusinessAnswersAsBeforeTheCard`,
+> `TestConnectedNote_AConnectedBusinessAddsOnlyTheSentence`, `TestConnectedNote_AMonthStepNeitherRepeatsNorLosesTheSentence`,
+> `TestConnectedNote_AFailedReadIsTheSurfacesOwnFailure`, `TestWorkHoursSheet_AConnectedBusinessLeadsWithTheSentence`,
+> `TestPersonSheet_AConnectedBusinessPutsTheSentenceUnderTheTitle`, `TestPersonPDF_AConnectedBusinessDrawsTheSentenceUnderTheTitle`,
+> `TestConnectedNote_OneTermAndOneConstant`, `TestConnectedNote_OnlyThePanelsThreeSurfacesDrawIt`,
+> `TestConnectedNoteTemplate_NoClassNameInAComment`, `TestPersonPDF_EveryPageOfAConnectedBusinessCarriesTheSentence` (çok sayfalı
+> PDF'te cümle her sayfanın başlığının altında; `m17-55-2`).
+>
+> **Birleştirme notları (paralel kartlar, koordinatörün hakemliği).**
+> - `internal/domain/tenant/connected.go`: M17-47 aynı adla dosya ekler, yani add/add çakışması; çözümü A yapar.
+> - Çift okuyucu: M17-54'ün `Staff.RMSConnected`'ı aynı işareti okur. M17-54 kendisini bu kartın `Staff.Connected`'ına
+>   indirger; tek okuyucu kalır.
+> - `cmd/tappa/main.go`: `handler.Connection(staff)` satırı `handler.EmployeeCard(staff)`'ın hemen altındadır; aynı yere satır
+>   ekleyen kartla satır çakışması olur, iki satır da kalır.
+> - `db/queries/tenants.sql`: `GetTenantRMSConnected`'ın yorumunda yalnız okuyucu listesi satırı değişti (M17-54 de aynı satırı
+>   değiştirir); birleşen satır bütün okuyucuları sayar. Ardından `make gen` (`internal/store`'un yorumu aynı satırın kopyasıdır).
 
 **Kapsam.** ADR 0054 D4 (a): bağlı işletmede RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bilgi amaçlıdır.
 Kart sayfalara bunu söyleyen tek bir satır ekler. **Hiçbir rakam, sütun ya da hesap değişmez.**
@@ -13715,13 +13747,13 @@ kapalı değildir.
 | 11 | **Kapsam ölçümü** (S6) | Faz E'nin kapsam adımı aynen koşar (`internal/domain/overtime`, `internal/domain/parity`). Faz F yeni bir saf domain paketi eklemedi; not bunu söyler. **Koşullu:** M17-47 `internal/domain/tap`'e dokunursa (U6 "evet": karar motoruna yeni vakalar), kapanış `go test -cover ./internal/domain/tap`'i de CI'da bir kez ölçer, CLAUDE.md §8'in %90+ hedefine karşı; sonuç `state.md`'ye yazılır. | koordinatör | **kapandı** — CI 51840300637 (`842f8c98`, ortak dal)'in kapsam adımı: `internal/domain/overtime` %100,0, `internal/domain/parity` %100,0. Faz F yeni saf domain paketi eklemedi; tap ölçülmedi, U6 tetiklenmedi (S6) |
 | 12 | **Güvenlik denetimi** | `tappa-security-auditor` Faz F'nin birleşmiş diff'ini (`3f79c9a5`'ten Faz F'nin son ucuna) okur. Odaklar: §4.3 (sürüm 2 olayı append-only, `punch_events`'in yazarları), §4.5 (`/v1` okumalarının iki kemeri, `op_*` yazarları), §7 (OAuth ve `/v1` 503 sınıfları), K6 (izin tipi `/v1`'e çıkmaz, U7). Bulgu varsa düzeltilir ve yeniden denetlenir. | koordinatör (ajan) · yapıcı (düzeltme) | **kapandı** — tappa-security-auditor, `3f79c9a5..842f8c98`, ONAY (2026-12-25); bir DÜŞÜK (bekleyen kapsam SQL'de değil Go'da) `m17-pending-sql-pin` (kaynak taraması testi; lens ONAY (yeniden inceleme), parti 14'te; iki DÜŞÜK (Y1, Y2) `m17-pending-sql-pin-2`'de; LOW-2 (tarama kökleri) `m17-pending-sql-pin-3`'te, parti 15). |
 | 13 | **Kişisel veri taraması** | M17-45 izin tipini değil sınıfı basar; U7 cevaplanana dek (b). Tarama değişmez. U7 tipi açarsa (Q13 hukuk turundan sonra) tarama genişler ve satır yeniden açılır. | yapıcı | **kapandı** (koordinatör kararı, 2026-12-25) — U7 cevaplanmadı, (b) yürürlükte: `/v1` izin tipini değil sınıfı basar; tarama değişmedi. **U7 tipi açarsa satır yeniden açılır.** |
-| 14 | **ADR notları** | ADR 0054: bütün maddeler kabul edilmiş ya da tarihli; taslak notlar M17-44'ünki (30 Aralık'ta kullanıcıya bilgi) ve M17-47'ninkidir. ADR 0047: çerez ve bekleyen liste notları yazıldı. ADR 0052'ye *"Faz F kapandı"* notu iskelet olarak yazılır, kullanıcının kabulünü bekler. | koordinatör · kullanıcı (kabul) | açık — ADR 0052'ye *"Faz F kapandı"* iskeleti yazıldı (2026-12-25; taslak — USER kabulü bekler); ADR 0054'te M17-47'nin notu taslak kalır (S2) |
-| 15 | **CLAUDE.md** (S4) | Faz F'nin §3 satırları yok: `employmentapi.go`, RMS işareti, akış anahtarı, `/v1/shifts`, manuel kayıt okuması. U6 "evet" ise §5'in guardrail paragrafı. Q96 usulü: ayrı `docs(claude)` commit'i, kullanıcı onayıyla. | koordinatör · kullanıcı | açık — S4 |
+| 14 | **ADR notları** | ADR 0054: bütün maddeler kabul edilmiş ya da tarihli; taslak notlar M17-44'ünki (30 Aralık'ta kullanıcıya bilgi) ve M17-47'ninkidir. ADR 0047: çerez ve bekleyen liste notları yazıldı. ADR 0052'ye *"Faz F kapandı"* notu iskelet olarak yazılır, kullanıcının kabulünü bekler. | koordinatör · kullanıcı (kabul) | **kapandı** (USER kabulü, 2026-12-26) — ADR 0052'nin *"Faz F kapandı"* notu kabul edildi (başlıkta *"kabul edildi — USER 2026-12-26"*); ADR 0054'te M17-47'nin notu taslak kalır (S2) |
+| 15 | **CLAUDE.md** (S4) | Faz F'nin §3 satırları yok: `employmentapi.go`, RMS işareti, akış anahtarı, `/v1/shifts`, manuel kayıt okuması. U6 "evet" ise §5'in guardrail paragrafı. Q96 usulü: ayrı `docs(claude)` commit'i, kullanıcı onayıyla. | koordinatör · kullanıcı | §3 **kapandı** (USER, 2026-12-26; ayrı `docs(claude)` commit'i `65cd8ddd`, Q96 usulü) — §3'e Faz F'nin üç girişi (operatör, `tenant`, `/v1`); §5 **açık** — U6 EVET (USER 2026-12-26); §5 paragrafı M17-47 ile iner |
 | 16 | **Kart durum satırları** | Bayat satırlar düzeltilir: M17-53'ün durumu (*"CI bekliyor"*; kodu `f49b2f9d` ile ortak dalda), *Açık sorular*'da Q79, Faz F tablosunun M17-44 ve M17-45 satırları. | yapıcı | **kapandı** — üç yer düzeltildi (2026-12-25, tarihli notla; eski metin korunur) |
 | 17 | **Devir** | Yukarıdaki *Devir* maddesi; yerini bulmayan her madde `docs/backlog.md`'ye tarihli, kaynağını adlandıran bir satır olur ve M17'nin kapanış notu onları satırlarıyla listeler (S7). | yapıcı | **kapandı** — T332–T335 `docs/backlog.md`'de (`842f8c98`, parti 12); S7 onları numarasıyla, yeri olanları adıyla listeler |
 | 18 | **Adlı bedeller (özet)** | Faz F kartlarının adlı bedelleri tek listede (aşağıda). | yapıcı | **kapandı** — karşılaştırma aşağıda (*"Adlı bedeller — karşılaştırma"*) |
 | 19 | **Pilot senaryo testi** (S3) | Yukarıdaki *Kapsam — pilot*: iki taze, demo biçiminde işletme (biri bağlı; öteki bağlı değil, başka bir holding'de), seed işletmeleri değil; büyük koşuda yeşil. Gerçek işletmelerle üretim pilotunun yerini tutmaz (satır 21, kullanıcı/ops). Test: `TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes` (`internal/handler/api/pilot_db_test.go`). | yapıcı | **kapandı** — test parti 11'de (`m17-48-pilot` `aa5c5804`, CI 51815029438 yeşil) |
-| 20 | **M17'nin kapanış notu** | Yukarıdaki *Kapsam — M17'nin kapanış notu*. | yapıcı · koordinatör | açık — taslak aşağıda (*"M17'nin kapanış notu — taslak"*); son hâli satır 1–18 kapanınca |
+| 20 | **M17'nin kapanış notu** | Yukarıdaki *Kapsam — M17'nin kapanış notu*. | yapıcı · koordinatör | açık — son hâli aşağıda (*"M17'nin kapanış notu"*, 2026-12-26); açık kalemler adıyla: M17-47 (kodu, 00176, §5 paragrafı) ve M17-44b (00177, 00178); ikisi inince satır kapanır |
 | 21 | **Üretim pilotu ve yayın** | Bu kartın kapanış koşulu **değildir**; adıyla açık durur. Q13 kapısı, H1 (canlıya çıkış), H2 (`main`), H3 (işletme başına anahtar), H4 (üretimde OAuth kapsamları); deploy listesinin geri alma provası ve 00168'in üretim kopyasında kilit ölçümü; duyuru metni onayı. Faz D ve E'nin kullanıcı adımları da burada listelenir: parity yayını, T22 (a) sayımı, ADR 0052 *"Faz E kapandı"* kabulü. | kullanıcı · ops | **kullanıcı adımı** |
 
 **Adlı bedeller (özet).** Faz F kartlarının kendi adlandırdığı bedellerdir, kapanış onları yeniden okur:
@@ -13803,7 +13835,7 @@ kalır (kullanıcı ve ops). M17-44'ün imleç bedeli bu sayılarla aynen durur.
     *"Faz F'nin dışındadır"* der.
   - Cevap "evet" gelirse kartların kendi ek kapanışı ve onun tek büyük koşusu olur. Bunun bedeli ikinci bir büyük koşudur.
 - **S2 — M17-47 ve kapanış. karar (koordinatör yetkisiyle, 2026-12-25): Faz F M17-47'nin kodu olmadan kapanır.**
-  - M17-47'nin kartı ONAY'lıdır; kodu U6, U10 ve U12'yi bekler. Kapanış notu onu adıyla yazar: Faz F *"D6 hariç kapandı"*.
+  - M17-47'nin kartı ONAY'lıdır; kodu U6, U10 ve U12'ye bağlıydı, üçü de EVET (USER 2026-12-26). Kapanış notu onu adıyla yazar: Faz F *"D6 hariç kapandı"*.
   - Çıkanlar: D6 (a) (RMS kilidi ve geç dokunuşun `flag`'i), panelin bağlı işletmedeki kilit kapanışı, `weeks:write`, 00176, motor adımı
     ve vakaları. M17-47q M17-47'yi beklemeden indi.
   - **Sıralama:** M17-44b de M17-47'yi bekler. 00177, 00176'nın gövdelerinin üstüne kurulur (gövde zinciri 00173 → 00175 → 00176). Ama
@@ -13837,12 +13869,14 @@ kalır (kullanıcı ve ops). M17-44'ün imleç bedeli bu sayılarla aynen durur.
   - Her biri `docs/backlog.md`'ye tarihli, kaynağını (kartı ve bölümü) adlandıran bir satır olarak yazılır.
   - M17'nin kapanış notu onları backlog satırlarıyla listeler. Şimdi kart açılmaz.
 
-**M17'nin kapanış notu — taslak (2026-12-25, `842f8c98`; satır 20).** *Taslak:* satır 1–18 kapandıkça doldurulur; kullanıcı adımlarını
-listeler, onları beklemez. Boş bırakılan yerler *(…)* ile işaretlidir.
+**M17'nin kapanış notu (taslak 2026-12-25, `842f8c98`; son hâli 2026-12-26, `92c3282a`; satır 20).** Kullanıcı adımlarını listeler,
+onları beklemez. Açık kalemler adıyla durur: M17-47'nin kodu ve M17-44b henüz inmedi; inince 2., 3. ve 6. maddeler güncellenir ve satır 20 kapanır.
 1. M17 kodda kapandı, canlıda kapanmadı: canlıya çıkış Q13 kapısının ve H1–H4'ün arkasındadır.
 2. **Faz F "D6 hariç" kapandı** (S2). Dışarıda: D6 (a) (RMS kilidi ve kilitli haftaya geç dokunuşun `flag`'i), panelin bağlı işletmedeki
-   kilit kapanışı, `weeks:write`, 00176, motor adımı ve vakaları. M17-47'nin kartı ONAY'lıdır; kodu U6, U10 ve U12'yi bekler. M17-47q indi.
+   kilit kapanışı, `weeks:write`, 00176, motor adımı ve vakaları. M17-47'nin kartı ONAY'lıdır; kodu henüz inmedi (**açık**, `m17-47-code`): bağlı olduğu U6, U10 ve U12'nin üçü de EVET
+   (USER 2026-12-26); §5'in guardrail paragrafı onunla iner (satır 15). M17-47q indi.
 3. **30 Aralık cevabına bağlı, Faz F dışı** (S1): M17-44b (00177, 00178; M17-47'yi de bekler, S2), M17-54, M17-55, M17-56.
+   M17-44b henüz inmedi (**açık**).
 4. **Büyük koşu:** CI 51840300637 (`842f8c98`, ortak dal); iki iş koştu, atlanan yok (`check` 22/22, `android` 12/12 adım). Kapsam adımı
    `internal/domain/overtime` ve `internal/domain/parity`'yi ölçer (ikisi de %100,0); Faz F yeni saf domain paketi eklemedi; tap ölçülmez (U6 tetiklenmedi, S6).
 5. **Faz tablosu.** Güvenlik denetimi aralıkları `state.md`'den yazılır; Faz F'ninki `3f79c9a5..842f8c98`, ONAY (satır 12).
@@ -13867,7 +13901,8 @@ listeler, onları beklemez. Boş bırakılan yerler *(…)* ile işaretlidir.
 10. **Adlı bedeller:** yukarıdaki özet ve *"Adlı bedeller — karşılaştırma"*, kart adıyla.
 11. **M17 sonrası:** numarasız *"Sonra"* listesi (bu dosyanın sonu) ve S7'nin `docs/backlog.md` satırları: T332 (`/v1`'in fazla mesai
     ucu), T333 (bordro ihracı), T334 (havuz açılışında aktör işaretçilerinin ölçümü), T335 (ödeme dönemi kemerinin taşıma kolu).
-12. **Kullanıcı adımları:** S4 (CLAUDE.md §3), U7, ADR 0052 *"Faz F kapandı"* kabulü (iskelet yazıldı) ve satır 21'in listesi.
+12. **Kullanıcı adımları:** S4 (CLAUDE.md §3) EVET ve ADR 0052 *"Faz F kapandı"* kabul edildi (USER 2026-12-26; satır 14, 15); U6, U10 ve
+    U12 EVET (USER 2026-12-26; §5 paragrafı M17-47 ile). Açık kalanlar: U7 ve satır 21'in listesi.
 13. **`state.md`:** ledger, *"ŞU AN"* ve oturum notu; kart `done` olmadan önce lens ve üçüncü göz ONAY'ı.
 
 **Kapsam dışı.** Canlıya çıkış, `main`'e birleştirme, işletme başına anahtar açılışı ve üretimde kapsam verilmesi (H1–H4; her biri ayrı

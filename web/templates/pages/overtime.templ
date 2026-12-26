@@ -21,6 +21,9 @@ templ AdminOvertime(v OvertimeView) {
 				</p>
 				@overtimeStep("overtime-next", "Later month", "›", v.Step.NextHref)
 			</nav>
+			if v.Connected {
+				@connectedNote()
+			}
 			@overtimeBoard(v)
 		</div>
 	}

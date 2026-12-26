@@ -90,6 +90,13 @@ func (a *AdminAuth) cardWorkHours(r *http.Request, c tenant.Card, view permissio
 	rng, ok := personRange(r.URL.Query(), workweek.DateIn(time.Now(), c.Zone))
 	v := &pages.CardWorkHoursView{Action: employeeCardHref, EmployeeID: c.ID.String(), From: rng.From.String(), To: rng.Through.String(),
 		RangeInvalid: !ok}
+	// M17-55 (U9-b): the connection mark; a failed read is the section's own failure, never a guess.
+	connected, read := a.businessConnected(r, id.TenantID())
+	if !read {
+		v.Failed = true
+		return v, true
+	}
+	v.Connected = connected
 	days, err := a.workHours.person.Person(r.Context(), workhours.PersonQuery{TenantID: id.TenantID(), EmployeeID: c.ID, Range: rng, View: view})
 	switch {
 	case err == nil:
@@ -291,7 +298,11 @@ func (a *AdminAuth) employeeCardWorkHoursXLSX(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	doc, err := xlsx.Write(personSheet(c.Name, days))
+	note, ok := a.connectedFileNote(w, r, httpx.AdminOf(r).TenantID())
+	if !ok {
+		return
+	}
+	doc, err := xlsx.Write(personSheetNoted(personSheet(c.Name, days), note))
 	if err != nil {
 		a.log.Error("panel: could not write the person's work hours spreadsheet", "err", err)
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
@@ -306,7 +317,11 @@ func (a *AdminAuth) employeeCardWorkHoursPDF(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	doc, err := personPDF(a.pdfFaces, c.Name, days)
+	note, ok := a.connectedFileNote(w, r, httpx.AdminOf(r).TenantID())
+	if !ok {
+		return
+	}
+	doc, err := personPDFNoted(a.pdfFaces, c.Name, days, note)
 	if err != nil {
 		a.log.Error("panel: could not draw the person's work hours PDF", "err", err)
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
@@ -372,6 +387,12 @@ func personTitle(name string, r workweek.Range) string {
 // row and the note. The schedule's fonts and table (internal/pdf/table.go); a name in a script the fonts do not cover
 // prints .notdef boxes (M17-18's named cost), and the PDF does not say so.
 func personPDF(faces fonts.Faces, name string, d workhours.PersonDays) ([]byte, error) {
+	return personPDFNoted(faces, name, d, "")
+}
+
+// personPDFNoted is personPDF with the connected business's sentence (M17-55, U9-b) as the first line under the title
+// on every page, the table one line lower; "" draws exactly personPDF's document.
+func personPDFNoted(faces fonts.Faces, name string, d workhours.PersonDays, connected string) ([]byte, error) {
 	doc := pdf.New()
 	st, err := scheduleFonts(doc, faces)
 	if err != nil {
@@ -424,6 +445,11 @@ func personPDF(faces fonts.Faces, name string, d workhours.PersonDays) ([]byte, 
 	}
 	titleLines := pdf.Wrap(title, st.title, usable)
 	tableTop := pdfMargin + pdf.Length(len(titleLines))*(pdfTitleSize+2000) + pdf.Pt(10)
+	// connectedTop is the sentence's baseline, one table line under the title's last; the table moves down by it.
+	connectedTop := tableTop
+	if connected != "" {
+		tableTop += pdfTableSize + 2000
+	}
 	bottom := page.H - pdfMargin - pdf.Pt(24)
 	chunks := pdf.Paginate(body, tableTop+head.Height, bottom)
 	note := personUnbucketed(d)
@@ -433,6 +459,9 @@ func personPDF(faces fonts.Faces, name string, d workhours.PersonDays) ([]byte, 
 		for i, l := range titleLines {
 			w := st.title.Font.Width(l, pdfTitleSize)
 			p.Text((page.W-w)/2, page.H-pdfMargin-pdfTitleSize-pdf.Length(i)*(pdfTitleSize+2000), l, st.title)
+		}
+		if connected != "" {
+			p.Text(x0, page.H-connectedTop-pdfTableSize, connected, st.name)
 		}
 		top := tableTop
 		scheduleTable.DrawRow(p, x0, top, head, widths)

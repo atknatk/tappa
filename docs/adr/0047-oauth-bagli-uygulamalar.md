@@ -1840,3 +1840,35 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   `shifts:read`; kanonik sıra, aşağıdaki notun dördüne `leave:read` eklendi): `leave:read`'in onay cümlesi yazılmadı, onay ekranının
   etiketi çizilmeyen bir yer tutucudur. API anahtarı kapsam sormadan geçer (adlı bedel: bağlı işletmenin var olan her anahtarı
   onaylı izni yeni onaysız okur).
+
+## Not — USER 2026-12-26: five sentences approved, O1 (beş cümle onaylandı)
+
+- **Karar:** USER, bekleyen beş kapsamın onay cümlelerini onayladı (koordinatör aracılığıyla, 2026-12-26, O1). Bu kapsamlar
+  `employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read`'tir. `pendingUserApproval` artık
+  boştur (`internal/oauth/params.go`). Kapı yerinde kalır; liste, cümlesi onaylanmamış bir sonraki kapsamda yeniden dolar.
+- **Kapının testi (merceğin ve güvenlik denetçisinin ORTA'sı, 2026-12-26):** liste boşken gerçek listeyi dolaşan ret
+  döngüleri kendi başlarına **hiç vaka koşmaz**. Kapının davranışını artık dikişler tutar. `internal/oauth`'ta üç kontrol
+  (`authorize`, `recheck`, `approve`) listeyi argüman olarak alır (`pendingIn`); dışa açık `Authorize`, `Recheck` ve `Approve`
+  onlara `pendingUserApproval`'ı verir. Operatör tarafında `appScopes` ve `appScopeOptions` kontrolü
+  `appScopesUnless`/`appScopeOptionsUnless`'e `oauth.PendingUserApproval` olarak verir. Testler paketin listesine yazmaz:
+  - `TestOAuthScope_ASyntheticPendingWordIsRefusedAtEveryCheck` sentetik bir listeyle (`timesheets:read`) üç reddi ölçer:
+    `invalid_scope`, `Recheck`'in reddi, store'a ulaşmadan `ErrPendingScope`.
+  - Sabit vaka (anti-vakuite): `internal/oauth`'un ret döngüleri (`Authorize`/`Recheck`, `Approve`'un kemeri, onaylanmamış
+    cümle koruması) gerçek listenin kelimelerine ek olarak her zaman sabit bir listeyle (`employees:read`) koşar.
+    `apps_test`'in 422 ve "form sunmaz" vakaları da sabit bir kontrolle (`timesheets:read`) dikişten koşar; 422'nin cümlesi
+    `appNoticeText`'ten okunur.
+  - Kaynak iğneleri: `TestOAuthScope_TheGateReadsTheRealList` ve
+    `TestOperatorApps_TheFormAndTheRegistrationReadTheRealPendingCheck`. Girişlerin gerçek listeyi ya da gerçek kontrolü
+    verdiğini ve dikişleri başka kimsenin çağırmadığını tutarlar; CONTROL'leri dörder kesiği adlandırır.
+  - Onay sayfası testi (`TestOAuthConsentDB_APendingScopeDrawsNoConsentPage`) HTTP katmanında listeyi alamaz. Liste boşken ret
+    döngüsü vaka koşmaz ve bunu `NOTE` satırıyla loglar; o katmanın kapısı dışa açık girişlerden geçer, onları yukarıdaki
+    iğne tutar.
+- **Cümleler:** ilk dördü kartların USER'a giden metnidir ve aynen kalır. `leave:read`'in yer tutucusunun yerini onaylı cümle alır:
+  *"See when your employees are on approved leave, and whether it is rest, unpaid or paid. The reason is never shown."*
+  (`TestOAuthScope_PendingUserApprovalIsAGate` beş cümleyi harfi harfine sabitler).
+- **Var olan izinlere dokunulmaz.** Listeden çıkmak hiçbir uygulamaya kapsam vermez. Grant'i yalnız sahibin onay
+  sayfasındaki onayından doğan kod yazar (`Approve` → `ExchangeCode`), ve kod yalnız uygulamanın `allowed_scopes`'unun içinde
+  kalır. `allowed_scopes`'u yalnız operatörün kaydı yazar; refresh ise yalnız daraltır. Üretimdeki bir uygulamaya bu kapsamların
+  verilmesi ayrı bir USER kararıdır (H4).
+- **Rehber ve `openapi.yaml`:** *"henüz verilemez"* notları kalktı (§5.7, §9.5, §9.6, §9.7, §13.2, iki dilde). Rehberin
+  11. baskısı (2026-12-26) bunu değişiklik tablosunda kaydeder.

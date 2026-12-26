@@ -59,8 +59,9 @@ type rig struct {
 
 func newRig(t *testing.T) *rig { return newRigOn(t, 0) }
 
-// newRigOn is newRig over a pool of at most poolMax connections (0: pgxpool's default).
-func newRigOn(t *testing.T, poolMax int) *rig {
+// newRigOn is newRig over a pool of at most poolMax connections (0: pgxpool's default); opts change the configuration
+// before anything is built from it.
+func newRigOn(t *testing.T, poolMax int, opts ...func(*config.Config)) *rig {
 	t.Helper()
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
@@ -80,6 +81,9 @@ func newRigOn(t *testing.T, poolMax int) *rig {
 		Env: config.EnvSandbox, DatabaseURL: config.NewDSN(appDSN), BaseURL: "https://sandbox.test", TagKEK: config.NewKey(kek),
 		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second, RetentionYears: 2,
 		BusinessDayFrom: fixtures.BusinessDaySwitchOn(),
+	}
+	for _, o := range opts {
+		o(cfg)
 	}
 	d, err := db.New(ctx, cfg)
 	if err != nil {
@@ -173,7 +177,13 @@ func (r *rig) exec(sql string, args ...any) {
 // opened its API (K-22), with code as its company code.
 func (r *rig) business(open bool, code string) (tenantID uuid.UUID, key string) {
 	r.t.Helper()
-	tenantID, owner := uuid.New(), uuid.New()
+	return r.businessAs(uuid.New(), open, code)
+}
+
+// businessAs is business under a chosen id (a switch built before the rig names it).
+func (r *rig) businessAs(tenantID uuid.UUID, open bool, code string) (uuid.UUID, string) {
+	r.t.Helper()
+	owner := uuid.New()
 	r.exec(`INSERT INTO tenants (id, name, vat_number, business_type, structure) VALUES ($1, 'API-11 sandbox', $2, 'restaurant', 'multi')`,
 		tenantID, "VAT-API11-"+tenantID.String())
 	r.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status) VALUES ($1, $2, 'API-11 Owner', $3, $4, 'owner', 'active')`,

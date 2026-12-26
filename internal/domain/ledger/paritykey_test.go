@@ -139,11 +139,18 @@ func (r *Reader) Fine() int { return 1 }
 	}
 	// The tap path and the presence readers outside this package (the app's presence, tap.PredictDirection,
 	// decide.go) do not ask: they stay on the recorded direction (ADR 0052 K1).
+	// M17-47 (ADR 0054 D6): the one named exception -- checkin's weekFacts asks it for the tap engine's week lock step
+	// (ok -> flag in a locked week), never for the direction; the switch is the week lock's own, handed in by
+	// cmd/tappa's UseWeekLockSwitch(records.UsesParity).
 	for _, pkg := range []string{"checkin", "tap", "tenant"} {
 		files := sourceFiles(t, filepath.Join(root, "internal", "domain", pkg))
 		for _, m := range []string{"UsesParity", "UseParity", "parity"} {
-			if got := callersIn(files, m); len(got) > 0 {
-				t.Errorf("internal/domain/%s calls %s in %v: the tap path and the presence readers do not ask the switch", pkg, m, got)
+			var want []string
+			if pkg == "checkin" && m == "parity" {
+				want = []string{"weekFacts"}
+			}
+			if got := callersIn(files, m); !slices.Equal(got, want) {
+				t.Errorf("internal/domain/%s calls %s in %v, want %v: the tap path and the presence readers do not ask the switch", pkg, m, got, want)
 			}
 		}
 	}
@@ -188,7 +195,11 @@ func (r *Reader) Fine() int { return 1 }
 	sort.Strings(handed)
 	main := filepath.Join("cmd", "tappa", "main.go")
 	// M17-33 added the claim service's hand-off (its anchor follows the same switch as the hours).
-	want := []string{main + " -> claims.UseParity", main + " -> records.UseParity", main + " -> void.New"}
+	// M17-47 (ADR 0054 D6): the sandbox's own tap service (internal/sandbox's New, the tap page's code over the /v1
+	// runner) takes the week lock step's switch from the configuration it is built with -- production's tap page gets the
+	// same switch through records.UsesParity, which is not a hand-off of the value.
+	want := []string{main + " -> claims.UseParity", main + " -> records.UseParity", main + " -> void.New",
+		filepath.Join("internal", "sandbox", "sandbox.go") + " -> taps.UseWeekLockSwitch"}
 	if !slices.Equal(handed, want) {
 		t.Errorf("the switch is handed to %v; want %v", handed, want)
 	}

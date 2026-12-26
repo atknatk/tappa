@@ -38,6 +38,9 @@ type WorkHoursView struct {
 	Columns WorkHoursColumns
 	// DayModal: the cells open the day modal (M17-35) -- the page loads its script and draws the dialog.
 	DayModal bool
+	// Connected: the business is connected to its system of record (M17-55, U9) -- the page says its figures are for
+	// information, under the toolbar, whatever the board below draws.
+	Connected bool
 }
 
 // WorkHoursShown is which of M17-39's four columns a table draws -- the header, every row and the footer alike, so
