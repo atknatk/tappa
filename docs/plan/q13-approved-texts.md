@@ -52,8 +52,10 @@ const (
 ```
 
 ## Marks
-- APPROVED (USER, 2026-12-26): every S6 string above, as written, EXCEPT the one word below.
-- AWAITING USER APPROVAL (shared branch kept by dc 2026-12-26; NOT approved for main): the word "role" in the explanation ("staff code, role, integration reference"), added after the list the USER saw (lens B8; the step does clear the role).
+- APPROVED (USER, 2026-12-26, "tappa metinleri evet"): every S6 string above, as written.
+- APPROVED (USER, 2026-12-26, "role evet"): the word "role" in the explanation ("staff code, role, integration reference"), added after the first list (lens B8).
+- AWAITING USER APPROVAL: none.
+- Text approval is not main or live approval: those wait for the lawyer answer and a separate USER word.
 - Rule: any word that enters these texts later is listed here the same way, awaiting approval, until the USER answers.
 
 ## S2 — operator cancel confirm label (not yet pushed; sha follows)
