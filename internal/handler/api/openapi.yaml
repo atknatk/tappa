@@ -278,10 +278,8 @@ paths:
                 $ref: "#/components/schemas/Week"
               examples:
                 locked:
-                  summary: KF-VLT's own unit and its kitchen, both locked by this system.
-                  value: {"state": "locked", "units": [{"department": null, "locked": true, "source": "api"},
-                    {"department": {"id": "dep_5b1d7c2e-8f4a-4c3b-9a6e-2d0f1e3c4b5a", "name": "Kitchen"}, "locked": true,
-                    "source": "api"}]}
+                  summary: KF-VLT's own unit, locked by this system (a location with departments answers one unit each).
+                  value: {"state": "locked", "units": [{"department": null, "locked": true, "source": "api"}]}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1717,7 +1715,7 @@ components:
           description: true locks the week, false unlocks this system's locks.
     Week:
       type: object
-      additionalProperties: false
+      additionalProperties: true
       required: [state, units]
       properties:
         state:
@@ -1729,13 +1727,13 @@ components:
           description: The location's units in Taptime's order -- the location's own unit first, then its departments.
           items:
             type: object
-            additionalProperties: false
+            additionalProperties: true
             required: [department, locked, source]
             properties:
               department:
                 type: ["object", "null"]
                 description: The department, or null for the location's own unit.
-                additionalProperties: false
+                additionalProperties: true
                 required: [id, name]
                 properties:
                   id:
