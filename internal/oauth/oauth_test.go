@@ -341,7 +341,7 @@ func pendingRefusals() []pendingRefusal {
 
 // approvedSentences names the known words whose consent sentence the USER approved: the five on main when the guard was
 // written (2026-12-25), the five of O1 (USER 2026-12-26), weeks:write (M17-47 U12: USER 2026-12-26: yes -- it was
-// never pending) and shifts:write (M17-44b S2: USER 2026-12-26: yes -- it was never pending either). 🔴 A word moves in
+// never pending) and shifts:write (M17-44b S2: USER-approved 2026-12-26 (text page) -- it was never pending either). 🔴 A word moves in
 // here only in the change that records the USER's approval of its sentence, written by the coordinator -- the same change
 // that takes it off pendingUserApproval.
 var approvedSentences = []string{"employees:read", "employees:write", "employment:read", "employment:write", "leave:read",

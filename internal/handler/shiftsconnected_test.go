@@ -73,13 +73,13 @@ func TestShifts_TheLogLabelsTheConnectedSystem(t *testing.T) {
 	}
 }
 
-// TestShiftsConnectedNote_IsUnpublished: the Shifts page's note at a connected business is the coordinator's
-// placeholder (2026-12-26), not yet shown to the USER, so no template and no other handler file carries it. When the
-// USER approves it, the page draws it and this test changes with it. CONTROL: the note is the placeholder's text and
-// its one home is shiftwrite.go.
+// TestShiftsConnectedNote_IsUnpublished: the Shifts page's note at a connected business is USER-approved 2026-12-26 (text page), word
+// for word, and not drawn yet: the card (choice 5) gives its words but not its place on the page, so no template and no
+// other handler file carries it. When the card places it, the page draws it and this test changes with it. CONTROL:
+// the note is the approved text and its one home is shiftwrite.go.
 func TestShiftsConnectedNote_IsUnpublished(t *testing.T) {
 	if shiftsConnectedNote != "Your connected system plans the shifts for this business. Leave and days off are still set here." {
-		t.Fatalf("the note is %q, not the placeholder", shiftsConnectedNote)
+		t.Fatalf("the note is %q, not the approved text", shiftsConnectedNote)
 	}
 	var homes []string
 	for _, root := range []string{filepath.Join("..", "..", "web", "templates"), "."} {
@@ -104,6 +104,6 @@ func TestShiftsConnectedNote_IsUnpublished(t *testing.T) {
 		}
 	}
 	if len(homes) != 1 || homes[0] != "shiftwrite.go" {
-		t.Errorf("the unpublished note is in %v, want shiftwrite.go alone", homes)
+		t.Errorf("the undrawn note is in %v, want shiftwrite.go alone", homes)
 	}
 }

@@ -66,15 +66,15 @@ const (
 	shiftSentenceRealLeave = "This day already has leave that is approved or waiting for approval."
 	shiftSentenceNoLabels  = "Day labels are not available right now. Nothing was saved."
 	// M17-44b choice 5: the panel's slice arm, a copy and a template's application at a business connected to its
-	// connected system (shifts.ErrPlanFromRMS). USER 2026-12-26: yes.
+	// connected system (shifts.ErrPlanFromRMS). USER-approved 2026-12-26 (text page).
 	shiftSentencePlanFromConnected = "This business takes its shift plan from its connected system."
 )
 
 // M17-44b (choice 5) -- the Shifts page's note at a connected business. The plan log's writer for an entry the
-// connected system wrote is M17-47's shared label, tenant.ConnectedSystemLabel (USER 2026-12-26: yes).
+// connected system wrote is M17-47's shared label, tenant.ConnectedSystemLabel (USER-approved 2026-12-26 (text page)).
 const (
-	// shiftsConnectedNote is the Shifts page's note at a connected business. UNPUBLISHED: the USER has not seen it yet
-	// (the coordinator's placeholder, 2026-12-26); no template draws it until the USER approves it
+	// shiftsConnectedNote is the Shifts page's note at a connected business. USER-approved 2026-12-26 (text page). Not drawn yet: the card
+	// (choice 5) gives its words but not its place on the page, so no template draws it
 	// (TestShiftsConnectedNote_IsUnpublished).
 	shiftsConnectedNote = "Your connected system plans the shifts for this business. Leave and days off are still set here."
 )

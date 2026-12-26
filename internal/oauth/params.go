@@ -144,7 +144,7 @@ var scopeLabels = map[string]string{
 	ScopeWeeksWrite: "Lock and unlock the weeks of your locations. Locking a week freezes its hours and closes it to " +
 		"corrections and approvals in Taptime; clock-ins and clock-outs that arrive after the lock go to a manager for " +
 		"review. A lock covers every department of the location. Unlocking reopens the week, even after payroll.",
-	// M17-44b choice 12, the card's sentence word for word. S2: USER 2026-12-26: yes -- so shifts:write is not on
+	// M17-44b choice 12, the card's sentence word for word. S2: USER-approved 2026-12-26 (text page) -- so shifts:write is not on
 	// pendingUserApproval.
 	ScopeShiftsWrite: "Replace your employees' planned shifts with your connected system's plan",
 }
