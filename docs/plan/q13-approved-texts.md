@@ -4,8 +4,11 @@ Scope: shared branch only; NOT main, NOT live (lawyer answer + separate USER wor
 
 ## S6 — source
 - file: web/templates/pages/anonymise.go
-- branch: q13-s6-anonymise, commit e2f7f302a51843d2fa1d58ef987fd37da3762aaf
-- blob: 50d4e5be3f7d49c8851aaecfce9923bb841e7f59
+- branch: q13-s6-anonymise, commit fde1d02ba3399e7e684cae4e0f4a31b003f09bbc (the file's last change; unchanged in
+  every later commit of the push that carries this line)
+- blob: 06c3a5603632f57adc41c6e3f5af6ab26f3028ab
+- since the approved blob (e2f7f302, 50d4e5be3f7d49c8851aaecfce9923bb841e7f59) only comment lines changed (the two
+  conditional sentences' explanation, security delta MEDIUM-1/2); every string below is byte for byte the same
 
 ## S6 — strings as in that blob
 ```
