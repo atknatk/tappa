@@ -3751,7 +3751,7 @@ type Querier interface {
 	// table this statement reads names the tenant (section 4.5).
 	GetTenantPanelBrand(ctx context.Context, tenantID uuid.UUID) (GetTenantPanelBrandRow, error)
 	// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
-	// rms_connected_at). TWO READERS: /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen) and, since
+	// rms_connected_at). READERS: the panel's (M17-55; tenant.Staff.Connected), /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen) and, since
 	// M17-44, GET /v1/shifts' `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own
 	// transaction, beside its rows; it gates nothing there, false answers authoritative true). For the gate:
 	// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read

@@ -13208,6 +13208,19 @@ başka bir yazarı varsa kapatılabilir.
 > **Durum: kart ONAY (2026-12-25); kod 30 Ara USER cevabından sonra.** Lens ve üçüncü göz ONAY (`312699cf`, `3d3fbf28`). Kod,
 > kullanıcının 30 Aralık cevabını (U9) bekler. U9 "hayır" derse kart düşer. Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında
 > satır 6 ve D4'ün boşluğudur. Numara yer tutucudur. **Kod yok.** Seçimler ÖNERİ'dir; her ekran cümlesi USER onayına bağlıdır.
+>
+> **Kod (2026-12-26, dal `m17-55-code`; USER U9 evet, U9-b evet, U9-c hayır).** Migration yok: `tappa_app` `rms_connected_at`'i
+> 00001'in tablo düzeyi SELECT'iyle okur (00166 dokunmadı). Bayrak okuması `tenant.Staff.Connected` (`GetTenantRMSConnected`, kendi
+> işlemi; sayfaların okumaları da birer işlemdir), panelde `businessConnected` (`internal/handler/connected.go`, seçenek
+> `Connection`); sayfa alanı `WorkHoursView.Connected` (ve `OvertimeView.Connected`, `CardWorkHoursView.Connected`). Okunamazsa her
+> yüzeyin kendi hata dalı. Cümle **tek sabit**, yayımlanmamış yer tutucu: `pages.ConnectedFiguresNote` (tek terim "connected
+> system"). Golden'lar koddan önce CI'da kaydedildi (`internal/handler/testdata/m1755/`; PDF SHA-256 ile — CI logu PDF satırını
+> taşımıyor). Testler: `TestConnectedGolden_AnUnconnectedBusinessAnswersAsBeforeTheCard`,
+> `TestConnectedNote_AConnectedBusinessAddsOnlyTheSentence`, `TestConnectedNote_AMonthStepNeitherRepeatsNorLosesTheSentence`,
+> `TestConnectedNote_AFailedReadIsTheSurfacesOwnFailure`, `TestWorkHoursSheet_AConnectedBusinessLeadsWithTheSentence`,
+> `TestPersonSheet_AConnectedBusinessPutsTheSentenceUnderTheTitle`, `TestPersonPDF_AConnectedBusinessDrawsTheSentenceUnderTheTitle`,
+> `TestConnectedNote_OneTermAndOneConstant`, `TestConnectedNote_OnlyThePanelsThreeSurfacesDrawIt`,
+> `TestConnectedNoteTemplate_NoClassNameInAComment`.
 
 **Kapsam.** ADR 0054 D4 (a): bağlı işletmede RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bilgi amaçlıdır.
 Kart sayfalara bunu söyleyen tek bir satır ekler. **Hiçbir rakam, sütun ya da hesap değişmez.**

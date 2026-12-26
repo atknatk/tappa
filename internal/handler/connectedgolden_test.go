@@ -37,34 +37,36 @@ type connectedSurface struct {
 	// digest holds the answer by its SHA-256 (a golden "<name>.sha256"): a PDF's golden line is too long for CI's
 	// log to carry (measured: run 51899278253's log ends inside it), and its digest is the same proof of its bytes.
 	digest bool
-	get    func(t *testing.T) *httptest.ResponseRecorder
+	get    func(t *testing.T, more ...AdminAuthOption) *httptest.ResponseRecorder
 }
 
 func connectedGoldenSurfaces() []connectedSurface {
 	dept := gridDept
 	unit := uuid.UUID(tenant.Unit{LocationID: gridVenue, DepartmentID: &dept}.Key())
-	person := func(path string) func(t *testing.T) *httptest.ResponseRecorder {
-		return func(t *testing.T) *httptest.ResponseRecorder {
-			w := personCardWorld(t, "owner", cardAllScope, &fakeWorkHoursPerson{days: whPersonDays()}, true)
+	person := func(path string) func(t *testing.T, more ...AdminAuthOption) *httptest.ResponseRecorder {
+		return func(t *testing.T, more ...AdminAuthOption) *httptest.ResponseRecorder {
+			w := personCardWorld(t, "owner", cardAllScope, &fakeWorkHoursPerson{days: whPersonDays()}, true, more...)
 			return w.b.do(http.MethodGet, path, nil)
 		}
 	}
 	return []connectedSurface{
-		{"workhours-unit.html", true, false, func(t *testing.T) *httptest.ResponseRecorder {
-			b := whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: whWeek()}, &fakeWeekLock{}, true)
+		{"workhours-unit.html", true, false, func(t *testing.T, more ...AdminAuthOption) *httptest.ResponseRecorder {
+			b := whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: whWeek()}, &fakeWeekLock{}, true, more...)
 			return b.do(http.MethodGet, whURL(gridVenue), nil)
 		}},
-		{"workhours-nounit.html", true, false, func(t *testing.T) *httptest.ResponseRecorder {
-			b := whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: whWeek()}, &fakeWeekLock{}, true)
+		{"workhours-nounit.html", true, false, func(t *testing.T, more ...AdminAuthOption) *httptest.ResponseRecorder {
+			b := whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: whWeek()}, &fakeWeekLock{}, true, more...)
 			return b.do(http.MethodGet, workHoursHref, nil)
 		}},
-		{"overtime.html", true, false, func(t *testing.T) *httptest.ResponseRecorder {
-			w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+		{"overtime.html", true, false, func(t *testing.T, more ...AdminAuthOption) *httptest.ResponseRecorder {
+			o := headOffice()
+			o.more = more
+			w := newOvertimeWorld(t, o, otRows(), otFigures())
 			return w.b.do(http.MethodGet, overtimeHref+"?month=2026-06", nil)
 		}},
 		{"card.html", true, false, person(cardHref(cardPersonHome) + "&from=2026-11-02&to=2026-11-15")},
-		{"workhours-unit.xlsx", false, false, func(t *testing.T) *httptest.ResponseRecorder {
-			b := whExportBrowser(t, "owner", ownerScope(), &fakeWorkHoursExport{export: whExportFixture()}, true)
+		{"workhours-unit.xlsx", false, false, func(t *testing.T, more ...AdminAuthOption) *httptest.ResponseRecorder {
+			b := whExportBrowser(t, "owner", ownerScope(), &fakeWorkHoursExport{export: whExportFixture()}, true, more...)
 			return b.do(http.MethodGet, whExportURL(unit, "2026-11-02", "2026-11-03"), nil)
 		}},
 		{"person.xlsx", false, false, person(personFile(employeeCardWorkHoursXLSXHref, cardPersonHome, "2026-11-02", "2026-11-15"))},
@@ -73,30 +75,38 @@ func connectedGoldenSurfaces() []connectedSurface {
 }
 
 // TestConnectedGolden_AnUnconnectedBusinessAnswersAsBeforeTheCard: each surface of a business that is not connected is
-// byte for byte its golden in testdata/m1755. CONTROL: the same request asked twice answers the same bytes -- an answer
-// that moves between two requests (a clock, a random id) could not be anyone's golden, and the test says so instead of
-// recording it.
+// byte for byte its golden in testdata/m1755 -- with the mark's reader unwired, and wired and answering "not
+// connected" (M17-55's code). CONTROL: the same request asked twice answers the same bytes -- an answer that moves
+// between two requests (a clock, a random id) could not be anyone's golden, and the test says so instead of recording
+// it.
 func TestConnectedGolden_AnUnconnectedBusinessAnswersAsBeforeTheCard(t *testing.T) {
 	for _, s := range connectedGoldenSurfaces() {
-		first, second := s.get(t), s.get(t)
-		if first.Code != http.StatusOK || second.Code != http.StatusOK {
-			t.Errorf("%s: %d and %d, want 200", s.name, first.Code, second.Code)
-			continue
-		}
-		got, again := first.Body.Bytes(), second.Body.Bytes()
-		if s.html {
-			got, again = scopeGoldenMask(got), scopeGoldenMask(again)
-		}
-		file := s.name
-		if s.digest {
-			got, again, file = connectedDigest(got), connectedDigest(again), s.name+".sha256"
-		}
-		if !bytes.Equal(got, again) {
-			t.Errorf("CONTROL: %s: two requests answer different bytes, so it cannot be held as a golden", s.name)
-			continue
-		}
-		connectedGoldenCompare(t, filepath.Join("testdata", "m1755", file), got)
+		connectedGoldenCheck(t, s, s.name)
+		connectedGoldenCheck(t, s, s.name+" (wired, not connected)", Connection(&fakeConnection{}))
 	}
+}
+
+// connectedGoldenCheck asks s twice with more and compares the answer with s's golden.
+func connectedGoldenCheck(t *testing.T, s connectedSurface, name string, more ...AdminAuthOption) {
+	t.Helper()
+	first, second := s.get(t, more...), s.get(t, more...)
+	if first.Code != http.StatusOK || second.Code != http.StatusOK {
+		t.Errorf("%s: %d and %d, want 200", name, first.Code, second.Code)
+		return
+	}
+	got, again := first.Body.Bytes(), second.Body.Bytes()
+	if s.html {
+		got, again = scopeGoldenMask(got), scopeGoldenMask(again)
+	}
+	file := s.name
+	if s.digest {
+		got, again, file = connectedDigest(got), connectedDigest(again), s.name+".sha256"
+	}
+	if !bytes.Equal(got, again) {
+		t.Errorf("CONTROL: %s: two requests answer different bytes, so it cannot be held as a golden", name)
+		return
+	}
+	connectedGoldenCompare(t, filepath.Join("testdata", "m1755", file), got)
 }
 
 // connectedDigest is b's SHA-256 in hex, one line.

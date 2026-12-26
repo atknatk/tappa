@@ -102,6 +102,8 @@ type otOptions struct {
 	venueErr   error
 	// log, when set, takes the panel's log lines (Kabul 11); nil discards them.
 	log *bytes.Buffer
+	// more are further options (M17-55's connection mark).
+	more []AdminAuthOption
 }
 
 func newOvertimeWorld(t *testing.T, o otOptions, rows *fakeOvertimeRows, figures *fakeOvertimeFigures) *otWorld {
@@ -148,7 +150,7 @@ func newOvertimePanel(t *testing.T, o otOptions, rows panelOvertimeRows, figures
 	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, venues,
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
 		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), logger,
-		ShiftGrid(newGrid()), PanelPreferences(prefs), EmployeeCard(newFakeCard()), Overtime(deps))
+		append([]AdminAuthOption{ShiftGrid(newGrid()), PanelPreferences(prefs), EmployeeCard(newFakeCard()), Overtime(deps)}, o.more...)...)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}
