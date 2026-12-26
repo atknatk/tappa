@@ -11483,6 +11483,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
   EVET; izin Taptime'ındır (D1), dilim RMS'in. Onaylanınca ADR 0054'e tarihli bir not düşer (taslak aşağıda).
 - **USER metinleri (USER onayladı, 2026-12-26 (metin sayfası)):** panelin ret cümlesi (seçim 5), plan günlüğünün `api` etiketi (seçim 15), Shifts sayfasının bağlı
   işletme notu (seçim 5), onay cümlesi (seçim 12).
+  - **Shifts sayfasının bağlı işletme notu:** metni onaylı (2026-12-26); sayfada nerede çizileceği açık, çizilmeden önce karar ister.
 - **K-a — yazarın kimliği.** **karar (koordinatör yetkisiyle, 2026-12-25): (y)**, `source` sütunu ve NULL yazan, M17-43'ün kalıbı (seçim 4).
 - **K-b — yarış.** **karar (koordinatör yetkisiyle, 2026-12-25): (i)**: iki yazar da işareti işlemin içinde `FOR SHARE` ile okur; iki bağlantılı
   `-race` testi kalır (seçim 6).
