@@ -960,6 +960,10 @@ var plannedShiftWriters = map[string]string{
 	// log exists to show -- so this read must NOT skip removed rows. It is a log, never a plan read: nothing counts
 	// from it.
 	"ListShiftLogChildren": "the shift log reads history: a removed child's row is the row it names",
+	// M17-44b: the /v1 plan write's answer and its replay read the rows one API entry created -- the write's history.
+	// A row a later write replaced is still the row that write answered, so its Idempotency-Key replay is the same
+	// bytes; it is never a plan read and nothing counts from it.
+	"ListAPIShiftsOfEntry": "a write's answer and its replay: the rows its entry created, replaced since or not",
 }
 
 var (

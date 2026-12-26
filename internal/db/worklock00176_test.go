@@ -87,9 +87,11 @@ func TestWeekLockAPI00176_TheBodiesAre00175sWithTheOneEdit(t *testing.T) {
 		if empBody(t, down, fn) != base {
 			t.Errorf("00176's Down does not give %s back verbatim", fn)
 		}
+		// Since 00177 (M17-44b) rewrote them, the live bodies are 00177's (TestShiftsWrite00177_TheBodiesAre00176sWithTheOneEdit
+		// claims them): the newest Up's.
 		live, _ := shiftsReadLive(t, ctx, tx, f[1])
-		if live != opNewestUpBody(t, fn) || live != ours {
-			t.Errorf("the live %s is not 00176's body (or 00176 is not its newest definition)", fn)
+		if live != opNewestUpBody(t, fn) {
+			t.Errorf("the live %s is not its newest migration's body", fn)
 		}
 	}
 	const belt = "work_week_locks_belt"
@@ -161,8 +163,8 @@ func TestWeekLockAPI00176_OpensWithASecondsLockTimeout(t *testing.T) {
 }
 
 // TestWeekLockAPI00176_TheScopeSetIsOneSet (Kabul 13): an app registers with weeks:write, an app's set widens to it, a
-// grant carries it; the live subset tests of both functions name exactly the CHECKs' set (oauthScopeSet), weeks:write
-// last.
+// grant carries it; the live subset tests of both functions name exactly the CHECKs' set (oauthScopeSet) -- weeks:write
+// last until 00177 (M17-44b) appended shifts:write.
 func TestWeekLockAPI00176_TheScopeSetIsOneSet(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := newOAuthWorld(t, ctx, tx)
@@ -178,8 +180,8 @@ func TestWeekLockAPI00176_TheScopeSetIsOneSet(t *testing.T) {
 		t.Errorf("the widened app holds %v, want [timesheets:read weeks:write]", got)
 	}
 	w.grant(t, ctx, tx, []string{"weeks:write"})
-	if oauthScopeSet[len(oauthScopeSet)-1] != "weeks:write" {
-		t.Fatalf("PREMISE: oauthScopeSet does not end with weeks:write: %v", oauthScopeSet)
+	if !slices.Contains(oauthScopeSet, "weeks:write") {
+		t.Fatalf("PREMISE: oauthScopeSet does not hold weeks:write: %v", oauthScopeSet)
 	}
 	for _, f := range shiftsReadFunctions {
 		src, _ := shiftsReadLive(t, ctx, tx, f[1])
@@ -218,11 +220,14 @@ func TestWeekLockAPI00176_TheDown(t *testing.T) {
 	up, down := opMigrationSections(t, weekLockAPIFile)
 	up175, _ := opMigrationSections(t, leaveReadFile)
 	up161, _ := opMigrationSections(t, weekLockFile)
-	tables := downTables(down)
+	// 00177 (M17-44b) rewrites the same six places on top of 00176's, so its Down runs before 00176's and its Up after.
+	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
+	tables := slices.Concat(downTables(down), downTables(down177))
 	slices.Sort(tables)
 	tables = slices.Compact(tables)
 	lockForDowns(t, ctx, tx, tables)
 	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
+	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
 
 	checks := func(q pgx.Tx) map[string]string {
 		t.Helper()
@@ -247,7 +252,7 @@ func TestWeekLockAPI00176_TheDown(t *testing.T) {
 	}
 	headChecks, headBodies, headColumns := checks(tx), bodies(tx), weekLockAPIColumns(t, ctx, tx)
 	for name, def := range headChecks {
-		if !strings.Contains(def, ",leave:read,weeks:write}'::text[]") {
+		if !strings.Contains(def, ",leave:read,weeks:write,shifts:write}'::text[]") {
 			t.Fatalf("PREMISE: at HEAD %s is %s", name, def)
 		}
 	}
@@ -328,6 +333,7 @@ func TestWeekLockAPI00176_TheDown(t *testing.T) {
 		}
 	})
 
+	opRunSection(t, ctx, tx, down177, "00177's Down")
 	opRunSection(t, ctx, tx, down, "00176's Down")
 	if extra := strongTableLocksOutside(t, ctx, tx, tables); len(extra) > 0 {
 		t.Errorf("the Down took a strong lock on %v, outside the tables it names", extra)
@@ -430,6 +436,7 @@ func TestWeekLockAPI00176_TheDown(t *testing.T) {
 	}
 
 	opRunSection(t, ctx, tx, up, "00176's Up again")
+	opRunSection(t, ctx, tx, up177, "00177's Up again")
 	if got := checks(tx); !maps.Equal(got, headChecks) {
 		t.Errorf("after the Up the scope CHECKs are %v, want HEAD's %v", got, headChecks)
 	}

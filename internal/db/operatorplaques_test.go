@@ -496,6 +496,14 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 				t.Fatalf("set aside the rows 00176's Down refuses over, inside the transaction: %v", err)
 			}
 		}
+		if f.n == shiftsWriteScopeMigration {
+			// M17-44b: 00177 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries shifts:write -- rows the /v1 plan write's tests commit. Set aside inside
+			// the transaction (its tables are held: its Down LOCKs them), back with the rollback.
+			if _, err := tx.Exec(ctx, shiftsWriteScopeSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00177's Down refuses over, inside the transaction: %v", err)
+			}
+		}
 		if f.n != opSuspensionMigration {
 			continue
 		}

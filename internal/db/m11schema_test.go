@@ -1905,6 +1905,10 @@ var employeeLocationNonReaders = map[string]string{
 	// column, and the optional venue filter's subject), never the person's home venue; employees is joined for external_ref and employee_code, so a person
 	// with no home venue (K-14) is listed like any other.
 	"ListAPIShiftsPage": "s.location_id, the planned slice's venue (and the optional filter's subject); employees is joined for external_ref and employee_code",
+	// M17-44b: the plan write's answer and its replay -- ListAPIShiftsPage's columns over one API entry's 'created'
+	// children; s.location_id is the slice's venue, never the person's home venue, so a person with no home venue (K-14)
+	// is answered like any other.
+	"ListAPIShiftsOfEntry": "s.location_id, the written slice's venue; employees is joined for external_ref and employee_code",
 }
 
 // TestEmployeeLocationReaders_Counted pins K-14's count: the statements of db/queries that

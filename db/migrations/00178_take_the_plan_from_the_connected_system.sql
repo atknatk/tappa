@@ -28,10 +28,10 @@
 --    at a connected business (the label arm). The refusals name the trigger's function as their constraint, so the
 --    Go side maps them by name.
 --
--- GOOSE ORDER (named risk): 00176 (M17-47) and 00177 (this card's scope part) are reserved below this number and are
--- not in this branch yet. goose runs without -allow-missing, so a database that applies this file before those two
--- cannot take them afterwards. CI builds a fresh database on every run; no local or shared dev database takes this
--- file before 00176 and 00177 are in the chain.
+-- GOOSE ORDER (named risk): 00176 (M17-47) and 00177 (this card's scope part) come before this number and are in
+-- this branch since step 4 (merged and written 2026-12-26). goose runs without -allow-missing, so a database that
+-- took this file before those two could not take them afterwards; no local or shared dev database takes this file
+-- outside the chain.
 --
 -- LOCKS. Both tables are taken first, in one statement, behind lock_timeout (D3), and held to the commit. The CHECKs
 -- are added NOT VALID and validated after (00167's shape): every row today is 'panel' with a writer, so the scans find
