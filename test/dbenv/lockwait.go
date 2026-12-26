@@ -36,29 +36,33 @@ const (
 // Only a lock_timeout's text is retried; any other error fails the test at once ("what: err"), as the bare call
 // did. never is an error that must not be retried even if its text carried the code (a week lock's ErrUnitBusy:
 // that is the test's own key, and it stays red). Never wrap a call whose refusal is what the test checks.
-func RetryLockWait(tb LockTB, what string, never error, call func() error) {
+//
+// It returns how many times the call was retried (0: the first attempt went through). A test that asserts the wrapped
+// call's own success path logs a non-zero count, so a lock timeout of the code under test is seen, not only absorbed.
+func RetryLockWait(tb LockTB, what string, never error, call func() error) (retries int) {
 	tb.Helper()
-	retryLockWait(tb, what, never, call, lockWaitDeadline, lockWaitPause)
+	return retryLockWait(tb, what, never, call, lockWaitDeadline, lockWaitPause, time.Now, time.Sleep)
 }
 
-// retryLockWait is RetryLockWait with its deadline and pause as arguments, for the CONTROL.
-func retryLockWait(tb LockTB, what string, never error, call func() error, deadline, pause time.Duration) {
+// retryLockWait is RetryLockWait with its deadline, pause and clock as arguments: the CONTROL runs it on a fake clock,
+// so its deadline arm counts attempts exactly and no scheduler delay can change them.
+func retryLockWait(tb LockTB, what string, never error, call func() error, deadline, pause time.Duration, now func() time.Time, sleep func(time.Duration)) (retries int) {
 	tb.Helper()
-	end := time.Now().Add(deadline)
+	end := now().Add(deadline)
 	for attempt := 1; ; attempt++ {
 		err := call()
 		if err == nil {
-			return
+			return attempt - 1
 		}
 		if (never != nil && errors.Is(err, never)) || !strings.Contains(err.Error(), lockTimeoutText) {
 			tb.Fatalf("%s: %v", what, err)
-			return
+			return attempt - 1
 		}
-		if !time.Now().Add(pause).Before(end) {
+		if !now().Add(pause).Before(end) {
 			tb.Fatalf("%s: still a lock timeout after %d attempt(s) in %v: %v", what, attempt, deadline, err)
-			return
+			return attempt - 1
 		}
 		tb.Logf("%s: attempt %d met a lock timeout (a parallel test's lock, most likely); retrying: %v", what, attempt, err)
-		time.Sleep(pause)
+		sleep(pause)
 	}
 }

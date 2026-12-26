@@ -215,11 +215,16 @@ func (w *wlWorld) tap(conn *pgx.Conn) uuid.UUID {
 func (w *wlWorld) lock() worklock.State {
 	w.t.Helper()
 	var st worklock.State
-	dbenv.RetryLockWait(w.t, "PREMISE: head office locks the week", worklock.ErrUnitBusy, func() error {
+	retries := dbenv.RetryLockWait(w.t, "PREMISE: head office locks the week", worklock.ErrUnitBusy, func() error {
 		var err error
 		st, err = w.svc.Lock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week)
 		return err
 	})
+	if retries > 0 {
+		// Some callers assert this Lock's own success path (event, snapshot, trail): a lock timeout inside Lock itself
+		// would be absorbed by the retry, so it is said out loud (not a failure: a parallel Down test is the usual cause).
+		w.t.Logf("NOTE: head office's lock of the week was retried %d time(s) past a lock timeout", retries)
+	}
 	return st
 }
 

@@ -9,6 +9,9 @@ package worklock
 // (plain SELECTs: no row lock, no person lock, no feed counter) → the event → the snapshot rows → audit_log
 // (`week.locked`: the unit's and the week's ids and the people's count -- no name). Unlock: the same key, the event,
 // the audit row; no snapshot.
+//
+// The locker deliberately does not restore lock_timeout: its exclusive unit key must never wait longer than 5 s behind
+// any lock (T337).
 
 import (
 	"context"
