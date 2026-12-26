@@ -87,7 +87,9 @@ tap karar motoruna girerse §5'in tablosu, `TestDecide_` vakası ve bu ADR'ye no
 > `policy_context` (motorun girdisi; adım onun dışındadır), motorun notları ve güven puanı; kayıt notuna kilidin cümlesi eklenir
 > (USER metni, yer tutucu). Adlandırılmış bedel: izde kural `allow` derken kayıt `flag`'dir; açıklaması nottadır. Okuma
 > `checkin`'in karar işleminde, kişi kilidinin altında, işverenin bağlamında ve bir savepoint'tedir; düşerse sonuç motorunkidir
-> ve kayıt yazılır. Birim anahtarı alınmaz, hata yükselten kemer fonksiyonu çağrılmaz; okumadan sonra commit eden kilit M17-31'in
+> ve kayıt yazılır. Birim anahtarı alınmaz, hata yükselten kemer fonksiyonu çağrılmaz, kilit beklemesi 5 sn ile sınırlıdır (bir
+> migration'ın ACCESS EXCLUSIVE'i; 55P03 de düşen okumadır). Dokunuş yolu parity anahtarını yalnız bu adım için sorar, yön için asla
+> (ADR 0052 K1'in bekçisi `TestParityKey_OnlyTheClosedListAsks`'e adlı istisna); okumadan sonra commit eden kilit M17-31'in
 > geç sayacının işidir. Testler: `TestDecide_LockedWeekFlagsAnOkTapAndKeepsTheEngineTrail`,
 > `TestDecide_LockedWeekChangesNoOtherOutcome`, `TestDecide_TheWeekLockFacts`,
 > `TestCheckinDB_TheWeekLockStepReadsTheEmployersWeek`, `TestCheckinDB_AFailedWeekReadKeepsTheVerdictAndTheRecord`.

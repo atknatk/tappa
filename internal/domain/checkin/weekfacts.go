@@ -8,8 +8,15 @@ package checkin
 // would fail -- the tap would be lost for a read that only ever moves ok to flag. In the savepoint a failed read rolls
 // back alone, the engine's verdict stands and the record is written. The log carries the error's class only.
 //
-// WHAT IT DOES NOT DO: it takes no row lock and no unit key and calls no function that raises -- the tap waits on
-// nothing here. A lock committed after this read is the late counter's (M17-31), not this tap's.
+// WHAT IT DOES NOT DO: it takes no row lock and no unit key and calls no function that raises. Its plain reads can wait
+// only on an ACCESS EXCLUSIVE lock on a table they read (a migration's): that wait is bounded at 5s (BoundLockTimeout,
+// the previous bound put back after the read), and its 55P03 is a failed read like any other -- the savepoint rolls
+// back (the bound with it), the engine's verdict stands. A lock committed after this read is the late counter's
+// (M17-31), not this tap's.
+//
+// THE SWITCH (ADR 0052 K1's guard, internal/domain/ledger's TestParityKey_OnlyTheClosedListAsks): the tap path asks
+// the parity switch here only, for this step, never for its direction; cmd/tappa hands it the week lock's own switch
+// (UseWeekLockSwitch).
 
 import (
 	"context"
@@ -58,23 +65,30 @@ func (s *Service) weekFacts(ctx context.Context, tx pgx.Tx, tenantID, employeeID
 	return w
 }
 
-// readWeekFacts is the savepoint's work: the employer's connection (00166's mark), then -- only when connected -- the
-// candidate weeks.
+// readWeekFacts is the savepoint's work, under a bounded lock wait: the employer's connection (00166's mark), then --
+// only when connected -- the candidate weeks; then the previous bound back.
 func readWeekFacts(ctx context.Context, q pgx.Tx, read weekFactsReader, tenantID, employeeID uuid.UUID, at time.Time) (tap.WeekLock, error) {
-	connected, err := store.New(q).GetTenantRMSConnected(ctx, tenantID)
+	qs := store.New(q)
+	bound, err := qs.BoundLockTimeout(ctx)
+	if err != nil {
+		return tap.WeekLock{}, fmt.Errorf("checkin: bound the week read's lock wait: %w", err)
+	}
+	connected, err := qs.GetTenantRMSConnected(ctx, tenantID)
 	if err != nil {
 		return tap.WeekLock{}, fmt.Errorf("checkin: read the connection: %w", err)
 	}
 	w := tap.WeekLock{Connected: connected, Parity: true}
-	if !connected {
-		return w, nil
+	if connected {
+		rows, err := read(ctx, q, store.ReadPersonWeekLockedForTapParams{TenantID: tenantID, At: at, EmployeeID: employeeID})
+		if err != nil {
+			return tap.WeekLock{}, fmt.Errorf("checkin: read the tap's weeks: %w", err)
+		}
+		for _, r := range rows {
+			w.Weeks = append(w.Weeks, tap.LockWeek{Homed: r.Homed, Locked: r.Locked})
+		}
 	}
-	rows, err := read(ctx, q, store.ReadPersonWeekLockedForTapParams{TenantID: tenantID, At: at, EmployeeID: employeeID})
-	if err != nil {
-		return tap.WeekLock{}, fmt.Errorf("checkin: read the tap's weeks: %w", err)
-	}
-	for _, r := range rows {
-		w.Weeks = append(w.Weeks, tap.LockWeek{Homed: r.Homed, Locked: r.Locked})
+	if err := qs.RestoreLockTimeout(ctx, bound.Previous); err != nil {
+		return tap.WeekLock{}, fmt.Errorf("checkin: put the lock wait's bound back: %w", err)
 	}
 	return w, nil
 }

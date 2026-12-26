@@ -739,10 +739,12 @@ ya da önceki gündeki haftası kilitliyse ve sonuç `ok` ise sonuç `flag`'dir 
 sonuç değişmez: `reject` (işletmenin `deny`'ı dahil), `ignored` (satır 5 önce gelir), `redirect` ve `flag` aynen kalır; kanal fark
 etmez. Guardrail değildir (guardrail terminal olur, kanıt notlarını düşürür, `deny`'ı `flag`'e çevirirdi). `MatchedSid`, `Layer`,
 politika sürümü, `policy_context`, motorun notları ve güven puanı korunur; kayıt notuna *"Week locked by the connected payroll
-system; decide after it is unlocked."* eklenir (adlandırılmış bedel: izde kural `allow`, kayıt `flag`). Ev birimi olmayan hafta
+system; decide after it is unlocked."* eklenir (USER metni, yer tutucu — onaysız birleşmez; adlandırılmış bedel: izde kural
+`allow`, kayıt `flag`). Ev birimi olmayan hafta
 kilitsizdir; lokasyonun haftası okunmaz; holding dokunuşunda işverenin bağlantısı, anahtarı ve ev birimi geçerlidir. Okuma
 `checkin`'de, kişi kilidinin altında, bir savepoint'te düz bir okumadır (birim anahtarı yok, hata yükselten kemer fonksiyonu
-yok); düşerse sonuç motorunkidir ve kayıt yazılır. Anahtar kapalıyken okuma yoktur ve davranış değişmez. Vakalar
+yok, kilit beklemesi 5 sn ile sınırlı); düşerse sonuç motorunkidir ve kayıt yazılır. Anahtar kapalıyken okuma yoktur ve davranış
+değişmez; dokunuş yolu anahtarı yalnız bu adım için sorar, yön için asla (`TestParityKey_OnlyTheClosedListAsks`'in adlı istisnası). Vakalar
 `TestDecide_LockedWeekFlagsAnOkTapAndKeepsTheEngineTrail`, `TestDecide_LockedWeekChangesNoOtherOutcome`,
 `TestDecide_TheWeekLockFacts`.
 

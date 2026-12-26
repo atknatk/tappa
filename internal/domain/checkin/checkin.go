@@ -329,8 +329,9 @@ type Service struct {
 	// sentence than the code deserves.
 	now func() time.Time
 	log *slog.Logger
-	// parity is the parity release switch (FD-1; cfg.Parity.On): the tap engine's step after the verdict reads the week
-	// lock only where it is on (M17-47, weekfacts.go). weekRead is that read; a test substitutes it.
+	// parity is the parity release switch (FD-1), handed in by UseWeekLockSwitch: the tap engine's step after the verdict
+	// reads the week lock only where it is on (M17-47, weekfacts.go); nil, the step is off. weekRead is that read; a test
+	// substitutes it.
 	parity   func(uuid.UUID) bool
 	weekRead weekFactsReader
 	// work is K-19's set of tenants with work (ADR 0028 §6; internal/webhook's worker): a recorded
@@ -350,6 +351,11 @@ type WorkNoticer interface {
 // committed. The webhook delivery and the invitation queue of those tenants then run without a scan
 // across tenants (K-19). A tap that wrote nothing notices nobody. cmd/tappa wires it once.
 func (s *Service) NoticeWorkTo(n WorkNoticer) { s.work = n }
+
+// UseWeekLockSwitch hands the tap engine's week lock step its switch (M17-47, ADR 0054 D6): the switch the week
+// lock's own writers ask, so a business whose weeks the connected system can lock is the business whose taps read the
+// lock. cmd/tappa wires it once; unwired, the step is off and nothing is read.
+func (s *Service) UseWeekLockSwitch(on func(uuid.UUID) bool) { s.parity = on }
 
 // noticeWork is NoticeWorkTo's call, after a commit.
 func (s *Service) noticeWork(tenant uuid.UUID, site *db.HoldingSite) {
@@ -454,7 +460,6 @@ func New(data Database, trail AuditRecorder, cfg *config.Config, log *slog.Logge
 		gpsRadiusM:      cfg.GPSRadiusMeters,
 		debounce:        params.DebounceWindow,
 		businessDayFrom: businessDayFrom,
-		parity:          cfg.Parity.On,
 		weekRead:        storeWeekFacts,
 		log:             log,
 	}, nil
