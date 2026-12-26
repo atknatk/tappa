@@ -191,7 +191,7 @@ func TestUnarchiveDB_CutsTheAppPasswordAndItsLiveLinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Unarchive: %v", err)
 	}
-	if out.StaffPasswords != 1 || out.StaffPasswordLinks != 1 {
+	if out.StaffAppSignIns != 1 || out.StaffAppLinks != 1 {
 		t.Errorf("Unarchive answered %+v, want one password removed and one live link revoked", out)
 	}
 	if p, l, s := passwords(), liveLinks(), spent(); p != 0 || l != 0 || s != 1 {

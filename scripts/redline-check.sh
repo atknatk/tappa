@@ -2501,7 +2501,10 @@ report FAIL R5d "tappa.leave_requester tek yardimcinin disinda — dogrulanmamis
 # 'off', bir parametre ya da baska bir deger reddedilir -- yani depo genelinde yalniz DARALTAN bicim gecer. Paketin
 # icinde cagrinin YERINI ayrica internal/domain/retention'in kaynak taramasi baglar (tek cagri, readOnlyTenant'ta).
 # tappa.leave_requester (M17-56): calisanin kendi izin isteginin isareti; YERINI R5d'nin istek kurali baglar.
-R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks tappa.leave_requester transaction_read_only"
+# scoped_access.withheld, scoped_access.txid (ADR 0048; Q13-S2 ops-scoped-leave-work'u ortak dala aldi): operatorun elle
+# kostugu deploy/db/scoped-access.sql'in islem-yerel iki ayari -- ops rollerinden geri tutulan tablolarin TEK kaynakli
+# listesi ve onu yazan islemin kimligi; ikisi de yalniz o dosyanin kendi DO bloklarinca okunur, urun kodu ikisine de dokunmaz.
+R5E_SET_CONFIG="app.tenant_id jit lock_timeout scoped_access.txid scoped_access.withheld statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks tappa.leave_requester transaction_read_only"
 R5E_CALL='set_config"?[[:space:]]*\('
 R5E_NAMED="set_config\"?[[:space:]]*\\([[:space:]]*'([a-z0-9_.]+)'[[:space:]]*,"
 R5E_READ_ONLY_ON="^[[:space:]]*'on'[[:space:]]*,"

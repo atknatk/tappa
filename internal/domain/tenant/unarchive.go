@@ -69,8 +69,8 @@ type Unarchived struct {
 	ActivationRequests int
 	InviteRequests     int
 	// M16-51 (Q13-S2): the person's app password removed (0 or 1) and their live password links revoked.
-	StaffPasswords     int
-	StaffPasswordLinks int
+	StaffAppSignIns int
+	StaffAppLinks   int
 }
 
 // unarchiveDetail is the trail row's payload: counts only -- no name, no address, no id of a session, device,
@@ -135,7 +135,7 @@ func (s *Staff) Unarchive(ctx context.Context, c UnarchiveCommand) (Unarchived, 
 		"sessions_revoked", out.Sessions, "app_devices_revoked", out.AppDevices,
 		"invites_cancelled", out.Invites, "activation_requests_withdrawn", out.ActivationRequests,
 		"invite_requests_removed", out.InviteRequests,
-		"staff_passwords_removed", out.StaffPasswords, "staff_password_links_revoked", out.StaffPasswordLinks)
+		"staff_app_signins_removed", out.StaffAppSignIns, "staff_app_links_revoked", out.StaffAppLinks)
 	return out, nil
 }
 
@@ -211,18 +211,18 @@ func (s *Staff) unarchiveOnce(ctx context.Context, c UnarchiveCommand) (Unarchiv
 			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
 		})
 		if err != nil {
-			return fmt.Errorf("remove the app password: %w", err)
+			return fmt.Errorf("remove the app sign-in: %w", err)
 		}
 		links, err := q.RevokeLiveStaffPasswordLinksForUnarchive(ctx, store.RevokeLiveStaffPasswordLinksForUnarchiveParams{
 			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
 		})
 		if err != nil {
-			return fmt.Errorf("revoke password links: %w", err)
+			return fmt.Errorf("revoke the app sign-in links: %w", err)
 		}
 		out = Unarchived{
 			Sessions: len(sessions), AppDevices: len(devices), Invites: len(invites),
 			ActivationRequests: int(withdrawn), InviteRequests: int(queued),
-			StaffPasswords: int(passwords), StaffPasswordLinks: int(links),
+			StaffAppSignIns: int(passwords), StaffAppLinks: int(links),
 		}
 		// The trail shares the whole act's fate: if it cannot be written, nothing above happened.
 		_, err = s.trail.RecordTx(ctx, tx, audit.Event{
@@ -233,7 +233,7 @@ func (s *Staff) unarchiveOnce(ctx context.Context, c UnarchiveCommand) (Unarchiv
 			Detail: unarchiveDetail{
 				SessionsRevoked: out.Sessions, AppDevicesRevoked: out.AppDevices, InvitesCancelled: out.Invites,
 				ActivationRequestsWithdrawn: out.ActivationRequests, InviteRequestsRemoved: out.InviteRequests,
-				StaffPasswordsRemoved: out.StaffPasswords, StaffPasswordLinksRevoked: out.StaffPasswordLinks,
+				StaffPasswordsRemoved: out.StaffAppSignIns, StaffPasswordLinksRevoked: out.StaffAppLinks,
 			},
 		})
 		return err

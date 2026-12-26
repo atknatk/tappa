@@ -3491,7 +3491,7 @@ kez koşup aynı sonucu ölçer).
   kontrolü taşımalı. Koşmadan önce, depo kökünden:
 
   ```bash
-  grep -q "set_config('scoped_access.withheld'" deploy/db/scoped-access.sql \
+  grep -q "set_config('scoped_access.withheld'," deploy/db/scoped-access.sql \
     && grep -q 'withheld these from the ops roles' deploy/db/scoped-access.sql && echo OK || echo 'ESKI SURUM -- KOSMA'
   ```
 
