@@ -340,7 +340,10 @@ SELECT line FROM (
 // execute=-) and redefines shift_plan_names_the_actor with CREATE OR REPLACE and REVOKEs it again (its line does not
 // move); no other role -- 00179 -- M17-54 -- adds the connected system's three INVOKER belts (execute=- each:
 // employees_follow_the_connected_system, employee_pay_periods_follow_the_connected_system,
-// locations_follow_the_connected_system); no grant moves; no other role -- and READ line by line before
+// locations_follow_the_connected_system); no grant moves; no other role -- 00180 -- M17-56 -- adds requester_link to
+// leave_records (tappa_app SELECT and INSERT by column: the two column lines widen at their ends, no line is added)
+// and replaces 00144's three belt bodies (leave_names_the_actor, leave_records_writer_may_decide,
+// leave_steps_writer_may_decide; their lines do not move); no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -475,8 +478,8 @@ column hr_settings tappa_app SELECT tenant_id,leave_divisor,weekly_off_cap,annua
 column hr_settings tappa_app UPDATE leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit
 column invite_requests tappa_app INSERT tenant_id,employee_id
 column invite_requests tappa_app UPDATE lease_until,attempts
-column leave_records tappa_app INSERT tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by
-column leave_records tappa_app SELECT id,tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,created_at
+column leave_records tappa_app INSERT tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,requester_link
+column leave_records tappa_app SELECT id,tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,created_at,requester_link
 column leave_steps tappa_app INSERT tenant_id,record_id,step,reason,plan_entry_id,created_by
 column leave_steps tappa_app SELECT id,tenant_id,record_id,step,reason,plan_entry_id,created_by,created_at
 column leave_types tappa_app INSERT tenant_id,code,requires_approval,active,full_pay_days,half_pay_days

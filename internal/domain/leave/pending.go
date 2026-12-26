@@ -31,9 +31,11 @@ type PendingRecord struct {
 	Person         string
 	Code           leaverules.Code
 	From, Through  workweek.Date
-	// Origin is "work_hours" (marked in Work Hours) or "shift_plan" (a roster label confirmed from the plan).
+	// Origin is "work_hours" (marked in Work Hours), "shift_plan" (a roster label confirmed from the plan) or "employee"
+	// (the person's own request from the browser, M17-56).
 	Origin string
-	// Writer is the name of the account that put the record to pending -- the four-eyes writer (decide.go).
+	// Writer is the name of the account that put the record to pending -- the four-eyes writer (decide.go). "" is an
+	// employee's own request (Origin "employee", M17-56), which names no writer: the panel says who asked instead.
 	Writer string
 	// Since is when the record began to wait.
 	Since time.Time
@@ -88,7 +90,7 @@ func (s *Service) PendingLeave(ctx context.Context, actor Actor) (Pending, error
 			}
 			out.Records = append(out.Records, PendingRecord{
 				ID: r.ID, EmployeeID: r.EmployeeID, Person: r.EmployeeName, Code: leaverules.Code(r.TypeCode),
-				From: from, Through: through, Origin: r.Origin, Writer: r.WriterName, Since: r.WaitingSince,
+				From: from, Through: through, Origin: r.Origin, Writer: writerName(r.WriterName), Since: r.WaitingSince,
 			})
 		}
 		return nil
@@ -97,4 +99,13 @@ func (s *Service) PendingLeave(ctx context.Context, actor Actor) (Pending, error
 		return Pending{}, refusal(err)
 	}
 	return out, nil
+}
+
+// writerName is the pending block's writer: "" for a writerless row -- an employee's own request (ListPendingLeave's
+// LEFT JOIN, M17-56), never dropped from the block.
+func writerName(name *string) string {
+	if name == nil {
+		return ""
+	}
+	return *name
 }

@@ -13519,6 +13519,12 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
      (U5-d) ve ADR 0025 değişikliği ister.
 9. **Bildirim yoktur:** istek baş ofisin bekleyen bloğuna düşer (`pending.go:49`). E-posta ve push yoktur.
 10. **Log:** yalnız kimlikler; tip ve tarih aralığı loglanmaz (M17-20, §7).
+11. **Ufuk — karar (koordinatör, 2026-12-26; denetçinin LOW'u):** çalışan en çok bugünden 18 ay sonrasına kadar ister (bugün
+    işletmenin saat diliminde; ayın aynı günü, o ay kısaysa ayın son günü). Dışarısı var olan geçersiz tarih reddidir
+    (`leave.ErrBeyondHorizon`, bir `ErrInvalid`; 400, hiçbir satır yazılmaz); çalışanın cümlesi adlı sabittir (USER-approved 2026-12-26 (text page)) —
+    *"Pick dates within the next 18 months."* (`textBeyondHorizon`). Tam 18 ay kabul edilir (CONTROL). Kişi başına sınır yoktur.
+    Testler: `TestRequestHorizon_IsEighteenMonthsToTheDay`, `TestRequestDB_RefusalsWriteNothing/past_the_horizon`,
+    `TestMyLeave_PastTheHorizonIsItsOwnSentence`.
 
 **Kullanıcıya sorular (30 Ara paketi).**
 - **U5:** sayfa nerede olsun, metni ne olsun? **Öneri:** My hours'un yanında ayrı bir sayfa; tap ve sonuç ekranı değil. Başlık ve
@@ -13664,7 +13670,8 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 - S1'in kemeri güvenlik sınırıdır.
 
 **Adlı bedeller.**
-- Sayfa linksizdir (My hours'un bedeli, U5'e dek).
+- Sayfa linksizdir (My hours'un bedeli, U5'e dek). **Kapandı: U5 EVET (USER 2026-12-26)** — My hours ile `/me/leave` arasında
+  karşılıklı link (iki yönde); tap ve sonuç ekranından link yine yoktur.
 - Bildirim yoktur; müdür isteği bekleyen bloğu açınca görür.
 - Çalışan isteğini geri çekemez.
 - Hastalık izni istenemez (U5-b "hayır" kalırsa).
@@ -13680,6 +13687,14 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 - Hak bakiyesinin çalışana gösterilmesi.
 - Eş mekân (holding).
 - Tap ve sonuç ekranları.
+
+**Kapanış satırına not (2026-12-26, kod `m17-56-code`, migration 00180).** U5 cevaplandı (U5 evet, U5-a hayır, U5-b yıllık +
+ücretsiz + day off, U5-c hayır, U5-d hayır, U5-e yeni işaret yazarı). U5-e'nin önerisi *"yeni paketin tek bir işlem-yerel işaret
+yazarı"* idi; koordinatörün GO'su (2026-12-26) yazarı ve tek `set_config`'ini `internal/domain/leave/request.go`'ya koydu,
+`internal/handler/myleave/` yalnız HTTP'dir — küçük sapma, adıyla. İşaret `tappa.leave_requester`'dır (kaynak işareti genişletilmedi;
+gerekçe ADR 0052'nin M17-56 notunda). Metinler **USER-approved 2026-12-26 (text page)**: USER metin sayfasının tamamını 2026-12-26 10:39Z'de onayladı;
+kartın *"USER onayına bağlı"* ya da *"yer tutucu"* dediği her M17-56 metni (sayfa, My hours linki, ufuk cümlesi, panelin
+*"Requested by the employee"*'ı) bu onayla kapandı, sözler dondurulduğu gibidir.
 
 ---
 

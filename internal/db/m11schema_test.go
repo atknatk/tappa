@@ -441,8 +441,8 @@ var m11Tables = map[string]map[string]m11TableACL{
 	// keeps its date (UPDATE of name, kind, paid and deleted_by). deleted_at is a trigger's. No other role reaches them.
 	"leave_records": {
 		"tappa_app": {
-			Select: "id,tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,created_at",
-			Insert: "tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by",
+			Select: "id,tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,created_at,requester_link",
+			Insert: "tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,requester_link",
 		},
 	},
 	"leave_steps": {
@@ -1863,6 +1863,10 @@ var employeeLocationReaders = []string{
 	// record's own view is the dated unit's (M17-20's definition), never the profile venue's. A person with no home
 	// venue is readable by head office alone (K-14).
 	"LockLeavePerson",
+	// M17-56: the employee's own request locks the person's row as LockLeavePerson does (FOR SHARE, the 'leave:' key)
+	// and returns the same columns into the same type; the profile venue answers no question there -- the requester is
+	// the session's person, with no view to ask -- so a person with no home venue asks exactly as one with one (K-14).
+	"LockLeaveRequester",
 	// M17-25: the card's annual leave section returns the profile venue for ONE question -- may the actor read the
 	// person's leave at all (ActLeaveRead over the card's own venue, M17-06's card)? No: the one ErrUnknownPerson. The
 	// records' own view is the dated unit's (M17-20's definition). A person with no home venue is readable by head

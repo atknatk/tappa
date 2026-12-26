@@ -65,6 +65,7 @@ import (
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/encode"
 	"github.com/atknatk/tappa/internal/handler"
+	"github.com/atknatk/tappa/internal/handler/myleave"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/mail"
@@ -989,6 +990,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// THE EMPLOYEE'S OWN LEAVE REQUEST (M17-56, U5): GET and POST /me/leave, the tap session's page. The person is the
+	// session's (the same verifier as the tap); the write is the leave service's, born pending, marked with the requester.
+	myLeave, err := myleave.New(leaveWrites, sessions, trail, cfg, slog.Default())
+	if err != nil {
+		return err
+	}
 	panelOptions = append(panelOptions, handler.LeaveWrites(leaveWrites), handler.HRSettings(leaveWrites))
 	// THE LEAVE SCREENS (M17-25): the card's annual section and allowance writes, the review page's pending block.
 	panelOptions = append(panelOptions, handler.LeaveScreens(leaveWrites))
@@ -1197,7 +1204,7 @@ func run() error {
 	srv := &http.Server{
 		Addr:        cfg.Addr,
 		BaseContext: assetContext(assets),
-		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen),
+		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, myLeave),
 		// NO WriteTimeout, deliberately (WL-9 round 3): a recorded tap's confirmation
 		// may be written up to resultBrandWait after httpx.RequestTimeout, and a shorter
 		// WriteTimeout hands the client EOF while the access record says 200 (measured;

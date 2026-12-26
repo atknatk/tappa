@@ -2054,3 +2054,32 @@ numara 00175 (bütün uzak dallar, 2026-12-25, yeniden ölçüldü). Uygulanmı�
 10. **Kişisel veri.** U7 cevaplanmadı; (b) yürürlükte, tarama değişmedi; U7 tipi açarsa yeniden açılır.
 11. **Devir.** T332–T335 (`docs/backlog.md`).
 12. **Sevk.** Q13 kapısı kapalı; M17 — Faz F dahil — `main`'e alınmaz. Üretim pilotu ve H1–H4 kullanıcı adımıdır (M17-48 satır 21).
+
+## Not — M17-56 (2026-12-26): çalışanın kendi izin isteği (migration 00180)
+
+- **Kullanıcı kararları (U5, 2026-12-26).** Tarayıcıda My hours'un yanında ayrı bir sayfa (`/me/leave`); yalnız yıllık, ücretsiz
+  ve day off istenir (U5-b — hastalık ve doğum sağlık verisidir); ret yalnız *"Not approved"* der, gerekçeyi asla (U5-a);
+  uygulama rotası yok (U5-c); işletme askıdayken istek yok (U5-d); isteğin kendi işaret yazarı (U5-e).
+- **İstek bir kayıttır.** `leave_records`'a `origin='employee'`: `pending` doğar (§4.6 — türün `requires_approval`'ı ne derse
+  desin), yazar adlandırmaz (`created_by` NULL; CHECK: `(origin = 'employee') = (created_by IS NULL)`), türü üçten biridir.
+  Karar var olan karar yolundan (Decide) verilir; bekleyen blok `LEFT JOIN` ile yazarsız satırı okur ve *"Requested by the
+  employee"* der.
+- **İşaret: `tappa.leave_requester` (işlem yerel).** İsteğin işlemi doğrulanmış oturumun kişisinin id'sini yazar; 00180'in
+  aktör kemeri `employee` satırını işaretin satırın kişisine eşit olmasına **ve** `tappa.admin_actor`'ın boş olmasına bağlar;
+  işaret taşıyan işlemde panel yazması reddedilir. Tek ürün yazarı `internal/domain/leave/request.go`'dur (redline R5d'nin
+  devamı; R5e'nin ad listesinde). 00126'nın kuralı: Up, işareti adlandıran rol ya da veritabanı varsayılanını reddeder.
+  **`tappa.admin_actor_source` neden genişletilmedi:** 00132, 00135 ve 00137 boş olmayan her kaynak değerini sistem yazarı
+  sayar; `'employee'` kaynağı o üç kemeri geçerdi.
+- **Dört göz: `requester_link`.** Kişinin panel girişi (ADR 0037) isteğin anında, kişi satırının paylaşımlı kilidi altında
+  dondurulur; dört göz canlı bağı değil sütunu okur (sonraki bir Unlink dört gözü kaldırmaz). İstek anında bağı olmayan kişinin
+  isteğine her merkez girişi karar verebilir (adlı bedel: kendini o satıra sonradan bağlayan, dört gözsüz karar verir).
+- **Yazarın yeri.** Yazar `internal/domain/leave/request.go`'dadır, `internal/handler/myleave/` yalnız HTTP'dir; `leave.Requester`'ı
+  ürün kodunda yalnız `myleave` kurar (`TestNewRequester_IsCalledByTheStaffPageAlone`). U5-e'nin "yeni paket" sözünden küçük
+  sapma: işaret yazarı yeni bir paket değil, izin domain'inin bir dosyasıdır (koordinatör kararı, 2026-12-26).
+- **Linkler.** My hours ile `/me/leave` arasında karşılıklı link vardır (U5 EVET — *"My hours'un yanında ayrı bir sayfa"*; kartın
+  *"U5'e bağlıdır"* koşulu); My hours §9'un tap ya da sonuç ekranı değildir.
+- **Ufuk.** İstek en çok bugünden 18 ay sonrasına uzanır, bugün işletmenin saat diliminde (koordinatör kararı, 2026-12-26);
+  dışarısı geçersiz tarih reddidir (`ErrBeyondHorizon`), kendi cümlesiyle. Kişi başına sınır yoktur.
+- **Adlı bedeller.** Tap ve sonuç ekranından bağlantı yok (§9 ekranları bayt bayt aynı).
+  Metinler USER-approved 2026-12-26 (text page) (her biri tek adlı sabit, `internal/handler/myleave/texts.go`). 00180, 00176–00179'dan sonra iner
+  (`deploy/README.md` ayırma tablosu).

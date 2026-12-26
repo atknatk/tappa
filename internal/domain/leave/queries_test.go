@@ -114,7 +114,7 @@ func TestLeaveQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 		"ListLeavePunches", "ListLiveAnnualEntitlements", "ListLeaveTypes", "GetHRSettings", "InsertLeaveTypePreset",
 		"InsertHRSettingsPreset", "InsertLeaveRecord", "InsertLeaveStep",
 		"GetLeaveCardPerson", "ListPersonAnnualHistory", "ListPendingLeave", "InsertAnnualEntitlement", "DeleteAnnualEntitlement",
-		leaveLimitedStatement} {
+		"LockLeaveRequester", "InsertLeaveRequest", "ListOwnLeaveRequests", leaveLimitedStatement} {
 		if !seen[want] {
 			t.Errorf("CONTROL: leave.sql has no %s", want)
 		}

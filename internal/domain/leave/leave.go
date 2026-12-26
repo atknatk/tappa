@@ -212,7 +212,7 @@ func (e *GateError) Error() string { return "leave: the leave rules refuse the c
 // Is makes errors.Is(err, ErrGate) true.
 func (e *GateError) Is(target error) bool { return target == ErrGate }
 
-// The audit actions (M17-22 choice 11).
+// The audit actions (M17-22 choice 11; ActionRequested is M17-56's, request.go).
 const (
 	ActionMarked    = "leave.marked"
 	ActionConfirmed = "leave.confirmed"
@@ -247,8 +247,14 @@ type trailDetail struct {
 }
 
 func (s *Service) record(ctx context.Context, tx pgx.Tx, tenantID, actorID uuid.UUID, action string, d trailDetail) error {
+	return s.recordFor(ctx, tx, tenantID, &actorID, action, d)
+}
+
+// recordFor is record with the actor optional: nil is an employee's own request (M17-56) -- the person is no admin, and
+// the row's actor column names admins alone.
+func (s *Service) recordFor(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, actorID *uuid.UUID, action string, d trailDetail) error {
 	if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
-		TenantID: tenantID, ActorID: &actorID, Action: action, Target: d.RecordID, Detail: d,
+		TenantID: tenantID, ActorID: actorID, Action: action, Target: d.RecordID, Detail: d,
 	}); err != nil {
 		return fmt.Errorf("leave: write the trail: %w", err)
 	}

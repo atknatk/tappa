@@ -40,6 +40,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/void"
 	"github.com/atknatk/tappa/internal/handler"
 	"github.com/atknatk/tappa/internal/handler/api"
+	"github.com/atknatk/tappa/internal/handler/myleave"
 	"github.com/atknatk/tappa/internal/handler/oauthapi"
 	"github.com/atknatk/tappa/internal/handler/operator"
 	"github.com/atknatk/tappa/internal/httpx"
@@ -220,10 +221,12 @@ type appFeatures struct {
 	appLinks *handler.AppLinks
 	// liveScreen is the live QR screen page (M16-20): a nil interface off, as run() hands it.
 	liveScreen httpx.Mounter
+	// myLeave is the browser's own leave request page (M17-56): on in both walks.
+	myLeave *myleave.Page
 }
 
 func (f appFeatures) router(cfg *config.Config) http.Handler {
-	return appRouter(cfg, nil, f.activation, f.tap, f.app, f.panel, f.panel.InviteAcceptance(), f.panel.EmailUndo(), f.logos, f.marketing, f.signupFlow, f.resetFlow, f.ready, f.theme, f.operator, f.api, f.oauth, f.devTools, f.appLinks, f.liveScreen)
+	return appRouter(cfg, nil, f.activation, f.tap, f.app, f.panel, f.panel.InviteAcceptance(), f.panel.EmailUndo(), f.logos, f.marketing, f.signupFlow, f.resetFlow, f.ready, f.theme, f.operator, f.api, f.oauth, f.devTools, f.appLinks, f.liveScreen, f.myLeave)
 }
 
 func (f appFeatures) named() []struct {
@@ -238,7 +241,7 @@ func (f appFeatures) named() []struct {
 		{"marketing", f.marketing}, {"signup", f.signupFlow}, {"reset", f.resetFlow},
 		{"ready", f.ready}, {"theme", f.theme}, {"operator", f.operator},
 		{"api", f.api}, {"oauth", f.oauth}, {"devtools", f.devTools}, {"applinks", f.appLinks},
-		{"livescreen", f.liveScreen},
+		{"livescreen", f.liveScreen}, {"myleave", f.myLeave},
 	}
 }
 
@@ -354,6 +357,8 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	leaveWrites, err := leave.New(data, trail)
 	must(err)
+	myLeave, err := myleave.New(leaveWrites, sessions, trail, cfg, log)
+	must(err)
 	shiftPlan, err := shifts.New(data, shifts.WithLabels(leaveWrites), shifts.WithLeave(leaveWrites), shifts.WithLogLabels(leaveWrites), shifts.WithTrail(trail))
 	must(err)
 	punchVoids, err := void.New(data, trail, cfg.Parity.On, log)
@@ -380,7 +385,7 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 		activation: activation, tap: tap, app: app, panel: panel, logos: logos,
 		marketing: handler.NewMarketing(texts, log, cfg.APIHost, cfg.BaseURL), signupFlow: signupFlow, resetFlow: resetFlow,
 		ready: ready, theme: handler.NewBrandTheme(), operator: operator.Off(), oauth: oauthTokens,
-		liveScreen: liveScreen,
+		liveScreen: liveScreen, myLeave: myLeave,
 	}
 	// As run() builds it, from the configuration: walkConfig sets both platforms only when on.
 	f.appLinks, err = handler.NewAppLinks(cfg.BaseURL, cfg.AppAppleTeamID, cfg.AppAndroidSignerSHA256)
@@ -504,6 +509,9 @@ func TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses(t *testing.T) {
 		"POST " + handler.ActivationApprovalCollectPath: "activation",
 		"POST /api/checkin":                             "tap",
 		"POST /api/claim":                               "tap",
+		// M17-56: the employee's own leave request -- the tap session's page, outside the panel; the business's
+		// suspension refuses it inside the write's transaction (U5-d), not at the router.
+		"POST " + myleave.Path: "myleave",
 		// M16-07: the native app's signed surface -- the tap's and the activation's twin, outside
 		// the panel and, like the tap, without a suspension gate (ADR 0025, ADR 0045 §2.3).
 		"POST " + handler.AppActivateLookupPath:   "app",

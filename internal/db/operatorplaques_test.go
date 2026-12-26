@@ -301,6 +301,9 @@ var opAtVersionSkips = map[int]string{
 		"ACCESS EXCLUSIVE on planned_shifts, which the venue domain's tests write",
 	178: "the plan's and the log's source, the narrowed actor belt and the closure's belt (M17-44b) -- no operator " +
 		"object; its Down takes ACCESS EXCLUSIVE on planned_shifts and shift_log and refuses while a row is 'api'",
+	180: "the employee's own leave request: leave_records' requester column and CHECKs, and 00144's three belts (M17-56) " +
+		"-- no operator object; its Down takes ACCESS EXCLUSIVE on admin_users, leave_records and leave_steps and " +
+		"refuses while an employee's request exists -- rows the leave domain's request tests commit",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

@@ -67,6 +67,11 @@ var leaveUnviewedReaders = map[string]string{
 		"which dates hold leave of the leave class for the business itself (the API identity is the whole business, " +
 		"behind the connection gate), so there is no panel view; only a date leaves it (422 leave_on_day), never the type " +
 		"or the record",
+	"internal/domain/leave/request.go:Request": "the person's own (M17-56, U5): the reader is the session's person and " +
+		"the records are their own -- the overlap and the gates read their own facts, so there is no panel view to ask " +
+		"(the person's own sentence tells them nothing of another's)",
+	"internal/domain/leave/request.go:OwnRequests": "the person's own (M17-56, U5-a): the session's person's own " +
+		"requests (origin 'employee'), their outcome only -- never a reason, a writer or a decider",
 }
 
 // leaveOutsideCounters are the files outside the leave domain that read leave records only to count them, each with
