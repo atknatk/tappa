@@ -81,7 +81,8 @@ tap karar motoruna girerse §5'in tablosu, `TestDecide_` vakası ve bu ADR'ye no
 > **Not (2026-12-26, M17-47; kullanıcı kararı U6 "evet", koordinatör aracılığıyla).** Kilit karar motoruna **politika motorunun
 > dışında tek bir adım** olarak girer (`internal/domain/tap/weeklock.go`, `lockedWeekReview`): RMS'ine bağlı ve parity anahtarı
 > açık işletmede, kişinin ev biriminin dokunuş günündeki ya da önceki gündeki haftası kilitliyse ve motorun sonucu `ok` ise
-> sonuç `flag`'dir; kayıt yazılır ve kuyruğa düşer (CLAUDE.md §4.6). Başka hiçbir sonuç değişmez — `reject` (işletmenin `deny`'ı
+> sonuç `flag`'dir — kilidin kaynağı (`work_week_locks.source`) sorulmaz: birim-haftanın en yeni olayı `lock` ise, işletme
+> bağlanmadan önce panelden konmuş kilit de sayılır (eğilim daha çok incelemedir); kayıt yazılır ve kuyruğa düşer (CLAUDE.md §4.6). Başka hiçbir sonuç değişmez — `reject` (işletmenin `deny`'ı
 > dahil), `ignored` (debounce önce gelir), `redirect` ve `flag` aynen kalır. Guardrail **değildir**: guardrail terminaldir, kanıt
 > notlarını düşürür ve işletmenin `deny`'ını `flag`'e çevirirdi (K2). Korunan: `MatchedSid`, `Layer`, politika sürümü,
 > `policy_context` (motorun girdisi; adım onun dışındadır), motorun notları ve güven puanı; kayıt notuna kilidin cümlesi eklenir

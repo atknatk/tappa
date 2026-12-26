@@ -28,6 +28,9 @@ templ AdminWorkHours(v WorkHoursView) {
 templ workHoursBody(v WorkHoursView) {
 	<div class="flex min-w-0 flex-col gap-4">
 		@workHoursToolbar(v)
+		if v.Connected {
+			@connectedNote()
+		}
 		if v.Failed {
 			@components.PanelNotice(components.ToneAlert, "Failed to load work hours") {
 				<p>Nothing was changed. <a class="hit-link font-medium text-ink underline" href={ templ.URL(v.RetryHref) }>Try again</a></p>

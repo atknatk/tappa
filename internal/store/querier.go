@@ -3751,12 +3751,12 @@ type Querier interface {
 	// table this statement reads names the tenant (section 4.5).
 	GetTenantPanelBrand(ctx context.Context, tenantID uuid.UUID) (GetTenantPanelBrandRow, error)
 	// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
-	// rms_connected_at). FIVE READERS: /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen), since
-	// M17-44 GET /v1/shifts' `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own
-	// transaction, beside its rows; it gates nothing there, false answers authoritative true), and since M17-47 the
-	// week lock's writers (worklock: the panel's lock and unlock rules, and the /v1 venue lock, each in its own write's
-	// transaction; a row-less business is an error), the Work Hours grid (its presses) and the tap's week lock step (checkin,
-	// in a savepoint of the decision's transaction, only while the parity switch is on). For the gate:
+	// rms_connected_at). SIX READERS: the panel's (M17-55; tenant.Staff.Connected), /v1's employment gate (M17-43;
+	// tenant.Staff.EmploymentOpen), since M17-44 GET /v1/shifts' `authoritative` (ledger.Reader.Shifts -- read in the
+	// shifts read's own transaction, beside its rows; it gates nothing there, false answers authoritative true), and since
+	// M17-47 the week lock's writers (worklock: the panel's lock and unlock rules, and the /v1 venue lock, each in its own
+	// write's transaction; a row-less business is an error), the Work Hours grid (its presses) and the tap's week lock step
+	// (checkin, in a savepoint of the decision's transaction, only while the parity switch is on). For the gate:
 	// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
 	// in its own bounded transaction, before the route's work: a mark cleared while a request is past
 	// this read lets that one request finish (the gate decides the next request, as the suspension gate
@@ -7813,8 +7813,9 @@ type Querier interface {
 	// tap's candidate weeks -- the week of its local day and of the day before, in the business's zone (00161's
 	// tappa_hr_week_open, the belt's model; one row when both days are in one week) -- each with whether the person had a
 	// home unit on its Monday (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest
-	// created_at, then the largest id) and whether that unit-week's newest event is 'lock'. A unit-less week is a row with
-	// homed false. A plain read: no row lock, no unit key, no function that raises -- the tap waits on nothing here, and a
+	// created_at, then the largest id) and whether that unit-week's newest event is 'lock' -- of either source: the read does
+	// not ask work_week_locks.source, so a panel lock set before the business connected counts as well as the connected
+	// system's (more review, never less). A unit-less week is a row with homed false. A plain read: no row lock, no unit key, no function that raises -- the tap waits on nothing here, and a
 	// lock committed after it is the late counter's (M17-31). The location's own week is not read. The explicit tenant
 	// predicate is on every table it reads (§4.5).
 	ReadPersonWeekLockedForTap(ctx context.Context, arg ReadPersonWeekLockedForTapParams) ([]ReadPersonWeekLockedForTapRow, error)

@@ -228,7 +228,12 @@ func (s *Server) IntegrationsOff(ctx context.Context, tenantID uuid.UUID) (bool,
 // none. ExchangeCode, Refresh and the /v1 resolver are not belted (a named cost): their scopes come from a code, and a
 // refresh only narrows its grant.
 func (s *Server) Approve(ctx context.Context, tenantID, adminID uuid.UUID, r Request) (Value, error) {
-	if anyPending(r.Scopes) {
+	return s.approve(ctx, tenantID, adminID, r, pendingUserApproval)
+}
+
+// approve is Approve with the pending list as an argument (pendingIn).
+func (s *Server) approve(ctx context.Context, tenantID, adminID uuid.UUID, r Request, pending []string) (Value, error) {
+	if pendingIn(r.Scopes, pending) {
 		return Value{}, ErrPendingScope
 	}
 	code, err := Mint(KindCode)

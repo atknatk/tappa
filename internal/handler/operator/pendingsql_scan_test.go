@@ -694,7 +694,10 @@ func TestPendingScopes_TheScanCatchesAnUngatedCaller(t *testing.T) {
 		if !strings.Contains(src, "oauth.PendingUserApproval(v)") {
 			t.Fatal("PREMISE: apps.go's appScopes calls oauth.PendingUserApproval(v)")
 		}
-		cut := strings.Replace(src, "if oauth.PendingUserApproval(v) {", "if false {", 1)
+		cut := strings.Replace(src, "return oauth.PendingUserApproval(v)", "return false", 1)
+		if cut == src {
+			t.Fatal("PREMISE: appScopes's pending check is `return oauth.PendingUserApproval(v)` (the cut changed nothing)")
+		}
 		if pendingGateIsThePendingCheck(with(map[string]string{appsFile: cut})) {
 			t.Error("appScopes without oauth.PendingUserApproval is still read as the pending check")
 		}

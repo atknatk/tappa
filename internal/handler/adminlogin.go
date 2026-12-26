@@ -326,6 +326,9 @@ type AdminAuth struct {
 	// overtime is the Overtime page's reads (M17-40, overtime.go). Given by the Overtime option; without one of its
 	// readers or its switch the tab is not drawn (PanelChrome.Overtime) and the route answers 404.
 	overtime overtimeDeps
+	// connection is the business's connection mark (M17-55, connected.go). Given by the Connection option; nil: no
+	// business is connected, and the Work Hours and Overtime pages, the card's Work hours and the files are as before.
+	connection panelConnection
 	// shiftBulk is the Shifts page's bulk presses and template list (M17-15, shiftbulk.go). Given by the ShiftBulk option;
 	// nil: the tools are not drawn and the presses answer 503.
 	shiftBulk panelShiftBulk

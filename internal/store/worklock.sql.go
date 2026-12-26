@@ -706,8 +706,9 @@ type ReadPersonWeekLockedForTapRow struct {
 // tap's candidate weeks -- the week of its local day and of the day before, in the business's zone (00161's
 // tappa_hr_week_open, the belt's model; one row when both days are in one week) -- each with whether the person had a
 // home unit on its Monday (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest
-// created_at, then the largest id) and whether that unit-week's newest event is 'lock'. A unit-less week is a row with
-// homed false. A plain read: no row lock, no unit key, no function that raises -- the tap waits on nothing here, and a
+// created_at, then the largest id) and whether that unit-week's newest event is 'lock' -- of either source: the read does
+// not ask work_week_locks.source, so a panel lock set before the business connected counts as well as the connected
+// system's (more review, never less). A unit-less week is a row with homed false. A plain read: no row lock, no unit key, no function that raises -- the tap waits on nothing here, and a
 // lock committed after it is the late counter's (M17-31). The location's own week is not read. The explicit tenant
 // predicate is on every table it reads (§4.5).
 func (q *Queries) ReadPersonWeekLockedForTap(ctx context.Context, arg ReadPersonWeekLockedForTapParams) ([]ReadPersonWeekLockedForTapRow, error) {
