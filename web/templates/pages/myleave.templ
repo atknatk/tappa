@@ -1,0 +1,68 @@
+package pages
+
+import (
+	"github.com/atknatk/tappa/web/templates/components"
+	"github.com/atknatk/tappa/web/templates/layout"
+)
+
+// MyLeaveSignedOut is the page for a browser with no live session (M17-56): one sentence, nothing read. The person's
+// identity is only ever their phone's session cookie.
+templ MyLeaveSignedOut(v MyLeaveSignedOutView) {
+	@layout.Page(v.Title) {
+		<h1 class="font-display text-2xl font-bold tracking-tight">{ v.Heading }</h1>
+		<p>{ v.Message }</p>
+	}
+}
+
+// MyLeave is the browser's own leave request page (M17-56): the form on one card -- the kind, the first and the last
+// day -- then the person's own requests on one kitchen ticket, each state told in words. One plain form, no script;
+// it sends the signed token, the kind and the two days, and nothing that names a person or a business.
+templ MyLeave(v MyLeaveView) {
+	@layout.Page(v.Title) {
+		<h1 class="font-display text-2xl font-bold tracking-tight">{ v.Heading }</h1>
+		if v.Sent != "" {
+			@components.Notice(components.ToneOK, "") {
+				{ v.Sent }
+			}
+		}
+		<form method="post" action={ templ.URL(v.Action) } class="flex flex-col gap-3 rounded-[18px] border border-line bg-paper p-4" data-my-leave-form>
+			<input type="hidden" name="token" value={ v.Token }/>
+			if v.Problem != "" {
+				<p id="my-leave-problem" class="border-l-4 border-saffron pl-3 text-ink">{ v.Problem }</p>
+			}
+			<div class="field-stack">
+				<label for="my-leave-kind" class="lbl">{ v.TypeLabel }</label>
+				<select id="my-leave-kind" name="kind" required class="field-input field-input--claim">
+					for _, o := range v.Types {
+						<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+					}
+				</select>
+			</div>
+			<div class="field-stack">
+				<label for="my-leave-from" class="lbl">{ v.FromLabel }</label>
+				<input id="my-leave-from" type="date" name="from" value={ v.From } required class="field-input field-input--mono field-input--claim"/>
+			</div>
+			<div class="field-stack">
+				<label for="my-leave-through" class="lbl">{ v.ThroughLabel }</label>
+				<input id="my-leave-through" type="date" name="through" value={ v.Through } class="field-input field-input--mono field-input--claim"/>
+			</div>
+			<button type="submit" class="min-h-11 w-full rounded-xl bg-tappa-green px-4 font-display text-lg font-bold tracking-tight text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">{ v.Submit }</button>
+			<p class="text-sm text-ink/70">{ v.Help }</p>
+		</form>
+		<section class="docket">
+			<p class="docket-label">{ v.ListHeading }</p>
+			if len(v.Requests) == 0 {
+				<p class="mt-1 text-ink/70">{ v.Empty }</p>
+			}
+			for _, rq := range v.Requests {
+				<div class="mt-2">
+					<p class="text-ink">
+						<span class="font-display font-medium">{ rq.Kind }</span>
+						<span class="ml-2 font-mono">{ rq.Dates }</span>
+					</p>
+					<p class="text-xs text-ink/85">{ rq.State }</p>
+				</div>
+			}
+		</section>
+	}
+}

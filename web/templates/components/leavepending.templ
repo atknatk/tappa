@@ -27,6 +27,7 @@ type LeavePendingRow struct {
 	// Kind is the leave type's code (the badge's modifier); not "Code": the view walk refuses that word (§4.7).
 	Kind   string
 	Word   string
+	// Writer is "" on an employee's own request (M17-56): it names no writer, and Origin says who asked.
 	Writer string
 	Origin string
 	Since  string
@@ -70,7 +71,11 @@ templ LeavePending(v LeavePendingView) {
 									<span class="font-display font-medium text-ink">{ r.Person }</span>
 									<span class={ "shift-badge", leaveBadgeClass(r.Kind) }>{ r.Word }</span>
 									<span class="font-mono text-ink">{ r.Dates }</span>
-									<span class="text-ink/70">{ r.Origin + " · by " + r.Writer + " · " + r.Since }</span>
+									if r.Writer == "" {
+										<span class="text-ink/70">{ r.Origin + " · " + r.Since }</span>
+									} else {
+										<span class="text-ink/70">{ r.Origin + " · by " + r.Writer + " · " + r.Since }</span>
+									}
 								</label>
 								if r.Failure != "" {
 									<p class="leave-failed" data-leave-row-failed>{ r.Failure }</p>

@@ -116,8 +116,10 @@ func r5eClean() map[string]string {
 		"internal/db/lockwait.go":     "package db\nconst c = \"SELECT set_config('lock_timeout', $1, true)\"\n",
 		"internal/adminauth/actor.go": "package adminauth\n" + r5dHelperLine,
 		"internal/apikey/writes.go":   "package apikey\n" + r5dRunnerLine,
-		"db/migrations/00099_x.sql":   "SELECT pg_catalog.set_config('lock_timeout', '1s', true);\n",
-		"internal/db/y_test.go":       "package db\nconst q = \"SELECT set_config('app.' || 'tenant_id', $1, true)\"\n",
+		// M17-56: the employee's own request marker, in its one helper.
+		"internal/domain/leave/request.go": "package leave\n" + r5dRequesterLine,
+		"db/migrations/00099_x.sql":        "SELECT pg_catalog.set_config('lock_timeout', '1s', true);\n",
+		"internal/db/y_test.go":            "package db\nconst q = \"SELECT set_config('app.' || 'tenant_id', $1, true)\"\n",
 		// M16-63: the retention dry run's read-only mark, in its one permitted form (the value 'on').
 		"db/queries/retention.sql": "-- name: MarkRetentionReadOnly :exec\nSELECT pg_catalog.set_config('transaction_read_only', 'on', true);\n",
 	}
@@ -165,6 +167,68 @@ func TestRedline_R5e_EverySetConfigNamesAListedSetting(t *testing.T) {
 			}
 			if section := failSection(out, "R5e"); !strings.Contains(section, c.file) {
 				t.Errorf("R5e FAIL does not name %s:\n%s", c.file, out)
+			}
+		})
+	}
+}
+
+// r5dRequesterLine is internal/domain/leave/request.go's markRequesterSQL as the product writes it (M17-56).
+const r5dRequesterLine = "const markRequesterSQL = `SELECT set_config('tappa.leave_requester', $2::text, true)\nWHERE NULLIF(current_setting('app.tenant_id', true), '')::uuid = $1::uuid`\n"
+
+// r5dRequesterClean is a tree whose every mention of the request marker is allowed: the one helper, a migration that
+// READS it (a code line and a comment in the read form) and names it as data in its catalogue guard, and a test file
+// setting it.
+func r5dRequesterClean() map[string]string {
+	return map[string]string{
+		"internal/domain/leave/request.go": "package leave\n" + r5dRequesterLine,
+		"db/migrations/00180_x.sql": "-- the belt reads current_setting('tappa.leave_requester', true)\n" +
+			"SELECT NULLIF(pg_catalog.current_setting('tappa.leave_requester', true), '');\n" +
+			"SELECT 1 FROM s WHERE pg_catalog.lower(k) IN ('tappa.leave_requester');\n",
+		"internal/domain/leave/x_test.go": "package leave\nconst q = `SELECT set_config('tappa.leave_requester', $1, true)`\n",
+	}
+}
+
+// TestRedline_R5d_TheRequesterMarkerIsTheOneHelpers pins redline-check.sh's requester rule (R5d's, M17-56, U5-e): the
+// employee's request marker appears in the product only in internal/domain/leave/request.go, once, as
+// set_config(..., $n, true); a migration only READS it (or names it in its catalogue guard); a test file may set it.
+// CONTROL: the clean tree exits 0 and names no R5d. Every violation below is named under R5d FAIL with a non-zero exit.
+func TestRedline_R5d_TheRequesterMarkerIsTheOneHelpers(t *testing.T) {
+	t.Parallel()
+	out, code := redlineRun(t, r5dRequesterClean())
+	if code != 0 || strings.Contains(out, "R5d") {
+		t.Fatalf("CONTROL: the clean tree exits %d and names R5d:\n%s", code, out)
+	}
+	set := "SELECT set_config('tappa.leave_requester', $1, true)"
+	for _, c := range []struct {
+		what  string
+		files map[string]string
+		named string
+	}{
+		{"the marker set in the staff page", map[string]string{"internal/handler/myleave/x.go": "package myleave\nconst q = `" + set + "`\n"}, "internal/handler/myleave/x.go"},
+		{"the marker set elsewhere in the leave package", map[string]string{"internal/domain/leave/leave.go": "package leave\nconst q = `" + set + "`\n"}, "internal/domain/leave/leave.go"},
+		{"an upper-case spelling", map[string]string{"internal/handler/x.go": "package handler\nconst q = `SET LOCAL TAPPA.LEAVE_REQUESTER = 'x'`\n"}, "internal/handler/x.go"},
+		{"a quoted spelling", map[string]string{"internal/handler/y.go": "package handler\nconst q = `SET \"tappa\".\"leave_requester\" = 'x'`\n"}, "internal/handler/y.go"},
+		{"a sqlc statement", map[string]string{"db/queries/x.sql": "-- name: Sneak :exec\n" + set + ";\n"}, "db/queries/x.sql"},
+		{"a deploy file", map[string]string{"deploy/x.yaml": "# " + set + "\n"}, "deploy/x.yaml"},
+		{"the helper's third argument a parameter", map[string]string{"internal/domain/leave/request.go": "package leave\nconst q = `SELECT set_config('tappa.leave_requester', $2::text, $3)`\n"}, "internal/domain/leave/request.go"},
+		{"a second write in the helper", map[string]string{"internal/domain/leave/request.go": "package leave\n" + r5dRequesterLine +
+			"const again = `" + set + "`\n"}, "internal/domain/leave/request.go"},
+		{"a migration writing the marker", map[string]string{"db/migrations/00181_y.sql": "SET LOCAL tappa.leave_requester = 'x';\n"}, "db/migrations/00181_y.sql"},
+		{"a migration comment outside the read form", map[string]string{"db/migrations/00182_z.sql": "-- SET LOCAL tappa.leave_requester here\nSELECT 1;\n"}, "db/migrations/00182_z.sql"},
+		{"a function's SET clause in a migration", map[string]string{"db/migrations/00183_w.sql": "CREATE FUNCTION f() RETURNS void LANGUAGE sql SET tappa.leave_requester = 'x' AS $$ SELECT 1 $$;\n"}, "db/migrations/00183_w.sql"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			files := r5dRequesterClean()
+			for k, v := range c.files {
+				files[k] = v
+			}
+			out, code := redlineRun(t, files)
+			if code == 0 {
+				t.Errorf("exit 0, want non-zero:\n%s", out)
+			}
+			if section := failSection(out, "R5d"); !strings.Contains(section, c.named) {
+				t.Errorf("R5d FAIL does not name %s:\n%s", c.named, out)
 			}
 		})
 	}

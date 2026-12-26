@@ -61,7 +61,7 @@ type AnnualRecord struct {
 	From, Through workweek.Date
 	// State is the record's current state: planned, pending, approved, rejected or cancelled.
 	State string
-	// Origin is "work_hours" or "shift_plan".
+	// Origin is "work_hours", "shift_plan" or "employee" (the person's own request, M17-56).
 	Origin string
 	// Punched is how many of a live record's days carry a countable punch (Q92 (a)): those days are not counted.
 	Punched int

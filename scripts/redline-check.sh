@@ -2418,6 +2418,50 @@ if (( r5d_helper_count > 1 )); then
 fi
 report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir kimligi aktor yapma yolu" "${r5d_bad%$'\n'}"
 
+# R5d (devam) -- ISTEGIN ISARETI TEK YARDIMCININDIR (M17-56, U5-e; ADR 0052 "M17-56 uygulama notu"). Calisanin kendi izin
+# istegi kendi isleminde dogrulanmis oturumun kisisini islem-yerel `tappa.leave_requester` ayarina yazar; 00180'in aktor
+# kemeri 'employee' kokenli satiri ona baglar (isaret satirin kisisini adlandirmali, panelin aktor isareti bos olmali).
+# Panelin kaynak isareti GENISLETILMEDI: 00132/00135/00137 bos olmayan her kaynagi sistem yazari sayar.
+#   * `tappa.leave_requester` urun kodunda YALNIZ internal/domain/leave/request.go'da ve YALNIZ
+#     `set_config('tappa.leave_requester', $n[::text], true)` biciminde, TEK kez gecer. O yardimci leave.Requester'i
+#     alir (yalniz internal/handler/myleave kurar -- TestNewRequester_IsCalledByTheStaffPageAlone).
+#   * db/migrations/: her gecis bir `current_setting('tappa.leave_requester', ...)` OKUMASI ya da 00180'in katalog
+#     bekcisi (`in ('tappa.leave_requester')`) olmali; yorumlar dahil (R5d'nin 2. tur kurali). `_test.go` haric.
+#   ⚠️ KANIT DEGILDIR (R5c'nin siniri): parcalardan kurulan bir ad hicbir satir-grep'ine gorunmez; R5e adi duz dize sabiti
+#   olmaya zorlar.
+# Pin: cmd/tappa/scripttest TestRedline_R5d_TheRequesterMarkerIsTheOneHelpers.
+R5D_REQ_HELPER="internal/domain/leave/request.go"
+R5D_REQ_ANY='tappa[[:space:]]*"?[[:space:]]*\.[[:space:]]*"?[[:space:]]*leave_requester'
+R5D_REQ_FORM="set_config\\('tappa\\.leave_requester', \\\$[0-9]+(::text)?, true\\)"
+R5D_REQ_READ="current_setting[[:space:]]*\\([[:space:]]*'tappa\\.leave_requester'[[:space:]]*,"
+R5D_REQ_GUARD="in \\('tappa\\.leave_requester'\\)"
+r5d_req_hits=$(scan_in R5C_SCOPE -i -e 'tappa\s*"?\s*\.\s*"?\s*leave_requester' --glob '!*_test.go' || true)
+r5d_req_bad=""
+r5d_req_count=0
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  file=${hit%%:*}
+  rest=${hit#*:}
+  text=${rest#*:}
+  lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+  n_req=$(r5d_count "$R5D_REQ_ANY" "$lower")
+  if [[ $file == db/migrations/* ]]; then
+    n_ok=$(( $(r5d_count "$R5D_REQ_READ" "$lower") + $(r5d_count "$R5D_REQ_GUARD" "$lower") ))
+    (( n_req <= n_ok )) || r5d_req_bad+="$hit  (migration: istegin isareti yalniz current_setting('tappa.leave_requester', ...) ile okunur)"$'\n'
+    continue
+  fi
+  n_ok=0
+  [[ $file == "$R5D_REQ_HELPER" ]] && n_ok=$(r5d_count "$R5D_REQ_FORM" "$text")
+  if (( n_req > n_ok )); then
+    r5d_req_bad+="$hit  (istegin isareti yalniz $R5D_REQ_HELPER'da, set_config(..., \$n, true) biciminde)"$'\n'
+  fi
+  r5d_req_count=$((r5d_req_count + n_ok))
+done <<<"$r5d_req_hits"
+if (( r5d_req_count > 1 )); then
+  r5d_req_bad+="$R5D_REQ_HELPER: istegin isaretini $r5d_req_count kez yaziyor -- tek yardimci, tek ifade"$'\n'
+fi
+report FAIL R5d "tappa.leave_requester tek yardimcinin disinda — dogrulanmamis bir kisiyi istek sahibi yapma yolu" "${r5d_req_bad%$'\n'}"
+
 # R5e -- URUN KODUNDA HER set_config ADINI TEK BIR DUZ DIZE SABITIYLE, KAPALI BIR LISTEDEN ALIR (M17-05, 2. denetim
 # turu; R5b'nin (5a) kurali migration disina). R5c ve R5d adi metinde arar; ad PARCALARDAN kurulursa (Go'da
 # `"SELECT set_config('tappa." + "admin_actor', $1, true)"`, SQL'de `set_config('tappa.' || 'admin_actor', …)`)
@@ -2437,7 +2481,8 @@ report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir
 # MarkRetentionReadOnly). DEGERI de okunur: bu ad yalniz ikinci arguman duz 'on' iken sayilir (R5E_READ_ONLY_ON);
 # 'off', bir parametre ya da baska bir deger reddedilir -- yani depo genelinde yalniz DARALTAN bicim gecer. Paketin
 # icinde cagrinin YERINI ayrica internal/domain/retention'in kaynak taramasi baglar (tek cagri, readOnlyTenant'ta).
-R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks transaction_read_only"
+# tappa.leave_requester (M17-56): calisanin kendi izin isteginin isareti; YERINI R5d'nin istek kurali baglar.
+R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks tappa.leave_requester transaction_read_only"
 R5E_CALL='set_config"?[[:space:]]*\('
 R5E_NAMED="set_config\"?[[:space:]]*\\([[:space:]]*'([a-z0-9_.]+)'[[:space:]]*,"
 R5E_READ_ONLY_ON="^[[:space:]]*'on'[[:space:]]*,"

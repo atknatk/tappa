@@ -79,8 +79,8 @@ var leaveTables = []struct {
 	selectCols, insertCols string
 	updateCols             string
 }{
-	{"leave_records", "id,tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,created_at",
-		"tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by", ""},
+	{"leave_records", "id,tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,created_at,requester_link",
+		"tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,requester_link", ""},
 	{"leave_steps", "id,tenant_id,record_id,step,reason,plan_entry_id,created_by,created_at",
 		"tenant_id,record_id,step,reason,plan_entry_id,created_by", ""},
 	{"leave_types", "tenant_id,code,requires_approval,active,full_pay_days,half_pay_days",
@@ -255,6 +255,8 @@ var leaveRaised = map[string]bool{
 	"annual_leave_entitlements_born_live": true, "annual_leave_entitlements_deleted_once": true,
 	"annual_leave_entitlements_only_a_deletion": true, "public_holidays_born_live": true, "public_holidays_deleted_once": true,
 	"public_holidays_keep_their_day": true,
+	// 00180 (M17-56): an employee's request names the person's panel login as it is at the request.
+	"leave_request_names_the_link": true,
 }
 
 // leaveActorRefused fails unless err is the actor belt's 42501 (its own sentence, no constraint name).
@@ -1606,7 +1608,7 @@ func TestLeave00144_Q90ALinkedOwnerStaysInTheApproverSet(t *testing.T) {
 		"leave_decision_four_eyes", "the owner's decision of their own record beside a second owner linked to the person")
 	t.Run("mutation: the owners' half leaves out the link", func(t *testing.T) {
 		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
-			aiExec(t, ctx, sp, mlMutate(t, mlFunction(t, leaveFile, "leave_steps_writer_may_decide"),
+			aiExec(t, ctx, sp, mlMutate(t, mlFunction(t, leaveRequestFile, "leave_steps_writer_may_decide"),
 				"AND r.admin_user_id IS DISTINCT FROM v_put_pending)",
 				"AND r.admin_user_id IS DISTINCT FROM v_put_pending AND r.admin_user_id IS DISTINCT FROM v_link)"))
 			mlPasses(t, leaveAppStep(t, ctx, sp, w.tenant, w.owner, record, "approved", nil, nil, w.owner),
@@ -1737,6 +1739,10 @@ var leaveRecordReaders = map[string]string{
 	// instant (choice 5), so it reads past liveness by design; its WHERE is reached-approval (born approved or an
 	// approved step) and never a rejected one.
 	"ListApprovedLeaveForAPI": "/v1's approved leave: a record cancelled after its approval stays listed, as cancelled",
+	// M17-56 (U5-a): the person's own requests are listed with their outcome -- "Not approved" and "Cancelled" included,
+	// never why -- so the list reads past liveness; it returns the step flags and the state is derived from them. Its
+	// WHERE is the person's own (the session's) and origin 'employee': no view to apply.
+	"ListOwnLeaveRequests": "the person's own requests with their outcome, a refused or cancelled one included",
 }
 
 // leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. The panel's
@@ -1919,6 +1925,12 @@ var leavePlaces = map[string]string{
 	// and the one /v1 file that reaches it, an opened file of a closed area (leaveOpenedFiles).
 	"internal/domain/leave/api.go":  "/v1's approved leave read (ListApprovedLeaveForAPI): the class, never the type",
 	"internal/handler/api/leave.go": "GET /v1/leave's handler: imports internal/domain/leave (an opened file, leaveOpenedFiles)",
+	// M17-56 (U5, the user's decision of 2026-12-26): the employee's own leave request -- the domain write and the
+	// person's own list (request.go: LockLeaveRequester, InsertLeaveRequest, ListOwnLeaveRequests) and the browser page
+	// that reaches it (internal/handler/myleave, outside every closed prefix: the staff app, My hours and the tap path
+	// stay closed -- U5-c, no app route).
+	"internal/domain/leave/request.go":    "the employee's own request and their own list (LockLeaveRequester, InsertLeaveRequest, ListOwnLeaveRequests); imports leaverules",
+	"internal/handler/myleave/myleave.go": "the employee's leave request page: imports internal/domain/leave and leaverules",
 }
 
 // leaveOpenedFiles are the files of a closed area (leaveNeverHere) the card opens BY NAME, each with why (M17-45 choice
@@ -1940,6 +1952,9 @@ var leaveMigrations = map[string]string{
 	// after tenant_id; 00175 builds (tenant_id, start_date, id) -- an index, no body names the table -- and its Down LOCKs
 	// leave_records to drop it.
 	"00175_add_the_leave_read_scope.sql": "the approved leave's period index on leave_records (no function body)",
+	// M17-56: the employee's own request -- leave_records' columns and CHECKs, and 00144's three belts (invoker
+	// triggers, no definer) taught the writerless request; the Down LOCKs the two tables.
+	"00180_let_an_employee_ask_for_leave.sql": "the employee's request on leave_records and 00144's three belts (invoker triggers)",
 }
 
 // leaveNeverHere are the paths the card's visibility table gives "nothing" -- the tap path and the activation (browser
@@ -1952,7 +1967,9 @@ var leaveNeverHere = []string{
 	"internal/handler/appactivate", "internal/handler/activate", "internal/handler/activation",
 	"internal/handler/api/", "internal/handler/oauthapi/", "internal/oauth/", "internal/apikey/", "internal/sandbox/",
 	"internal/punchwire/", "internal/webhook/", "internal/handler/operator/", "internal/operatorauth/",
-	// The employee's own surfaces (the card: "Çalışanın kendisi: M17'de yüzey yok", Q72): the staff app (every
+	// The employee's own surfaces (the card: "Çalışanın kendisi: M17'de yüzey yok", Q72; 2026-12-26, U5: the one
+	// browser page internal/handler/myleave is opened by the user's decision and is on leavePlaces -- these stay closed,
+	// U5-c): the staff app (every
 	// internal/handler/app* file -- tap, hours, claims, account, activation, links) and its browser twins (My hours, the
 	// result screen's claim card), with the claim domain behind both.
 	"internal/handler/app", "internal/handler/myhours", "internal/handler/claim.go", "internal/handler/claimcontext.go",
@@ -2253,6 +2270,27 @@ func TestLeave00144_TheAllowListCatchesTheShapesTheCardNames(t *testing.T) {
 		defer delete(leavePlaces, "internal/handler/tapleave.go")
 		if got := leaveGoFindings(files, methods); len(got) != 1 || !strings.Contains(got[0], "an area the card gives nothing") {
 			t.Errorf("an allow-list entry in the tap path: %q, want the one closed-area finding", got)
+		}
+	})
+	// M17-56: the leave request page is a place by name -- taken off the list it is red, and a twin of it in the staff
+	// app (U5-c: no app route) is red even when listed.
+	t.Run("the leave request page off the allow-list", func(t *testing.T) {
+		const page = "internal/handler/myleave/myleave.go"
+		why := leavePlaces[page]
+		delete(leavePlaces, page)
+		defer func() { leavePlaces[page] = why }()
+		if got := leaveGoFindings(goFiles, methods); len(got) == 0 || !strings.Contains(strings.Join(got, "\n"), page) {
+			t.Errorf("the page off the allow-list: %q, want it caught", got)
+		}
+	})
+	t.Run("the leave request page's twin in the staff app", func(t *testing.T) {
+		const twin = "internal/handler/appleaverequest.go"
+		files := maps.Clone(goFiles)
+		files[twin] = "package handler\nimport _ \"github.com/atknatk/tappa/internal/domain/leave\"\n"
+		leavePlaces[twin] = "a widening"
+		defer delete(leavePlaces, twin)
+		if got := leaveGoFindings(files, methods); len(got) != 1 || !strings.Contains(got[0], "an area the card gives nothing") {
+			t.Errorf("the page's twin in the staff app: %q, want the one closed-area finding", got)
 		}
 	})
 	t.Run("a stale allow-list entry", func(t *testing.T) {
@@ -2826,7 +2864,7 @@ func TestLeave00144_ALeaveWriteHoldsThePersonRowUntilItsCommit(t *testing.T) {
 		}
 		defer func() { _ = mtx.Rollback(context.Background()) }()
 		aiExec(t, ctx, mtx, `SET LOCAL lock_timeout = '5s'`)
-		aiExec(t, ctx, mtx, mlMutate(t, mlFunction(t, leaveFile, "leave_records_writer_may_decide"), "FOR SHARE OF e;", ";"))
+		aiExec(t, ctx, mtx, mlMutate(t, mlFunction(t, leaveRequestFile, "leave_records_writer_may_decide"), "FOR SHARE OF e;", ";"))
 		aiExec(t, ctx, mtx, `SET LOCAL SESSION AUTHORIZATION tappa_app`)
 		aiExec(t, ctx, mtx, `SELECT set_config('app.tenant_id', $1, true), set_config('tappa.admin_actor', $2, true)`, mw.tenant.String(), mw.owner.String())
 		if _, err := leaveInsert(ctx, mtx, mw.tenant, workHours(mw.person, mw.owner, "annual", "pending", day, day)); err != nil {

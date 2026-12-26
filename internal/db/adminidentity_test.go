@@ -959,6 +959,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// rows -- set aside the same way.
 			down = leaveReadSetAsideSQL + "\n" + down
 		}
+		if n == leaveRequestMigration {
+			// M17-56: 00180's Down refuses while an employee's request exists, and the leave domain's request tests
+			// commit them -- set aside the same way.
+			down = leaveRequestSetAsideSQL + "\n" + down
+		}
 		if n == businessDayMigration {
 			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.

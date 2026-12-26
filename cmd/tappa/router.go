@@ -57,6 +57,7 @@ func appRouter(cfg *config.Config, log *slog.Logger,
 	devTools httpx.Mounter,
 	appLinks *handler.AppLinks,
 	liveScreen httpx.Mounter,
+	myLeave httpx.Mounter,
 ) http.Handler {
 	// invite is the manager invitation's page (M14-15, the panel's InviteAcceptance), mounted beside the
 	// panel like the recovery flow: it is reached without a session of the inviting business, so it is
@@ -70,5 +71,7 @@ func appRouter(cfg *config.Config, log *slog.Logger,
 	// platform is configured, so with neither it mounts nothing.
 	// liveScreen is the live QR screen page (M16-20): a nil Mounter unless TAPPA_LIVE_QR_KEY is set
 	// (openLiveQR), which NewRouter skips.
-	return httpx.NewRouter(cfg, log, activation, tap, app, panel, invite, undo, logos, marketing, signupFlow, resetFlow, ready, theme, operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen)
+	// myLeave is the browser's own leave request page (M17-56, internal/handler/myleave): GET and POST /me/leave on the
+	// main host, behind its own tap-session chain -- beside the tap, never inside tap.go (the leave scan's closed set).
+	return httpx.NewRouter(cfg, log, activation, tap, app, panel, invite, undo, logos, marketing, signupFlow, resetFlow, ready, theme, operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, myLeave)
 }

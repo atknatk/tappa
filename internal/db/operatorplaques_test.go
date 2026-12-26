@@ -299,6 +299,9 @@ var opAtVersionSkips = map[int]string{
 		"tests commit",
 	174: "the shift plan's period index on planned_shifts (M17-44) -- no operator object; its Down's DROP INDEX takes " +
 		"ACCESS EXCLUSIVE on planned_shifts, which the venue domain's tests write",
+	180: "the employee's own leave request: leave_records' requester column and CHECKs, and 00144's three belts (M17-56) " +
+		"-- no operator object; its Down takes ACCESS EXCLUSIVE on admin_users, leave_records and leave_steps and " +
+		"refuses while an employee's request exists -- rows the leave domain's request tests commit",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

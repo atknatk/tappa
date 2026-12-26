@@ -281,13 +281,9 @@ func (s *Service) decideOne(ctx context.Context, tx pgx.Tx, q *store.Queries, te
 		return failure{FailOwnRow}
 	}
 
-	// Four eyes: the writer is whoever put the record to pending.
-	writer := rec.CreatedBy
-	if rec.BornStatus != statePending && rec.SubmittedBy != nil {
-		writer = *rec.SubmittedBy
-	}
+	// Four eyes: the writer is whoever put the record to pending (fourEyesWriter).
 	selfReviewed := false
-	if writer == actorID {
+	if writer := fourEyesWriter(rec); writer != nil && *writer == actorID {
 		if !owner {
 			return failure{FailWrittenByYou}
 		}
@@ -352,6 +348,21 @@ func (s *Service) decideOne(ctx context.Context, tx pgx.Tx, q *store.Queries, te
 		RecordID: id.String(), EmployeeID: rec.EmployeeID.String(), Transition: step, Origin: rec.Origin,
 		SelfDecided: own && owner, SelfReviewedOwnEntry: selfReviewed,
 	})
+}
+
+// fourEyesWriter is the actor who put rec to pending -- the birth's writer when it was born pending, else the submitted
+// step's. An employee's own request (M17-56, 00180) names no writer: its writer is the panel login the person was linked
+// to AT THE REQUEST (requester_link, frozen there), so a linked owner does not approve their own request while another
+// approver exists, and a later Unlink does not lift it. The live link is never read here (the own-row rule reads it).
+// nil is a request of a person who had no link: no four eyes -- the person is no panel user.
+func fourEyesWriter(rec store.GetLeaveRecordRow) *uuid.UUID {
+	if rec.BornStatus != statePending && rec.SubmittedBy != nil {
+		return rec.SubmittedBy
+	}
+	if rec.CreatedBy != nil {
+		return rec.CreatedBy
+	}
+	return rec.RequesterLink
 }
 
 // otherApprover reports whether an eligible approver other than the decider (who is the record's writer here)

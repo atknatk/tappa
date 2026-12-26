@@ -86,7 +86,13 @@ var leaveStateWords = map[string]string{
 }
 
 // leaveOriginWords are a record's origin as the screens say it.
-var leaveOriginWords = map[string]string{"work_hours": "Work Hours", "shift_plan": "Confirmed from the plan"}
+var leaveOriginWords = map[string]string{"work_hours": "Work Hours", "shift_plan": "Confirmed from the plan",
+	"employee": leaveRequestedByEmployee}
+
+// leaveRequestedByEmployee is an employee's own request (M17-56) as the panel names its origin; the pending block says
+// it in the writer's place, since the request names no writer. UNPUBLISHED: a placeholder until the USER confirms the
+// text (M17-56 S1, coordinator 2026-12-25).
+const leaveRequestedByEmployee = "Requested by the employee"
 
 // leaveDates is a record's day, or its range.
 func leaveDates(from, through workweek.Date) string {

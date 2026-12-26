@@ -13588,6 +13588,12 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 - Eş mekân (holding).
 - Tap ve sonuç ekranları.
 
+**Kapanış satırına not (2026-12-26, kod `m17-56-code`, migration 00180).** U5 cevaplandı (U5 evet, U5-a hayır, U5-b yıllık +
+ücretsiz + day off, U5-c hayır, U5-d hayır, U5-e yeni işaret yazarı). U5-e'nin önerisi *"yeni paketin tek bir işlem-yerel işaret
+yazarı"* idi; koordinatörün GO'su (2026-12-26) yazarı ve tek `set_config`'ini `internal/domain/leave/request.go`'ya koydu,
+`internal/handler/myleave/` yalnız HTTP'dir — küçük sapma, adıyla. İşaret `tappa.leave_requester`'dır (kaynak işareti genişletilmedi;
+gerekçe ADR 0052'nin M17-56 notunda). Metinler yayımlanmamıştır.
+
 ---
 
 ## M17-48 — Faz F kapanışı ve M17 kapanışı (taslak kart, 1. yazım)

@@ -143,6 +143,7 @@ SELECT r.id,
        r.born_status,
        r.origin,
        r.created_by,
+       r.requester_link,
        EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'submitted')::boolean AS submitted,
        EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'approved')::boolean AS approved,
        EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'rejected')::boolean AS rejected,
@@ -160,26 +161,29 @@ type GetLeaveRecordParams struct {
 }
 
 type GetLeaveRecordRow struct {
-	ID          uuid.UUID
-	EmployeeID  uuid.UUID
-	TypeCode    string
-	StartDate   pgtype.Date
-	EndDate     pgtype.Date
-	BornStatus  string
-	Origin      string
-	CreatedBy   uuid.UUID
-	Submitted   bool
-	Approved    bool
-	Rejected    bool
-	Cancelled   bool
-	SubmittedBy *uuid.UUID
+	ID            uuid.UUID
+	EmployeeID    uuid.UUID
+	TypeCode      string
+	StartDate     pgtype.Date
+	EndDate       pgtype.Date
+	BornStatus    string
+	Origin        string
+	CreatedBy     *uuid.UUID
+	RequesterLink *uuid.UUID
+	Submitted     bool
+	Approved      bool
+	Rejected      bool
+	Cancelled     bool
+	SubmittedBy   *uuid.UUID
 }
 
 // ONE RECORD BY ID, live or not -- the lookup of Confirm, Cancel and Decide (M17-22 choice 1). It must find a record
 // that is no longer live (a second cancellation is told so), so it is the one statement here without the liveness
 // anti-join (TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's named exception). The state is the four step flags;
 // submitted_by is the actor who put a planned record to pending (Q90 (b)'s "writer", fourth round O1). No unit filter:
-// the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist.
+// the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist. created_by is
+// NULL on an employee's own request (00180, M17-56), whose four-eyes writer is requester_link, the person's panel login
+// frozen at the request (NULL when they had none).
 // One submitted step at most (00144's unique key on (tenant_id, record_id, step)).
 func (q *Queries) GetLeaveRecord(ctx context.Context, arg GetLeaveRecordParams) (GetLeaveRecordRow, error) {
 	row := q.db.QueryRow(ctx, getLeaveRecord, arg.TenantID, arg.ID)
@@ -193,6 +197,7 @@ func (q *Queries) GetLeaveRecord(ctx context.Context, arg GetLeaveRecordParams) 
 		&i.BornStatus,
 		&i.Origin,
 		&i.CreatedBy,
+		&i.RequesterLink,
 		&i.Submitted,
 		&i.Approved,
 		&i.Rejected,
@@ -289,7 +294,7 @@ func (q *Queries) InsertHRSettingsPreset(ctx context.Context, arg InsertHRSettin
 
 const insertLeaveRecord = `-- name: InsertLeaveRecord :one
 INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, created_by)
-VALUES ($1, $2, $3, $4::date, $5::date, $6, 'work_hours', $7)
+VALUES ($1, $2, $3, $4::date, $5::date, $6, 'work_hours', $7::uuid)
 RETURNING id
 `
 
@@ -304,7 +309,8 @@ type InsertLeaveRecordParams struct {
 }
 
 // A Work Hours record (M17-22's Mark): no unit, no plan entry (00144 choice 3). created_by is the transaction's actor
-// (00144's actor belt); id and created_at are the database's.
+// (00144's actor belt); id and created_at are the database's. The cast keeps the writer a value: a panel record always
+// names one (00180's leave_records_writer_unless_requested).
 func (q *Queries) InsertLeaveRecord(ctx context.Context, arg InsertLeaveRecordParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertLeaveRecord,
 		arg.TenantID,
@@ -314,6 +320,37 @@ func (q *Queries) InsertLeaveRecord(ctx context.Context, arg InsertLeaveRecordPa
 		arg.EndDay,
 		arg.BornStatus,
 		arg.CreatedBy,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertLeaveRequest = `-- name: InsertLeaveRequest :one
+INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, requester_link)
+VALUES ($1, $2, $3, $4::date, $5::date, 'pending', 'employee', $6::uuid)
+RETURNING id
+`
+
+type InsertLeaveRequestParams struct {
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+	TypeCode      string
+	StartDay      pgtype.Date
+	EndDay        pgtype.Date
+	RequesterLink *uuid.UUID
+}
+
+// The employee's own request: origin 'employee', born 'pending', no writer, no unit; requester_link is the person's
+// link read by LockLeaveRequester (NULL when they have none). 00180's CHECKs and belts hold every part again.
+func (q *Queries) InsertLeaveRequest(ctx context.Context, arg InsertLeaveRequestParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertLeaveRequest,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.TypeCode,
+		arg.StartDay,
+		arg.EndDay,
+		arg.RequesterLink,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -383,7 +420,7 @@ const insertPlanLeave = `-- name: InsertPlanLeave :one
 INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, location_id,
                            department_id, plan_entry_id, created_by)
 VALUES ($1, $2, $3, $4::date, $4::date, 'planned', 'shift_plan', $5::uuid,
-        $6::uuid, $7::uuid, $8)
+        $6::uuid, $7::uuid, $8::uuid)
 RETURNING id
 `
 
@@ -889,6 +926,74 @@ func (q *Queries) ListLivePersonLeave(ctx context.Context, arg ListLivePersonLea
 	return items, nil
 }
 
+const listOwnLeaveRequests = `-- name: ListOwnLeaveRequests :many
+SELECT r.id,
+       r.type_code,
+       r.start_date,
+       r.end_date,
+       r.created_at,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'approved')::boolean AS approved,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'rejected')::boolean AS rejected,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'cancelled')::boolean AS cancelled
+FROM leave_records r
+WHERE r.tenant_id = $1
+  AND r.employee_id = $2
+  AND r.origin = 'employee'
+  AND r.end_date >= $3::date
+ORDER BY r.start_date DESC, r.id
+`
+
+type ListOwnLeaveRequestsParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	FromDay    pgtype.Date
+}
+
+type ListOwnLeaveRequestsRow struct {
+	ID        uuid.UUID
+	TypeCode  string
+	StartDate pgtype.Date
+	EndDate   pgtype.Date
+	CreatedAt time.Time
+	Approved  bool
+	Rejected  bool
+	Cancelled bool
+}
+
+// THE PERSON'S OWN REQUESTS (the page's list): origin 'employee' alone -- what the person asked, never a record a
+// manager wrote -- ending on or after @from_day, newest first, with the step flags the state is derived from. A refused
+// request is listed ("Not approved"), so this reads past liveness (leaveRecordReaders' named exception); no reason, no
+// writer and no decider is read: the person is told the outcome, never why (U5-a). The type is one of the three a
+// request can carry (00180's leave_records_request_types). One person's history: no LIMIT (M17-20).
+func (q *Queries) ListOwnLeaveRequests(ctx context.Context, arg ListOwnLeaveRequestsParams) ([]ListOwnLeaveRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listOwnLeaveRequests, arg.TenantID, arg.EmployeeID, arg.FromDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOwnLeaveRequestsRow{}
+	for rows.Next() {
+		var i ListOwnLeaveRequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TypeCode,
+			&i.StartDate,
+			&i.EndDate,
+			&i.CreatedAt,
+			&i.Approved,
+			&i.Rejected,
+			&i.Cancelled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingLeave = `-- name: ListPendingLeave :many
 SELECT r.id,
        r.employee_id,
@@ -902,8 +1007,8 @@ SELECT r.id,
 FROM leave_records r
 JOIN employees e ON e.tenant_id = r.tenant_id AND e.id = r.employee_id
 LEFT JOIN leave_steps sub ON sub.tenant_id = r.tenant_id AND sub.record_id = r.id AND sub.step = 'submitted'
-JOIN admin_users w ON w.tenant_id = r.tenant_id
-                  AND w.id = (CASE WHEN r.born_status = 'pending' THEN r.created_by ELSE sub.created_by END)
+LEFT JOIN admin_users w ON w.tenant_id = r.tenant_id
+                       AND w.id = (CASE WHEN r.born_status = 'pending' THEN r.created_by ELSE sub.created_by END)
 WHERE r.tenant_id = $1
   AND (r.born_status = 'pending' OR sub.id IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM leave_steps a WHERE a.tenant_id = r.tenant_id AND a.record_id = r.id AND a.step = 'approved')
@@ -919,7 +1024,7 @@ type ListPendingLeaveRow struct {
 	StartDate    pgtype.Date
 	EndDate      pgtype.Date
 	Origin       string
-	WriterName   string
+	WriterName   *string
 	WaitingSince time.Time
 }
 
@@ -927,6 +1032,8 @@ type ListPendingLeaveRow struct {
 // planned label submitted and not yet approved -- with its person, its writer (the actor who put it to pending:
 // decide.go's four-eyes rule -- the birth's writer when it was born pending, else the submitted step's) and the moment
 // it began to wait. NO LIMIT (M17-20's "Bedel"): the caller filters by the view in Go and cuts the list after it.
+// THE WRITER IS A LEFT JOIN (M17-56): an employee's own request names no writer (created_by NULL, 00180), and an INNER
+// JOIN would drop it from the block without a word; writer_name is then NULL and the panel says who asked.
 func (q *Queries) ListPendingLeave(ctx context.Context, tenantID uuid.UUID) ([]ListPendingLeaveRow, error) {
 	rows, err := q.db.Query(ctx, listPendingLeave, tenantID)
 	if err != nil {
@@ -1069,7 +1176,7 @@ type ListPersonRejectedLeaveRow struct {
 	TypeCode        string
 	StartDate       pgtype.Date
 	EndDate         pgtype.Date
-	CreatedBy       uuid.UUID
+	CreatedBy       *uuid.UUID
 	SubmittedBy     *uuid.UUID
 	RejectionReason *string
 	RejectedBy      uuid.UUID
@@ -1290,6 +1397,61 @@ type LockLeavePersonRow struct {
 func (q *Queries) LockLeavePerson(ctx context.Context, arg LockLeavePersonParams) (LockLeavePersonRow, error) {
 	row := q.db.QueryRow(ctx, lockLeavePerson, arg.TenantID, arg.EmployeeID)
 	var i LockLeavePersonRow
+	err := row.Scan(
+		&i.Status,
+		&i.LocationID,
+		&i.HireDate,
+		&i.TerminationDate,
+		&i.EmploymentType,
+		&i.AdminUserID,
+		&i.Unlocked,
+	)
+	return i, err
+}
+
+const lockLeaveRequester = `-- name: LockLeaveRequester :one
+
+SELECT e.status,
+       e.location_id,
+       e.hire_date,
+       e.termination_date,
+       e.employment_type,
+       e.admin_user_id,
+       (pg_advisory_xact_lock(hashtextextended('leave:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked
+FROM employees e
+WHERE e.tenant_id = $1
+  AND e.id = $2
+FOR SHARE OF e
+`
+
+type LockLeaveRequesterParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+type LockLeaveRequesterRow struct {
+	Status          string
+	LocationID      *uuid.UUID
+	HireDate        pgtype.Date
+	TerminationDate pgtype.Date
+	EmploymentType  *string
+	AdminUserID     *uuid.UUID
+	Unlocked        bool
+}
+
+// ------------------------------------------------------------- the employee's own request (M17-56) --
+//
+// THE EMPLOYEE ASKS FOR THEIR OWN LEAVE (U5; 00180): a record of origin 'employee', born pending, naming no writer. The
+// person comes from the session cookie alone (internal/handler/myleave); nothing here takes a person from a request
+// body. The write runs in the request's own marked transaction (internal/domain/leave request.go).
+// LockLeavePerson for the employee's own request, with the person's row held FOR SHARE until the commit (the card's
+// S1 race decision, coordinator 2026-12-25): admin_user_id -- the link the request freezes into requester_link -- is
+// read under that lock, and 00180's belt reads the same row FOR SHARE again at the INSERT, so no Unlink or Link can
+// land between the read and the write. The leave lock is taken in the select list first (the panel's order: the
+// 'leave:' key, then the row). A person not on this business's roster returns no row.
+func (q *Queries) LockLeaveRequester(ctx context.Context, arg LockLeaveRequesterParams) (LockLeaveRequesterRow, error) {
+	row := q.db.QueryRow(ctx, lockLeaveRequester, arg.TenantID, arg.EmployeeID)
+	var i LockLeaveRequesterRow
 	err := row.Scan(
 		&i.Status,
 		&i.LocationID,

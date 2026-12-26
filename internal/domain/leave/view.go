@@ -210,7 +210,7 @@ type Record struct {
 	Code           leaverules.Code
 	From, Through  workweek.Date
 	Status         leaverules.Status
-	// Origin is "shift_plan" or "work_hours".
+	// Origin is "shift_plan", "work_hours" or "employee" (the person's own request, M17-56).
 	Origin string
 }
 
@@ -298,9 +298,11 @@ type Rejected struct {
 
 // reasonShown is Q95 (a)'s rule: a rejection's reason is the record's writer's -- the birth's or the submitted step's
 // -- and head office's (the owner included). A record out of the reader's view is not drawn at all, so this is asked
-// only of a record in view.
-func reasonShown(who permission.Actor, reader, createdBy uuid.UUID, submittedBy *uuid.UUID) bool {
-	return permission.HeadOffice(who) || reader == createdBy || (submittedBy != nil && reader == *submittedBy)
+// only of a record in view. An employee's own request (M17-56) names no writer (createdBy nil): the person is no panel
+// reader, so only head office sees its reason -- the requester's frozen panel login is four eyes' writer, not a reader of
+// the reason.
+func reasonShown(who permission.Actor, reader uuid.UUID, createdBy, submittedBy *uuid.UUID) bool {
+	return permission.HeadOffice(who) || (createdBy != nil && reader == *createdBy) || (submittedBy != nil && reader == *submittedBy)
 }
 
 // RejectedLeave is the day modal's rejected reader: the person's rejected records over r that are in the actor's view

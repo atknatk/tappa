@@ -69,7 +69,9 @@ WHERE e.tenant_id = @tenant_id
 -- that is no longer live (a second cancellation is told so), so it is the one statement here without the liveness
 -- anti-join (TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's named exception). The state is the four step flags;
 -- submitted_by is the actor who put a planned record to pending (Q90 (b)'s "writer", fourth round O1). No unit filter:
--- the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist.
+-- the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist. created_by is
+-- NULL on an employee's own request (00180, M17-56), whose four-eyes writer is requester_link, the person's panel login
+-- frozen at the request (NULL when they had none).
 SELECT r.id,
        r.employee_id,
        r.type_code,
@@ -78,6 +80,7 @@ SELECT r.id,
        r.born_status,
        r.origin,
        r.created_by,
+       r.requester_link,
        EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'submitted')::boolean AS submitted,
        EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'approved')::boolean AS approved,
        EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'rejected')::boolean AS rejected,
@@ -202,9 +205,10 @@ ON CONFLICT (tenant_id) DO NOTHING;
 
 -- name: InsertLeaveRecord :one
 -- A Work Hours record (M17-22's Mark): no unit, no plan entry (00144 choice 3). created_by is the transaction's actor
--- (00144's actor belt); id and created_at are the database's.
+-- (00144's actor belt); id and created_at are the database's. The cast keeps the writer a value: a panel record always
+-- names one (00180's leave_records_writer_unless_requested).
 INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, created_by)
-VALUES (@tenant_id, @employee_id, @type_code, @start_day::date, @end_day::date, @born_status, 'work_hours', @created_by)
+VALUES (@tenant_id, @employee_id, @type_code, @start_day::date, @end_day::date, @born_status, 'work_hours', @created_by::uuid)
 RETURNING id;
 
 -- name: InsertLeaveStep :exec
@@ -227,7 +231,7 @@ VALUES (@tenant_id, @record_id, @step, sqlc.narg(reason)::text, @created_by);
 INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, location_id,
                            department_id, plan_entry_id, created_by)
 VALUES (@tenant_id, @employee_id, @type_code, @day::date, @day::date, 'planned', 'shift_plan', @location_id::uuid,
-        sqlc.narg(department_id)::uuid, @plan_entry_id::uuid, @created_by)
+        sqlc.narg(department_id)::uuid, @plan_entry_id::uuid, @created_by::uuid)
 RETURNING id;
 
 -- name: InsertPlanLeaveCancel :exec
@@ -332,6 +336,8 @@ ORDER BY rej.created_at, r.id;
 -- planned label submitted and not yet approved -- with its person, its writer (the actor who put it to pending:
 -- decide.go's four-eyes rule -- the birth's writer when it was born pending, else the submitted step's) and the moment
 -- it began to wait. NO LIMIT (M17-20's "Bedel"): the caller filters by the view in Go and cuts the list after it.
+-- THE WRITER IS A LEFT JOIN (M17-56): an employee's own request names no writer (created_by NULL, 00180), and an INNER
+-- JOIN would drop it from the block without a word; writer_name is then NULL and the panel says who asked.
 SELECT r.id,
        r.employee_id,
        e.full_name AS employee_name,
@@ -344,8 +350,8 @@ SELECT r.id,
 FROM leave_records r
 JOIN employees e ON e.tenant_id = r.tenant_id AND e.id = r.employee_id
 LEFT JOIN leave_steps sub ON sub.tenant_id = r.tenant_id AND sub.record_id = r.id AND sub.step = 'submitted'
-JOIN admin_users w ON w.tenant_id = r.tenant_id
-                  AND w.id = (CASE WHEN r.born_status = 'pending' THEN r.created_by ELSE sub.created_by END)
+LEFT JOIN admin_users w ON w.tenant_id = r.tenant_id
+                       AND w.id = (CASE WHEN r.born_status = 'pending' THEN r.created_by ELSE sub.created_by END)
 WHERE r.tenant_id = @tenant_id
   AND (r.born_status = 'pending' OR sub.id IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM leave_steps a WHERE a.tenant_id = r.tenant_id AND a.record_id = r.id AND a.step = 'approved')
@@ -436,3 +442,55 @@ WHERE r.tenant_id = @tenant_id
   AND NOT EXISTS (SELECT 1 FROM leave_steps j WHERE j.tenant_id = @tenant_id AND j.record_id = r.id AND j.step = 'rejected')
 ORDER BY r.start_date, r.id
 LIMIT @page_size;
+
+-- ------------------------------------------------------------- the employee's own request (M17-56) --
+--
+-- THE EMPLOYEE ASKS FOR THEIR OWN LEAVE (U5; 00180): a record of origin 'employee', born pending, naming no writer. The
+-- person comes from the session cookie alone (internal/handler/myleave); nothing here takes a person from a request
+-- body. The write runs in the request's own marked transaction (internal/domain/leave request.go).
+
+-- name: LockLeaveRequester :one
+-- LockLeavePerson for the employee's own request, with the person's row held FOR SHARE until the commit (the card's
+-- S1 race decision, coordinator 2026-12-25): admin_user_id -- the link the request freezes into requester_link -- is
+-- read under that lock, and 00180's belt reads the same row FOR SHARE again at the INSERT, so no Unlink or Link can
+-- land between the read and the write. The leave lock is taken in the select list first (the panel's order: the
+-- 'leave:' key, then the row). A person not on this business's roster returns no row.
+SELECT e.status,
+       e.location_id,
+       e.hire_date,
+       e.termination_date,
+       e.employment_type,
+       e.admin_user_id,
+       (pg_advisory_xact_lock(hashtextextended('leave:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @employee_id
+FOR SHARE OF e;
+
+-- name: InsertLeaveRequest :one
+-- The employee's own request: origin 'employee', born 'pending', no writer, no unit; requester_link is the person's
+-- link read by LockLeaveRequester (NULL when they have none). 00180's CHECKs and belts hold every part again.
+INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, requester_link)
+VALUES (@tenant_id, @employee_id, @type_code, @start_day::date, @end_day::date, 'pending', 'employee', sqlc.narg(requester_link)::uuid)
+RETURNING id;
+
+-- name: ListOwnLeaveRequests :many
+-- THE PERSON'S OWN REQUESTS (the page's list): origin 'employee' alone -- what the person asked, never a record a
+-- manager wrote -- ending on or after @from_day, newest first, with the step flags the state is derived from. A refused
+-- request is listed ("Not approved"), so this reads past liveness (leaveRecordReaders' named exception); no reason, no
+-- writer and no decider is read: the person is told the outcome, never why (U5-a). The type is one of the three a
+-- request can carry (00180's leave_records_request_types). One person's history: no LIMIT (M17-20).
+SELECT r.id,
+       r.type_code,
+       r.start_date,
+       r.end_date,
+       r.created_at,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'approved')::boolean AS approved,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'rejected')::boolean AS rejected,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'cancelled')::boolean AS cancelled
+FROM leave_records r
+WHERE r.tenant_id = @tenant_id
+  AND r.employee_id = @employee_id
+  AND r.origin = 'employee'
+  AND r.end_date >= @from_day::date
+ORDER BY r.start_date DESC, r.id;

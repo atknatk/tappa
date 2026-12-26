@@ -111,6 +111,8 @@ var nonPanelTemplates = map[string]string{
 	"pages/activate.templ": "the activation screens (CLAUDE.md §9: changed only on request)",
 	"pages/myhours.templ": "the employee's own My hours page in the phone's browser (M16-32); a staff " +
 		"screen on the tap surface, outside the panel",
+	"pages/myleave.templ": "the employee's own leave request page in the phone's browser (M17-56, U5); a " +
+		"staff screen beside My hours, outside the panel",
 	"pages/tap.templ":              "the employee's tap screen (CLAUDE.md §9: changed only on request)",
 	"pages/livescreen.templ":       "the live QR screen a venue's tablet or TV shows (M16-20), not the panel",
 	"pages/result.templ":           "the employee's result screen (CLAUDE.md §9: changed only on request)",

@@ -3093,7 +3093,9 @@ type Querier interface {
 	// that is no longer live (a second cancellation is told so), so it is the one statement here without the liveness
 	// anti-join (TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's named exception). The state is the four step flags;
 	// submitted_by is the actor who put a planned record to pending (Q90 (b)'s "writer", fourth round O1). No unit filter:
-	// the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist.
+	// the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist. created_by is
+	// NULL on an employee's own request (00180, M17-56), whose four-eyes writer is requester_link, the person's panel login
+	// frozen at the request (NULL when they had none).
 	// One submitted step at most (00144's unique key on (tenant_id, record_id, step)).
 	GetLeaveRecord(ctx context.Context, arg GetLeaveRecordParams) (GetLeaveRecordRow, error)
 	// The names of a label's unit: the plan write's 409 names another unit's label by its unit (Q85 (a)). No leave row.
@@ -3911,8 +3913,12 @@ type Querier interface {
 	// THE MATERIALISER'S SETTINGS ROW, written after the six type rows.
 	InsertHRSettingsPreset(ctx context.Context, arg InsertHRSettingsPresetParams) error
 	// A Work Hours record (M17-22's Mark): no unit, no plan entry (00144 choice 3). created_by is the transaction's actor
-	// (00144's actor belt); id and created_at are the database's.
+	// (00144's actor belt); id and created_at are the database's. The cast keeps the writer a value: a panel record always
+	// names one (00180's leave_records_writer_unless_requested).
 	InsertLeaveRecord(ctx context.Context, arg InsertLeaveRecordParams) (uuid.UUID, error)
+	// The employee's own request: origin 'employee', born 'pending', no writer, no unit; requester_link is the person's
+	// link read by LockLeaveRequester (NULL when they have none). 00180's CHECKs and belts hold every part again.
+	InsertLeaveRequest(ctx context.Context, arg InsertLeaveRequestParams) (uuid.UUID, error)
 	// One transition of a record (Confirm's submitted / approved, Decide's approved / rejected, Cancel's cancelled). 00144's
 	// lifecycle belt judges it under the person's leave lock; a second of the same step is the unique key's 23505. reason is
 	// a rejection's alone (NULL otherwise), trimmed and 1-1000 characters -- checked at the boundary before it gets here.
@@ -5462,6 +5468,12 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): tenant_id = @tenant_id on each table beside RLS.
 	ListOvertimeRowVenues(ctx context.Context, arg ListOvertimeRowVenuesParams) ([]ListOvertimeRowVenuesRow, error)
+	// THE PERSON'S OWN REQUESTS (the page's list): origin 'employee' alone -- what the person asked, never a record a
+	// manager wrote -- ending on or after @from_day, newest first, with the step flags the state is derived from. A refused
+	// request is listed ("Not approved"), so this reads past liveness (leaveRecordReaders' named exception); no reason, no
+	// writer and no decider is read: the person is told the outcome, never why (U5-a). The type is one of the three a
+	// request can carry (00180's leave_records_request_types). One person's history: no LIMIT (M17-20).
+	ListOwnLeaveRequests(ctx context.Context, arg ListOwnLeaveRequestsParams) ([]ListOwnLeaveRequestsRow, error)
 	// The person's own recent claims for the staff app's "Missing times" screen (M16-43, Q50 (5) (b)):
 	// what was asked, about which record, and whether a manager has decided. The decision's note and
 	// its decider are NOT selected -- the person sees the answer to their own request, nothing about
@@ -5966,6 +5978,8 @@ type Querier interface {
 	// planned label submitted and not yet approved -- with its person, its writer (the actor who put it to pending:
 	// decide.go's four-eyes rule -- the birth's writer when it was born pending, else the submitted step's) and the moment
 	// it began to wait. NO LIMIT (M17-20's "Bedel"): the caller filters by the view in Go and cuts the list after it.
+	// THE WRITER IS A LEFT JOIN (M17-56): an employee's own request names no writer (created_by NULL, 00180), and an INNER
+	// JOIN would drop it from the block without a word; writer_name is then NULL and the panel says who asked.
 	ListPendingLeave(ctx context.Context, tenantID uuid.UUID) ([]ListPendingLeaveRow, error)
 	// WHICH OF THESE RECORDS CARRY A CLAIM NOBODY HAS DECIDED (M15-18): the "claim pending" mark on
 	// Odd shapes' two lists (check-ins with no checkout, check-in missing). The lists name their rows
@@ -7278,6 +7292,17 @@ type Querier interface {
 	// person lock is unprefixed) nor a tap behind a leave write, and a plan write takes 'shift-plan:' before it.
 	// The profile venue answers one question: may the actor read the person (ActEmployeeRead, M17-14's rule)?
 	LockLeavePerson(ctx context.Context, arg LockLeavePersonParams) (LockLeavePersonRow, error)
+	// ------------------------------------------------------------- the employee's own request (M17-56) --
+	//
+	// THE EMPLOYEE ASKS FOR THEIR OWN LEAVE (U5; 00180): a record of origin 'employee', born pending, naming no writer. The
+	// person comes from the session cookie alone (internal/handler/myleave); nothing here takes a person from a request
+	// body. The write runs in the request's own marked transaction (internal/domain/leave request.go).
+	// LockLeavePerson for the employee's own request, with the person's row held FOR SHARE until the commit (the card's
+	// S1 race decision, coordinator 2026-12-25): admin_user_id -- the link the request freezes into requester_link -- is
+	// read under that lock, and 00180's belt reads the same row FOR SHARE again at the INSERT, so no Unlink or Link can
+	// land between the read and the write. The leave lock is taken in the select list first (the panel's order: the
+	// 'leave:' key, then the row). A person not on this business's roster returns no row.
+	LockLeaveRequester(ctx context.Context, arg LockLeaveRequesterParams) (LockLeaveRequesterRow, error)
 	// One type row of the business, locked for its change (the materialiser has written it in the same transaction). The
 	// day counts are NULL on every type but sick and maternity (00144's leave_types_days_on_limited_types).
 	LockLeaveType(ctx context.Context, arg LockLeaveTypeParams) (LockLeaveTypeRow, error)

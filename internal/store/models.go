@@ -416,19 +416,20 @@ type InviteRequest struct {
 }
 
 type LeaveRecord struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	EmployeeID   uuid.UUID
-	TypeCode     string
-	StartDate    pgtype.Date
-	EndDate      pgtype.Date
-	BornStatus   string
-	Origin       string
-	LocationID   *uuid.UUID
-	DepartmentID *uuid.UUID
-	PlanEntryID  *uuid.UUID
-	CreatedBy    uuid.UUID
-	CreatedAt    time.Time
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+	TypeCode      string
+	StartDate     pgtype.Date
+	EndDate       pgtype.Date
+	BornStatus    string
+	Origin        string
+	LocationID    *uuid.UUID
+	DepartmentID  *uuid.UUID
+	PlanEntryID   *uuid.UUID
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+	RequesterLink *uuid.UUID
 }
 
 type LeaveStep struct {
