@@ -7603,8 +7603,10 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 ve yalnız `m17-rollback-drill` dalına push'ta koşar; `scripts/rollback-drill.sh`'ı çağırır. `environment:`, secret, kayıt defteri ya
 da küme yok; iki binary'nin anahtarları her koşuda `openssl rand` ile üretilir ve basılmaz. Betik yalnız CI'da koşar (`CI=true`
 değilse durur): veritabanı dev compose projesidir (`tappa`, `tappa-db`, 5432) ve geliştiricinin makinesinde dev veritabanını
-ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: yeşil koşu bekleniyor —
-yeşil koşunun kimliği buraya yazılmadan prova yapılmış sayılmaz.** Sırası:
+ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: yeşil — koşu
+`51998725285` (`02583f16`, 2026-12-26).** Eski binary'de sayfa listesinin 26'sının 26'sı 200 (10 sayfa gerekçesiyle dışarıda),
+tarama 17 ayrı yolda 32 istek, `/me/hours` 200. Prova CI'nın sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla
+ayrıca ölçülür. Sırası:
 - `main`'in ağacı (`95392f9e`, son migration 00117) taze bir compose veritabanını kendi migration'larıyla 00117'ye getirir ve
   **kendi** seed'ini yükler (veri üretimdeki gibi eski biçimde yazılmıştır); bu ağaç onu başına götürür. 00117'nin üstündeki her
   dosya diskteki dosyalarla tek tek karşılaştırılır (bugün 41 dosya, 00122–00180).
