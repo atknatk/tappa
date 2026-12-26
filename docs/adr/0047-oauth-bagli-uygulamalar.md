@@ -1840,3 +1840,19 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   `shifts:read`; kanonik sıra, aşağıdaki notun dördüne `leave:read` eklendi): `leave:read`'in onay cümlesi yazılmadı, onay ekranının
   etiketi çizilmeyen bir yer tutucudur. API anahtarı kapsam sormadan geçer (adlı bedel: bağlı işletmenin var olan her anahtarı
   onaylı izni yeni onaysız okur).
+
+## Not — USER 2026-12-26: five sentences approved, O1 (beş cümle onaylandı)
+
+- **Karar:** USER, bekleyen beş kapsamın onay cümlelerini onayladı (koordinatör aracılığıyla, 2026-12-26, O1). Bu kapsamlar
+  `employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read`'tir. `pendingUserApproval` artık
+  boştur (`internal/oauth/params.go`). Kapı ve onu tutan dört ret testi yerinde kalır; liste, cümlesi onaylanmamış bir sonraki
+  kapsamda yeniden dolar.
+- **Cümleler:** ilk dördü kartların USER'a giden metnidir ve aynen kalır. `leave:read`'in yer tutucusunun yerini onaylı cümle alır:
+  *"See when your employees are on approved leave, and whether it is rest, unpaid or paid. The reason is never shown."*
+  (`TestOAuthScope_PendingUserApprovalIsAGate` beş cümleyi harfi harfine sabitler).
+- **Var olan izinlere dokunulmaz.** Listeden çıkmak hiçbir uygulamaya kapsam vermez. Grant'i yalnız sahibin onay
+  sayfasındaki onayından doğan kod yazar (`Approve` → `ExchangeCode`), ve kod yalnız uygulamanın `allowed_scopes`'unun içinde
+  kalır. `allowed_scopes`'u yalnız operatörün kaydı yazar; refresh ise yalnız daraltır. Üretimdeki bir uygulamaya bu kapsamların
+  verilmesi ayrı bir USER kararıdır (H4).
+- **Rehber ve `openapi.yaml`:** *"henüz verilemez"* notları kalktı (§5.7, §9.5, §9.6, §9.7, §13.2, iki dilde). Rehberin
+  11. baskısı (2026-12-26) bunu değişiklik tablosunda kaydeder.

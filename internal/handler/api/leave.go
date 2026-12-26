@@ -29,8 +29,8 @@ import (
 // open while the business is suspended (ADR 0028 §10, a read; choice 10).
 //
 // THE SCOPE (choice 9): leave:read alone opens it to an OAuth token (routeScopes) -- a scope of its own, which migration
-// 00175 put in the closed set; the scope waits for the USER's approval of its consent sentence (oauth's
-// pendingUserApproval), so no app is granted it yet. An API key passes without a scope (Full): the named cost that every
+// 00175 put in the closed set; its consent sentence was approved by the USER on 2026-12-26 (O1), so an owner can grant it
+// to an app at the consent page. An API key passes without a scope (Full): the named cost that every
 // existing key of a connected business reads the approved leave without a new consent.
 //
 // THE GATE IS M17-43'S (choice 1): only a business the operator marked connected to its RMS (tenant.Staff's

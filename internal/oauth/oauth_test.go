@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -213,16 +214,27 @@ func TestOAuthScope_IsAClosedSet(t *testing.T) {
 	}
 }
 
-// pendingWords is the pending list as pinned (2026-12-25, canonical order): 00167's three words joined shifts:read
-// because their consent sentences were never approved (params.go's own comment; ADR 0047's note of the same date), and
-// 00175's leave:read (M17-45) waits for its own.
-var pendingWords = []string{"employment:read", "employment:write", "leave:read", "manual-records:read", "shifts:read"}
+// pendingWords is the pending list as pinned (canonical order). It held 00167's three words, shifts:read and 00175's
+// leave:read from 2026-12-25 until the USER approved their five sentences (2026-12-26, O1): it is empty since.
+var pendingWords = []string{}
+
+// approvedO1 is the five words whose consent sentences the USER approved on 2026-12-26 (O1), each with the sentence as
+// approved -- leave:read's replaced the placeholder that never rendered.
+var approvedO1 = map[string]string{
+	"employment:read":     "See your employees' branch, contract hours, employment details and pay type",
+	"employment:write":    "Change your employees' branch, contract hours, employment details and pay type",
+	"leave:read":          "See when your employees are on approved leave, and whether it is rest, unpaid or paid. The reason is never shown.",
+	"manual-records:read": "Read the time records your managers entered by hand",
+	"shifts:read":         "See your employees' planned shifts",
+}
 
 // TestOAuthScope_PendingUserApprovalIsAGate (karar (koordinatör yetkisiyle, 2026-12-25)): the "USER onayı bekleyen
 // kapsamlar" list is exactly pendingWords; every word of it is in the closed set (the list gates a known word, never
 // admits an unknown one); Authorize refuses a request naming any one of them -- alone or beside an open scope -- as
 // invalid_scope at the registered URI, from a client whose allowed set holds it (the SQL lists accept it); Recheck
 // refuses a pending request carrying any one. CONTROL: an open scope from the same client is VerdictOK and rechecks.
+// O1 (USER 2026-12-26): each of the five approved words carries its approved sentence, is not pending, and is VerdictOK
+// and rechecks, alone and beside an open scope.
 func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	if !slices.Equal(pendingUserApproval, pendingWords) {
 		t.Fatalf("the pending list is %v; it was exactly %v when pinned (2026-12-25). A word leaves it only in the "+
@@ -241,9 +253,18 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	if PendingUserApproval("webhooks:manage") || PendingUserApproval("") {
 		t.Error("a word outside the closed set reads as pending")
 	}
+	approved := slices.Sorted(maps.Keys(approvedO1))
+	for _, w := range approved {
+		if got := ScopeLabel(w); got != approvedO1[w] {
+			t.Errorf("%s's consent sentence is %q, want the approved %q", w, got, approvedO1[w])
+		}
+		if PendingUserApproval(w) {
+			t.Errorf("%s is approved (O1) but still pending", w)
+		}
+	}
 
 	c, base := authorizeFixture()
-	c.AllowedScopes = Canonical(append(c.AllowedScopes, pendingWords...))
+	c.AllowedScopes = Canonical(append(append(c.AllowedScopes, pendingWords...), approved...))
 	lookup := func(context.Context, uuid.UUID) (Client, error) { return c, nil }
 	type authorizeCase struct {
 		name, scope string
@@ -255,6 +276,11 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 		cases = append(cases,
 			authorizeCase{w + " alone", w, VerdictRedirectError, ErrorInvalidScope},
 			authorizeCase{w + " beside an open one", "timesheets:read " + w, VerdictRedirectError, ErrorInvalidScope})
+	}
+	for _, w := range approved {
+		cases = append(cases,
+			authorizeCase{w + " alone, approved", w, VerdictOK, ""},
+			authorizeCase{w + " beside an open one, approved", "timesheets:read " + w, VerdictOK, ""})
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -283,12 +309,20 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 			t.Fatalf("a pending request carrying %s rechecks", w)
 		}
 	}
+	for _, w := range approved {
+		r := open
+		r.Scopes = Canonical([]string{w, ScopeTimesheetsRead})
+		if _, ok := Recheck(c, r); !ok {
+			t.Errorf("a request carrying the approved %s does not recheck", w)
+		}
+	}
 }
 
 // approvedSentences names the known words whose consent sentence the USER approved: the five on main when the guard was
-// written (2026-12-25). 🔴 A word moves in here only in the change that records the USER's approval of its sentence,
-// written by the coordinator -- the same change that takes it off pendingUserApproval.
-var approvedSentences = []string{"employees:read", "employees:write", "locations:write", "punches:read", "timesheets:read"}
+// written (2026-12-25) and the five of O1 (USER 2026-12-26). 🔴 A word moves in here only in the change that records the
+// USER's approval of its sentence, written by the coordinator -- the same change that takes it off pendingUserApproval.
+var approvedSentences = []string{"employees:read", "employees:write", "employment:read", "employment:write", "leave:read",
+	"locations:write", "manual-records:read", "punches:read", "shifts:read", "timesheets:read"}
 
 // unapprovedOutsideTheList is every known word whose sentence is not approved and that pending does not hold. It takes the
 // list as an argument so the CONTROL below never writes the package's pendingUserApproval (a parallel reader cannot race).
@@ -361,7 +395,7 @@ func (approveTrail) RecordTx(context.Context, pgx.Tx, audit.Event) (uuid.UUID, e
 // TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite (karar (koordinatör yetkisiyle, 2026-12-25)): Approve's belt --
 // an approval naming any word of pendingWords (pending the USER's approval of its consent sentence), alone or beside an
 // open scope, is ErrPendingScope and asks the store for no transaction, so no code is written. CONTROL: the same approval
-// of an open scope reaches the store.
+// of an open scope reaches the store, and so does each of O1's five approved words (USER 2026-12-26).
 func TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite(t *testing.T) {
 	st := &approveStore{}
 	srv, err := NewServer(testKey, st, approveTrail{}, slog.New(slog.DiscardHandler))
@@ -385,6 +419,14 @@ func TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite(t *testing.T) {
 	if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); errors.Is(err, ErrPendingScope) ||
 		!errors.Is(err, errApproveReached) || st.calls != 1 {
 		t.Fatalf("CONTROL: an open scope's approval: %v after %d transaction(s); want the store reached once", err, st.calls)
+	}
+	for _, w := range slices.Sorted(maps.Keys(approvedO1)) {
+		before := st.calls
+		req.Scopes = []string{w}
+		if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); errors.Is(err, ErrPendingScope) ||
+			!errors.Is(err, errApproveReached) || st.calls != before+1 {
+			t.Errorf("the approved %s's approval: %v after %d transaction(s); want the store reached", w, err, st.calls-before)
+		}
 	}
 }
 

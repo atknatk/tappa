@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -218,18 +219,20 @@ func TestOperatorApps_TheRegistrationRules(t *testing.T) {
 	}
 }
 
-// TestOperatorApps_APendingScopeIsRefusedWithItsSentence (karar (koordinatör yetkisiyle, 2026-12-25)): employment:read,
-// employment:write, leave:read, manual-records:read and shifts:read wait for the USER's approval of their consent
-// sentences. A registration naming any one -- alone or beside an open scope -- is 422 with its own sentence, and nothing
-// is written (the op_* would accept it: 00167, 00173 and 00175 put them in the SQL lists, so the refusal is Go's); the
-// form offers none of them. CONTROL: the same registration without it is 200.
+// TestOperatorApps_APendingScopeIsRefusedWithItsSentence (karar (koordinatör yetkisiyle, 2026-12-25)): a word whose
+// consent sentence waits for the USER's approval (oauth.PendingUserApproval -- none since O1, USER 2026-12-26; the
+// refusal cases are empty until a word is pending again). A registration naming any one -- alone or beside an open
+// scope -- is 422 with its own sentence, and nothing is written (the op_* would accept it: the SQL lists hold every
+// known word, so the refusal is Go's); the form offers none of them. CONTROL: the same registration without it is 200;
+// and each of O1's five approved words (employment:read, employment:write, leave:read, manual-records:read,
+// shifts:read) is offered by the form and registers.
 func TestOperatorApps_APendingScopeIsRefusedWithItsSentence(t *testing.T) {
 	g := newRig(t)
 	live := g.signIn(g.active())
 	form := func(scopes ...string) url.Values {
 		return url.Values{"name": {"App"}, "redirect_uris": {"https://a.example/cb"}, "scope": scopes}
 	}
-	pending := []string{"employment:read", "employment:write", "leave:read", "manual-records:read", "shifts:read"}
+	pending := slices.DeleteFunc(slices.Clone(oauth.KnownScopes), func(w string) bool { return !oauth.PendingUserApproval(w) })
 	cases := map[string][]string{}
 	for _, p := range pending {
 		cases[p+" alone"] = []string{p}
@@ -258,6 +261,15 @@ func TestOperatorApps_APendingScopeIsRefusedWithItsSentence(t *testing.T) {
 	w := g.post("/operator/apps", form("timesheets:read"), live)
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "not open yet") {
 		t.Fatalf("CONTROL: a registration of an open scope: %d", w.Code)
+	}
+	page := g.get("/operator/apps", live).Body.String()
+	for _, a := range []string{"employment:read", "employment:write", "leave:read", "manual-records:read", "shifts:read"} {
+		if !strings.Contains(page, `value="`+a+`"`) {
+			t.Errorf("O1: the form does not offer the approved %s", a)
+		}
+		if w := g.post("/operator/apps", form(a), live); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "not open yet") {
+			t.Errorf("O1: a registration of the approved %s: %d", a, w.Code)
+		}
 	}
 }
 

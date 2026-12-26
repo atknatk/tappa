@@ -11,12 +11,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -325,22 +327,23 @@ func TestOAuthConsentDB_ARequestIsCheckedBeforeTheSession(t *testing.T) {
 	}
 }
 
-// TestOAuthConsentDB_APendingScopeDrawsNoConsentPage (karar (koordinatör yetkisiyle, 2026-12-25)): employment:read,
-// employment:write, leave:read, manual-records:read and shifts:read wait for the USER's approval of their consent
-// sentences (oauth's pendingUserApproval; leave:read's label is a placeholder). From an app whose allowed set holds them
-// (the registry's SQL accepts them since 00167, 00173 and 00175),
-// a request naming any one -- alone or beside an open scope -- is a 303 to the registered URI with invalid_scope before
+// TestOAuthConsentDB_APendingScopeDrawsNoConsentPage (karar (koordinatör yetkisiyle, 2026-12-25)): a word of the closed
+// set whose consent sentence waits for the USER's approval (oauth's pendingUserApproval -- none since O1, USER 2026-12-26;
+// the loop below is empty until a word is pending again) is refused: from an app whose allowed set holds it, a request
+// naming any one -- alone or beside an open scope -- is a 303 to the registered URI with invalid_scope before
 // any page is drawn: no pending cookie, and no pending scope's sentence in the answer. A pending request sealed with any one (as
 // no product path writes one) is refused the same way at /continue and at "Allow", and no code is written. CONTROL: an
-// open scope from the same app draws the consent page with its sentence.
+// open scope from the same app draws the consent page with its sentence; so does each of O1's five approved words
+// (employment:read, employment:write, leave:read, manual-records:read, shifts:read), with its approved sentence.
 func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
 	f := newConsentFixture(t)
 	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{employees:read,employees:write,employment:read,employment:write,leave:read,manual-records:read,shifts:read,timesheets:read}' WHERE id = $1`, f.client)
-	pending := []string{oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite, oauth.ScopeLeaveRead, oauth.ScopeManualRecordsRead,
+	pending := slices.DeleteFunc(slices.Clone(oauth.KnownScopes), func(w string) bool { return !oauth.PendingUserApproval(w) })
+	approved := []string{oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite, oauth.ScopeLeaveRead, oauth.ScopeManualRecordsRead,
 		oauth.ScopeShiftsRead}
-	for _, p := range pending {
-		if oauth.ScopeLabel(p) == "" || !oauth.PendingUserApproval(p) {
-			t.Fatalf("PREMISE: %s has no consent sentence or is not pending", p)
+	for _, p := range approved {
+		if oauth.ScopeLabel(p) == "" || oauth.PendingUserApproval(p) {
+			t.Fatalf("PREMISE: %s has no consent sentence or is still pending (O1 approved it)", p)
 		}
 	}
 	b := f.browser()
@@ -355,6 +358,14 @@ func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
 		t.Fatalf("CONTROL: an open scope's consent page: %d", rec.Code)
 	}
 	delete(b.cookies, oauth.RequestCookieName)
+	for _, a := range approved {
+		rec := ask(a)
+		if rec.Code != 200 || !strings.Contains(htmlOf(t, rec), html.EscapeString(oauth.ScopeLabel(a))) {
+			t.Errorf("O1: the approved %s's consent page: %d, its sentence drawn: %t", a, rec.Code,
+				strings.Contains(rec.Body.String(), html.EscapeString(oauth.ScopeLabel(a))))
+		}
+		delete(b.cookies, oauth.RequestCookieName)
+	}
 	// refused holds every answer to a pending request: a 303 to the registered URI with invalid_scope, and no consent
 	// page and no pending scope's sentence anywhere in it -- the requested one's or any other's.
 	refused := func(t *testing.T, rec *httptest.ResponseRecorder) {
