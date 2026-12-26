@@ -1822,6 +1822,9 @@ var holdingDownTables = []string{
 	// drops leave_records_tenant_start_idx; 00144, which would drop the table, is not walked (opAtVersionSkips), so the
 	// table is still there at 00062 and its lock is named (CI run 51788705461).
 	"leave_records",
+	// 00179 (M17-54): its Down drops the connected system's three belt triggers -- DROP TRIGGER on employees,
+	// employee_pay_periods and locations (above); the walk to 00062 runs it first (CI run 51904321480).
+	"employees", "employee_pay_periods",
 }
 
 // holdingLockForDowns takes, inside the savepoint sp, ACCESS EXCLUSIVE on every one of

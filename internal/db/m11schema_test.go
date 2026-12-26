@@ -1010,6 +1010,12 @@ var m11Functions = map[string]m11FunctionACL{
 	// person's link and the writer's membership as the writer), EXECUTE in its owner alone, body asserting TG_WHEN,
 	// TG_LEVEL, TG_OP and TG_RELID.
 	"transaction_voids_belt()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00179 (M17-54): the connected system's belts -- SECURITY INVOKER trigger functions (they read the mark, a venue's
+	// ref and a pay period's person as the writer), EXECUTE in their owner alone, bodies asserting TG_WHEN, TG_LEVEL,
+	// TG_OP and TG_RELID.
+	"employees_follow_the_connected_system()":            {owner: "tappa_owner", execute: "tappa_owner"},
+	"employee_pay_periods_follow_the_connected_system()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"locations_follow_the_connected_system()":            {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00160 (M17-28): the business day's belts -- SECURITY INVOKER trigger functions (the actor reads the marker and no
 	// table; the own-row belt reads the person's link and the writer's role as the writer), EXECUTE in their owner
 	// alone, bodies asserting TG_WHEN, TG_OP and TG_RELID.

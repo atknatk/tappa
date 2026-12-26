@@ -67,7 +67,7 @@ var cardTables = []string{"positions", "company_labels", "employment_type_labels
 // cardDownTables are what 00123's, 00124's and 00125's Downs LOCK (and 00126's, so a walk from HEAD can
 // take it away first): one lockForDowns before anything is read.
 var cardDownTables = []string{"admin_user_scopes", "admin_users", "company_labels", "employee_pay_periods", "employee_personal_details",
-	"employees", "employment_type_labels", "positions", "tenants"}
+	"employees", "employment_type_labels", "locations", "positions", "tenants"} // locations: 00179's Down (mlWithoutTheBelt)
 
 // cardWorld is one business with a venue and an employee.
 type cardWorld struct {
