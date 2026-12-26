@@ -336,10 +336,10 @@ type StatusTally struct {
 
 // Roster loads one page of the people who work for this tenant.
 //
-// ONE TRANSACTION, THREE QUERIES -- the same shape Screen uses. The tenant's zone
-// has to come from the same snapshot as the rows or a page could render its dates
-// against a zone that changed between round trips, and the two dropdowns have to
-// agree with the list they filter.
+// ONE TRANSACTION, THREE QUERIES -- the same shape Screen uses: one tenant context, not one snapshot. The transaction
+// is READ COMMITTED (db.WithTenant's plain Begin), so each statement takes its own snapshot (T35; Screen's note): a
+// zone changed between the statements can still render the page's dates against the new zone, and a dropdown can
+// disagree with the list it filters by a write committed between them.
 //
 // 🔴 THERE IS NO FRAGMENT VARIANT OF THIS, unlike Day/Screen, and that is a
 // decision rather than an omission: the employees section loads NO SCRIPT, so its
@@ -375,8 +375,9 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 			s := f.Status
 			params.Status = &s
 		}
-		// THE ANCHOR IS RESOLVED INSIDE THIS TRANSACTION, so the name the keyset is
-		// built from and the rows it selects come from one snapshot.
+		// THE ANCHOR IS RESOLVED INSIDE THIS TRANSACTION, in the page's tenant context -- by its own statement:
+		// under READ COMMITTED the anchor's read and the page's are two snapshots (T35), so a rename committed
+		// between them is seen by the page's read alone.
 		//
 		// AN UNRESOLVABLE ID IS "NO CURSOR", NOT AN ERROR. It means a stale bookmark,
 		// a hand-edited URL, or an id belonging to another tenant — none of which the
@@ -427,7 +428,7 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 		}
 
 		// EACH ROW'S LAST TAP, for THIS PAGE'S people only (ListLastTapsForEmployees says
-		// why it is a second statement). In the page's snapshot, in its own savepoint: a
+		// why it is a second statement). In the page's transaction (its own snapshot -- T35), in its own savepoint: a
 		// failure leaves every row without one and the page saying it could not read them.
 		out.LastTaps = ReadFailed
 		if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
@@ -446,11 +447,11 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 			return err
 		}
 
-		// THE CHIPS ARE A WIDGET, NOT THE LIST. Their read rides in the page's transaction --
-		// one snapshot, so a chip cannot disagree with the rows under it because somebody was
-		// hired between two round trips -- but inside a savepoint, so a failed count costs
-		// the chips and never the roster (§4.6; advisories_db_test.go measured why the
-		// savepoint, not the swallowed error, is what keeps the page).
+		// THE CHIPS ARE A WIDGET, NOT THE LIST. Their read rides in the page's transaction -- not its snapshot: under
+		// READ COMMITTED each statement takes its own (T35), so somebody hired between the list's statement and the
+		// chips' makes a chip disagree with the rows under it until the next load -- and inside a savepoint, so a
+		// failed count costs the chips and never the roster (§4.6; advisories_db_test.go measured why the savepoint,
+		// not the swallowed error, is what keeps the page).
 		out.Tally = StatusTally{State: ReadFailed}
 		if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
 			tally, err := statusTally(ctx, q, tenantID, narrow)
