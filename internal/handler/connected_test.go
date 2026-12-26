@@ -9,13 +9,18 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/domain/workhours"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/pdf/pdftest"
 	"github.com/atknatk/tappa/internal/xlsx"
 	"github.com/atknatk/tappa/web/templates/pages"
@@ -221,4 +226,74 @@ func TestPersonPDF_AConnectedBusinessDrawsTheSentenceUnderTheTitle(t *testing.T)
 	if len(texts) < 2 || texts[0] != personTitle("Hana Home", d.Range) || texts[1] != pages.ConnectedFiguresNote {
 		t.Errorf("the first two lines extract as %q", texts[:min(2, len(texts))])
 	}
+}
+
+// TestPersonPDF_EveryPageOfAConnectedBusinessCarriesTheSentence (U9-b, the lens's LOW on 0ec1b661): a range long
+// enough to span pages (TestPersonPDF_EmptyAndLongRanges's 62 days of two pairs) draws the sentence as the line after
+// the title on EVERY page, not on the first alone. CONTROLS: the document has at least two pages; the same range with
+// no sentence is personPDF's document; and the unconnected person PDF still answers its digest golden.
+func TestPersonPDF_EveryPageOfAConnectedBusinessCarriesTheSentence(t *testing.T) {
+	faces, err := loadScheduleFaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := workhours.PersonDays{Range: workweek.Range{From: whExportDay(1), Through: whExportDay(1).AddDays(61)}, Zone: time.UTC}
+	for i := range 62 {
+		d := whExportDay(1).AddDays(i)
+		at := func(hh int) time.Time { return time.Date(d.Year, d.Month, d.Day, hh, 0, 0, 0, time.UTC) }
+		long.Days = append(long.Days, workhours.PersonDay{Date: d, Start: at(5), Minutes: 480, Areas: []string{"Alpha", "Bravo"},
+			Pairs: []workhours.PersonPair{{In: at(8), Out: at(12), Minutes: 240}, {In: at(13), Out: at(17), Minutes: 240}}})
+		long.Total += 480
+	}
+	plain, err := personPDF(faces, "Hana Home", long)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, err := personPDFNoted(faces, "Hana Home", long, ""); err != nil || string(same) != string(plain) {
+		t.Fatalf("CONTROL: an empty sentence does not draw personPDF's document (%v)", err)
+	}
+	doc, err := personPDFNoted(faces, "Hana Home", long, pages.ConnectedFiguresNote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := pdftest.Parse(doc)
+	if err != nil {
+		t.Fatalf("the PDF is not well formed: %v", err)
+	}
+	if f.Pages() < 2 {
+		t.Fatalf("CONTROL: the range drew %d page(s), want at least two", f.Pages())
+	}
+	runs, err := f.Runs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPage := map[int][]string{}
+	for _, r := range runs {
+		byPage[r.Page] = append(byPage[r.Page], r.Text)
+	}
+	title := personTitle("Hana Home", long.Range)
+	for p := 1; p <= f.Pages(); p++ {
+		texts := byPage[p]
+		if len(texts) < 2 || texts[0] != title || texts[1] != pages.ConnectedFiguresNote {
+			t.Errorf("page %d of %d: the first lines extract as %q, want the title and the sentence", p, f.Pages(), texts[:min(2, len(texts))])
+		}
+	}
+
+	// The unconnected person PDF is still its digest golden (connectedgolden_test.go's surface, the reader wired and
+	// answering "not connected").
+	golden, err := os.ReadFile(filepath.Join("testdata", "m1755", "person.pdf.sha256"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range connectedGoldenSurfaces() {
+		if s.name != "person.pdf" {
+			continue
+		}
+		got := s.get(t, Connection(&fakeConnection{}))
+		if got.Code != http.StatusOK || string(connectedDigest(got.Body.Bytes())) != string(golden) {
+			t.Errorf("CONTROL: the unconnected person PDF (%d) is not its digest golden", got.Code)
+		}
+		return
+	}
+	t.Fatal("CONTROL: connectedGoldenSurfaces has no person.pdf")
 }
