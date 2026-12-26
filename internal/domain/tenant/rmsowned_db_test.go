@@ -15,6 +15,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/internal/store"
 )
 
 // rmsOwner runs one statement as the owner role (the mark is op_set_rms_connected's column, the refs are set here as
@@ -253,5 +256,84 @@ func TestRMSOwnedDB_AMarkCommittedAfterTheWriteLetsThatWriteThrough(t *testing.T
 	}
 	if got := f.rmsHireDate(t, f.employeeID); got != "2026-01-05" {
 		t.Errorf("the hire date is %q, want the first write's 2026-01-05", got)
+	}
+}
+
+// TestRMSOwnedDB_TheGoWallsRefuseWithTheBeltOff (choice 4: two walls, each enough alone): in one owner transaction that
+// is rolled back, 00179's employees trigger is disabled and the transaction becomes tappa_app with a panel actor -- the
+// premise is measured: the app's own write of a closed field on a connected row with a ref goes through. In that
+// transaction the Go walls still refuse alone: refuseRMSOwned on the person's ref and refuseRMSMove to the other venue
+// with a ref are ErrRMSOwned with no database error in the chain. CONTROL: a row with no ref and a move to the person's
+// own venue pass. The rollback puts the trigger back.
+func TestRMSOwnedDB_TheGoWallsRefuseWithTheBeltOff(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	f.rmsConnect(t, true)
+	f.rmsPersonRef(t, f.employeeID, "m1754-person")
+	f.rmsVenueRef(t, f.otherVenue, "m1754-other")
+	conn := f.moveOwnerConn(t)
+	defer func() { _ = conn.Close(context.Background()) }()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, s := range []string{
+		`SET LOCAL lock_timeout = '10s'`,
+		`ALTER TABLE employees DISABLE TRIGGER employees_connected_system_fields`,
+	} {
+		if _, err := tx.Exec(ctx, s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('tappa.admin_actor', $2, true)`,
+		f.tenantID.String(), f.actorID.String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL SESSION AUTHORIZATION tappa_app`); err != nil {
+		t.Fatalf("become tappa_app: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE employees SET hire_date = '2026-01-05' WHERE tenant_id = $1 AND id = $2`, f.tenantID, f.employeeID); err != nil {
+		t.Fatalf("PREMISE: with the belt off the app writes the closed field: %v", err)
+	}
+	q := store.New(tx)
+	var pg *pgconn.PgError
+	ref := "m1754-person"
+	if err := refuseRMSOwned(ctx, q, f.tenantID, &ref); !errors.Is(err, ErrRMSOwned) || errors.As(err, &pg) {
+		t.Errorf("refuseRMSOwned with the belt off: %v, want ErrRMSOwned and no database error", err)
+	}
+	move := MoveCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, LocationID: f.otherVenue}
+	if err := refuseRMSMove(ctx, q, move); !errors.Is(err, ErrRMSOwned) || errors.As(err, &pg) {
+		t.Errorf("refuseRMSMove with the belt off: %v, want ErrRMSOwned and no database error", err)
+	}
+	if err := refuseRMSOwned(ctx, q, f.tenantID, nil); err != nil {
+		t.Errorf("CONTROL: a row with no ref: %v, want nil", err)
+	}
+	move.LocationID = f.locationID
+	if err := refuseRMSMove(ctx, q, move); err != nil {
+		t.Errorf("CONTROL: a move to the person's own venue: %v, want nil", err)
+	}
+}
+
+// TestRMSOwnedDB_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirst (choice 8's order): a manager linked
+// to their own row, which has a ref on a connected business -- their hire date and their pay type are ErrRMSOwned, not
+// ErrOwnCardField: the connected system's refusal is the row's fact and comes first. CONTROL: with the mark cleared the
+// same hire date is the own-card refusal.
+func TestRMSOwnedDB_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirst(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	manager := ownCardManager(t, f, f.tenantID, f.employeeID)
+	f.rmsConnect(t, true)
+	f.rmsPersonRef(t, f.employeeID, "m1754-person")
+	mine := newTestCardActor(f.tenantID, manager)
+	if _, err := f.staff.UpdateEmployment(ctx, mine, f.employeeID, rmsBase(), rmsHire("2026-01-05")); !errors.Is(err, ErrRMSOwned) || errors.Is(err, ErrOwnCardField) {
+		t.Errorf("the linked manager's own hire date on a connected row with a ref: %v, want ErrRMSOwned alone", err)
+	}
+	if _, err := f.staff.SetPayType(ctx, mine, f.employeeID, PayMonthly, time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)); !errors.Is(err, ErrRMSOwned) || errors.Is(err, ErrOwnCardField) {
+		t.Errorf("the linked manager's own pay type on a connected row with a ref: %v, want ErrRMSOwned alone", err)
+	}
+	f.rmsConnect(t, false)
+	if _, err := f.staff.UpdateEmployment(ctx, mine, f.employeeID, rmsBase(), rmsHire("2026-01-05")); !errors.Is(err, ErrOwnCardField) {
+		t.Errorf("CONTROL: the mark cleared, the own-card rule: %v, want ErrOwnCardField", err)
 	}
 }

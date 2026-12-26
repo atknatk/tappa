@@ -150,8 +150,10 @@ func TestRMSOwned_APressOfTheConnectedSystemsFieldsIsRefused(t *testing.T) {
 		t.Errorf("the default pay type (open): %d, want it saved", res.Code)
 	}
 	b.do(http.MethodPost, venueSaveHref, url.Values{"id": {goldenVenueA.String()}, "name": {"Alpha"}, "wifi_ssid": {"m1754"}})
-	if n := written(f); n != 2 {
-		t.Errorf("the open presses handed the domain %d writes, want 2", n)
+	// The domain's cleaning (tenant.CleanName): a soft hyphen, a BOM and the surrounding space are not a new name.
+	b.do(http.MethodPost, venueSaveHref, url.Values{"id": {goldenVenueA.String()}, "name": {" \uFEFFAl\u00ADpha "}, "wifi_ssid": {"m1754"}})
+	if n := written(f); n != 3 {
+		t.Errorf("the open presses handed the domain %d writes, want 3", n)
 	}
 
 	// CONTROL: not connected, every press reaches the domain.
@@ -161,6 +163,41 @@ func TestRMSOwned_APressOfTheConnectedSystemsFieldsIsRefused(t *testing.T) {
 		b.do(http.MethodPost, p.path, p.form)
 		if n := written(f); n != i+1 {
 			t.Errorf("CONTROL %s: %d writes handed on, want %d", p.name, n, i+1)
+		}
+	}
+}
+
+// TestRMSOwned_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirst (choice 8's order): a manager linked
+// to their own row, which has a ref on a connected business, presses a hire date and a pay type -- each is the connected
+// system's refusal (409, the sentence), not the own-card one, and the domain is handed nothing. CONTROL: on a business
+// that is not connected the same presses are the own-card refusal (403).
+func TestRMSOwned_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirst(t *testing.T) {
+	own := cardPersonHome
+	presses := []struct {
+		path string
+		form url.Values
+	}{
+		{employeeCardEmploymentHref, url.Values{"id": {own.String()}, "hire_date": {"2024-01-01"}}},
+		{employeeCardPayHref, url.Values{"id": {own.String()}, "pay_type": {"daily"}, "start_date": {"2026-01-05"}}},
+	}
+	for _, connected := range []bool{true, false} {
+		w := newCardWorldWith(t, "manager", cardAllScope, &own, RMSMark(&fakeRMSMark{connected: connected}))
+		c := w.card.cards[own]
+		c.ExternalRef = "emp-own"
+		w.card.cards[own] = c
+		for _, p := range presses {
+			res := w.b.do(http.MethodPost, p.path, p.form)
+			body := res.Body.String()
+			switch {
+			case connected && (res.Code != http.StatusConflict || !strings.Contains(body, rmsSentence) ||
+				strings.Contains(body, html.EscapeString(problemOwnCard.Title))):
+				t.Errorf("%s on their own connected row with a ref: %d, want the connected system's 409 and not the own-card refusal", p.path, res.Code)
+			case !connected && (res.Code != http.StatusForbidden || strings.Contains(body, rmsSentence)):
+				t.Errorf("CONTROL %s on their own row, not connected: %d, want the own-card 403", p.path, res.Code)
+			}
+		}
+		if n := len(w.card.employments) + len(w.card.payTypes); n != 0 {
+			t.Errorf("connected=%v: the domain was handed %d writes, want none", connected, n)
 		}
 	}
 }

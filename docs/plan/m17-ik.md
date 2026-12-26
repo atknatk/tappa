@@ -13158,6 +13158,14 @@ başka bir yazarı varsa kapatılabilir.
    - ref'siz hedefe taşıma geçer ve birim satırını yazar (`/v1`'de yazarı yoktur);
    - profil lokasyonu olmayan ref'li kişide ref'li hedef reddedilir, ref'siz hedef geçer;
    - RMS'in aynı Pazartesi'li satırıyla çözücünün sonucu kod açılınca ölçülür (seçim 3).
+     **Ölçüm (2026-12-26, `TestRMSSameMondayDB_ThePanelsOpenMoveAndTheRMSsPutInOneWeek`; testin iddiası, CI yeşili ölçümdür):**
+     bağlı işletmede ref'li kişi panelin açık koluyla ref'siz lokasyona taşınır, aynı hafta RMS'in
+     `PUT /v1/employees/{ref}/employment`'ı `locationRef` ile onu ref'li lokasyonuna geri koyar. İki yazar birim satırını aynı
+     Pazartesi'den yazar (`workweek.TransferWeek`): önce panelin `(ref'siz lokasyon, NULL)`'ı (`source='panel'`), sonra RMS'in
+     `(ref'li lokasyon, NULL)`'ı (`source='api'`). O Pazartesi `UnitsOn` RMS'in satırını verir: başlangıçlar eşit, yeni
+     `created_at` kazanır (`workweek.Resolve`). Bu haftanın birimi ikisinden önceki satırdır; profil ref'li lokasyondadır. Sonuç
+     şaşırtıcı değildir: seçim 3'ün adlı bedeli (*"replaces"*, son yazan kazanır) birim geçmişinde de aynen geçerlidir. Ürün
+     davranışı değişmedi.
 4. Ref'siz kişi ve lokasyon ile bağlı olmayan işletme bayt bayt bugünkü gibidir. Kart, roster ve Locations sayfaları için golden
    koddan önce kaydedilir. Kırmızısı CONTROL ile gösterilir: kapıyı ref'siz satıra da uygulayan mutant kırmızıdır.
 5. Ref'li lokasyonun adı kapalıdır; silmesi ve kanıt alanları açıktır (yalnız `/v1` yazarı olan alan kapanır).
@@ -13180,6 +13188,25 @@ başka bir yazarı varsa kapatılabilir.
   - lokasyonun adı (kapalı), silmesi ve kanıtı (açık);
   - yarış ve işaretin kalkması;
   - Kabul 4'ün golden'ı.
+- **Yazılan testler (kod, 2026-12-26).** Yukarıdaki üç *"genişleyen"* test **genişletilmedi**: kapsadıkları hâller aşağıdaki yeni
+  testlerdedir (`TestEmployeeCard_ALinkedManagerCannotEditTheirOwnProtectedFields`'in `ReadOnly` ikinci nedeni
+  `TestRMSOwned_TheGoldensHoldWhereTheMarkOrTheRefIsMissing`'in CONTROL'ünde ve seçim 8'in sırası ayrı testte;
+  `TestStaffMove_ABranchManagerIsRefusedInTheDomain`'in domain duvarı `TestRMSOwnedDB_TheMoveArmsAndTheDepartment` ve
+  `TestRMSOwnedDB_TheGoWallsRefuseWithTheBeltOff`'ta; `TestPanelUnarchiveDB_AnIntegrationsRowIsNeitherOfferedNorBroughtBack`'in
+  teklif etmeme kalıbı `TestRMSOwned_TheMoveFormOffersNoOtherVenueWithARef`'te).
+  - Panel (`internal/handler`): `TestRMSOwnedGolden_TheFourPagesBeforeTheCard` (Kabul 4'ün golden'ı, koddan önce CI'da kaydedildi),
+    `TestRMSOwned_TheGoldensHoldWhereTheMarkOrTheRefIsMissing`, `TestRMSOwned_TheMoveFormOffersNoOtherVenueWithARef`,
+    `TestRMSOwned_APressOfTheConnectedSystemsFieldsIsRefused` (UI atlayan POST; adın domain'in temizliğiyle karşılaştırılması),
+    `TestRMSOwned_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirst` (seçim 8).
+  - Domain (`internal/domain/tenant`): `TestRMSOwnedDB_TheEmploymentFieldsAndThePayTypeOfARowWithARefAreClosed` (Kabul 1, 2, 8),
+    `TestRMSOwnedDB_TheMoveArmsAndTheDepartment` ve `TestRMSOwnedDB_APersonWithNoHomeVenue` (Kabul 3),
+    `TestRMSOwnedDB_AVenuesNameIsClosedItsEvidenceAndRemovalAreNot` (Kabul 5),
+    `TestRMSOwnedDB_AMarkCommittedAfterTheWriteLetsThatWriteThrough` (Kabul 7), `TestRMSOwnedDB_TheGoWallsRefuseWithTheBeltOff`
+    (kemer kapalıyken Go duvarı tek başına), `TestRMSOwnedDB_ALinkedManagerOnTheirOwnRowWithARefMeetsTheConnectedSystemFirst`
+    (seçim 8).
+  - Aynı Pazartesi (`internal/domain/worklock`): `TestRMSSameMondayDB_ThePanelsOpenMoveAndTheRMSsPutInOneWeek` (Kabul 3'ün ölçümü).
+  - Kemer (`internal/db`, 00179): `TestConnectedSystem00179_ThePanelsWriteOfTheFieldsIsRefused`,
+    `TestConnectedSystem00179_TheMarkTheMarkersAndTheRole`, `TestConnectedSystem00179_TheUpRefusesASecondRunAndTheDownTakesTheBeltsAway`.
 - **Mutantlar:**
   - sunucu kontrolü silinir, yalnız UI kalır → kırmızı;
   - kapı ref'i sormaz → ref'siz satır kilitlenir → kırmızı;
@@ -13199,6 +13226,12 @@ başka bir yazarı varsa kapatılabilir.
 - Ref'siz hedefe taşıma kalıcı değildir: RMS'in bir sonraki `PUT /v1/employees/{ref}`'i kişiyi kendi `locationRef`'ine geri taşır
   (*"replaces"*). U8-a'nın ikizi: açık kalan alanda son yazan kazanır — karar (koordinatör yetkisiyle, 2026-12-25).
 - RMS `locationRef` gönderene dek ref'li birimsiz kişi ref'li bir lokasyona taşınamaz (ref'siz hedef açıktır, seçim 3).
+- **`employee_unit_assignments` kemersizdir** (00179'un başlığı). Bedel yazıldığından dardır (güvenlik denetimi, 2026-12-26):
+  ürün kodundaki iki birim yazarı da (`InsertEmployeeUnitAssignment`, `InsertEmployeeUnitAssignmentAPI`) birimi kişinin
+  **profilinden** okur ve aynı işlemde profilin güncellemesinden sonra yazar; profilin `location_id`'si 00179'un kemerindedir.
+  Kemersiz kalan yalnız profilden bağımsız, birim satırını tek başına yazan bir yazardır — bugün ürün kodunda yoktur.
+- **Sahip rolünün (`tappa_owner`) elle yazması reddedilmez:** 00179 yalnız `tappa_app` için koşar (M17-44b K-b emsali);
+  bakım yolu olan elle düzeltme tetikleyici dansı istemez, bedeli kemerin onu görmemesidir.
 - İki tür işletme için iki davranış bakımı (ADR 0054 §6).
 
 **Kapsam dışı.**
