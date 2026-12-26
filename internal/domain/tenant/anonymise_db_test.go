@@ -393,3 +393,33 @@ func TestAnonymiseDB_AnAnonymisedPersonTakesNoWrite(t *testing.T) {
 		}
 	}
 }
+
+// TestAnonymiseDB_TheCostsAreThePersons (security delta MEDIUM-1): a person with no record has no cost (CONTROL); one
+// ok tap of a person with a staff code, in a business with no connected system, puts the code into the business's own
+// feed (punch_feed, the product's writer) -- so the connected-system sentence is drawn for them though nothing was
+// ever connected; their record is not at a partner's site. The ids are checked first.
+func TestAnonymiseDB_TheCostsAreThePersons(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	if _, err := f.staff.AnonymiseCosts(ctx, f.tenantID, uuid.Nil); !errors.Is(err, ErrUnknownEmployee) {
+		t.Errorf("a nil person answered %v, want ErrUnknownEmployee", err)
+	}
+	before, err := f.staff.AnonymiseCosts(ctx, f.tenantID, f.employeeID)
+	if err != nil {
+		t.Fatalf("AnonymiseCosts: %v", err)
+	}
+	if before != (AnonymiseCosts{}) {
+		t.Fatalf("CONTROL: a person with no record has costs %+v", before)
+	}
+	f.anSeed(t)
+	if n := f.anRecords(t, f.employeeID)[1]; n == 0 {
+		t.Fatalf("PREMISE: the tap wrote no feed event")
+	}
+	after, err := f.staff.AnonymiseCosts(ctx, f.tenantID, f.employeeID)
+	if err != nil {
+		t.Fatalf("AnonymiseCosts: %v", err)
+	}
+	if after != (AnonymiseCosts{InFeed: true}) || !after.Connected() {
+		t.Errorf("after one ok tap the costs are %+v (connected %v), want the feed alone", after, after.Connected())
+	}
+}

@@ -6,8 +6,7 @@ package tenant
 // placeholder name on this business's screens, which read the name from the employee row (U4). The employee row is
 // NOT the only copy: a holding peer's site_punches keeps a snapshot of the name, external_ref and employee_code
 // (00046), and punch_events keeps external_ref and employee_code (00048), which /v1 and the webhooks may already have
-// sent -- all append-only, none touched. The confirmation page says so where it applies (EverConnected, and the
-// panel's holding read).
+// sent -- all append-only, none touched. The confirmation page says so where it applies to the person (AnonymiseCosts).
 //
 // 🔴 IT IS THE EMPLOYER'S EXPLICIT DECISION, NOT THE PERIOD'S. The step does not read termination_date or the
 // retention period: an Art. 17 request may come before any period ends, and an undated archive (no termination_date,
@@ -282,23 +281,46 @@ func nonNilFields(f []string) []string {
 	return f
 }
 
-// EverConnected reports whether the business has ever had a connected system -- an API key or an OAuth grant ever
-// made, revoked ones included, a webhook endpoint ever set, or the operator's connected-system mark (the closed set
-// of GetTenantEverConnected). The confirmation page reads it for its second conditional sentence: what /v1, a webhook
-// or the RMS already received about the person stays there. A failed read is an error, never "not connected" -- the
-// page does not guess a cost away.
-func (s *Staff) EverConnected(ctx context.Context, tenantID uuid.UUID) (bool, error) {
-	if tenantID == uuid.Nil {
-		return false, ErrUnknownEmployee
+// AnonymiseCosts are the facts behind the confirmation page's two conditional sentences, for one person of one
+// business. The name and the identifiers do not live only on the employee row, and the page says so only where it is
+// true:
+//   - AtPartnerSites: some record of the person is a holding tap at a partner's site -- the partner's site_punches
+//     projection keeps the name, after the membership ends too (the person's own records, not today's membership);
+//   - InFeed: some event of the person's in the business's own punch feed carries their reference or staff code --
+//     written on every ok tap, connected or not, and a key made later can page it out;
+//   - EverConnected: the business ever had a connected system (GetTenantEverConnected's closed set).
+type AnonymiseCosts struct {
+	AtPartnerSites bool
+	InFeed         bool
+	EverConnected  bool
+}
+
+// Connected is the connected-system sentence's condition: something about the person was, or can still be, sent out.
+func (c AnonymiseCosts) Connected() bool { return c.EverConnected || c.InFeed }
+
+// AnonymiseCosts reads the person's AnonymiseCosts in the business's own context, in one transaction. A failed read is
+// an error, never "no cost" -- the page does not guess a cost away. A person the business does not have answers every
+// fact false (the statements are EXISTS); the page's own card read answers "unknown" before this is asked.
+func (s *Staff) AnonymiseCosts(ctx context.Context, tenantID, employeeID uuid.UUID) (AnonymiseCosts, error) {
+	if tenantID == uuid.Nil || employeeID == uuid.Nil {
+		return AnonymiseCosts{}, ErrUnknownEmployee
 	}
-	var out bool
+	var out AnonymiseCosts
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		out, err = store.New(tx).GetTenantEverConnected(ctx, tenantID)
-		return err
+		q := store.New(tx)
+		person, err := q.GetPersonAnonymiseCosts(ctx, store.GetPersonAnonymiseCostsParams{TenantID: tenantID, EmployeeID: employeeID})
+		if err != nil {
+			return err
+		}
+		ever, err := q.GetTenantEverConnected(ctx, tenantID)
+		if err != nil {
+			return err
+		}
+		out = AnonymiseCosts{AtPartnerSites: person.AtPartnerSites, InFeed: person.InFeed, EverConnected: ever}
+		return nil
 	})
 	if err != nil {
-		return false, fmt.Errorf("tenant: ever connected: %w", err)
+		return AnonymiseCosts{}, fmt.Errorf("tenant: anonymise costs: %w", err)
 	}
 	return out, nil
 }

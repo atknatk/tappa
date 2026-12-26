@@ -3,7 +3,8 @@ package db
 // anonymise00181_test.go -- Q13 step S6's migration 00181 on real Postgres: an anonymised row stays deactivated (the
 // CHECK, for tappa_app with and without the marker and for the owner), the marker refuses nothing a later deletion
 // needs (a DELETE of the row is not refused by 00181), and the Down refuses over a marked row (55000) and as tappa_app
-// (42501), otherwise drops the column and its CHECK, and the Up takes them again. The step's own path is
+// (42501), otherwise drops the column, its CHECK and the mark's trigger, and the Up takes them again; once set, the
+// mark is never cleared or changed (employees_keep_the_anonymised_mark). The step's own path is
 // internal/domain/tenant's anonymise_db_test.go.
 
 import (
@@ -91,6 +92,50 @@ func TestAnonymise00181_AnAnonymisedRowStaysArchived(t *testing.T) {
 	})
 }
 
+// TestAnonymise00181_TheMarkStays (security delta LOW-1): on a marked row, clearing the mark and moving it to another
+// instant are refused by name (23514, employees_anonymised_mark_stays) for the owner and for tappa_app. CONTROL: the
+// first write of the mark on an archived row, and a write that leaves it as it is, are not refused.
+func TestAnonymise00181_TheMarkStays(t *testing.T) {
+	ctx, tx := opTx(t)
+	tenant, person, _ := sfStandalone(t, ctx, tx)
+	isTheGuard := func(err error) bool {
+		var pg *pgconn.PgError
+		return errors.As(err, &pg) && pg.Code == "23514" && pg.ConstraintName == "employees_anonymised_mark_stays"
+	}
+	for _, change := range []string{
+		`UPDATE employees SET anonymised_at = NULL WHERE id = $1`,
+		`UPDATE employees SET anonymised_at = anonymised_at + interval '1 second' WHERE id = $1`,
+	} {
+		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+			anMark(t, ctx, sp, person)
+			if err := opTry(t, ctx, sp, change, person); !isTheGuard(err) {
+				t.Errorf("the owner's %q answered %v, want 23514 on employees_anonymised_mark_stays", change, err)
+			}
+		})
+		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+			anMark(t, ctx, sp, person)
+			err := mlApp(t, ctx, sp, tenant, mlMark{}, func(app pgx.Tx) error {
+				_, err := app.Exec(ctx, change, person)
+				return err
+			})
+			if !isTheGuard(err) {
+				t.Errorf("tappa_app's %q answered %v, want 23514 on employees_anonymised_mark_stays", change, err)
+			}
+		})
+	}
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		aiExec(t, ctx, sp, `SET LOCAL session_replication_role = replica`)
+		aiExec(t, ctx, sp, `UPDATE employees SET status = 'deactivated' WHERE id = $1`, person)
+		aiExec(t, ctx, sp, `SET LOCAL session_replication_role = origin`)
+		if err := opTry(t, ctx, sp, `UPDATE employees SET anonymised_at = now() WHERE id = $1 AND anonymised_at IS NULL`, person); err != nil {
+			t.Errorf("CONTROL: the first write of the mark was refused: %v", err)
+		}
+		if err := opTry(t, ctx, sp, `UPDATE employees SET anonymised_at = anonymised_at WHERE id = $1`, person); err != nil {
+			t.Errorf("CONTROL: a write that leaves the mark as it is was refused: %v", err)
+		}
+	})
+}
+
 // TestAnonymise00181_TheDown: over a marked row it refuses (55000) and changes nothing; as tappa_app it refuses at its
 // runner guard (42501); run, the column and the CHECK are gone; the Up takes them back.
 func TestAnonymise00181_TheDown(t *testing.T) {
@@ -102,8 +147,12 @@ func TestAnonymise00181_TheDown(t *testing.T) {
 		t.Helper()
 		column = opInt(t, ctx, tx, `SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.employees'::regclass
 		                            AND attname = 'anonymised_at' AND NOT attisdropped`) == 1
+		// The mark's trigger and its function travel with the CHECK: "check" is all three.
 		check = opInt(t, ctx, tx, `SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.employees'::regclass
-		                           AND conname = 'employees_anonymised_stays_archived'`) == 1
+		                           AND conname = 'employees_anonymised_stays_archived'`) == 1 &&
+			opInt(t, ctx, tx, `SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.employees'::regclass
+			                   AND tgname = 'employees_anonymised_mark_stays'`) == 1 &&
+			opInt(t, ctx, tx, `SELECT count(*) FROM pg_proc WHERE proname = 'employees_keep_the_anonymised_mark'`) == 1
 		return column, check
 	}
 	if column, check := shape(); !column || !check {

@@ -3382,6 +3382,16 @@ type Querier interface {
 	// Seq Scan a 23-row sessions table (on a large one they probe sessions_tenant_idx
 	// (tenant_id, employee_id), as ListPanelEmployees measures), 1.3 ms.
 	GetPanelPersonSummary(ctx context.Context, arg GetPanelPersonSummaryParams) (GetPanelPersonSummaryRow, error)
+	// The two per-person facts behind the confirmation page's conditional sentences (security delta MEDIUM-1, MEDIUM-2),
+	// read in the business's own context:
+	//   at_partner_sites  some record of this person is a holding tap at a partner's site (site_tenant_id set, 00043):
+	//                     the partner's site_punches projection (00046) keeps the name, and it stays after the membership
+	//                     ends -- so the measure is the person's own records, not today's membership;
+	//   in_feed           some event of this person's in the business's own punch feed carries their reference or staff
+	//                     code (punch_feed writes both on every ok tap, connected or not -- 00049); a key made later can
+	//                     page them out.
+	// §4.5: both arms carry the explicit tenant predicate beside RLS. Neither reads an evidence or decision column.
+	GetPersonAnonymiseCosts(ctx context.Context, arg GetPersonAnonymiseCostsParams) (GetPersonAnonymiseCostsRow, error)
 	// ============================================================================
 	// M6-09 PHASE B — THE WRITE SIDE. Everything above this line is a SELECT or an
 	// idempotent provisioning INSERT the TAP path owns; everything below is the
@@ -3739,15 +3749,19 @@ type Querier interface {
 	// if the stored name is one the Go runtime cannot load, because an unparseable
 	// zone must not cost the manager their page.
 	GetTenantClock(ctx context.Context, tenantID uuid.UUID) (GetTenantClockRow, error)
-	// Whether this business has EVER had a connected system -- the confirmation page's second conditional sentence
-	// ("Anything already sent to a connected system stays there."). The set is closed and read in this one statement:
+	// Whether this business has EVER had a connected system -- one half of the confirmation page's second conditional
+	// sentence (GetPersonAnonymiseCosts below is the other). The set is closed and read in this one statement:
 	//   api_keys           any key ever created, revoked included (revocation is an UPDATE; tappa_app has no DELETE, 00051)
 	//   oauth_grants       any grant ever made, revoked included (the same; 00104)
 	//   webhook_endpoints  any endpoint ever set, active or not (00048; tappa_app has no DELETE)
-	//   tenants.rms_connected_at  the operator's connected-system mark (00166), set or once set and kept
+	//   tenants.rms_connected_at  the operator's connected-system mark (00166) as it is now -- op_set_rms_connected(off)
+	//                      NULLs it, so it alone does not say "ever";
+	//   audit_log 'tenant.rms_connected_set'  the business's own trail row of every mark the operator ever set (00166
+	//                      writes it with each accepted "on" that changed the row; tappa_app SELECTs audit_log and has no
+	//                      UPDATE or DELETE on it) -- the "ever" of the RMS mark after it was cleared.
 	// Each is a way a person's external_ref, employee_code or name can have left the panel (/v1 reads, webhook bodies, the
 	// RMS). "Ever" is the measure because what was sent stays sent. A business that does not exist (or RLS hides) answers
-	// false: the tenants arm is an EXISTS. §4.5: every arm carries the explicit tenant predicate beside RLS.
+	// false: every arm is an EXISTS. §4.5: every arm carries the explicit tenant predicate beside RLS.
 	GetTenantEverConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// When the operator opened this business's corrections (M17-46's switch, 00166's feed_corrections_from), NULL while
 	// closed -- the ONE read of GET /v1/manual-records' switch (M17-53; tenant.FeedCorrections, behind ledger's

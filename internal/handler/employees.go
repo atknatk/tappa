@@ -602,8 +602,11 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 	headOfficeOnly := permission.Branch(reviewActor(httpx.AdminOf(r).Admin))
 	// Q13 S6: never for an anonymised person -- the archive is final for them (tenant.ErrUnarchiveAnonymised).
 	canUnarchive := person.Deactivated() && person.ExternalRef == "" && !headOfficeOnly && !person.Anonymised
+	// The pill is the row's fact, drawn whatever the step's switch says (security delta LOW-3): with the switch off an
+	// anonymised row with no home venue (it carries a placeholder reference) must not read "your connected system
+	// manages this person".
 	anonymisedMarker := ""
-	if person.Anonymised && a.anonymiseOn {
+	if person.Anonymised {
 		anonymisedMarker = pages.AnonymisedMarker
 	}
 	unarchiving := r.URL.Query().Get("confirm") == "unarchive" && canUnarchive

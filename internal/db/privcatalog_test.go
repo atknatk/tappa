@@ -344,8 +344,8 @@ SELECT line FROM (
 // leave_records (tappa_app SELECT and INSERT by column: the two column lines widen at their ends, no line is added)
 // and replaces 00144's three belt bodies (leave_names_the_actor, leave_records_writer_may_decide,
 // leave_steps_writer_may_decide; their lines do not move); no other role -- 00181 -- Q13 S6 -- adds
-// employees.anonymised_at (tappa_app's table-level grant covers it) and its CHECK; no function, no grant moves; no
-// other role -- and READ line by line before
+// employees.anonymised_at (tappa_app's table-level grant covers it), its CHECK and the mark's INVOKER guard
+// (employees_keep_the_anonymised_mark, execute=-); no grant moves; no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -629,6 +629,7 @@ function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=fa
 function employees_archive_safety_net() owner=tappa_owner definer=false execute=-
 function employees_belt_the_own_card() owner=tappa_owner definer=false execute=-
 function employees_follow_the_connected_system() owner=tappa_owner definer=false execute=-
+function employees_keep_the_anonymised_mark() owner=tappa_owner definer=false execute=-
 function employees_keep_the_returned_mark() owner=tappa_owner definer=false execute=-
 function employees_record_the_manager_link() owner=tappa_owner definer=false execute=-
 function employees_require_the_returned_mark() owner=tappa_owner definer=false execute=-

@@ -24,21 +24,22 @@ import (
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
-// fakeAnonymiser records the commands it is given and answers err; EverConnected answers connected (or connectedErr).
+// fakeAnonymiser records the commands it is given and answers err; AnonymiseCosts answers costs (or costsErr) and
+// records who was asked about.
 type fakeAnonymiser struct {
-	mu           sync.Mutex
-	calls        []tenant.AnonymiseCommand
-	err          error
-	connected    bool
-	connectedErr error
-	asked        []uuid.UUID
+	mu       sync.Mutex
+	calls    []tenant.AnonymiseCommand
+	err      error
+	costs    tenant.AnonymiseCosts
+	costsErr error
+	asked    [][2]uuid.UUID
 }
 
-func (f *fakeAnonymiser) EverConnected(_ context.Context, tenantID uuid.UUID) (bool, error) {
+func (f *fakeAnonymiser) AnonymiseCosts(_ context.Context, tenantID, employeeID uuid.UUID) (tenant.AnonymiseCosts, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.asked = append(f.asked, tenantID)
-	return f.connected, f.connectedErr
+	f.asked = append(f.asked, [2]uuid.UUID{tenantID, employeeID})
+	return f.costs, f.costsErr
 }
 
 func (f *fakeAnonymiser) Anonymise(_ context.Context, c tenant.AnonymiseCommand) (tenant.Anonymised, error) {
@@ -217,42 +218,41 @@ func TestAnonymise_TheCardOfAnAnonymisedPerson(t *testing.T) {
 	}
 }
 
-// TestAnonymise_TheTwoConditionalCosts (security M2, lens B1): the group sentence is drawn exactly when the business
-// is a live holding member (the Group tab's reader), the connected-system sentence exactly when a connected system is
-// on or ever was -- all four combinations, each read asked with the session's tenant. Either read failing fails the
-// page (500) rather than drawing it without the cost.
+// TestAnonymise_TheTwoConditionalCosts (security M2, lens B1; per person since the delta's MEDIUM-1/2): the group
+// sentence is drawn exactly when a record of the person is at a partner's site, the connected-system sentence exactly
+// when their feed events carry a reference or code OR the business ever had a connected system -- every combination,
+// the read asked with the session's tenant and the page's person. The read failing fails the page (500) rather than
+// drawing it without the cost.
 func TestAnonymise_TheTwoConditionalCosts(t *testing.T) {
-	for _, c := range []struct{ group, connected bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+	for _, c := range []tenant.AnonymiseCosts{
+		{}, {AtPartnerSites: true}, {InFeed: true}, {EverConnected: true}, {InFeed: true, EverConnected: true},
+		{AtPartnerSites: true, InFeed: true}, {AtPartnerSites: true, EverConnected: true},
+		{AtPartnerSites: true, InFeed: true, EverConnected: true},
+	} {
 		w, svc := anWorld(t, "owner", cardAllScope, true, false)
-		w.records.inGroup = c.group
-		svc.connected = c.connected
+		svc.costs = c
 		page := w.b.do(http.MethodGet, anonymiseHref(cardPersonHome), nil)
 		if page.Code != http.StatusOK {
-			t.Fatalf("group %v, connected %v: the page answered %d", c.group, c.connected, page.Code)
+			t.Fatalf("%+v: the page answered %d", c, page.Code)
 		}
 		body := page.Body.String()
-		if got := strings.Contains(body, pages.AnonymiseGroupNote); got != c.group {
-			t.Errorf("group %v, connected %v: the group sentence drawn %v", c.group, c.connected, got)
+		if got := strings.Contains(body, pages.AnonymiseGroupNote); got != c.AtPartnerSites {
+			t.Errorf("%+v: the group sentence drawn %v", c, got)
 		}
-		if got := strings.Contains(body, pages.AnonymiseConnectedNote); got != c.connected {
-			t.Errorf("group %v, connected %v: the connected-system sentence drawn %v", c.group, c.connected, got)
+		if got, want := strings.Contains(body, pages.AnonymiseConnectedNote), c.InFeed || c.EverConnected; got != want {
+			t.Errorf("%+v: the connected-system sentence drawn %v, want %v", c, got, want)
 		}
-		if len(svc.asked) != 1 || svc.asked[0] != panelTestTenant {
-			t.Errorf("group %v, connected %v: EverConnected was asked %v", c.group, c.connected, svc.asked)
+		if len(svc.asked) != 1 || svc.asked[0] != [2]uuid.UUID{panelTestTenant, cardPersonHome} {
+			t.Errorf("%+v: AnonymiseCosts was asked %v", c, svc.asked)
 		}
 		if !strings.Contains(body, pages.AnonymiseExplanation[2][:40]) {
-			t.Errorf("CONTROL: group %v, connected %v: the explanation is not drawn", c.group, c.connected)
+			t.Errorf("CONTROL: %+v: the explanation is not drawn", c)
 		}
 	}
-	w, _ := anWorld(t, "owner", cardAllScope, true, false)
-	w.records.inGroupErr = errors.New("the holding read failed")
-	if res := w.b.do(http.MethodGet, anonymiseHref(cardPersonHome), nil); res.Code != http.StatusInternalServerError {
-		t.Errorf("a failed group read answered %d, want 500", res.Code)
-	}
 	w, svc := anWorld(t, "owner", cardAllScope, true, false)
-	svc.connectedErr = errors.New("the connection read failed")
+	svc.costsErr = errors.New("the costs read failed")
 	if res := w.b.do(http.MethodGet, anonymiseHref(cardPersonHome), nil); res.Code != http.StatusInternalServerError {
-		t.Errorf("a failed connection read answered %d, want 500", res.Code)
+		t.Errorf("a failed costs read answered %d, want 500", res.Code)
 	}
 }
 
@@ -333,8 +333,9 @@ func anRosterBrowser(t *testing.T, role string, p tenant.Person, on bool) *brows
 
 // TestAnonymise_TheRosterDrawsNoWayBack (lens B4/B5): an anonymised person's People card draws no "Bring them back"
 // -- with or without a home venue (a locationless one carries a placeholder reference, and is drawn neither the way
-// back nor the integration's sentence) -- and draws the "Anonymised" pill while the step is on. CONTROL: an archived,
-// not anonymised person is drawn the way back and no pill.
+// back nor the integration's sentence) -- and draws the "Anonymised" pill, with the step's switch on or off (the
+// security delta's LOW-3: the pill is the row's fact). CONTROL: an archived, not anonymised person is drawn the way
+// back and no pill.
 func TestAnonymise_TheRosterDrawsNoWayBack(t *testing.T) {
 	home := panelTestLocation
 	pill := ">" + pages.AnonymisedMarker + "</span>"
@@ -360,8 +361,8 @@ func TestAnonymise_TheRosterDrawsNoWayBack(t *testing.T) {
 			if strings.Contains(body, "Your connected system manages this person") {
 				t.Errorf("%s, on %v: an anonymised person is drawn the integration's sentence", c.name, on)
 			}
-			if got := strings.Contains(body, pill); got != on {
-				t.Errorf("%s, on %v: the pill drawn %v", c.name, on, got)
+			if !strings.Contains(body, pill) {
+				t.Errorf("%s, on %v: the pill is not drawn", c.name, on)
 			}
 		}
 	}

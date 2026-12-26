@@ -20,11 +20,12 @@ package handler
 // THE CONFIRMATION is the owner typing the person's name (no script, a plain form; the binding is the panel's). The
 // name is compared inside the domain's statement, under the row's lock.
 //
-// THE TWO CONDITIONAL COSTS (security M2, lens B1): the name does not live only on the employee row. The page says so
-// only where it is true of this business -- the group sentence while it is a live holding member (the Group tab's own
-// reader, ledger InGroup, read once and given to the chrome), the connected-system sentence when a connected system is
-// on or ever was (tenant.Staff.EverConnected's closed set). Either read failing fails the page: a cost is never
-// guessed away.
+// THE TWO CONDITIONAL COSTS (security M2, lens B1; per person since the security delta's MEDIUM-1 and MEDIUM-2): the
+// name does not live only on the employee row. The page says so only where it is true of this person
+// (tenant.AnonymiseCosts) -- the group sentence when a record of theirs is a holding tap at a partner's site (the
+// partner's projection keeps the name after the membership ends), the connected-system sentence when their feed events
+// carry their reference or code or the business ever had a connected system. The read failing fails the page: a cost
+// is never guessed away.
 //
 // LOGS: ids and fixed words only (§7) -- never the typed name.
 
@@ -51,7 +52,7 @@ const maxAnonymiseBody = 4 << 10
 // panelAnonymiser is what the panel needs of tenant.Staff's anonymisation, declared at the consumer.
 type panelAnonymiser interface {
 	Anonymise(ctx context.Context, c tenant.AnonymiseCommand) (tenant.Anonymised, error)
-	EverConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	AnonymiseCosts(ctx context.Context, tenantID, employeeID uuid.UUID) (tenant.AnonymiseCosts, error)
 }
 
 var _ panelAnonymiser = (*tenant.Staff)(nil)
@@ -145,27 +146,21 @@ func (a *AdminAuth) employeeAnonymisePage(w http.ResponseWriter, r *http.Request
 		a.renderProblem(w, r, http.StatusConflict, problemAnonymiseActive)
 		return
 	}
-	inGroup, err := a.ledger.InGroup(r.Context(), id.TenantID())
+	costs, err := a.anonymiser.AnonymiseCosts(r.Context(), id.TenantID(), c.ID)
 	if err != nil {
-		a.log.Error("panel: could not read whether the business is in a group, for anonymisation", "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
-		return
-	}
-	connected, err := a.anonymiser.EverConnected(r.Context(), id.TenantID())
-	if err != nil {
-		a.log.Error("panel: could not read whether the business was ever connected, for anonymisation", "err", err)
+		a.log.Error("panel: could not read what an anonymisation leaves behind", "err", err, "employee_id", c.ID)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
 		return
 	}
 	v := pages.AnonymiseView{
-		PanelChrome:   a.chromeInGroup(r, pages.TabEmployees, inGroup),
+		PanelChrome:   a.chrome(r, pages.TabEmployees),
 		ID:            c.ID.String(),
 		Name:          c.Name,
 		Action:        employeeCardAnonymiseHref,
 		BackHref:      cardHref(c.ID),
 		Mismatch:      r.URL.Query().Get("problem") == "name",
-		GroupNote:     inGroup,
-		ConnectedNote: connected,
+		GroupNote:     costs.AtPartnerSites,
+		ConnectedNote: costs.Connected(),
 	}
 	v.PanelChrome.Crumbs = []pages.Crumb{
 		{Label: pages.SectionLabel(pages.TabEmployees), Href: employeesHref}, {Label: c.Name, Href: cardHref(c.ID)},

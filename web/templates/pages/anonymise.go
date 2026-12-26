@@ -35,13 +35,15 @@ var AnonymiseExplanation = []string{
 		"again as a new person.",
 }
 
-// The two conditional costs, each drawn after the explanation only when it is true of this business (the handler
-// reads both; neither is drawn when neither holds). The name and the identifiers do not live only on the employee row:
-//   - AnonymiseGroupNote, while the business is a live member of a holding group: the partner business keeps its own
-//     projection of the shifts this person worked at its sites (site_punches, 00046), with the name on them;
-//   - AnonymiseConnectedNote, when a connected system is on or ever was (an API key or an OAuth grant ever made, a
-//     webhook endpoint ever set, the RMS mark): what /v1, a webhook or the RMS already received stays there, and the
-//     outbound feed's events (punch_events, 00048) keep what they carried.
+// The two conditional costs, each drawn after the explanation only when it is true of this person (the handler reads
+// tenant.AnonymiseCosts; neither is drawn when neither holds). The name and the identifiers do not live only on the
+// employee row:
+//   - AnonymiseGroupNote, when a record of the person is a holding tap at a partner's site: the partner business keeps
+//     its own projection of those shifts (site_punches, 00046), with the name on them, after the membership ends too;
+//   - AnonymiseConnectedNote, when the person's feed events carry their reference or staff code (punch_events, 00048 --
+//     written on every ok tap, connected or not) or the business ever had a connected system (an API key or an OAuth
+//     grant ever made, a webhook endpoint ever set, the RMS mark): what /v1, a webhook or the RMS received, or can
+//     still page out, stays there.
 const (
 	AnonymiseGroupNote     = "A business in your group keeps the name on the records of shifts this person worked at its sites."
 	AnonymiseConnectedNote = "Anything already sent to a connected system stays there."

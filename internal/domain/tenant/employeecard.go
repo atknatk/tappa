@@ -345,8 +345,9 @@ func (s *Staff) writeEmployment(ctx context.Context, a CardActor, employeeID uui
 		if err != nil {
 			return err
 		}
-		// Q13 S6: an anonymised person's card takes no write from the panel. /v1's writer (putEmploymentFields) does not
-		// read the marker: it finds a row by its reference, which the step cleared or replaced -- a named residual.
+		// Q13 S6: an anonymised person's card takes no write from the panel. /v1's writer does not read the marker and
+		// needs not: it refuses a deactivated row (PutEmployment's status check), and 00181's CHECK keeps an anonymised
+		// row deactivated.
 		if locked.Anonymised {
 			return ErrAlreadyAnonymised
 		}
