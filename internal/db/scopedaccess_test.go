@@ -222,7 +222,10 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	        WHERE has_any_column_privilege('tappa_readwrite', s.oid, 'UPDATE')
 	           OR has_table_privilege('tappa_readwrite', s.oid, 'DELETE')
 	           OR has_any_column_privilege('tappa_readwrite', s.oid, 'INSERT') <> has_any_column_privilege('tappa_app', s.oid, 'INSERT')
-	           OR NOT has_table_privilege('tappa_readonly', s.oid, 'SELECT')`)
+	           OR NOT (has_table_privilege('tappa_readonly', s.oid, 'SELECT')
+	                   -- THE FREE-TEXT COLUMNS (deploy/db/scoped-access.sql): an append-only table whose SELECT is a
+	                   -- column list on purpose; (n) and postcondition (11) measure which columns.
+	                   OR (s.relname = 'transaction_voids' AND has_any_column_privilege('tappa_readonly', s.oid, 'SELECT')))`)
 	if err != nil {
 		t.Fatal(err)
 	}

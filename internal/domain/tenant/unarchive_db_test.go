@@ -162,14 +162,17 @@ func TestUnarchiveDB_CutsTheAppPasswordAndItsLiveLinks(t *testing.T) {
 		f.tenantID, f.employeeID, email)
 	f.exec(t, f.tenantID, `INSERT INTO employee_passwords (tenant_id, employee_id, digest, set_email) VALUES ($1, $2, $3, $4)`,
 		f.tenantID, f.employeeID, fixtures.UnusablePasswordHash, email)
-	for range 2 {
+	// The first link is spent (the password above was set through it): it is history, not a live link. It is spent
+	// before the second is minted -- 00182's employee_password_links_one_live_key allows one live link per person.
+	link := func() {
 		f.exec(t, f.tenantID, `INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
 		                       VALUES ($1, $2, $3, $4, now() + interval '30 minutes')`, f.tenantID, f.employeeID, summaryHex(t), email)
 	}
-	// One of the two is spent (the password above was set through it): it is history, not a live link.
+	link()
 	f.exec(t, f.tenantID, `UPDATE employee_password_links SET used_at = now()
-	                       WHERE id = (SELECT id FROM employee_password_links WHERE tenant_id = $1 AND employee_id = $2 LIMIT 1)`,
+	                       WHERE tenant_id = $1 AND employee_id = $2 AND used_at IS NULL AND revoked_at IS NULL`,
 		f.tenantID, f.employeeID)
+	link()
 	passwords := func() int {
 		return f.countRows(t, f.tenantID, `SELECT count(*) FROM employee_passwords WHERE tenant_id = $1 AND employee_id = $2`,
 			f.tenantID, f.employeeID)
