@@ -44,7 +44,8 @@ WHERE l.tenant_id = @tenant_id
 -- name: ListLivePersonShiftsOnDays :many
 -- One person's live rows on the given days, at EVERY unit, with the unit's names: the write's ownership split (a
 -- row of the target unit is replaced, any other is kept) and its cross-unit clash (SH-12), whose sentence names
--- the other unit, its date and its time (Q85 (a)). The person × day reader.
+-- the other unit, its date and its time (Q85 (a)). The person × day reader. location_external_ref is for /v1's clash
+-- answer alone (M17-44b choice 8 B8: the other unit's venue by its ref); the panel's sentence names the venue.
 SELECT s.id,
        s.location_id,
        s.department_id,
@@ -52,7 +53,8 @@ SELECT s.id,
        s.start_time,
        s.end_time,
        l.name AS location_name,
-       d.name AS department_name
+       d.name AS department_name,
+       l.external_ref AS location_external_ref
 FROM planned_shifts AS s
 JOIN locations l ON l.tenant_id = s.tenant_id AND l.id = s.location_id
 LEFT JOIN departments d ON d.tenant_id = s.tenant_id AND d.id = s.department_id
@@ -65,7 +67,7 @@ ORDER BY s.work_date, s.start_time, s.id;
 -- name: ListLiveUnitShiftsInWeek :many
 -- One unit's live rows of one week (Monday to Sunday, both inclusive): the unit × week reader -- the grid's (M17-16)
 -- and the write's own tests'. A venue unit (no department) is its own unit: a department's rows at the same venue
--- are not its rows.
+-- are not its rows. created_by is NULL for a row the connected system wrote through /v1 (00178).
 SELECT s.id,
        s.employee_id,
        s.work_date,
@@ -83,15 +85,16 @@ ORDER BY s.work_date, s.employee_id, s.start_time, s.id;
 
 -- name: InsertReplaceDaysEntry :one
 -- The write's parent log entry (kind replace_days). Its unit is the write's: every child names it again (00142's
--- child belt).
+-- child belt). The panel's writer is named (the ::uuid keeps it a value: since 00178 the column is nullable, NULL
+-- exactly for an 'api' row, whose writer is apishifts.sql's).
 INSERT INTO shift_log (tenant_id, kind, location_id, department_id, created_by)
-VALUES (@tenant_id, 'replace_days', @location_id, sqlc.narg(department_id), @created_by)
+VALUES (@tenant_id, 'replace_days', @location_id, sqlc.narg(department_id), @created_by::uuid)
 RETURNING id;
 
 -- name: InsertShiftLogChild :exec
 -- A child of a parent entry: 'created' for a row the write inserted, 'removed' for a live row it replaced.
 INSERT INTO shift_log (tenant_id, parent_id, kind, location_id, department_id, shift_id, created_by)
-VALUES (@tenant_id, @parent_id, @kind, @location_id, sqlc.narg(department_id), @shift_id, @created_by);
+VALUES (@tenant_id, @parent_id, @kind, @location_id, sqlc.narg(department_id), @shift_id, @created_by::uuid);
 
 -- name: InsertPlannedShift :one
 -- One worked slice. THE UNIT PAIR IS CHECKED IN THE STATEMENT (00142's named cost (b); M17-12's hand-over D4): with a
@@ -177,7 +180,9 @@ ORDER BY s.employee_id, s.work_date, s.start_time, s.id;
 -- writer's NAME (never an address -- CLAUDE.md §7), the unit's names, and what the entry did as two counts. Every
 -- entry belongs to one unit (M17-12), so the view's predicate on its venue is the whole scope rule: no "audit read"
 -- act is opened in the matrix. The filters are bare parameters (CLAUDE.md §6): the range is [@from_at, @until_at),
--- the writer and the kind are optional.
+-- the writer and the kind are optional. THE WRITER IS A LEFT JOIN (M17-44b choice 15): an 'api' entry (00178) names
+-- no member, so it comes back with no name and its source, and the reader labels it; a writer filter selects members'
+-- entries alone.
 SELECT g.id,
        g.kind,
        g.location_id,
@@ -186,13 +191,14 @@ SELECT g.id,
        d.name       AS department_name,
        g.created_by,
        a.full_name  AS created_by_name,
+       g.source,
        g.created_at,
        (SELECT count(*) FROM shift_log AS c WHERE c.tenant_id = g.tenant_id AND c.parent_id = g.id AND c.kind = 'created')::int AS created_count,
        (SELECT count(*) FROM shift_log AS c WHERE c.tenant_id = g.tenant_id AND c.parent_id = g.id AND c.kind = 'removed')::int AS removed_count
 FROM shift_log AS g
 JOIN locations AS l ON l.tenant_id = g.tenant_id AND l.id = g.location_id
 LEFT JOIN departments AS d ON d.tenant_id = g.tenant_id AND d.id = g.department_id
-JOIN admin_users AS a ON a.tenant_id = g.tenant_id AND a.id = g.created_by
+LEFT JOIN admin_users AS a ON a.tenant_id = g.tenant_id AND a.id = g.created_by
 WHERE g.tenant_id = @tenant_id
   AND g.parent_id IS NULL
   AND (sqlc.arg('scope_all')::boolean OR g.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
@@ -225,6 +231,8 @@ ORDER BY c.parent_id, c.kind DESC, s.work_date, s.start_time, c.id;
 
 -- name: ListShiftLogWriters :many
 -- The log's "User" filter (HR-REF §2.11): the panel members who wrote an entry in the view, by name -- names only.
+-- An INNER join on purpose (M17-44b): an 'api' entry (00178) names no member, and a NULL choice could select nothing
+-- (ListShiftLogEntries' writer filter is NULL for "every writer"), so the connected system is not offered here.
 SELECT DISTINCT a.id, a.full_name
 FROM shift_log AS g
 JOIN admin_users AS a ON a.tenant_id = g.tenant_id AND a.id = g.created_by
@@ -243,7 +251,7 @@ ORDER BY a.full_name, a.id;
 -- name: InsertCopyWeekEntry :one
 -- A copy's parent entry (kind copy_week): the unit and the week it was copied from.
 INSERT INTO shift_log (tenant_id, kind, location_id, department_id, source_monday, created_by)
-VALUES (@tenant_id, 'copy_week', @location_id, sqlc.narg(department_id), @source_monday, @created_by)
+VALUES (@tenant_id, 'copy_week', @location_id, sqlc.narg(department_id), @source_monday, @created_by::uuid)
 RETURNING id;
 
 -- name: InsertApplyTemplateEntry :one

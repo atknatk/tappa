@@ -19,7 +19,8 @@ type Row struct {
 	EmployeeID uuid.UUID
 	Day        workweek.Date
 	shiftplan.Shift
-	CreatedBy uuid.UUID
+	// CreatedBy is the panel member who wrote the row; nil for a row the connected system wrote (00178).
+	CreatedBy *uuid.UUID
 	CreatedAt time.Time
 }
 
