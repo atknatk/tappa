@@ -98,6 +98,28 @@ func (q *Queries) CreateStaffPasswordLink(ctx context.Context, arg CreateStaffPa
 	return i, err
 }
 
+const deleteEmployeePasswordForUnarchive = `-- name: DeleteEmployeePasswordForUnarchive :execrows
+DELETE FROM employee_passwords
+WHERE tenant_id = $1
+  AND employee_id = $2
+`
+
+type DeleteEmployeePasswordForUnarchiveParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+// Unarchiving a person (M17-07's tenant.Staff.Unarchive, M16-51's card: "M17-07'den devir") cuts their old
+// password in the same transaction as every other old bond: the person comes back through a new invitation,
+// and a password set before the archive must open nothing. tappa_app holds DELETE here (00182).
+func (q *Queries) DeleteEmployeePasswordForUnarchive(ctx context.Context, arg DeleteEmployeePasswordForUnarchiveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteEmployeePasswordForUnarchive, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getStaffNoticeRecipient = `-- name: GetStaffNoticeRecipient :one
 SELECT coalesce(e.email::text, '')::text AS email,
        e.full_name,
@@ -348,6 +370,31 @@ type RevokeExpiredStaffPasswordLinksParams struct {
 // touched: HasLiveStaffPasswordLink already stopped the request.
 func (q *Queries) RevokeExpiredStaffPasswordLinks(ctx context.Context, arg RevokeExpiredStaffPasswordLinksParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeExpiredStaffPasswordLinks, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeLiveStaffPasswordLinksForUnarchive = `-- name: RevokeLiveStaffPasswordLinksForUnarchive :execrows
+UPDATE employee_password_links
+SET revoked_at = now()
+WHERE tenant_id = $1
+  AND employee_id = $2
+  AND used_at IS NULL
+  AND revoked_at IS NULL
+  AND expires_at > now()
+`
+
+type RevokeLiveStaffPasswordLinksForUnarchiveParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+// The same act's links: every link of the person that could still set a password is revoked (not deleted:
+// the row is the link's history and counts against the budgets, as RevokeOtherStaffPasswordLinks').
+func (q *Queries) RevokeLiveStaffPasswordLinksForUnarchive(ctx context.Context, arg RevokeLiveStaffPasswordLinksForUnarchiveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeLiveStaffPasswordLinksForUnarchive, arg.TenantID, arg.EmployeeID)
 	if err != nil {
 		return 0, err
 	}

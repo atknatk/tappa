@@ -7693,6 +7693,25 @@ alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi 
 - [ ] Rollout'tan sonra anahtar sayımı `0 / 0` okur. Pod'un açılış satırında `"parity_tenants"` **0**'dır (Faz D).
 - [ ] Her anahtar açılışı ayrı, tarihli kullanıcı sözüyle (yukarıdaki sıra).
 
+## M16 Faz H — çalışan parolası ve işletme silme talebi (00182–00185; Q13-S2)
+
+> Yazıldı 2026-12-26 (Q13-S2). Dosyalar `q13-s2-fazh` dalındadır; `main`'de değil, üretime uygulanmadı. Satırlar yukarıdaki
+> ayırma tablosunda, durum tablosunda ve Faz F deploy günü tablosundadır (00182–00185 satırları).
+
+- **Sıra — 00181 önce ya da birlikte.** 00181 paralel Q13-S6'nındır (ayırma tablosu). goose `-allow-missing`'siz koştuğu için
+  (`deploy/README.md`'nin *"Migration numaraları"* kuralı) 00182–00185 bir veritabanına uygulandıktan sonra 00181 artık
+  **uygulanamaz**. Bu yüzden 00181 ya 00182–00185'ten **önce** ya da onlarla **aynı** birleştirmede (aynı deploy'da, goose sırasıyla)
+  ortak dala ve `main`'e iner; 00181 hazır değilse 00182–00185 de beklenir ya da 00181 bu aralığın üstüne yeniden numaralanır
+  (ayırma tablosunun kuralı: önce tabloya satır).
+- **Ops adımı — ADR 0048'in kapsamlı rolleri (`deploy/db/scoped-access.sql`).** 00182'nin iki tablosu, `employee_passwords`
+  (bcrypt özeti) ve `employee_password_links` (link özeti ve gittiği adres), betiğin **geri tutulan** (withheld) listesine eklenir;
+  `tappa_readonly` ve `tappa_readwrite`'a **hiçbir GRANT verilmez**. 00182 kendisi de iki rol varsa ikisinden de `REVOKE ALL` yapar
+  (`00182:218-229`), ama betik her koşuda yetkileri yeniden kurar; listede olmayan tablo betiğin bir sonraki koşusunda okunur hâle
+  gelebilir. Betiğin değişikliği koordinatör üzerinden ops'a istendi; bu satır runbook'un kaydıdır. Koşudan sonra üretimde
+  `has_table_privilege` / `has_any_column_privilege` ile iki rolün iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır).
+- **Anahtarlar kapalı doğar.** `TAPPA_STAFF_PASSWORD_TENANTS` boş: `/staff/password` (GET ve POST) ve `POST /app/v1/password/request`
+  yoktur, 404'tür (`TestStaffPasswords_H51k_AnEmptyListIsAnUnknownPath`). `TAPPA_BUSINESS_DELETION` boş: owner formu yoktur.
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI

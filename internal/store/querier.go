@@ -2062,6 +2062,10 @@ type Querier interface {
 	// Removes a department that nothing points at. Same argument as DeleteLocation: the
 	// foreign keys are the guard, the count is what the screen says.
 	DeleteDepartment(ctx context.Context, arg DeleteDepartmentParams) (DeleteDepartmentRow, error)
+	// Unarchiving a person (M17-07's tenant.Staff.Unarchive, M16-51's card: "M17-07'den devir") cuts their old
+	// password in the same transaction as every other old bond: the person comes back through a new invitation,
+	// and a password set before the archive must open nothing. tappa_app holds DELETE here (00182).
+	DeleteEmployeePasswordForUnarchive(ctx context.Context, arg DeleteEmployeePasswordForUnarchiveParams) (int64, error)
 	// The lazy delete: at most 100 of this tenant's rows older than 24 hours, oldest first, SKIP LOCKED.
 	// It runs in a short transaction of its own (internal/apikey, Writes.Run): inside a write's
 	// transaction its locks lived as long as the write and two writes deadlocked on each other's swept
@@ -8278,6 +8282,9 @@ type Querier interface {
 	// statement: a dead code must not hold its value in the global UNIQUE (00111's header). A paired
 	// screen holds no code, so the second assignment changes nothing there.
 	RevokeLiveQRDisplay(ctx context.Context, arg RevokeLiveQRDisplayParams) (RevokeLiveQRDisplayRow, error)
+	// The same act's links: every link of the person that could still set a password is revoked (not deleted:
+	// the row is the link's history and counts against the budgets, as RevokeOtherStaffPasswordLinks').
+	RevokeLiveStaffPasswordLinksForUnarchive(ctx context.Context, arg RevokeLiveStaffPasswordLinksForUnarchiveParams) (int64, error)
 	// §6: an access token presented to /oauth/revoke ends alone; the grant lives (§18.2 item 13). 0
 	// rows: already revoked or not an access token of this tenant -- RFC 7009 answers 200 either way.
 	RevokeOAuthAccessToken(ctx context.Context, arg RevokeOAuthAccessTokenParams) (int64, error)

@@ -44,8 +44,9 @@ func TestPackaging_TheStaffPasswordListShipsEmpty(t *testing.T) {
 
 // TestStaffPasswords_H51k_AnEmptyListIsAnUnknownPath is [H51-k]: with TAPPA_STAFF_PASSWORD_TENANTS empty
 // the composed router (the one run() serves) answers POST /app/v1/password/request with the app
-// surface's not_found and GET /staff/password with a plain 404 -- the routes do not exist; with a list,
-// the request is accepted (202) and the page is served.
+// surface's not_found, and GET and POST /staff/password with a plain 404 -- the routes do not exist; with a
+// list, the request is accepted (202) and the page is served. The POST (the password's setting) is held
+// off-only: with a list its answer is the form's, not this test's (Q13-S2, the coordinator's condition).
 func TestStaffPasswords_H51k_AnEmptyListIsAnUnknownPath(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		cfg := walkConfig(t, on)
@@ -60,7 +61,14 @@ func TestStaffPasswords_H51k_AnEmptyListIsAnUnknownPath(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		page := httptest.NewRecorder()
 		h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "http://"+customerHost+adminauth.StaffPasswordPath, nil))
+		set := httptest.NewRecorder()
+		setReq := httptest.NewRequest(http.MethodPost, "http://"+customerHost+adminauth.StaffPasswordPath, strings.NewReader("token=x"))
+		setReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		h.ServeHTTP(set, setReq)
 		if !on {
+			if set.Code != http.StatusNotFound || set.Body.String() != "404 page not found\n" {
+				t.Errorf("list empty: POST %s answered %d, want the plain 404", adminauth.StaffPasswordPath, set.Code)
+			}
 			if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"not_found"`) {
 				t.Errorf("list empty: the request answered %d %q, want 404 not_found", rec.Code, rec.Body.String())
 			}

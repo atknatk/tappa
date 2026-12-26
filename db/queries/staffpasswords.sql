@@ -158,6 +158,25 @@ WHERE tenant_id = @tenant_id
   AND used_at IS NULL
   AND revoked_at IS NULL;
 
+-- name: DeleteEmployeePasswordForUnarchive :execrows
+-- Unarchiving a person (M17-07's tenant.Staff.Unarchive, M16-51's card: "M17-07'den devir") cuts their old
+-- password in the same transaction as every other old bond: the person comes back through a new invitation,
+-- and a password set before the archive must open nothing. tappa_app holds DELETE here (00182).
+DELETE FROM employee_passwords
+WHERE tenant_id = @tenant_id
+  AND employee_id = @employee_id;
+
+-- name: RevokeLiveStaffPasswordLinksForUnarchive :execrows
+-- The same act's links: every link of the person that could still set a password is revoked (not deleted:
+-- the row is the link's history and counts against the budgets, as RevokeOtherStaffPasswordLinks').
+UPDATE employee_password_links
+SET revoked_at = now()
+WHERE tenant_id = @tenant_id
+  AND employee_id = @employee_id
+  AND used_at IS NULL
+  AND revoked_at IS NULL
+  AND expires_at > now();
+
 -- name: UpdateEmployeePassword :execrows
 -- A new password over an old one: the digest, the address it belongs to and the instant, together.
 --

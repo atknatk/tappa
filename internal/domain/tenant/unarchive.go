@@ -68,6 +68,9 @@ type Unarchived struct {
 	Invites            int
 	ActivationRequests int
 	InviteRequests     int
+	// M16-51 (Q13-S2): the person's app password removed (0 or 1) and their live password links revoked.
+	StaffPasswords     int
+	StaffPasswordLinks int
 }
 
 // unarchiveDetail is the trail row's payload: counts only -- no name, no address, no id of a session, device,
@@ -78,6 +81,8 @@ type unarchiveDetail struct {
 	InvitesCancelled            int `json:"invites_cancelled"`
 	ActivationRequestsWithdrawn int `json:"activation_requests_withdrawn"`
 	InviteRequestsRemoved       int `json:"invite_requests_removed"`
+	StaffPasswordsRemoved       int `json:"staff_passwords_removed"`
+	StaffPasswordLinksRevoked   int `json:"staff_password_links_revoked"`
 }
 
 // Unarchive brings an archived person back as 'invited' and cuts every old bond, in ONE transaction with the
@@ -93,11 +98,12 @@ type unarchiveDetail struct {
 //     transaction (CollectActivationApproval) and a cancelled invitation cannot be consumed;
 //  6. a queued invitation request (invite_requests, K-17) deleted: the worker reads the status first, and a request
 //     deferred across the archive would mint and mail a link once the person reads 'invited' again;
-//  7. the trail row, counts only.
+//  7. the person's app password deleted and every live password link revoked (M16-51's card, "M17-07'den devir";
+//     Q13-S2): a password or a link from before the archive opens nothing;
+//  8. the trail row, counts only.
 //
-// Any failure rolls back all seven: nothing is half-cancelled. The person comes back through a NEW invitation and
-// the unchanged activation flow (ADR 0026's M17-07 note); ADR 0051's staff password is not on this branch (M16
-// Faz H) -- its cancel is M16-51's line.
+// Any failure rolls back all eight: nothing is half-cancelled. The person comes back through a NEW invitation and
+// the unchanged activation flow (ADR 0026's M17-07 note), and sets a new password through a new link.
 //
 // The order matters for one thing: the employee row is locked FIRST (refuseOwnLinkedRow), so a concurrent
 // invitation writer -- which gates on the status -- waits and then sees 'invited' with every old bond already gone.
@@ -128,7 +134,8 @@ func (s *Staff) Unarchive(ctx context.Context, c UnarchiveCommand) (Unarchived, 
 		"employee_id", c.EmployeeID, "actor_id", c.ActorID,
 		"sessions_revoked", out.Sessions, "app_devices_revoked", out.AppDevices,
 		"invites_cancelled", out.Invites, "activation_requests_withdrawn", out.ActivationRequests,
-		"invite_requests_removed", out.InviteRequests)
+		"invite_requests_removed", out.InviteRequests,
+		"staff_passwords_removed", out.StaffPasswords, "staff_password_links_revoked", out.StaffPasswordLinks)
 	return out, nil
 }
 
@@ -200,9 +207,22 @@ func (s *Staff) unarchiveOnce(ctx context.Context, c UnarchiveCommand) (Unarchiv
 		if err != nil {
 			return fmt.Errorf("remove the queued invitation: %w", err)
 		}
+		passwords, err := q.DeleteEmployeePasswordForUnarchive(ctx, store.DeleteEmployeePasswordForUnarchiveParams{
+			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
+		})
+		if err != nil {
+			return fmt.Errorf("remove the app password: %w", err)
+		}
+		links, err := q.RevokeLiveStaffPasswordLinksForUnarchive(ctx, store.RevokeLiveStaffPasswordLinksForUnarchiveParams{
+			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
+		})
+		if err != nil {
+			return fmt.Errorf("revoke password links: %w", err)
+		}
 		out = Unarchived{
 			Sessions: len(sessions), AppDevices: len(devices), Invites: len(invites),
 			ActivationRequests: int(withdrawn), InviteRequests: int(queued),
+			StaffPasswords: int(passwords), StaffPasswordLinks: int(links),
 		}
 		// The trail shares the whole act's fate: if it cannot be written, nothing above happened.
 		_, err = s.trail.RecordTx(ctx, tx, audit.Event{
@@ -213,6 +233,7 @@ func (s *Staff) unarchiveOnce(ctx context.Context, c UnarchiveCommand) (Unarchiv
 			Detail: unarchiveDetail{
 				SessionsRevoked: out.Sessions, AppDevicesRevoked: out.AppDevices, InvitesCancelled: out.Invites,
 				ActivationRequestsWithdrawn: out.ActivationRequests, InviteRequestsRemoved: out.InviteRequests,
+				StaffPasswordsRemoved: out.StaffPasswords, StaffPasswordLinksRevoked: out.StaffPasswordLinks,
 			},
 		})
 		return err
