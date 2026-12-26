@@ -203,13 +203,13 @@ var (
 	// page draws no Lock press there, so only a form posted by hand reaches it.
 	problemWeekLockConnected = pages.ProblemView{
 		Title:   "Not locked",
-		Message: "This business's weeks are locked by its connected payroll system. Nothing was changed.",
+		Message: "This business's weeks are locked by its connected system. Nothing was changed.",
 		Hint:    "Nothing was locked.",
 	}
 	// problemWeekLockedByConnected: the connected system's lock, while the business is connected (M17-47 choice 5).
 	problemWeekLockedByConnected = pages.ProblemView{
 		Title:   "Not unlocked",
-		Message: "This week was locked by the connected payroll system. Nothing was changed.",
+		Message: "This week was locked by the connected system. Nothing was changed.",
 		Hint:    weekHintConnected,
 	}
 )

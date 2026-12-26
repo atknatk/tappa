@@ -274,7 +274,7 @@ func Decide(in Input) Decision {
 		// review (record + queue) rather than drop or silently approve (§4.6).
 		dec.Verdict = VerdictFlag
 	}
-	// The ONE step outside the engine (M17-47, ADR 0054 D6; weeklock.go): an ok in a week the connected payroll
+	// The ONE step outside the engine (M17-47, ADR 0054 D6; weeklock.go): an ok in a week the connected
 	// system locked is recorded for review. After the mapping, before the direction: a flag joins the chain like an ok.
 	lockedWeekReview(&dec, in.WeekLock)
 

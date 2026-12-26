@@ -129,7 +129,7 @@ onun için taşıdığı `punchId`'yi ve dokunuşun şu an bir punch olup olmad�
   panelinde yapılır ve akışa girmiş bir punch hiç değişmez. Taptime işletme için akışta
   düzeltmeleri açtıysa, işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir
   (`version` `2`, `status` `voided`); açmadıysa `version` hep `1` kalır.
-- Bordro sistemine bağlı bir işletme haftalarını API ile kilitler ([bölüm 4.1](#locations-weeks)): kilitli bir
+- Bağlı sistemi olan bir işletme haftalarını API ile kilitler ([bölüm 4.1](#locations-weeks)): kilitli bir
   haftadaki düzeltme hafta açılana dek bekler.
 - Departmanlar için ayrı uçları yoktur (KM'nin bir departmanı bir lokasyondur) ve bir lokasyonu
   silemez.
@@ -490,7 +490,7 @@ KM, `DEP-1` ("Production") departmanını aynı biçimde yazar: KM'nin bir depar
 `PUT /v1/locations/{ref}/weeks/{monday}`, `{"locked": true}` gövdesiyle bir lokasyonun bir haftasını kilitler,
 `{"locked": false}` ile açar. Kapsamı `weeks:write`'tır.
 
-- Yalnız bordro sistemine bağlı bir işletmede açılır; başka yerde **404 `not_found`**, bilinmeyen yolun
+- Yalnız bağlı sistemi olan bir işletmede açılır; başka yerde **404 `not_found`**, bilinmeyen yolun
   cevabıdır.
 - `{monday}` haftanın Pazartesi'sidir, `YYYY-MM-DD`; başka bir gün 422 `validation_failed` alır, `reason`
   `not_a_monday`. Hafta, işletmenin saat diliminde, işletmenin oluşturulduğu haftadan bugünkü haftasına kadar olmalıdır:
