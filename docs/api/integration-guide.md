@@ -1,6 +1,6 @@
 # Taptime integration API — integration guide
 
-Guide edition 11 (2026-12-26), for API version 1. This guide is served by the API itself, without a
+Guide edition 12 (2026-12-26), for API version 1. This guide is served by the API itself, without a
 key, at `GET /v1/guide.md`; its Turkish translation, the same document section by section, at
 `GET /v1/guide.tr.md`. The machine-readable contract is the OpenAPI 3.1 document at
 `GET /v1/openapi.yaml`; this guide explains it, and where they say the same thing they agree.
@@ -692,7 +692,7 @@ employee's home location, employment details and pay type. Both open only for a 
 to its RMS; for any other business a request that passes the credential and scope checks gets
 **404 `not_found`** with the unknown-route message, and a token without the path's scope gets
 **403 `insufficient_scope`** first. They have scopes of their own, `employment:write` and `employment:read`
-([13.2](#oauth-scopes)), which no app can be granted yet: their consent sentences are waiting for approval.
+([13.2](#oauth-scopes)).
 `employees:write` does not open them.
 
 | Field | Type | |
@@ -1331,7 +1331,7 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   it reaches the API's read limit it is **503 `unavailable`** too; read a shorter period then.
 - Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is
   suspended this endpoint stays open ([11](#suspension)). A token needs `manual-records:read`
-  ([13.2](#oauth-scopes)), which no app can be granted yet: its consent sentence is waiting for approval.
+  ([13.2](#oauth-scopes)).
 
 <a id="timesheets-shifts"></a>
 ### 9.6 The shift plan
@@ -1382,7 +1382,7 @@ curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
   `invalid_request`**. A day rewritten during a walk comes right on the next read of the period.
 - Only `from`, `to`, `location`, `cursor` and `limit` are accepted ([3.7](#query)). While the business
   is suspended this endpoint stays open ([11](#suspension)). A token needs `shifts:read`
-  ([13.2](#oauth-scopes)), which no app can be granted yet: its consent sentence is waiting for approval.
+  ([13.2](#oauth-scopes)).
 
 <a id="timesheets-leave"></a>
 ### 9.7 Approved leave
@@ -1422,8 +1422,8 @@ curl -sS "$TAPTIME_API/v1/leave?from=2026-11-02&to=2026-11-08" \
 - **A read that cannot complete** is **503 `unavailable`** as a whole — never a page that leaves a record out;
   retry.
 - Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is suspended this
-  endpoint stays open ([11](#suspension)). A token needs `leave:read` ([13.2](#oauth-scopes)), which no app can be
-  granted yet: its consent sentence is waiting for approval. A key reads it without a scope.
+  endpoint stays open ([11](#suspension)). A token needs `leave:read` ([13.2](#oauth-scopes)). A key
+  reads it without a scope.
 
 <a id="timesheets-plan-write"></a>
 ### 9.8 Writing the shift plan
@@ -1741,9 +1741,6 @@ registered as well.
 | `weeks:write` | `PUT /v1/locations/{ref}/weeks/{monday}` |
 | `shifts:write` | `PUT /v1/employees/{ref}/shifts` |
 
-- **`employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` are not grantable
-  yet**: their consent sentences are waiting for approval. Until then an authorization request that names one is refused
-  with `invalid_scope` before the consent page is shown, so no business can grant it to an app.
 - **No scope implies another**: `employees:write` does not open `GET /v1/employees`.
 - `GET /v1/business` opens to a token of any scope ([13.9](#oauth-api)).
 - A route the token's scopes do not open is **403 `insufficient_scope`**, with `details.scope` the
@@ -1963,4 +1960,5 @@ once its credentials are accepted.
 | 8 | 2026-12-25 | §9.5 is new: `GET /v1/manual-records` — the records the business's managers entered by hand in a period, each with its status when read (`counted`, `awaiting`, `rejected`, `voided`) and `fromClaim`, once Taptime turns on corrections for the business, under the scope `manual-records:read` (§13.2). §6.1: manual records are read there, not left to your system. |
 | 9 | 2026-12-25 | §9.6 is new: `GET /v1/shifts` — the business's planned shifts in a period, as the plan is when read, each slice with its wall clock and its two instants, and `authoritative` (whether Taptime holds the plan of record), under the new scope `shifts:read` (§13.2). §3.1: `location` is a value of `details.parameter`. §3.8: two more identifiers, `dep_` and `shf_`. |
 | 10 | 2026-12-25 | §9.7 is new: `GET /v1/leave` — the business's approved leave in a period, each record with its class (`paid`, `unpaid` or `rest`, never the type of leave) and its status when read (`approved`, or `cancelled` with `cancelledAt`), for a business connected to its RMS, under the new scope `leave:read` (§13.2). §3.8: one more identifier, `lve_`. §5.7, §9.5, §9.6, §9.7 and §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` are not grantable yet — their consent sentences are waiting for approval, and an authorization request that names one is refused with `invalid_scope` before the consent page is shown. |
-| 11 | 2026-12-26 | §9.8 is new: `PUT /v1/employees/{ref}/shifts` — the connected system replaces an employee's planned shifts at one unit on days of one week, for a business connected to its RMS, under the new scope `shifts:write` (§13.2); the plan of a week locks when the week begins. §3.1: `date`, `location` and `department` are keys of `details`, eight more values of `reason`, and `week_locked` also answers a plan write's begun week. §9.6: there the connected system writes the plan's shifts, and the Taptime panel does not. |
+| 11 | 2026-12-26 | §5.7, §9.5, §9.6, §9.7 and §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` can be granted: their consent sentences are approved, and an authorization request that names one, from an app registered with it, shows the consent page. |
+| 12 | 2026-12-26 | §9.8 is new: `PUT /v1/employees/{ref}/shifts` — the connected system replaces an employee's planned shifts at one unit on days of one week, for a business connected to its RMS, under the new scope `shifts:write` (§13.2); the plan of a week locks when the week begins. §3.1: `date`, `location` and `department` are keys of `details`, eight more values of `reason`, and `week_locked` also answers a plan write's begun week. §9.6: there the connected system writes the plan's shifts, and the Taptime panel does not. |

@@ -162,3 +162,20 @@ func SuspensionWordsForTest() map[db.SuspensionReason]string {
 	}
 	return out
 }
+
+// AppScopesUnlessForTest is apps.go's appScopesUnless with a check of the caller's (O1's seam): the scopes, whether the
+// pending notice refused the form, and whether nothing did.
+func AppScopesUnlessForTest(vs []string, pending func(string) bool) (scopes []string, refusedPending, accepted bool) {
+	scopes, notice := appScopesUnless(vs, pending)
+	return scopes, notice == appNoticeScopePending, notice == appNoticeNone
+}
+
+// AppScopeOptionsUnlessForTest is apps.go's appScopeOptionsUnless.
+func AppScopeOptionsUnlessForTest(pending func(string) bool) []operatorpages.AppScopeOption {
+	return appScopeOptionsUnless(pending)
+}
+
+// AppPendingNoticeForTest is the sentence a form refused for a pending scope renders (appNoticeText).
+func AppPendingNoticeForTest() operatorpages.AppNotice {
+	return appNoticeText(appsNotice{kind: appNoticeScopePending}, nil)
+}
