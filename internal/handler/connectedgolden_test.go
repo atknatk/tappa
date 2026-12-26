@@ -15,7 +15,9 @@ package handler
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,7 +34,10 @@ type connectedSurface struct {
 	name string
 	// html masks today's date before comparing; a file is compared as it is.
 	html bool
-	get  func(t *testing.T) *httptest.ResponseRecorder
+	// digest holds the answer by its SHA-256 (a golden "<name>.sha256"): a PDF's golden line is too long for CI's
+	// log to carry (measured: run 51899278253's log ends inside it), and its digest is the same proof of its bytes.
+	digest bool
+	get    func(t *testing.T) *httptest.ResponseRecorder
 }
 
 func connectedGoldenSurfaces() []connectedSurface {
@@ -45,25 +50,25 @@ func connectedGoldenSurfaces() []connectedSurface {
 		}
 	}
 	return []connectedSurface{
-		{"workhours-unit.html", true, func(t *testing.T) *httptest.ResponseRecorder {
+		{"workhours-unit.html", true, false, func(t *testing.T) *httptest.ResponseRecorder {
 			b := whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: whWeek()}, &fakeWeekLock{}, true)
 			return b.do(http.MethodGet, whURL(gridVenue), nil)
 		}},
-		{"workhours-nounit.html", true, func(t *testing.T) *httptest.ResponseRecorder {
+		{"workhours-nounit.html", true, false, func(t *testing.T) *httptest.ResponseRecorder {
 			b := whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: whWeek()}, &fakeWeekLock{}, true)
 			return b.do(http.MethodGet, workHoursHref, nil)
 		}},
-		{"overtime.html", true, func(t *testing.T) *httptest.ResponseRecorder {
+		{"overtime.html", true, false, func(t *testing.T) *httptest.ResponseRecorder {
 			w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
 			return w.b.do(http.MethodGet, overtimeHref+"?month=2026-06", nil)
 		}},
-		{"card.html", true, person(cardHref(cardPersonHome) + "&from=2026-11-02&to=2026-11-15")},
-		{"workhours-unit.xlsx", false, func(t *testing.T) *httptest.ResponseRecorder {
+		{"card.html", true, false, person(cardHref(cardPersonHome) + "&from=2026-11-02&to=2026-11-15")},
+		{"workhours-unit.xlsx", false, false, func(t *testing.T) *httptest.ResponseRecorder {
 			b := whExportBrowser(t, "owner", ownerScope(), &fakeWorkHoursExport{export: whExportFixture()}, true)
 			return b.do(http.MethodGet, whExportURL(unit, "2026-11-02", "2026-11-03"), nil)
 		}},
-		{"person.xlsx", false, person(personFile(employeeCardWorkHoursXLSXHref, cardPersonHome, "2026-11-02", "2026-11-15"))},
-		{"person.pdf", false, person(personFile(employeeCardWorkHoursPDFHref, cardPersonHome, "2026-11-02", "2026-11-15"))},
+		{"person.xlsx", false, false, person(personFile(employeeCardWorkHoursXLSXHref, cardPersonHome, "2026-11-02", "2026-11-15"))},
+		{"person.pdf", false, true, person(personFile(employeeCardWorkHoursPDFHref, cardPersonHome, "2026-11-02", "2026-11-15"))},
 	}
 }
 
@@ -82,12 +87,22 @@ func TestConnectedGolden_AnUnconnectedBusinessAnswersAsBeforeTheCard(t *testing.
 		if s.html {
 			got, again = scopeGoldenMask(got), scopeGoldenMask(again)
 		}
+		file := s.name
+		if s.digest {
+			got, again, file = connectedDigest(got), connectedDigest(again), s.name+".sha256"
+		}
 		if !bytes.Equal(got, again) {
 			t.Errorf("CONTROL: %s: two requests answer different bytes, so it cannot be held as a golden", s.name)
 			continue
 		}
-		connectedGoldenCompare(t, filepath.Join("testdata", "m1755", s.name), got)
+		connectedGoldenCompare(t, filepath.Join("testdata", "m1755", file), got)
 	}
+}
+
+// connectedDigest is b's SHA-256 in hex, one line.
+func connectedDigest(b []byte) []byte {
+	sum := sha256.Sum256(b)
+	return []byte(hex.EncodeToString(sum[:]) + "\n")
 }
 
 // connectedGoldenCompare compares got with the golden at path, or prints the golden line when the file is missing.
