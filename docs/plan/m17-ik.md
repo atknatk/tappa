@@ -11465,6 +11465,11 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 16. **M17-44'ün penceresi kapanır:** M17-44 S7'nin rehber cümlesi *"o kart gelene dek bağlı işletmenin planı panelden de yazılır"*
     bu kartla düşer; `authoritative` bağlı işletmede yine `false`'tur. Rehber EN/TR, `openapi.yaml` ve `internal/sandbox/openapi.json`
     birlikte; örnekler gerçek handler'dan basılır. Sandbox derlemesinin uçu sunup sunmadığı kart açılırken ölçülür.
+    - **Ölçüldü (2026-12-26, kod okuması; sandbox koşulmadı):** sunar. `cmd/tappa/main.go:1163` `openAPISurface`'ı derleme
+      etiketsiz olarak `shiftPlan` ile kurar; sandbox derlemesi aynı `/v1` yüzeyine yalnız kendi uzantılarını ekler. Bağlı işletme
+      kapısı orada da işletmenin `rms_connected_at` işaretidir (sandbox operatörü koyar). `internal/sandbox/openapi.json` yalnız
+      sandbox'ın kendi iki işlemini taşır ve geri kalanı `x-shipped-document` ile `/v1/openapi.yaml`'a bırakır, bu yüzden uç oraya
+      **eklenmez**; belgesi `/v1/openapi.yaml`'dır.
 
 **Sorular.**
 - **S1 (USER, 30 Aralık) — planın Taptime'a nereden geldiği** (M17-44'ün S1'i, aynı soru). **Kodun tek kapısıdır.**
@@ -11542,6 +11547,12 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
    - **adımların iç sırası:** B3'te birim yokken (`not_found`) çift uyuşmazlığından (`unit_mismatch`) önce gelir; B6'da kişi yokken
      (`not_found`) istihdam penceresinden (`outside_employment`) önce gelir. İkisi de iki retli bir vaka ve CONTROL'üyle; böylece her
      sıra sabitlenir.
+   - **Sapma (2026-12-26, koordinatör kabul etti):** `SetAfterClaimForTest` `internal/apikey`'in `export_test.go`'sundadır ve
+     `internal/handler/api`'nin testlerinden çağrılamaz. Bu yüzden B1–B2'nin kancası `racedGate`'tir
+     (`internal/handler/api/shiftswrite_db_test.go`): bağlı işletme kapısı (A) açık cevabını verdikten sonra işaret kalkar, askı
+     başlar ya da ikisi birden olur ve bunlar koşucunun işlemi açılmadan commit edilir. Alanın okumaları açısından pencere aynıdır:
+     işaretin `FOR SHARE` okuması (B1) da askı kontrolü (B2) de işlemin içinde, bu değişikliklerden sonra koşar. Vakalar
+     `TestShiftsWrite_EachAdjacentPairAnswersTheEarlierRefusal`'dadır.
 10. Panelin cevapları bağlı olmayan işletmede bayt bayt aynıdır; `endedBySlices` değişmez (N3); `internal/handler/shiftwrite.go`'nun ve `shiftbulk.go`'nun mevcut
     testleri değişmeden yeşil.
 11. İdempotent (seçim 9, O1): aynı anahtar aynı cevap; farklı gövde 422. Vaka: ilk yazma, sonra aynı günlere başka anahtarlı ikinci
