@@ -25,8 +25,8 @@ type LeavePendingRow struct {
 	Person string
 	Dates  string
 	// Kind is the leave type's code (the badge's modifier); not "Code": the view walk refuses that word (§4.7).
-	Kind   string
-	Word   string
+	Kind string
+	Word string
 	// Writer is "" on an employee's own request (M17-56): it names no writer, and Origin says who asked.
 	Writer string
 	Origin string
