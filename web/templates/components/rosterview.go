@@ -313,11 +313,14 @@ type RosterActionsView struct {
 	// ahead: an archived person, a head-office viewer, a row no integration manages (#3b -- ExternalRef set
 	// draws a sentence instead). Unarchiving is the second step (UnarchiveHref is the first, a link);
 	// UnarchiveToken is the value that step minted, posted under ConfirmField to UnarchiveAction.
-	CanUnarchive    bool
-	Unarchiving     bool
-	UnarchiveToken  string
-	UnarchiveHref   string
-	UnarchiveAction string
+	CanUnarchive bool
+	// AnonymisedMarker is the pill's word for an anonymised person (Q13 S6; the handler gives pages.AnonymisedMarker,
+	// "" draws none). Such a person is never CanUnarchive, and the pill stands where the way back would.
+	AnonymisedMarker string
+	Unarchiving      bool
+	UnarchiveToken   string
+	UnarchiveHref    string
+	UnarchiveAction  string
 
 	// THE SIGN-OUT (backlog T59): "Sign out their phones", for a lost or stolen phone -- the
 	// browser sessions AND the native-app devices (M16-09). CanSignOut is true only for somebody

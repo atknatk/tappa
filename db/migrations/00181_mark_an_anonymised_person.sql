@@ -7,8 +7,11 @@
 -- 00037's employees_home_or_external_ref), clears the ADR 0037 link (00135's owner arm reads the transaction's actor),
 -- sets every K6 field of employee_personal_details to NULL and the greeting flag to its default, cuts the person's
 -- sessions, app devices, pending invitations and approval requests, and writes this column. transactions, punch_events,
--- site_punches, leave_records and leave_steps are not touched (CLAUDE.md section 4.3, U4, U5): they keep employee_id,
--- and the person's name lives only on this row.
+-- site_punches, leave_records and leave_steps are not touched (CLAUDE.md section 4.3, U4, U5): they keep employee_id.
+-- THE NAME DOES NOT LIVE ONLY ON THIS ROW, and the step says so on its page: a holding peer's site_punches keeps a
+-- snapshot of the person's name, external_ref and employee_code for each shift worked at its sites (00046, written by
+-- the holding feed), and punch_events keeps external_ref and employee_code (00048), which /v1 and the webhooks may
+-- already have sent. Every one of them is append-only (section 4.3) and stays as it is.
 --
 -- 1. THE COLUMN. Nullable, no default: ADD COLUMN rewrites nothing. It is written once, by AnonymiseEmployee alone,
 --    as the transaction's now(), and only on a row with anonymised_at IS NULL -- so a second press finds no row and
@@ -18,12 +21,13 @@
 --    (00129's note).
 --
 -- 2. THE CHECK, employees_anonymised_stays_archived: an anonymised row is a deactivated row, for every writer and every
---    role. It is what keeps a nameless row from coming back as a live person (UnarchiveEmployee refuses in Go first,
---    tenant.ErrUnarchiveAnonymised; this is the belt). It refuses nothing a later deletion step could need: a DELETE is
---    not an UPDATE, and an erasure that writes the row again (M16-61's business deletion: status 'deactivated',
---    full_name 'Deleted person') keeps it deactivated. NO TRIGGER guards the column (Q13's future path, the S6 brief
---    item 4): a later step decided by the lawyer's answer -- deleting nameless time records when the period ends --
---    must not meet a guard written before that answer.
+--    role. It is what keeps a nameless row from coming back as a live person (tenant.Staff.Unarchive reads the marker
+--    first and refuses with tenant.ErrUnarchiveAnonymised before any write; this is the belt). It refuses nothing a
+--    later deletion step could need: a DELETE is not an UPDATE, and an erasure that writes the row again (M16-61's
+--    business deletion: status 'deactivated', full_name 'Deleted person') keeps it deactivated. NO TRIGGER guards the
+--    column. A BEFORE UPDATE trigger refusing anonymised_at's NOT NULL -> NULL would not touch a DELETE either; it is
+--    left out of this file only because every writer of the marker is in Go (AnonymiseEmployee alone writes it; no
+--    statement clears it) and the catalogue lists a new trigger function would move are a separate change.
 --
 -- 3. THE LOCK. employees is a hot table (CLAUDE.md section 6). ADD COLUMN and ADD CONSTRAINT take ACCESS EXCLUSIVE on
 --    employees until the commit; the CHECK is validated by one scan of employees under that lock (every row passes:

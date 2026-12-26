@@ -775,9 +775,12 @@ WHERE e.tenant_id = @tenant_id
 -- required even though RLS is on, and both LEFT JOINs restate it in their own ON
 -- clause. A foreign id returns no row, which the caller reads as "not on this
 -- roster" -- never as another tenant's person.
+-- Q13 S6: the 00181 marker -- the action card draws no way back for an anonymised person, and the unarchive
+-- reads it before the integration's rule (an anonymised row with no home venue carries 'deleted-<id>').
 SELECT e.id, e.full_name, e.status, e.location_id, e.department_id, e.external_ref,
        l.name AS location_name,
-       d.name AS department_name
+       d.name AS department_name,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 LEFT JOIN locations   l ON l.tenant_id = e.tenant_id AND l.id = e.location_id
 LEFT JOIN departments d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
@@ -1140,7 +1143,8 @@ WHERE tenant_id = @tenant_id
 -- produce one write.
 --
 -- TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
-SELECT id, email
+-- Q13 S6: the 00181 marker -- no address is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
+SELECT id, email, (anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees
 WHERE tenant_id = @tenant_id
   AND id = @id
@@ -1182,7 +1186,8 @@ RETURNING id, email;
 -- a tap that names this employee is not held up by it.
 --
 -- TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
-SELECT id, external_ref, location_id
+-- Q13 S6: the 00181 marker -- the panel's reference change refuses an anonymised person (tenant.ErrAlreadyAnonymised).
+SELECT id, external_ref, location_id, (anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees
 WHERE tenant_id = @tenant_id
   AND id = @id

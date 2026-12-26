@@ -9,120 +9,122 @@ import "github.com/atknatk/tappa/web/templates/components"
 
 // AdminEmployeeCard is the card page: a scoped read. A branch manager is drawn no edit and no archive control.
 templ AdminEmployeeCard(v EmployeeCardView) {
-	@PanelShell(v.PanelChrome) {
-		<div class="panel-measure flex flex-col gap-5">
-			if v.Done != "" {
-				@components.PanelNotice(components.ToneOK, cardDoneHeading(v.Done)) {
-					if v.Done == "unchanged" {
-						<p>The card already held that, so nothing was written.</p>
-					} else {
-						<p>The change is on the card and in its trail.</p>
+	@PanelActions(cardAnonymiseActions(v)) {
+		@PanelShell(v.PanelChrome) {
+			<div class="panel-measure flex flex-col gap-5">
+				if v.Done != "" {
+					@components.PanelNotice(components.ToneOK, cardDoneHeading(v.Done)) {
+						if v.Done == "unchanged" {
+							<p>The card already held that, so nothing was written.</p>
+						} else {
+							<p>The change is on the card and in its trail.</p>
+						}
 					}
 				}
-			}
-			<section class="panel-card flex flex-col gap-4 md:flex-row md:items-center md:justify-between" aria-label="Person">
-				<div class="flex min-w-0 items-center gap-3.5">
-					<span aria-hidden="true" class="inline-flex size-14 flex-none items-center justify-center rounded-[14px] border border-ink bg-paper font-mono text-lg font-bold">{ v.Initials }</span>
-					<div class="flex min-w-0 flex-col gap-1">
-						<p class="break-words font-display text-[26px] font-bold leading-tight tracking-tight text-ink">{ v.Name }</p>
-						if v.Subtitle != "" {
-							<p class="font-mono text-xs text-ink/70">{ v.Subtitle }</p>
-						}
-						<p>
-							if v.Archived {
-								<span class="inline-flex items-center rounded-full border border-ink/50 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wide text-ink/70">Archived</span>
-							} else {
-								<span class="inline-flex items-center rounded-full border border-tappa-green px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wide text-tappa-green">Active</span>
+				<section class="panel-card flex flex-col gap-4 md:flex-row md:items-center md:justify-between" aria-label="Person">
+					<div class="flex min-w-0 items-center gap-3.5">
+						<span aria-hidden="true" class="inline-flex size-14 flex-none items-center justify-center rounded-[14px] border border-ink bg-paper font-mono text-lg font-bold">{ v.Initials }</span>
+						<div class="flex min-w-0 flex-col gap-1">
+							<p class="break-words font-display text-[26px] font-bold leading-tight tracking-tight text-ink">{ v.Name }</p>
+							if v.Subtitle != "" {
+								<p class="font-mono text-xs text-ink/70">{ v.Subtitle }</p>
 							}
-						</p>
+							<p>
+								if v.Archived {
+									<span class="inline-flex items-center rounded-full border border-ink/50 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wide text-ink/70">Archived</span>
+								} else {
+									<span class="inline-flex items-center rounded-full border border-tappa-green px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wide text-tappa-green">Active</span>
+								}
+							</p>
+						</div>
 					</div>
-				</div>
-				<div class="flex flex-wrap items-center gap-3">
-					<a class="btn btn--line" href={ templ.URL(v.BackHref) }>Back to People</a>
-					if v.EditHref != "" {
-						<a class="btn btn--primary rounded-xl" href={ templ.URL(v.EditHref) }>Edit card</a>
-					}
-					@cardArchiveControls(v.Archive)
-				</div>
-			</section>
-			<div class="grid grid-cols-1 gap-5 desk:grid-cols-2">
-				<section class="panel-card min-w-0" aria-labelledby="card-personal">
-					<h2 id="card-personal" class="font-display text-lg font-bold tracking-tight text-ink">Personal information</h2>
-					if v.PersonalUnread {
-						@components.PanelNotice(components.ToneWarn, "We could not read this part") {
-							<p>The rest of the card is complete. Open the page again in a minute.</p>
+					<div class="flex flex-wrap items-center gap-3">
+						<a class="btn btn--line" href={ templ.URL(v.BackHref) }>Back to People</a>
+						if v.EditHref != "" {
+							<a class="btn btn--primary rounded-xl" href={ templ.URL(v.EditHref) }>Edit card</a>
 						}
-					} else {
-						@cardLines(v.Personal)
-					}
+						@cardArchiveControls(v.Archive)
+					</div>
 				</section>
-				<section class="panel-card min-w-0" aria-labelledby="card-employment">
-					<h2 id="card-employment" class="font-display text-lg font-bold tracking-tight text-ink">Employment</h2>
-					@cardLines(v.Employment)
-					if v.BusinessDayHref != "" {
-						<div class="mt-3"><a class="btn btn--line" href={ templ.URL(v.BusinessDayHref) }>Change the business day</a></div>
-					}
-				</section>
-				<section class="panel-card min-w-0" aria-labelledby="card-pay">
-					<h2 id="card-pay" class="font-display text-lg font-bold tracking-tight text-ink">Pay type</h2>
-					if len(v.Pay) == 0 {
-						<p class="text-sm text-ink/70">No pay type period yet.</p>
-					} else {
-						<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
-							for _, p := range v.Pay {
-								<li class="flex flex-wrap items-baseline justify-between gap-2">
-									<span class="font-bold text-ink">
-										{ p.Type }
-										if p.Current {
-											<span class="ml-1 font-mono text-[11px] uppercase text-tappa-green">now</span>
-										}
-									</span>
-									<span class="font-mono text-ink/70">{ p.From } → { p.To }</span>
-								</li>
+				<div class="grid grid-cols-1 gap-5 desk:grid-cols-2">
+					<section class="panel-card min-w-0" aria-labelledby="card-personal">
+						<h2 id="card-personal" class="font-display text-lg font-bold tracking-tight text-ink">Personal information</h2>
+						if v.PersonalUnread {
+							@components.PanelNotice(components.ToneWarn, "We could not read this part") {
+								<p>The rest of the card is complete. Open the page again in a minute.</p>
 							}
-						</ul>
-					}
-					// default_pay_type is only the default a NEW period's record starts from (M17-05) -- never a pay type in force.
-					<p class="text-[13px] text-ink/70">Default for new periods: <span class="text-ink">{ v.DefaultPay }</span></p>
-				</section>
-				<section class="panel-card min-w-0" aria-labelledby="card-units">
-					<h2 id="card-units" class="font-display text-lg font-bold tracking-tight text-ink">Unit history</h2>
-					if len(v.Units) == 0 {
-						<p class="text-sm text-ink/70">No unit is dated yet.</p>
+						} else {
+							@cardLines(v.Personal)
+						}
+					</section>
+					<section class="panel-card min-w-0" aria-labelledby="card-employment">
+						<h2 id="card-employment" class="font-display text-lg font-bold tracking-tight text-ink">Employment</h2>
+						@cardLines(v.Employment)
+						if v.BusinessDayHref != "" {
+							<div class="mt-3"><a class="btn btn--line" href={ templ.URL(v.BusinessDayHref) }>Change the business day</a></div>
+						}
+					</section>
+					<section class="panel-card min-w-0" aria-labelledby="card-pay">
+						<h2 id="card-pay" class="font-display text-lg font-bold tracking-tight text-ink">Pay type</h2>
+						if len(v.Pay) == 0 {
+							<p class="text-sm text-ink/70">No pay type period yet.</p>
+						} else {
+							<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
+								for _, p := range v.Pay {
+									<li class="flex flex-wrap items-baseline justify-between gap-2">
+										<span class="font-bold text-ink">
+											{ p.Type }
+											if p.Current {
+												<span class="ml-1 font-mono text-[11px] uppercase text-tappa-green">now</span>
+											}
+										</span>
+										<span class="font-mono text-ink/70">{ p.From } → { p.To }</span>
+									</li>
+								}
+							</ul>
+						}
+						// default_pay_type is only the default a NEW period's record starts from (M17-05) -- never a pay type in force.
+						<p class="text-[13px] text-ink/70">Default for new periods: <span class="text-ink">{ v.DefaultPay }</span></p>
+					</section>
+					<section class="panel-card min-w-0" aria-labelledby="card-units">
+						<h2 id="card-units" class="font-display text-lg font-bold tracking-tight text-ink">Unit history</h2>
+						if len(v.Units) == 0 {
+							<p class="text-sm text-ink/70">No unit is dated yet.</p>
+						} else {
+							<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
+								for _, u := range v.Units {
+									<li class="flex flex-wrap items-baseline justify-between gap-2">
+										<span class="text-ink">{ u.Unit }</span>
+										<span class="font-mono text-ink/70">from { u.From }</span>
+									</li>
+								}
+							</ul>
+						}
+					</section>
+				</div>
+				if v.Annual != nil {
+					@components.LeaveCard(*v.Annual)
+				}
+				if v.WorkHours != nil {
+					@cardWorkHours(*v.WorkHours)
+				}
+				<section class="panel-card min-w-0" aria-labelledby="card-activity">
+					<h2 id="card-activity" class="font-display text-lg font-bold tracking-tight text-ink">Recent activity</h2>
+					if len(v.Activity) == 0 {
+						<p class="text-sm text-ink/70">Nothing recorded yet.</p>
 					} else {
 						<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
-							for _, u := range v.Units {
-								<li class="flex flex-wrap items-baseline justify-between gap-2">
-									<span class="text-ink">{ u.Unit }</span>
-									<span class="font-mono text-ink/70">from { u.From }</span>
+							for _, a := range v.Activity {
+								<li class="grid grid-cols-1 gap-0.5 md:grid-cols-[170px_1fr] md:gap-3">
+									<span class="font-mono text-ink/70">{ a.When }</span>
+									<span class="text-ink">{ a.Text }</span>
 								</li>
 							}
 						</ul>
 					}
 				</section>
 			</div>
-			if v.Annual != nil {
-				@components.LeaveCard(*v.Annual)
-			}
-			if v.WorkHours != nil {
-				@cardWorkHours(*v.WorkHours)
-			}
-			<section class="panel-card min-w-0" aria-labelledby="card-activity">
-				<h2 id="card-activity" class="font-display text-lg font-bold tracking-tight text-ink">Recent activity</h2>
-				if len(v.Activity) == 0 {
-					<p class="text-sm text-ink/70">Nothing recorded yet.</p>
-				} else {
-					<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
-						for _, a := range v.Activity {
-							<li class="grid grid-cols-1 gap-0.5 md:grid-cols-[170px_1fr] md:gap-3">
-								<span class="font-mono text-ink/70">{ a.When }</span>
-								<span class="text-ink">{ a.Text }</span>
-							</li>
-						}
-					</ul>
-				}
-			</section>
-		</div>
+		}
 	}
 }
 

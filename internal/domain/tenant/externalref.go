@@ -132,6 +132,10 @@ func (s *Staff) ChangeExternalRef(ctx context.Context, c ExternalRefCommand) (Ex
 			}
 			return fmt.Errorf("lock employee: %w", err)
 		}
+		// Q13 S6: an anonymised person keeps the placeholder reference (or none); no reference is bound to them again.
+		if before.Anonymised {
+			return ErrAlreadyAnonymised
+		}
 		if deref(before.ExternalRef) == out.To {
 			return ErrSameExternalRef
 		}

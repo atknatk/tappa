@@ -272,4 +272,124 @@ func TestAnonymiseDB_ARowWithNoHomeVenueKeepsAReference(t *testing.T) {
 	if r.ref == nil || *r.ref != "deleted-"+f.employeeID.String() {
 		t.Errorf("the reference after the step is %v, want deleted-<id>", r.ref)
 	}
+	// Lens B4: the marker is read before the integration's rule -- a locationless anonymised row (it carries the
+	// placeholder reference) is refused as anonymised, not as the connected system's.
+	if _, err := f.staff.Unarchive(context.Background(), f.unarchive()); !errors.Is(err, ErrUnarchiveAnonymised) {
+		t.Errorf("unarchiving a locationless anonymised person answered %v, want ErrUnarchiveAnonymised", err)
+	}
+}
+
+// anSnapshot is everything a card write could change about one person, as text: the employee row's identifiers,
+// employment fields and marker, the personal row (or "none"), the pay periods (or "none"), and the business's trail
+// size. The columns are named (tappa_app's grants are by column), never a whole-row read.
+func (f *staffFixture) anSnapshot(t *testing.T, person uuid.UUID) [4]string {
+	t.Helper()
+	var out [4]string
+	if err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT (SELECT concat_ws('|', e.full_name, e.first_name, e.last_name, e.email, e.employee_code,
+		                                 e.role, e.external_ref, e.admin_user_id, e.status, e.hire_date, e.termination_date,
+		                                 e.employment_type, e.registration_status, e.fixed_hours, e.standard_hours_per_day,
+		                                 e.position_id, e.company_label_id, e.default_pay_type, e.anonymised_at)
+		                FROM employees e WHERE e.tenant_id = $1 AND e.id = $2),
+		       coalesce((SELECT concat_ws('|', d.nickname, d.gender, d.birth_date, d.nationality, d.id_card_number,
+		                                  d.passport_number, d.address, d.phone_primary, d.phone_secondary,
+		                                  d.greeting_language, d.greetings_enabled)
+		                 FROM employee_personal_details d WHERE d.tenant_id = $1 AND d.employee_id = $2), 'none'),
+		       coalesce((SELECT string_agg(concat_ws('|', p.id, p.pay_type, p.start_date, p.end_date), ';' ORDER BY p.start_date, p.id)
+		                 FROM employee_pay_periods p WHERE p.tenant_id = $1 AND p.employee_id = $2), 'none'),
+		       (SELECT count(*)::text FROM audit_log a WHERE a.tenant_id = $1)`, f.tenantID, person).
+			Scan(&out[0], &out[1], &out[2], &out[3])
+	}); err != nil {
+		t.Fatalf("the snapshot: %v", err)
+	}
+	return out
+}
+
+// TestAnonymiseDB_AnAnonymisedPersonTakesNoWrite (security M1, lens B2): after the step, every panel writer of the
+// person's card -- the rename, the personal details (an update of the cleared row, and an insert for a person who
+// never had one), the employment fields, the pay type, the address and the integration reference -- is refused with
+// ErrAlreadyAnonymised for a head-office manager, and the row, the personal row, the pay periods and the trail are
+// as they were. CONTROL: the same writes reach the database for a person who is archived but not anonymised.
+func TestAnonymiseDB_AnAnonymisedPersonTakesNoWrite(t *testing.T) {
+	f := newStaffFixture(t)
+	f.anSeed(t)
+	f.archive(t)
+	if _, err := f.anonymise(f.actorID, f.employeeID, "Maria Borg"); err != nil {
+		t.Fatalf("PREMISE: Anonymise: %v", err)
+	}
+	bare := f.newEmployee(t)
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{
+		TenantID: f.tenantID, EmployeeID: bare, ActorID: f.actorID, Actor: f.actor(),
+	}); err != nil {
+		t.Fatalf("PREMISE: archive the second person: %v", err)
+	}
+	if _, err := f.anonymise(f.actorID, bare, "M17-05 Card"); err != nil {
+		t.Fatalf("PREMISE: anonymise the second person: %v", err)
+	}
+	if got := f.anSnapshot(t, bare)[1]; got != "none" {
+		t.Fatalf("PREMISE: the second person has a personal row (%s)", got)
+	}
+	manager := f.mlAdmin(t, "manager")
+	m := newTestCardActor(f.tenantID, manager)
+	ctx := context.Background()
+	str := func(s string) *string { return &s }
+	hire := time.Date(2025, 2, 3, 0, 0, 0, 0, time.UTC)
+	writes := []struct {
+		name   string
+		person uuid.UUID
+		write  func(person uuid.UUID) error
+	}{
+		{"the rename", f.employeeID, func(p uuid.UUID) error { _, err := f.staff.Rename(ctx, m, p, "Maria Borg"); return err }},
+		{"the personal details, an update", f.employeeID, func(p uuid.UUID) error {
+			_, err := f.staff.SetPersonalDetails(ctx, m, p, PersonalDetails{Nickname: str("Back"), GreetingsEnabled: true})
+			return err
+		}},
+		{"the personal details, an insert", bare, func(p uuid.UUID) error {
+			_, err := f.staff.SetPersonalDetails(ctx, m, p, PersonalDetails{Nickname: str("Back"), GreetingsEnabled: true})
+			return err
+		}},
+		{"the employment fields", f.employeeID, func(p uuid.UUID) error {
+			_, err := f.staff.UpdateEmployment(ctx, m, p, Employment{}, Employment{HireDate: &hire})
+			return err
+		}},
+		{"the pay type", f.employeeID, func(p uuid.UUID) error {
+			_, err := f.staff.SetPayType(ctx, m, p, PayDaily, hire)
+			return err
+		}},
+		{"the address", f.employeeID, func(p uuid.UUID) error {
+			_, err := f.staff.ChangeEmail(ctx, EmailCommand{TenantID: f.tenantID, EmployeeID: p, ActorID: manager,
+				Email: "back-" + p.String() + "@iso.example"})
+			return err
+		}},
+		{"the integration reference", f.employeeID, func(p uuid.UUID) error {
+			_, err := f.staff.ChangeExternalRef(ctx, ExternalRefCommand{TenantID: f.tenantID, SubjectID: p, ActorID: manager,
+				ExternalRef: "HR-BACK"})
+			return err
+		}},
+	}
+	for _, w := range writes {
+		t.Run(w.name, func(t *testing.T) {
+			before := f.anSnapshot(t, w.person)
+			if err := w.write(w.person); !errors.Is(err, ErrAlreadyAnonymised) {
+				t.Fatalf("answered %v, want ErrAlreadyAnonymised", err)
+			}
+			if after := f.anSnapshot(t, w.person); after != before {
+				t.Errorf("a refused write changed something:\n before %v\n after  %v", before, after)
+			}
+		})
+	}
+	// CONTROL: an archived person who is not anonymised takes each write (the refusal is the marker's, not the archive's).
+	other := f.newEmployee(t)
+	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{TenantID: f.tenantID, EmployeeID: other, ActorID: f.actorID,
+		Actor: f.actor()}); err != nil {
+		t.Fatalf("PREMISE: archive the control person: %v", err)
+	}
+	for _, w := range writes {
+		if w.person == bare {
+			continue
+		}
+		if err := w.write(other); errors.Is(err, ErrAlreadyAnonymised) {
+			t.Errorf("CONTROL: %s of an archived, not anonymised person answered %v", w.name, err)
+		}
+	}
 }

@@ -3,7 +3,11 @@ package tenant
 // anonymise.go -- Q13 step S6 (docs/plan/open-questions.md Q13; the coordinator's S6 design, U2/U4/U5/U7): the owner's
 // "anonymise this person". One archived person's direct identifiers, personal details and old bonds go, in ONE
 // transaction; the time and leave records stay (CLAUDE.md section 4.3), keyed by the same employee id, and show the
-// placeholder name because the name lives only on the employee row (U4).
+// placeholder name on this business's screens, which read the name from the employee row (U4). The employee row is
+// NOT the only copy: a holding peer's site_punches keeps a snapshot of the name, external_ref and employee_code
+// (00046), and punch_events keeps external_ref and employee_code (00048), which /v1 and the webhooks may already have
+// sent -- all append-only, none touched. The confirmation page says so where it applies (EverConnected, and the
+// panel's holding read).
 //
 // 🔴 IT IS THE EMPLOYER'S EXPLICIT DECISION, NOT THE PERIOD'S. The step does not read termination_date or the
 // retention period: an Art. 17 request may come before any period ends, and an undated archive (no termination_date,
@@ -276,4 +280,25 @@ func nonNilFields(f []string) []string {
 		return []string{}
 	}
 	return f
+}
+
+// EverConnected reports whether the business has ever had a connected system -- an API key or an OAuth grant ever
+// made, revoked ones included, a webhook endpoint ever set, or the operator's connected-system mark (the closed set
+// of GetTenantEverConnected). The confirmation page reads it for its second conditional sentence: what /v1, a webhook
+// or the RMS already received about the person stays there. A failed read is an error, never "not connected" -- the
+// page does not guess a cost away.
+func (s *Staff) EverConnected(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	if tenantID == uuid.Nil {
+		return false, ErrUnknownEmployee
+	}
+	var out bool
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = store.New(tx).GetTenantEverConnected(ctx, tenantID)
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("tenant: ever connected: %w", err)
+	}
+	return out, nil
 }

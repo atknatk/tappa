@@ -345,6 +345,11 @@ func (s *Staff) writeEmployment(ctx context.Context, a CardActor, employeeID uui
 		if err != nil {
 			return err
 		}
+		// Q13 S6: an anonymised person's card takes no write from the panel. /v1's writer (putEmploymentFields) does not
+		// read the marker: it finds a row by its reference, which the step cleared or replaced -- a named residual.
+		if locked.Anonymised {
+			return ErrAlreadyAnonymised
+		}
 		before := employmentOf(store.GetEmployeeEmploymentRow(locked))
 		e := want(before)
 		if err := checkEmployment(e); err != nil {
@@ -454,7 +459,7 @@ func employmentWriteErr(err error) error {
 func cardErr(what string, err error) error {
 	for _, known := range []error{ErrNoCardActor, ErrUnknownEmployee, ErrCardField, ErrProbationRegistration,
 		ErrUnknownDictionaryEntry, ErrDictionaryEntryTaken, ErrDictionaryEntryInUse, ErrCardUnchanged,
-		ErrPayPeriodOverlap, ErrTerminationBeforeHire, ErrBranchAddField, ErrRMSOwned} {
+		ErrPayPeriodOverlap, ErrTerminationBeforeHire, ErrBranchAddField, ErrRMSOwned, ErrAlreadyAnonymised} {
 		if errors.Is(err, known) {
 			var fe *CardFieldError
 			if errors.As(err, &fe) {

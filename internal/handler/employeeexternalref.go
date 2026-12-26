@@ -90,6 +90,9 @@ func (a *AdminAuth) employeeExternalRef(w http.ResponseWriter, r *http.Request) 
 		a.log.Warn("panel employee external ref refused: the person has no home venue",
 			"employee_id", employeeID)
 		a.redirect(w, rosterReturn(f, employeeID, "", "external-ref-required"))
+	case errors.Is(err, tenant.ErrAlreadyAnonymised):
+		a.log.Info("panel employee external ref refused: the person was anonymised", "employee_id", employeeID)
+		a.renderProblem(w, r, http.StatusConflict, problemAnonymiseAlready)
 	case errors.Is(err, tenant.ErrUnknownEmployee):
 		a.log.Warn("panel employee external ref refused: no such employee in this tenant")
 		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))

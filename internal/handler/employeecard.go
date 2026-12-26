@@ -259,7 +259,7 @@ func (a *AdminAuth) employeeCardPage(w http.ResponseWriter, r *http.Request) {
 		v.Activity = append(v.Activity, pages.CardActivityRow{When: act.At.In(c.Zone).Format("2 Jan 2006 15:04"), Text: activityText(act)})
 	}
 	// Q13 S6: the anonymisation's marker or button, in the heading's actions (anonymise.go).
-	r = a.anonymiseCardActions(r, c)
+	a.anonymiseCardActions(r, c, &v)
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminEmployeeCard(v))
 }
 
@@ -404,6 +404,12 @@ func (a *AdminAuth) employeeCardEdit(w http.ResponseWriter, r *http.Request) {
 	default:
 		a.log.Error("panel: could not read the person card for editing", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
+		return
+	}
+	// Q13 S6: an anonymised person's card has nothing left to edit, and every writer refuses it (the domain reads the
+	// marker under each write's lock); the page is not drawn, whoever asks.
+	if c.Anonymised() {
+		a.renderProblem(w, r, http.StatusConflict, problemAnonymiseAlready)
 		return
 	}
 	positions, err := a.card.Positions(r.Context(), id.TenantID())
@@ -582,6 +588,10 @@ func (a *AdminAuth) cardAnswer(w http.ResponseWriter, r *http.Request, employeeI
 		a.redirect(w, cardHref(employeeID)+"&done=unchanged")
 	case errors.Is(err, tenant.ErrUnknownEmployee):
 		a.renderProblem(w, r, http.StatusNotFound, problemCardUnknown)
+	case errors.Is(err, tenant.ErrAlreadyAnonymised):
+		// Q13 S6: a write on an anonymised person's card (the domain's refusal under the write's lock). Ids only.
+		a.log.Info("panel card write refused: the person was anonymised", "employee_id", employeeID)
+		a.renderProblem(w, r, http.StatusConflict, problemAnonymiseAlready)
 	case errors.Is(err, tenant.ErrRMSOwned):
 		// M17-54: the connected system's field on this row. No trail; ids only (§7).
 		a.log.Info("panel card write refused: the connected system's field", "employee_id", employeeID)

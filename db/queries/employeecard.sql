@@ -15,6 +15,7 @@
 -- name: GetEmployeeEmployment :one
 -- The card's employment fields of one employee. The hours come as text: numeric is never a float here
 -- (CLAUDE.md §6), and the domain reads the decimal as written.
+-- Q13 S6: the marker rides along so LockEmployeeEmployment's row converts to this one (employmentOf); unread here.
 SELECT e.id,
        e.hire_date,
        e.termination_date,
@@ -24,7 +25,8 @@ SELECT e.id,
        e.standard_hours_per_day::text AS standard_hours_per_day,
        e.position_id,
        e.company_label_id,
-       e.default_pay_type
+       e.default_pay_type,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = @tenant_id
   AND e.id = @id;
@@ -33,6 +35,7 @@ WHERE e.tenant_id = @tenant_id
 -- The same row, FOR NO KEY UPDATE until the card write's transaction ends: the change is decided
 -- against the values it locked (the trail names what changed), and two saves of one card serialise.
 -- NO KEY: a tap's foreign-key check (FOR KEY SHARE) does not wait on it.
+-- Q13 S6: an anonymised person's card takes no write (tenant.ErrAlreadyAnonymised), read under the lock.
 SELECT e.id,
        e.hire_date,
        e.termination_date,
@@ -42,7 +45,8 @@ SELECT e.id,
        e.standard_hours_per_day::text AS standard_hours_per_day,
        e.position_id,
        e.company_label_id,
-       e.default_pay_type
+       e.default_pay_type,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = @tenant_id
   AND e.id = @id
@@ -166,9 +170,11 @@ RETURNING employment_type;
 -- "<tenant>:<employee>" -- a pay type write never waits behind a tap) and taken by this statement alone.
 -- IT READS THE PERSON'S ROW (LockEmployeeForDeletionRequest's shape): a person not on this business's
 -- roster returns NO ROW and takes no lock.
+-- Q13 S6: the panel's pay type write refuses an anonymised person (tenant.ErrAlreadyAnonymised).
 SELECT e.id,
        e.default_pay_type,
-       (pg_advisory_xact_lock(hashtextextended('pay-periods:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked
+       (pg_advisory_xact_lock(hashtextextended('pay-periods:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = @tenant_id
   AND e.id = @employee_id;
@@ -213,8 +219,10 @@ RETURNING id;
 -- name: LockEmployeePersonalDetails :one
 -- SERIALISE ONE PERSON'S PERSONAL DETAILS WRITES: read-then-insert-or-update under a namespaced key
 -- ('personal-details:'), the person's row read in the same statement (no row, no lock).
+-- Q13 S6: no personal value is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
 SELECT e.id,
-       (pg_advisory_xact_lock(hashtextextended('personal-details:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked
+       (pg_advisory_xact_lock(hashtextextended('personal-details:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = @tenant_id
   AND e.id = @employee_id;
@@ -453,7 +461,9 @@ WHERE e.tenant_id = @tenant_id
 -- name: LockEmployeeName :one
 -- The person's name, FOR NO KEY UPDATE until the rename's transaction ends: the change is decided against the name
 -- it locked, and two renames of one person serialise. A tap's FOR KEY SHARE does not wait on it.
-SELECT e.full_name
+-- Q13 S6: an anonymised person keeps the placeholder (tenant.ErrAlreadyAnonymised).
+SELECT e.full_name,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = @tenant_id
   AND e.id = @id

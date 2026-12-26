@@ -213,6 +213,8 @@ type Person struct {
 	DepartmentName string
 	// ExternalRef is the integration identity (migration 00037), "" when unbound.
 	ExternalRef string
+	// Anonymised is 00181's marker (Q13 S6): the person was anonymised and does not come back from the archive.
+	Anonymised bool
 }
 
 // Deactivated reports whether this person's taps are already being refused.
@@ -1465,6 +1467,7 @@ func person(row store.GetPanelEmployeeForActionRow) Person {
 		LocationName:   deref(row.LocationName),
 		DepartmentName: deref(row.DepartmentName),
 		ExternalRef:    deref(row.ExternalRef),
+		Anonymised:     row.Anonymised,
 	}
 }
 

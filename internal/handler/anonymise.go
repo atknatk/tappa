@@ -20,6 +20,12 @@ package handler
 // THE CONFIRMATION is the owner typing the person's name (no script, a plain form; the binding is the panel's). The
 // name is compared inside the domain's statement, under the row's lock.
 //
+// THE TWO CONDITIONAL COSTS (security M2, lens B1): the name does not live only on the employee row. The page says so
+// only where it is true of this business -- the group sentence while it is a live holding member (the Group tab's own
+// reader, ledger InGroup, read once and given to the chrome), the connected-system sentence when a connected system is
+// on or ever was (tenant.Staff.EverConnected's closed set). Either read failing fails the page: a cost is never
+// guessed away.
+//
 // LOGS: ids and fixed words only (§7) -- never the typed name.
 
 import (
@@ -45,6 +51,7 @@ const maxAnonymiseBody = 4 << 10
 // panelAnonymiser is what the panel needs of tenant.Staff's anonymisation, declared at the consumer.
 type panelAnonymiser interface {
 	Anonymise(ctx context.Context, c tenant.AnonymiseCommand) (tenant.Anonymised, error)
+	EverConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
 }
 
 var _ panelAnonymiser = (*tenant.Staff)(nil)
@@ -73,21 +80,16 @@ func mayAnonymise(id httpx.AdminIdentity) bool {
 	return id.Live() && permission.Decide(reviewActor(id.Admin), permission.ActEmployeeAnonymise, permission.Target{}).Allow
 }
 
-// anonymiseCardActions is the card's heading actions for the step (nil while the switch is off): the marker on an
-// anonymised person; the owner's button on an archived one.
-func (a *AdminAuth) anonymiseCardActions(r *http.Request, c tenant.Card) *http.Request {
+// anonymiseCardActions fills the card's two fields for the step (both unset while the switch is off): the marker on an
+// anonymised person; the owner's button on an archived one. The template draws them (anonymise.templ).
+func (a *AdminAuth) anonymiseCardActions(r *http.Request, c tenant.Card, v *pages.EmployeeCardView) {
 	if !a.anonymiseOn {
-		return r
+		return
 	}
-	href := ""
+	v.AnonymisedMarker = c.Anonymised()
 	if c.Archived() && !c.Anonymised() && mayAnonymise(httpx.AdminOf(r)) {
-		href = anonymiseHref(c.ID)
+		v.AnonymiseHref = anonymiseHref(c.ID)
 	}
-	actions := pages.AnonymiseCardActions(c.Anonymised(), href)
-	if actions == nil {
-		return r
-	}
-	return r.WithContext(pages.WithPanelActions(r.Context(), actions))
 }
 
 // anonymiseGate is the two routes' common front: the switch (404), the service (503), the owner (403).
@@ -143,13 +145,27 @@ func (a *AdminAuth) employeeAnonymisePage(w http.ResponseWriter, r *http.Request
 		a.renderProblem(w, r, http.StatusConflict, problemAnonymiseActive)
 		return
 	}
+	inGroup, err := a.ledger.InGroup(r.Context(), id.TenantID())
+	if err != nil {
+		a.log.Error("panel: could not read whether the business is in a group, for anonymisation", "err", err)
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
+		return
+	}
+	connected, err := a.anonymiser.EverConnected(r.Context(), id.TenantID())
+	if err != nil {
+		a.log.Error("panel: could not read whether the business was ever connected, for anonymisation", "err", err)
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
+		return
+	}
 	v := pages.AnonymiseView{
-		PanelChrome: a.chrome(r, pages.TabEmployees),
-		ID:          c.ID.String(),
-		Name:        c.Name,
-		Action:      employeeCardAnonymiseHref,
-		BackHref:    cardHref(c.ID),
-		Mismatch:    r.URL.Query().Get("problem") == "name",
+		PanelChrome:   a.chromeInGroup(r, pages.TabEmployees, inGroup),
+		ID:            c.ID.String(),
+		Name:          c.Name,
+		Action:        employeeCardAnonymiseHref,
+		BackHref:      cardHref(c.ID),
+		Mismatch:      r.URL.Query().Get("problem") == "name",
+		GroupNote:     inGroup,
+		ConnectedNote: connected,
 	}
 	v.PanelChrome.Crumbs = []pages.Crumb{
 		{Label: pages.SectionLabel(pages.TabEmployees), Href: employeesHref}, {Label: c.Name, Href: cardHref(c.ID)},

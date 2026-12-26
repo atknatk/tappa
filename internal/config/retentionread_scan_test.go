@@ -7,6 +7,10 @@ package config_test
 // two-value .Days() call whose second result is the blank identifier, anywhere in product code (`_test.go` aside).
 // It reads the syntax, not the types: a one-value Days() (workweek.Range, a week) never has a second result, so it
 // is never caught.
+//
+// OUT OF ITS REACH (lens B9): the method-value form -- `f := r.Days` and then `d, _ := f()` -- is not a .Days() call,
+// so this scan does not see it; nor does it see a call through an interface or a reflect lookup. It catches the
+// direct form only; the guard is that product code gates on Set().
 
 import (
 	"go/ast"

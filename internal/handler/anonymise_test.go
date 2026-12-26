@@ -6,6 +6,8 @@ package handler
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,16 +15,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
-// fakeAnonymiser records the commands it is given and answers err.
+// fakeAnonymiser records the commands it is given and answers err; EverConnected answers connected (or connectedErr).
 type fakeAnonymiser struct {
-	mu    sync.Mutex
-	calls []tenant.AnonymiseCommand
-	err   error
+	mu           sync.Mutex
+	calls        []tenant.AnonymiseCommand
+	err          error
+	connected    bool
+	connectedErr error
+	asked        []uuid.UUID
+}
+
+func (f *fakeAnonymiser) EverConnected(_ context.Context, tenantID uuid.UUID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, tenantID)
+	return f.connected, f.connectedErr
 }
 
 func (f *fakeAnonymiser) Anonymise(_ context.Context, c tenant.AnonymiseCommand) (tenant.Anonymised, error) {
@@ -198,5 +214,160 @@ func TestAnonymise_TheCardOfAnAnonymisedPerson(t *testing.T) {
 	}
 	if res := w.b.do(http.MethodGet, anonymiseHref(cardPersonHome), nil); res.Code != http.StatusConflict {
 		t.Errorf("the confirmation page of an anonymised person answered %d, want 409", res.Code)
+	}
+}
+
+// TestAnonymise_TheTwoConditionalCosts (security M2, lens B1): the group sentence is drawn exactly when the business
+// is a live holding member (the Group tab's reader), the connected-system sentence exactly when a connected system is
+// on or ever was -- all four combinations, each read asked with the session's tenant. Either read failing fails the
+// page (500) rather than drawing it without the cost.
+func TestAnonymise_TheTwoConditionalCosts(t *testing.T) {
+	for _, c := range []struct{ group, connected bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+		w, svc := anWorld(t, "owner", cardAllScope, true, false)
+		w.records.inGroup = c.group
+		svc.connected = c.connected
+		page := w.b.do(http.MethodGet, anonymiseHref(cardPersonHome), nil)
+		if page.Code != http.StatusOK {
+			t.Fatalf("group %v, connected %v: the page answered %d", c.group, c.connected, page.Code)
+		}
+		body := page.Body.String()
+		if got := strings.Contains(body, pages.AnonymiseGroupNote); got != c.group {
+			t.Errorf("group %v, connected %v: the group sentence drawn %v", c.group, c.connected, got)
+		}
+		if got := strings.Contains(body, pages.AnonymiseConnectedNote); got != c.connected {
+			t.Errorf("group %v, connected %v: the connected-system sentence drawn %v", c.group, c.connected, got)
+		}
+		if len(svc.asked) != 1 || svc.asked[0] != panelTestTenant {
+			t.Errorf("group %v, connected %v: EverConnected was asked %v", c.group, c.connected, svc.asked)
+		}
+		if !strings.Contains(body, pages.AnonymiseExplanation[2][:40]) {
+			t.Errorf("CONTROL: group %v, connected %v: the explanation is not drawn", c.group, c.connected)
+		}
+	}
+	w, _ := anWorld(t, "owner", cardAllScope, true, false)
+	w.records.inGroupErr = errors.New("the holding read failed")
+	if res := w.b.do(http.MethodGet, anonymiseHref(cardPersonHome), nil); res.Code != http.StatusInternalServerError {
+		t.Errorf("a failed group read answered %d, want 500", res.Code)
+	}
+	w, svc := anWorld(t, "owner", cardAllScope, true, false)
+	svc.connectedErr = errors.New("the connection read failed")
+	if res := w.b.do(http.MethodGet, anonymiseHref(cardPersonHome), nil); res.Code != http.StatusInternalServerError {
+		t.Errorf("a failed connection read answered %d, want 500", res.Code)
+	}
+}
+
+// TestAnonymise_AnAnonymisedCardTakesNoWrite (security M1, lens B2): the edit page of an anonymised person is the
+// "Already anonymised" page (409) for head office as for the owner, and every card write the domain refuses with
+// tenant.ErrAlreadyAnonymised is that page too -- never a 500, never "saved".
+func TestAnonymise_AnAnonymisedCardTakesNoWrite(t *testing.T) {
+	for _, role := range []string{"owner", "manager"} {
+		w, _ := anWorld(t, role, cardAllScope, true, true)
+		res := w.b.do(http.MethodGet, cardEditHref(cardPersonHome), nil)
+		if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), pages.AnonymiseAlreadyTitle) {
+			t.Errorf("%s: the edit page of an anonymised person answered %d", role, res.Code)
+		}
+		w.card.setErr = tenant.ErrAlreadyAnonymised
+		form := url.Values{"id": {cardPersonHome.String()}, "full_name": {"Back Again"}, "fixed_hours": {"10"},
+			"pay_type": {"daily"}, "start_date": {"2026-01-05"}, "nickname": {"x"}}
+		for _, path := range []string{employeeCardNameHref, employeeCardEmploymentHref, employeeCardPersonalHref, employeeCardPayHref} {
+			res := w.b.do(http.MethodPost, path, form)
+			if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), pages.AnonymiseAlready) {
+				t.Errorf("%s: POST %s on an anonymised person answered %d, want 409 and the sentence", role, path, res.Code)
+			}
+		}
+	}
+	w, _ := anWorld(t, "owner", cardAllScope, true, false)
+	if res := w.b.do(http.MethodGet, cardEditHref(cardPersonHome), nil); res.Code != http.StatusOK {
+		t.Errorf("CONTROL: the edit page of an archived, not anonymised person answered %d", res.Code)
+	}
+}
+
+// TestAnonymise_TheUnarchiveRefusalIsItsPage (lens B6): the domain's tenant.ErrUnarchiveAnonymised is 409 with the
+// step's own page (problemUnarchiveAnon) -- not a roster word, not a 500.
+func TestAnonymise_TheUnarchiveRefusalIsItsPage(t *testing.T) {
+	person := uuid.New()
+	home := panelTestLocation
+	staff := &fakeStaff{person: &tenant.Person{ID: person, Name: pages.AnonymisedName, Status: "deactivated",
+		LocationID: &home, LocationName: "Alpha", Anonymised: true}}
+	staff.unarchiveErr = tenant.ErrUnarchiveAnonymised
+	b := panelBrowserWithActions(t, staff, &fakeInviter{})
+	c, err := newAdminConfirm(adminTestConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := c.mint(confirmActionUnarchive, person.String(), panelTestSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.cookies[adminConfirmCookieName] = v
+	res := b.do(http.MethodPost, employeeUnarchiveHref, url.Values{"id": {person.String()}, confirmField: {v}})
+	body := res.Body.String()
+	if res.Code != http.StatusConflict || !strings.Contains(body, problemUnarchiveAnon.Title) ||
+		!strings.Contains(body, pages.UnarchiveAnonymised[:40]) {
+		t.Errorf("ErrUnarchiveAnonymised answered %d; want 409 with the step's page", res.Code)
+	}
+}
+
+// anRosterBrowser is the People section, signed in as role, with one person and the step wired (on or off).
+func anRosterBrowser(t *testing.T, role string, p tenant.Person, on bool) *browser {
+	t.Helper()
+	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
+		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
+			Role: role, FullName: "KF Admin", Scope: cardAllScope}, nil
+	}}
+	records := newFakeLedger()
+	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{person: &p}, &fakeInviter{},
+		&fakeVenues{}, &fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(),
+		newFakeBrands(), newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler),
+		PersonAnonymisation(&fakeAnonymiser{}, on))
+	if err != nil {
+		t.Fatalf("NewAdminAuth: %v", err)
+	}
+	r := chi.NewRouter()
+	h.Mount(r)
+	registerPanel(r, h)
+	b := newBrowser(t, r)
+	b.cookies[adminauth.CookieName] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	return b
+}
+
+// TestAnonymise_TheRosterDrawsNoWayBack (lens B4/B5): an anonymised person's People card draws no "Bring them back"
+// -- with or without a home venue (a locationless one carries a placeholder reference, and is drawn neither the way
+// back nor the integration's sentence) -- and draws the "Anonymised" pill while the step is on. CONTROL: an archived,
+// not anonymised person is drawn the way back and no pill.
+func TestAnonymise_TheRosterDrawsNoWayBack(t *testing.T) {
+	home := panelTestLocation
+	pill := ">" + pages.AnonymisedMarker + "</span>"
+	for _, c := range []struct {
+		name string
+		p    tenant.Person
+	}{
+		{"with a home venue", tenant.Person{Name: pages.AnonymisedName, Status: "deactivated", LocationID: &home,
+			LocationName: "Alpha", Anonymised: true}},
+		{"without one", tenant.Person{Name: pages.AnonymisedName, Status: "deactivated", ExternalRef: "deleted-x",
+			Anonymised: true}},
+	} {
+		c.p.ID = uuid.New()
+		for _, on := range []bool{true, false} {
+			page := anRosterBrowser(t, "owner", c.p, on).do(http.MethodGet, employeesHref+"?manage="+c.p.ID.String(), nil)
+			body := page.Body.String()
+			if page.Code != http.StatusOK || !strings.Contains(body, pages.AnonymisedName) {
+				t.Fatalf("PREMISE: %s, on %v: the card did not open (%d)", c.name, on, page.Code)
+			}
+			if strings.Contains(body, ">Bring them back</a>") || strings.Contains(body, "confirm=unarchive") {
+				t.Errorf("%s, on %v: an anonymised person is drawn the way back", c.name, on)
+			}
+			if strings.Contains(body, "Your connected system manages this person") {
+				t.Errorf("%s, on %v: an anonymised person is drawn the integration's sentence", c.name, on)
+			}
+			if got := strings.Contains(body, pill); got != on {
+				t.Errorf("%s, on %v: the pill drawn %v", c.name, on, got)
+			}
+		}
+	}
+	p := tenant.Person{ID: uuid.New(), Name: "Ana Abela", Status: "deactivated", LocationID: &home, LocationName: "Alpha"}
+	body := anRosterBrowser(t, "owner", p, true).do(http.MethodGet, employeesHref+"?manage="+p.ID.String(), nil).Body.String()
+	if !strings.Contains(body, ">Bring them back</a>") || strings.Contains(body, pill) {
+		t.Error("CONTROL: an archived, not anonymised person is not drawn the way back, or is drawn the pill")
 	}
 }

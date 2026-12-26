@@ -435,7 +435,8 @@ SELECT e.id,
        e.standard_hours_per_day::text AS standard_hours_per_day,
        e.position_id,
        e.company_label_id,
-       e.default_pay_type
+       e.default_pay_type,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = $1
   AND e.id = $2
@@ -457,6 +458,7 @@ type GetEmployeeEmploymentRow struct {
 	PositionID          *uuid.UUID
 	CompanyLabelID      *uuid.UUID
 	DefaultPayType      string
+	Anonymised          bool
 }
 
 // employeecard.sql -- the employee card (M17-05, ADR 0052 K6): the employment fields on employees, the
@@ -473,6 +475,7 @@ type GetEmployeeEmploymentRow struct {
 // ---------------------------------------------------------------- the employment fields --
 // The card's employment fields of one employee. The hours come as text: numeric is never a float here
 // (CLAUDE.md §6), and the domain reads the decimal as written.
+// Q13 S6: the marker rides along so LockEmployeeEmployment's row converts to this one (employmentOf); unread here.
 func (q *Queries) GetEmployeeEmployment(ctx context.Context, arg GetEmployeeEmploymentParams) (GetEmployeeEmploymentRow, error) {
 	row := q.db.QueryRow(ctx, getEmployeeEmployment, arg.TenantID, arg.ID)
 	var i GetEmployeeEmploymentRow
@@ -487,6 +490,7 @@ func (q *Queries) GetEmployeeEmployment(ctx context.Context, arg GetEmployeeEmpl
 		&i.PositionID,
 		&i.CompanyLabelID,
 		&i.DefaultPayType,
+		&i.Anonymised,
 	)
 	return i, err
 }
@@ -1023,7 +1027,8 @@ SELECT e.id,
        e.standard_hours_per_day::text AS standard_hours_per_day,
        e.position_id,
        e.company_label_id,
-       e.default_pay_type
+       e.default_pay_type,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = $1
   AND e.id = $2
@@ -1046,11 +1051,13 @@ type LockEmployeeEmploymentRow struct {
 	PositionID          *uuid.UUID
 	CompanyLabelID      *uuid.UUID
 	DefaultPayType      string
+	Anonymised          bool
 }
 
 // The same row, FOR NO KEY UPDATE until the card write's transaction ends: the change is decided
 // against the values it locked (the trail names what changed), and two saves of one card serialise.
 // NO KEY: a tap's foreign-key check (FOR KEY SHARE) does not wait on it.
+// Q13 S6: an anonymised person's card takes no write (tenant.ErrAlreadyAnonymised), read under the lock.
 func (q *Queries) LockEmployeeEmployment(ctx context.Context, arg LockEmployeeEmploymentParams) (LockEmployeeEmploymentRow, error) {
 	row := q.db.QueryRow(ctx, lockEmployeeEmployment, arg.TenantID, arg.ID)
 	var i LockEmployeeEmploymentRow
@@ -1065,12 +1072,14 @@ func (q *Queries) LockEmployeeEmployment(ctx context.Context, arg LockEmployeeEm
 		&i.PositionID,
 		&i.CompanyLabelID,
 		&i.DefaultPayType,
+		&i.Anonymised,
 	)
 	return i, err
 }
 
 const lockEmployeeName = `-- name: LockEmployeeName :one
-SELECT e.full_name
+SELECT e.full_name,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = $1
   AND e.id = $2
@@ -1082,20 +1091,27 @@ type LockEmployeeNameParams struct {
 	ID       uuid.UUID
 }
 
+type LockEmployeeNameRow struct {
+	FullName   string
+	Anonymised bool
+}
+
 // The person's name, FOR NO KEY UPDATE until the rename's transaction ends: the change is decided against the name
 // it locked, and two renames of one person serialise. A tap's FOR KEY SHARE does not wait on it.
-func (q *Queries) LockEmployeeName(ctx context.Context, arg LockEmployeeNameParams) (string, error) {
+// Q13 S6: an anonymised person keeps the placeholder (tenant.ErrAlreadyAnonymised).
+func (q *Queries) LockEmployeeName(ctx context.Context, arg LockEmployeeNameParams) (LockEmployeeNameRow, error) {
 	row := q.db.QueryRow(ctx, lockEmployeeName, arg.TenantID, arg.ID)
-	var full_name string
-	err := row.Scan(&full_name)
-	return full_name, err
+	var i LockEmployeeNameRow
+	err := row.Scan(&i.FullName, &i.Anonymised)
+	return i, err
 }
 
 const lockEmployeePayPeriods = `-- name: LockEmployeePayPeriods :one
 
 SELECT e.id,
        e.default_pay_type,
-       (pg_advisory_xact_lock(hashtextextended('pay-periods:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked
+       (pg_advisory_xact_lock(hashtextextended('pay-periods:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = $1
   AND e.id = $2
@@ -1110,6 +1126,7 @@ type LockEmployeePayPeriodsRow struct {
 	ID             uuid.UUID
 	DefaultPayType string
 	Unlocked       bool
+	Anonymised     bool
 }
 
 // -------------------------------------------------------------------------- the pay type --
@@ -1123,17 +1140,24 @@ type LockEmployeePayPeriodsRow struct {
 // "<tenant>:<employee>" -- a pay type write never waits behind a tap) and taken by this statement alone.
 // IT READS THE PERSON'S ROW (LockEmployeeForDeletionRequest's shape): a person not on this business's
 // roster returns NO ROW and takes no lock.
+// Q13 S6: the panel's pay type write refuses an anonymised person (tenant.ErrAlreadyAnonymised).
 func (q *Queries) LockEmployeePayPeriods(ctx context.Context, arg LockEmployeePayPeriodsParams) (LockEmployeePayPeriodsRow, error) {
 	row := q.db.QueryRow(ctx, lockEmployeePayPeriods, arg.TenantID, arg.EmployeeID)
 	var i LockEmployeePayPeriodsRow
-	err := row.Scan(&i.ID, &i.DefaultPayType, &i.Unlocked)
+	err := row.Scan(
+		&i.ID,
+		&i.DefaultPayType,
+		&i.Unlocked,
+		&i.Anonymised,
+	)
 	return i, err
 }
 
 const lockEmployeePersonalDetails = `-- name: LockEmployeePersonalDetails :one
 
 SELECT e.id,
-       (pg_advisory_xact_lock(hashtextextended('personal-details:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked
+       (pg_advisory_xact_lock(hashtextextended('personal-details:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 WHERE e.tenant_id = $1
   AND e.id = $2
@@ -1145,17 +1169,19 @@ type LockEmployeePersonalDetailsParams struct {
 }
 
 type LockEmployeePersonalDetailsRow struct {
-	ID       uuid.UUID
-	Unlocked bool
+	ID         uuid.UUID
+	Unlocked   bool
+	Anonymised bool
 }
 
 // ------------------------------------------------------------------- the personal details --
 // SERIALISE ONE PERSON'S PERSONAL DETAILS WRITES: read-then-insert-or-update under a namespaced key
 // ('personal-details:'), the person's row read in the same statement (no row, no lock).
+// Q13 S6: no personal value is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
 func (q *Queries) LockEmployeePersonalDetails(ctx context.Context, arg LockEmployeePersonalDetailsParams) (LockEmployeePersonalDetailsRow, error) {
 	row := q.db.QueryRow(ctx, lockEmployeePersonalDetails, arg.TenantID, arg.EmployeeID)
 	var i LockEmployeePersonalDetailsRow
-	err := row.Scan(&i.ID, &i.Unlocked)
+	err := row.Scan(&i.ID, &i.Unlocked, &i.Anonymised)
 	return i, err
 }
 

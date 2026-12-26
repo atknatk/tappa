@@ -1102,7 +1102,8 @@ func (q *Queries) GetLiveEmployeeByExternalRef(ctx context.Context, arg GetLiveE
 const getPanelEmployeeForAction = `-- name: GetPanelEmployeeForAction :one
 SELECT e.id, e.full_name, e.status, e.location_id, e.department_id, e.external_ref,
        l.name AS location_name,
-       d.name AS department_name
+       d.name AS department_name,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 LEFT JOIN locations   l ON l.tenant_id = e.tenant_id AND l.id = e.location_id
 LEFT JOIN departments d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
@@ -1124,6 +1125,7 @@ type GetPanelEmployeeForActionRow struct {
 	ExternalRef    *string
 	LocationName   *string
 	DepartmentName *string
+	Anonymised     bool
 }
 
 // ONE person, with the placement facts a manager needs before acting on them
@@ -1152,6 +1154,8 @@ type GetPanelEmployeeForActionRow struct {
 // required even though RLS is on, and both LEFT JOINs restate it in their own ON
 // clause. A foreign id returns no row, which the caller reads as "not on this
 // roster" -- never as another tenant's person.
+// Q13 S6: the 00181 marker -- the action card draws no way back for an anonymised person, and the unarchive
+// reads it before the integration's rule (an anonymised row with no home venue carries 'deleted-<id>').
 func (q *Queries) GetPanelEmployeeForAction(ctx context.Context, arg GetPanelEmployeeForActionParams) (GetPanelEmployeeForActionRow, error) {
 	row := q.db.QueryRow(ctx, getPanelEmployeeForAction, arg.TenantID, arg.ID)
 	var i GetPanelEmployeeForActionRow
@@ -1164,6 +1168,7 @@ func (q *Queries) GetPanelEmployeeForAction(ctx context.Context, arg GetPanelEmp
 		&i.ExternalRef,
 		&i.LocationName,
 		&i.DepartmentName,
+		&i.Anonymised,
 	)
 	return i, err
 }
@@ -2526,7 +2531,7 @@ func (q *Queries) LockEmployeeForDeletionRequest(ctx context.Context, arg LockEm
 }
 
 const lockEmployeeForEmailChange = `-- name: LockEmployeeForEmailChange :one
-SELECT id, email
+SELECT id, email, (anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees
 WHERE tenant_id = $1
   AND id = $2
@@ -2539,8 +2544,9 @@ type LockEmployeeForEmailChangeParams struct {
 }
 
 type LockEmployeeForEmailChangeRow struct {
-	ID    uuid.UUID
-	Email *string
+	ID         uuid.UUID
+	Email      *string
+	Anonymised bool
 }
 
 // The same row as GetEmployeeEmail, ROW-LOCKED FOR UPDATE until the transaction ends
@@ -2565,15 +2571,16 @@ type LockEmployeeForEmailChangeRow struct {
 // produce one write.
 //
 // TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
+// Q13 S6: the 00181 marker -- no address is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
 func (q *Queries) LockEmployeeForEmailChange(ctx context.Context, arg LockEmployeeForEmailChangeParams) (LockEmployeeForEmailChangeRow, error) {
 	row := q.db.QueryRow(ctx, lockEmployeeForEmailChange, arg.TenantID, arg.ID)
 	var i LockEmployeeForEmailChangeRow
-	err := row.Scan(&i.ID, &i.Email)
+	err := row.Scan(&i.ID, &i.Email, &i.Anonymised)
 	return i, err
 }
 
 const lockEmployeeForExternalRefChange = `-- name: LockEmployeeForExternalRefChange :one
-SELECT id, external_ref, location_id
+SELECT id, external_ref, location_id, (anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees
 WHERE tenant_id = $1
   AND id = $2
@@ -2589,6 +2596,7 @@ type LockEmployeeForExternalRefChangeRow struct {
 	ID          uuid.UUID
 	ExternalRef *string
 	LocationID  *uuid.UUID
+	Anonymised  bool
 }
 
 // The integration identity on file for ONE person, row-locked until the transaction ends
@@ -2601,10 +2609,16 @@ type LockEmployeeForExternalRefChangeRow struct {
 // a tap that names this employee is not held up by it.
 //
 // TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
+// Q13 S6: the 00181 marker -- the panel's reference change refuses an anonymised person (tenant.ErrAlreadyAnonymised).
 func (q *Queries) LockEmployeeForExternalRefChange(ctx context.Context, arg LockEmployeeForExternalRefChangeParams) (LockEmployeeForExternalRefChangeRow, error) {
 	row := q.db.QueryRow(ctx, lockEmployeeForExternalRefChange, arg.TenantID, arg.ID)
 	var i LockEmployeeForExternalRefChangeRow
-	err := row.Scan(&i.ID, &i.ExternalRef, &i.LocationID)
+	err := row.Scan(
+		&i.ID,
+		&i.ExternalRef,
+		&i.LocationID,
+		&i.Anonymised,
+	)
 	return i, err
 }
 

@@ -1,8 +1,10 @@
 -- anonymise.sql -- Q13 step S6: the owner's "anonymise this person" (internal/domain/tenant/anonymise.go). Three
 -- statements, run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row locked
 -- (refuseOwnLinkedRow's FOR NO KEY UPDATE). None of them reads or writes transactions, punch_events, site_punches,
--- leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id, and the name is anonymised
--- where it lives.
+-- leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id. The name is anonymised on the
+-- employee row, which every screen of this business reads it from; it is NOT the only copy -- a holding peer's
+-- site_punches keeps a snapshot (name, external_ref, employee_code; 00046) and punch_events keeps external_ref and
+-- employee_code (00048), both append-only, and the confirmation page names the first and anything already sent.
 --
 -- 🔴 NO VALUE COMES BACK. The before-image each write needs (which fields held something, for the trail's list of
 -- changed field NAMES -- ADR 0052 K6, CLAUDE.md section 7) is returned as booleans, computed in the statement. Go
@@ -104,3 +106,18 @@ RETURNING (old.nickname IS NOT NULL)::boolean          AS nickname_changed,
           (old.phone_secondary IS NOT NULL)::boolean   AS phone_secondary_changed,
           (old.greeting_language IS NOT NULL)::boolean AS greeting_language_changed,
           (NOT old.greetings_enabled)::boolean         AS greetings_enabled_changed;
+
+-- name: GetTenantEverConnected :one
+-- Whether this business has EVER had a connected system -- the confirmation page's second conditional sentence
+-- ("Anything already sent to a connected system stays there."). The set is closed and read in this one statement:
+--   api_keys           any key ever created, revoked included (revocation is an UPDATE; tappa_app has no DELETE, 00051)
+--   oauth_grants       any grant ever made, revoked included (the same; 00104)
+--   webhook_endpoints  any endpoint ever set, active or not (00048; tappa_app has no DELETE)
+--   tenants.rms_connected_at  the operator's connected-system mark (00166), set or once set and kept
+-- Each is a way a person's external_ref, employee_code or name can have left the panel (/v1 reads, webhook bodies, the
+-- RMS). "Ever" is the measure because what was sent stays sent. A business that does not exist (or RLS hides) answers
+-- false: the tenants arm is an EXISTS. §4.5: every arm carries the explicit tenant predicate beside RLS.
+SELECT (EXISTS (SELECT 1 FROM api_keys k WHERE k.tenant_id = @tenant_id)
+     OR EXISTS (SELECT 1 FROM oauth_grants g WHERE g.tenant_id = @tenant_id)
+     OR EXISTS (SELECT 1 FROM webhook_endpoints w WHERE w.tenant_id = @tenant_id)
+     OR EXISTS (SELECT 1 FROM tenants t WHERE t.id = @tenant_id AND t.rms_connected_at IS NOT NULL))::boolean AS connected;

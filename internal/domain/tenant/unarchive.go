@@ -160,6 +160,12 @@ func (s *Staff) unarchiveOnce(ctx context.Context, c UnarchiveCommand) (Unarchiv
 		if who.Status != statusDeactivated {
 			return ErrNotArchived
 		}
+		// Q13 S6: the marker before the integration's rule -- an anonymised row with no home venue carries the
+		// placeholder reference 'deleted-<id>', and its answer is "this person was anonymised", not "your connected
+		// system manages them". 00181's CHECK refuses the write below as well (unarchiveWriteErr reads it by name).
+		if who.Anonymised {
+			return ErrUnarchiveAnonymised
+		}
 		if who.ExternalRef != nil {
 			return ErrUnarchiveExternalRef
 		}

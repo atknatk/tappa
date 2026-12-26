@@ -335,11 +335,15 @@ func (s *Staff) Rename(ctx context.Context, a CardActor, employeeID uuid.UUID, r
 		return "", err
 	}
 	err = s.withCard(ctx, a, func(ctx context.Context, tx pgx.Tx, q *store.Queries) error {
-		was, err := q.LockEmployeeName(ctx, store.LockEmployeeNameParams{TenantID: a.TenantID(), ID: employeeID})
+		locked, err := q.LockEmployeeName(ctx, store.LockEmployeeNameParams{TenantID: a.TenantID(), ID: employeeID})
 		if err != nil {
 			return err
 		}
-		if was == name {
+		// Q13 S6: an anonymised person keeps the placeholder -- no name is written back (the lock's read).
+		if locked.Anonymised {
+			return ErrAlreadyAnonymised
+		}
+		if locked.FullName == name {
 			return ErrCardUnchanged
 		}
 		if _, err := q.SetEmployeeFullName(ctx, store.SetEmployeeFullNameParams{FullName: name, TenantID: a.TenantID(), ID: employeeID}); err != nil {
