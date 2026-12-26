@@ -462,7 +462,10 @@ func TestSuspensionStrip_EverySectionShowsItInTheBusinesssTimezone(t *testing.T)
 		t.Helper()
 		return suspensionPanelPage(t, suspendedIdentity(tenant, admin, session, code), accounts, href)
 	}
-	withH1 := 0
+	// THE <h1> IS THE LAYOUT'S (admin.templ): drawn exactly when the section's chrome has a Heading --
+	// its Title, else its declared section's label. Each section's expectation is that rule's answer for
+	// its own tab, not a count typed here; drew and want are counted for the anti-vacuity below.
+	drew, want := 0, 0
 	for _, s := range pages.PanelSections {
 		t.Run(s.Href, func(t *testing.T) {
 			page := render(codePtr(db.SuspensionNonPayment), newFakeAccount(), s.Href)
@@ -482,8 +485,15 @@ func TestSuspensionStrip_EverySectionShowsItInTheBusinesssTimezone(t *testing.T)
 			for _, p := range stripProblems(page) {
 				t.Errorf("%s: %s", s.Href, p)
 			}
+			_, heads := pages.PanelChrome{Tab: s.Tab}.Heading()
+			if heads {
+				want++
+			}
 			if strings.Contains(page, "<h1") {
-				withH1++
+				drew++
+			}
+			if p := h1Mismatch(page, heads); p != "" {
+				t.Errorf("%s: %s", s.Href, p)
 			}
 			if open := render(nil, newFakeAccount(), s.Href); strings.Contains(open, suspensionHeading) {
 				t.Errorf("an unsuspended business's %s shows the suspension strip", s.Href)
@@ -491,14 +501,54 @@ func TestSuspensionStrip_EverySectionShowsItInTheBusinesssTimezone(t *testing.T)
 		})
 	}
 	// ANTI-VACUITY: the "ahead of the <h1>" half is read only where a page has one.
-	if withH1 == 0 {
-		t.Errorf("no section of the panel drew an <h1>: the strip's place before the heading was never read")
+	if want == 0 || drew != want {
+		t.Errorf("%d section(s) drew an <h1>, the layout's rule wants %d (and at least one): the strip's place "+
+			"before the heading was read on the wrong set", drew, want)
 	}
 	broken := newFakeAccount()
 	broken.readErr = errors.New("the settings read failed")
 	page := render(codePtr(db.SuspensionNonPayment), broken, transactionsHref)
 	if !strings.Contains(page, suspensionHeading) || !strings.Contains(page, "7 Oct 2026 (UTC)") {
 		t.Errorf("with the timezone unreadable the strip must stay up and say it is dated in UTC")
+	}
+}
+
+// h1Mismatch says how page breaks the layout's heading rule for a section whose chrome does (heads) or does
+// not have a Heading; "" when it keeps it.
+func h1Mismatch(page string, heads bool) string {
+	switch drawn := strings.Contains(page, "<h1"); {
+	case heads && !drawn:
+		return "the layout draws an <h1> for this section (its chrome has a Heading), and the page has none"
+	case !heads && drawn:
+		return "the page draws an <h1> although its chrome has no Heading"
+	}
+	return ""
+}
+
+// TestH1Mismatch_SeesEitherBreak is h1Mismatch's mutation set (the panel-pins lens, LOW 3): a page that lost
+// the heading the rule wants, and one that drew a heading the rule does not, are both named; a page that keeps
+// the rule either way is the CONTROL.
+func TestH1Mismatch_SeesEitherBreak(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		page  string
+		heads bool
+		bad   bool
+	}{
+		{`<main><h1 class="x">Shifts</h1></main>`, true, false},
+		{`<main><p>no heading</p></main>`, false, false},
+		{`<main><p>no heading</p></main>`, true, true},
+		{`<main><h1>Shifts</h1></main>`, false, true},
+	} {
+		if got := h1Mismatch(c.page, c.heads); (got != "") != c.bad {
+			t.Errorf("h1Mismatch(%q, heads=%v) = %q, want a finding: %v", c.page, c.heads, got, c.bad)
+		}
+	}
+	if _, ok := (pages.PanelChrome{Tab: pages.PanelSections[0].Tab}).Heading(); !ok {
+		t.Error("PREMISE: a declared section's chrome has no Heading -- the layout's rule changed")
+	}
+	if _, ok := (pages.PanelChrome{Tab: "no-such-tab"}).Heading(); ok {
+		t.Error("PREMISE: an undeclared tab with no title has a Heading -- the layout's rule changed")
 	}
 }
 
