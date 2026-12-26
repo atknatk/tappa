@@ -53,6 +53,10 @@ const Path = "/me/leave"
 // sentQuery is the redirect's mark after a written request.
 const sentQuery = "sent"
 
+// HoursPath is My hours (internal/handler's MyHoursPath, pinned equal by its test): the page links back to it (U5 YES,
+// the mutual link).
+const HoursPath = "/me/hours"
+
 // maxBody bounds the form (three short fields and the token).
 const maxBody = 4 << 10
 
@@ -250,10 +254,10 @@ func (p *Page) page(w http.ResponseWriter, r *http.Request, id httpx.Identity, s
 		return
 	}
 	v := pages.MyLeaveView{
-		Title: textTitle, Heading: textHeading, Problem: problem, Action: Path, Token: token,
+		Title: textTitle, Heading: textHeading, Problem: problem, Token: token,
 		TypeLabel: textTypeLabel, FromLabel: textFromLabel, ThroughLabel: textThroughLabel,
 		From: f.from, Through: f.through, Submit: textSubmit, Help: textHelp,
-		ListHeading: textListHeading, Empty: textEmpty,
+		ListHeading: textListHeading, Empty: textEmpty, HoursHref: HoursPath, HoursText: textMyHours,
 	}
 	if sent && problem == "" {
 		v.Sent = textSent

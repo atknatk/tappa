@@ -11,8 +11,9 @@ type MyLeaveView struct {
 	// Sent is the confirmation after a request was written ("" otherwise); Problem the one sentence why the last
 	// request was not ("" otherwise).
 	Sent, Problem string
-	// Action is the form's address; Token its signed value (bound to this phone's session).
-	Action, Token string
+	// Token is the form's signed value (bound to this phone's session). The form posts to /me/leave, written in the
+	// template (internal/handler's form binding inventory names it; myleave's test pins it to myleave.Path).
+	Token string
 	// TypeLabel, FromLabel and ThroughLabel name the three fields; Types are the kinds the person may ask for.
 	TypeLabel, FromLabel, ThroughLabel string
 	Types                              []MyLeaveOption
@@ -23,6 +24,8 @@ type MyLeaveView struct {
 	// ListHeading heads the person's own requests; Empty is said when there are none.
 	ListHeading, Empty string
 	Requests           []MyLeaveRequest
+	// HoursHref and HoursText are the link back to My hours (U5 YES, the mutual link); "" draws no link.
+	HoursHref, HoursText string
 }
 
 // MyLeaveOption is one kind of time off in the form's list.

@@ -13571,7 +13571,8 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 - S1'in kemeri güvenlik sınırıdır.
 
 **Adlı bedeller.**
-- Sayfa linksizdir (My hours'un bedeli, U5'e dek).
+- Sayfa linksizdir (My hours'un bedeli, U5'e dek). **Kapandı: U5 EVET (USER 2026-12-26)** — My hours ile `/me/leave` arasında
+  karşılıklı link (iki yönde); tap ve sonuç ekranından link yine yoktur.
 - Bildirim yoktur; müdür isteği bekleyen bloğu açınca görür.
 - Çalışan isteğini geri çekemez.
 - Hastalık izni istenemez (U5-b "hayır" kalırsa).

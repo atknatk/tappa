@@ -54,18 +54,11 @@ func TestNewRequester_IsCalledByTheStaffPageAlone(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 	staff := 0
 	scanned := 0
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	walk := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			switch d.Name() {
-			case ".git", ".tools", "node_modules", "mobile", "android":
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 		src, err := os.ReadFile(path)
@@ -83,9 +76,12 @@ func TestNewRequester_IsCalledByTheStaffPageAlone(t *testing.T) {
 			t.Errorf("%s builds a leave.Requester (%d calls); only internal/handler/myleave may, from the session", rel, n)
 		}
 		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	}
+	// The product's Go lives in four subtrees (no nested checkout is walked: TestScanScope_EveryTreeWalkIsWiredOrListed).
+	for _, sub := range []string{"cmd", "internal", "test", "web"} {
+		if err := filepath.WalkDir(filepath.Join(root, sub), walk); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if scanned < 100 || staff == 0 {
 		t.Errorf("CONTROL: %d files scanned, %d staff page calls", scanned, staff)

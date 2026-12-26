@@ -114,11 +114,10 @@ func decided(t *testing.T, got Decided, err error, id uuid.UUID, want Failure, w
 }
 
 // TestRequestDB_IsBornPendingWithNoWriter (choice 2, §4.6): a request is pending even of a type that needs no approval
-// (the preset's annual), names no writer, is origin employee, and its trail row names no actor and no type. A person
-// with no panel login leaves requester_link NULL.
+// (the preset's annual: the business has no type rows), names no writer, is origin employee, and its trail row names
+// no actor and no type. A person with no panel login leaves requester_link NULL.
 func TestRequestDB_IsBornPendingWithNoWriter(t *testing.T) {
 	w := newLeaveWorld(t)
-	w.types(preset)
 	id := w.mustRequest(w.employee, "annual", 0)
 	origin, born, by, link := w.requestRow(id)
 	if origin != originEmployee || born != statePending || by != nil || link != nil {
@@ -139,7 +138,7 @@ func TestRequestDB_IsBornPendingWithNoWriter(t *testing.T) {
 	}
 	// No type row was materialised by the request (it writes no configuration).
 	w2 := newLeaveWorld(t)
-	w2.mustRequest(w2.employee, "unpaid", 0)
+	w2.mustRequest(w2.employee, "annual", 0)
 	var rows int
 	if err := w2.ownerTx(false, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM leave_types WHERE tenant_id = $1`, w2.tenant).Scan(&rows)
@@ -152,7 +151,7 @@ func TestRequestDB_IsBornPendingWithNoWriter(t *testing.T) {
 func TestRequestDB_TheLinkIsFrozenFromTheLiveRow(t *testing.T) {
 	w := newLeaveWorld(t)
 	w.link(w.employee, w.owner)
-	id := w.mustRequest(w.employee, "day_off", 0)
+	id := w.mustRequest(w.employee, "annual", 0)
 	if _, _, _, link := w.requestRow(id); link == nil || *link != w.owner {
 		t.Errorf("the linked person's request names %v, want the owner", link)
 	}

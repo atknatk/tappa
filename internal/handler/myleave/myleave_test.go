@@ -74,6 +74,7 @@ type noAudit struct{}
 func (noAudit) Record(context.Context, audit.Event) (uuid.UUID, error) { return uuid.New(), nil }
 
 type world struct {
+	query string // appended to the page's address (a GET's ?sent=1)
 	page  *Page
 	reqs  *fakeRequests
 	sess  fakeSessions
@@ -107,7 +108,7 @@ func (w *world) do(t *testing.T, method string, form url.Values, cookie bool, he
 	} else {
 		body = strings.NewReader("")
 	}
-	r := httptest.NewRequest(method, testBase+Path, body)
+	r := httptest.NewRequest(method, testBase+Path+w.query, body)
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -175,9 +176,19 @@ func TestMyLeave_TheCookiesPersonIsTheRequester(t *testing.T) {
 	if c.Code != leaverules.Annual || c.From.String() != "2027-03-01" || c.Through.String() != "2027-03-03" {
 		t.Errorf("the command is %+v", c)
 	}
+	w.query = "?" + sentQuery + "=1"
 	page := w.do(t, http.MethodGet, nil, true, nil)
+	w.query = ""
 	if !says(page.Body.String(), textSent) {
 		t.Error("the page after the redirect does not say the request was sent")
+	}
+	// The form posts to the page's own path (the template writes it; internal/handler's form inventory names it).
+	if !strings.Contains(page.Body.String(), `action="`+Path+`"`) {
+		t.Error("the form does not post to the page's path")
+	}
+	// The mutual link (U5 YES): the page links back to My hours.
+	if !strings.Contains(page.Body.String(), `href="`+HoursPath+`"`) {
+		t.Error("the page does not link back to My hours")
 	}
 	if len(w.reqs.read) != 1 || w.reqs.read[0].EmployeeID() != w.sess.employee {
 		t.Error("the page read another person's requests")

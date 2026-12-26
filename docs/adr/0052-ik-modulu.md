@@ -2076,6 +2076,8 @@ numara 00175 (bütün uzak dallar, 2026-12-25, yeniden ölçüldü). Uygulanmı�
 - **Yazarın yeri.** Yazar `internal/domain/leave/request.go`'dadır, `internal/handler/myleave/` yalnız HTTP'dir; `leave.Requester`'ı
   ürün kodunda yalnız `myleave` kurar (`TestNewRequester_IsCalledByTheStaffPageAlone`). U5-e'nin "yeni paket" sözünden küçük
   sapma: işaret yazarı yeni bir paket değil, izin domain'inin bir dosyasıdır (koordinatör kararı, 2026-12-26).
-- **Adlı bedeller.** Sayfaya tap/sonuç ekranından bağlantı yok (§9 ekranları bayt bayt aynı); kişi sayfayı adresinden açar.
+- **Linkler.** My hours ile `/me/leave` arasında karşılıklı link vardır (U5 EVET — *"My hours'un yanında ayrı bir sayfa"*; kartın
+  *"U5'e bağlıdır"* koşulu); My hours §9'un tap ya da sonuç ekranı değildir.
+- **Adlı bedeller.** Tap ve sonuç ekranından bağlantı yok (§9 ekranları bayt bayt aynı).
   Metinler yayımlanmamıştır (her biri tek adlı sabit, `internal/handler/myleave/texts.go`). 00180, 00176–00179'dan sonra iner
   (`deploy/README.md` ayırma tablosu).

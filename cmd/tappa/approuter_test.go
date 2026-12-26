@@ -511,7 +511,7 @@ func TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses(t *testing.T) {
 		"POST /api/claim":                               "tap",
 		// M17-56: the employee's own leave request -- the tap session's page, outside the panel; the business's
 		// suspension refuses it inside the write's transaction (U5-d), not at the router.
-		"POST " + myleave.Path: "tap",
+		"POST " + myleave.Path: "myleave",
 		// M16-07: the native app's signed surface -- the tap's and the activation's twin, outside
 		// the panel and, like the tap, without a suspension gate (ADR 0025, ADR 0045 §2.3).
 		"POST " + handler.AppActivateLookupPath:   "app",

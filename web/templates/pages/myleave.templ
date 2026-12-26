@@ -25,7 +25,7 @@ templ MyLeave(v MyLeaveView) {
 				{ v.Sent }
 			}
 		}
-		<form method="post" action={ templ.URL(v.Action) } class="flex flex-col gap-3 rounded-[18px] border border-line bg-paper p-4" data-my-leave-form>
+		<form method="post" action="/me/leave" class="flex flex-col gap-3 rounded-[18px] border border-line bg-paper p-4" data-my-leave-form>
 			<input type="hidden" name="token" value={ v.Token }/>
 			if v.Problem != "" {
 				<p id="my-leave-problem" class="border-l-4 border-saffron pl-3 text-ink">{ v.Problem }</p>
@@ -64,5 +64,8 @@ templ MyLeave(v MyLeaveView) {
 				</div>
 			}
 		</section>
+		if v.HoursHref != "" {
+			<p><a href={ templ.URL(v.HoursHref) } class="font-display font-bold underline">{ v.HoursText }</a></p>
+		}
 	}
 }

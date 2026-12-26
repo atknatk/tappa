@@ -22,6 +22,9 @@ type MyHoursView struct {
 	// page). Only then does a day with no record on it say "No records"; on a partial page it says
 	// nothing, because its records may be on another page.
 	WholeWeek bool
+	// LeaveHref and LeaveText are the link to the person's own leave request page (M17-56, U5 YES: "a separate page
+	// next to My hours"); "" draws no link. The word is the handler's named constant.
+	LeaveHref, LeaveText string
 }
 
 // MyHoursDay is one day of the week: its counted time and the records on it.

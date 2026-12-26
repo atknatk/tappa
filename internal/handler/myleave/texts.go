@@ -23,6 +23,9 @@ const (
 	// textSent confirms a request that was written. GIVEN.
 	textSent = "Request sent."
 
+	// textMyHours is the link back to My hours (U5 YES, the mutual link). PROPOSED -- My hours' own heading.
+	textMyHours = "My hours"
+
 	// The kinds a person may ask for (U5-b). PROPOSED.
 	textAnnual = "Annual leave"
 	textUnpaid = "Unpaid leave"

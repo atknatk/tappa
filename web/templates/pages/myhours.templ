@@ -79,5 +79,8 @@ templ MyHours(v MyHoursView) {
 				<a href={ templ.URL(v.NextHref) } class="font-display font-bold underline">Next week</a>
 			}
 		</nav>
+		if v.LeaveHref != "" {
+			<p><a href={ templ.URL(v.LeaveHref) } class="font-display font-bold underline">{ v.LeaveText }</a></p>
+		}
 	}
 }

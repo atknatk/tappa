@@ -28,6 +28,7 @@ var walkScopeListed = map[string]string{
 	"cmd/tappa/packaging_test.go:productionSources":                                                       "subtrees: cmd, internal, web",
 	"cmd/tappa/sandboxbuild_test.go:sandboxTaggedPackages":                                                "skips every directory whose name starts with a dot",
 	"cmd/tappa/sandboxskip_test.go:TestSandboxSkip_SkipsOnlyTestsTheTagCannotChange":                      "subtrees: the listed packages",
+	"internal/domain/leave/request_test.go:TestNewRequester_IsCalledByTheStaffPageAlone":                  "subtrees: cmd, internal, test, web",
 	"internal/adminauth/actor_shape_test.go:actorShapeRepo":                                               "subtrees: cmd, internal",
 	"internal/adminauth/identity_shape_test.go:TestOpenIdentitySession_HasNoCallerOutsideTheVerifiedType": "subtrees: internal, cmd",
 	"internal/adminauth/rowsession_test.go:TestOpenRowSession_HasItsTwoCallersAndTheOldInsertNone":        "subtrees: internal, cmd",

@@ -37,6 +37,14 @@ import (
 // MyHoursPath is the browser's My hours page.
 const MyHoursPath = "/me/hours"
 
+// The link to the person's own leave request page (M17-56, U5 YES -- the user's decision of 2026-12-26: "a separate
+// page next to My hours"; the mutual link). The path is internal/handler/myleave's Path, pinned equal by
+// TestMyHours_TheLeaveLinkIsTheLeavePages. The word is UNPUBLISHED (PROPOSED: the leave page's own heading).
+const (
+	myHoursLeavePath = "/me/leave"
+	myHoursLeaveText = "Ask for time off"
+)
+
 // myHoursReader is the consumer's view of ledger.Reader (CLAUDE.md §7).
 type myHoursReader interface {
 	OwnHours(ctx context.Context, tenantID uuid.UUID, q ledger.OwnQuery) (ledger.OwnWeek, error)
@@ -158,6 +166,8 @@ func (t *Tap) myHoursView(ctx context.Context, w ledger.OwnWeek, continued bool,
 		// the first, a day's records may all be on an earlier page, and before the last page on a
 		// later one, while its total -- the whole week's -- still shows.
 		WholeWeek: !continued && w.Next == nil,
+		LeaveHref: myHoursLeavePath,
+		LeaveText: myHoursLeaveText,
 	}
 	if w.Awaiting > 0 {
 		v.Awaiting = hoursMinutes(w.Awaiting)
