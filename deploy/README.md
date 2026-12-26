@@ -7456,7 +7456,7 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00177 | M17-44b | sıcak değil; dört OAuth tablosu tek ifadede AE (`00177:23`) — 00176'nın biçimi; OAuth'lu her `/v1` isteği dosya süresince bekler; dört CHECK `NOT VALID` sonra `VALIDATE` (`:121-124`) | reddeder: `shifts:write` taşıyan uygulama, izin, kod ya da token (`:286`); dört OAuth tablosuna AE alır (`:277`) |
 | 00178 | M17-44b | **`planned_shifts` ve `shift_log` tek ifadede AE** (`00178:45`), commit'e dek; `ADD COLUMN source ... DEFAULT 'panel'` sabit varsayılanla yeniden yazmasız (`:77-78`); dört CHECK `NOT VALID` (`:86-90`), sonra `VALIDATE` **AE altında iki tabloyu bütün okur** (`:91-94`): her replace-day yazması ve her plan okuması (panelin Shifts sayfası, `GET /v1/shifts`) bekler; dokunuş planı okumaz | reddeder: API'den gelmiş, yazarsız plan ya da günlük satırı (`:229`); iki tabloya AE alır (`:222`), `DROP COLUMN` (`:286`, `:290`) |
 | 00179 | M17-54 | `employees`, `employee_pay_periods` ve `locations` SRE (üç `CREATE TRIGGER`, `00179:151`, `:207`, `:252`; başlık `:51-53`), commit'e dek — `employees` ve `locations` sıcaktır: `employees`'in her panel yazması ve aktivasyonu, mekânın panel yazması bekler; dokunuşun okuması ve `FOR KEY SHARE`'i beklemez | reddetmez (satır yazmaz, `:259`); üç `DROP TRIGGER` üç tabloya AE alır, commit'e dek (`:259-260`, `:263-267`) — dokunuşun okuması da bekler |
-| 00180 | M17-56 | sıcak değil; `leave_records` ve `leave_steps` tek ifadede AE (`00180:40`), commit'e dek; anahtar (`leave_records_requester_link_fk`, `:89-91`) `admin_users`'a SRE alır, commit'e dek (başlık `:32-35`): `admin_users`'a yazan her işlem bekler, okuması beklemez; CHECK'ler ve indeks AE altında yerinde eklenir (`:89-102`); dokunuş izni okumaz | reddeder: çalışanın izin isteği (`:379`); `admin_users`, `leave_records` ve `leave_steps`'e tek ifadede AE alır (`:372`) — **`admin_users` sıcaktır**, okuması da bekler; `DROP COLUMN requester_link` (`:613`) |
+| 00180 | M17-56 | `admin_users`'a SRE (FK `leave_records_requester_link_fk`, `:89-91`) — sıcak tablo: yazarları bekler, okuması beklemez; `leave_records` ve `leave_steps` tek ifadede AE (`00180:40`), ikisi de commit'e dek (başlık `:32-35`); CHECK'ler ve indeks AE altında yerinde eklenir (`:89-102`); dokunuş izni okumaz | reddeder: çalışanın izin isteği (`:379`); `admin_users`, `leave_records` ve `leave_steps`'e tek ifadede AE alır (`:372`) — **`admin_users` sıcaktır**, okuması da bekler; `DROP COLUMN requester_link` (`:613`) |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7507,9 +7507,11 @@ saat en sakin saate kilitlenir.
 
 ### Eski binary yeni şemada — Faz E–F
 
-Faz A, B ve D'nin tabloları yukarıdadır. Faz E–F yalnız genişletir: dokuz dosya kalıcı tablo doğurmaz (00173 ve 00175'in karşılaştırma tablosu `TEMP`'tir ve
-işlemde düşer, `00173:39`, `00175:46`), var olan bir sütunu düşürmez ya da
-daraltmaz, `tappa_app`'in bir yetkisini geri almaz (yukarıdaki DDL taraması; 00166'nın kendi beyanı `00166:104`).
+Faz A, B ve D'nin tabloları yukarıdadır. Faz E–F yalnız genişletir: on dört dosya kalıcı tablo doğurmaz (00173, 00175, 00176 ve 00177'nin karşılaştırma
+tablosu `TEMP`'tir ve işlemde düşer, `00173:39`, `00175:46`, `00176:61`, `00177:30`), var olan bir sütunu düşürmez ya da
+daraltmaz, `tappa_app`'in bir yetkisini geri almaz (yukarıdaki DDL taraması; 00166'nın kendi beyanı `00166:104`). 00176–00180 2026-12-26'da
+`5def2ecf`'te ayrıca tarandı: Up'larında `DROP COLUMN`, tip değişikliği ya da `SET NOT NULL` yoktur ve her `REVOKE` yeniden kurulan ya da yeni
+bir fonksiyonda `FROM PUBLIC`'tir.
 - **00163, 00164** `work_week_lock_people`'a NULL'lanabilir sütunlar ekler. Eski binary tabloyu bilmez (00161, M17).
 - **00165, 00168** `admin_preferences`'ın anahtar kümesini genişletir. Eski binary tabloyu bilmez (00128, M17).
 - **00166** `tenants`'a iki NULL sütun ekler. `op_read_tenant_detail` iki sütunu **sona** ekleyerek yeniden kurulur (`00166:101`).
@@ -7527,6 +7529,27 @@ daraltmaz, `tappa_app`'in bir yetkisini geri almaz (yukarıdaki DDL taraması; 0
   Hiçbir izin, kod ya da token yazmaz (`00175:11-12`); iki kapsam da bekleyen listededir ve hiçbir uygulamada yoktur. Eski binary'nin
   genişlemiş CHECK'lerle çalıştığı bu okumadan çıkarıldı, **ölçülmedi**.
 - **00174, 00175**'in indeksleri sütun ya da yetki değiştirmez. Eski binary'nin sorgularına etkisi **ölçülmedi**.
+- **00176–00180 — CI provası.** `rollback-drill` koşusu `52006438030` (`m17-rollback-drill` @ `e700573b`, 2026-12-26; ilk yeşil koşu
+  `51998725285`, `02583f16`, 26/26): `main`'in binary'si (`95392f9e`) 00180'e getirilmiş sentetik bir veritabanında açıldı, `/readyz` 200
+  verdi, bir dokunuş yazdı (`transactions` +1) ve sayfa listesinin 32'sinin 32'sini 200 ile servis etti. O sırada veritabanında yeni
+  yazarların aktörsüz satırları (00176 `'api'` kilidi ve açması, 00178 `'api'` plan dilimi ve günlüğü, 00180 çalışanın kendi izin isteği)
+  ve eski sürümün tanımadığı kapsamlarla (00167, 00173, 00175, 00176, 00177) bir bağlı uygulama izni duruyordu; eski binary'nin logunda
+  `ERROR` yoktu. Provanın kaydı ve kanıtlamadıkları (eski binary'nin panel yazmaları, `/v1`, webhook ve operatör yüzeyi, `TAPPA_ENV=prod`,
+  rollout penceresinde iki binary'nin birlikte koşması) `m17-rollback-drill` dalının *"Geri alma provası"* bölümüne eklediği
+  *"CI provası (sentetik veri)"* metnindedir.
+- **00176, 00177** yalnız genişletir: dört OAuth tablosunun kapsam CHECK'lerine ve iki `op_*` gövdesine birer kapsam (`weeks:write`,
+  `shifts:write`) ekler — 00173 ve 00175'in biçimi (`00176:110`, `:119`; `00177:79`, `:88`). Provada bu kapsamları taşıyan izin
+  dururken eski binary onay sayfasını ve Developers bölümünü 200 ile çizdi (koşu `52006438030`).
+- **00176, 00178, 00180** M17'nin tablolarına (`work_week_locks`; `planned_shifts`, `shift_log`; `leave_records`, `leave_steps`) sütun ve
+  kemer ekler. Eski ağaç (`95392f9e`) bu beş tablonun hiçbirini adlandırmaz (`git grep -w`, 0 dosya); aktörsüz satırları provada
+  dururken eski binary yukarıdaki sonucu verdi.
+- **00179** `employees`, `employee_pay_periods` ve `locations`'a üç tetikleyici ekler. Her biri yalnız `tappa_app`'in, işletmesi bağlı
+  sistem işaretini (00166'nın `tenants.rms_connected_at`'i) taşıyan bir satırdaki yazmasını reddeder; işaret yoksa satırı olduğu gibi
+  geçirir (`00179:115-124`, `:182-191`, `:235-245`). Deploy işareti açmaz (aşağıda) ve eski ağaç sütunu adlandırmaz (`git grep -w`, 0
+  dosya). Bu kod okunarak çıkarıldı; eski binary'nin panel yazmaları provada koşulmadı, **ölçülmedi**.
+- **00180** `leave_records`'a `requester_link`'i ve `admin_users`'a `ON DELETE RESTRICT` bir anahtar ekler (`00180:89-91`). Eski ağaçta
+  `admin_users`'tan satır silen sorgu yoktur (`git grep`, 0) ve eski ağaç `leave_records`'ı adlandırmaz. Bu da kod okunarak çıkarıldı;
+  anahtarın eski binary'nin bir yazmasına etkisi **ölçülmedi**.
 - **Rollout penceresi.** Deploy anahtarların hiçbirini açmaz (aşağıda). Pencerede eski pod'lar yeni sütunları okumaz; Faz F'nin
   hiçbir davranışı açılmaz.
 
