@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -37,6 +39,93 @@ var inlineStyleExempt = map[string]string{
 	// attributes). An inline style is the only styling a mail client keeps, and email_test.go
 	// reads each text node's colour and ground FROM those inline styles to measure contrast.
 	"email/message.templ": "e-mail body: no CSP, no stylesheet to load; inline style is its only styling",
+}
+
+// cspDecl is a policy declared by name: `const fooCSP = …` or `var fooCSP = …` at the top level, or
+// a line of a grouped const or var block, with or without a `string` type. A var is a policy too --
+// and one that can change after the net has read it.
+var cspDecl = regexp.MustCompile(`(?m)^(?:const\s+|var\s+|\t)(\w+CSP)(?:\s+string)?\s*=[^=]`)
+
+// cspLiteralSet is a Content-Security-Policy header write whose policy is a string literal in the
+// call itself (`w.Header().Set("Content-Security-Policy", "…")`, Set or Add, any case of the header
+// name). A policy passed as an identifier or a call is not read here: a *CSP name is held by
+// cspDecl, and the rest (a parameter, brandlogo.go's logoPolicy) is outside this net.
+var cspLiteralSet = regexp.MustCompile(`(?i)\.(?:Set|Add)\(\s*"content-security-policy"\s*,\s*("(?:[^"\\\n]|\\.)*"|` +
+	"`[^`]*`" + `)\s*\)`)
+
+// cspDirSources is the non-test Go files of one package directory (not its subdirectories), by path.
+func cspDirSources(t *testing.T, dir ...string) map[string]string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(append(append([]string{"..", ".."}, dir...), "*.go")...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs := map[string]string{}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srcs[f] = string(raw)
+	}
+	return srcs
+}
+
+// cspDeclaredIn is every *CSP name cspDecl finds in srcs, sorted.
+func cspDeclaredIn(srcs map[string]string) []string {
+	var names []string
+	for _, src := range srcs {
+		for _, m := range cspDecl.FindAllStringSubmatch(src, -1) {
+			names = append(names, m[1])
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// cspLiteralSets is every literal policy cspLiteralSet finds in srcs, by "file:line".
+func cspLiteralSets(srcs map[string]string) map[string]string {
+	out := map[string]string{}
+	for file, src := range srcs {
+		for _, m := range cspLiteralSet.FindAllStringSubmatchIndex(src, -1) {
+			lit := src[m[2]:m[3]]
+			csp, err := strconv.Unquote(lit)
+			if err != nil {
+				csp = lit
+			}
+			out[file+":"+strconv.Itoa(1+strings.Count(src[:m[0]], "\n"))] = csp
+		}
+	}
+	return out
+}
+
+// cspDropsInlineStyle: under csp the browser drops an inline style. Either style-src is 'self'
+// without 'unsafe-inline', or there is no style-src directive at all and default-src is 'none' --
+// style-src falls back to default-src, so no style of any kind loads.
+func cspDropsInlineStyle(csp string) bool {
+	if strings.Contains(csp, "unsafe-inline") {
+		return false
+	}
+	if strings.Contains(csp, "style-src 'self'") {
+		return true
+	}
+	none := false
+	for _, d := range strings.Split(csp, ";") {
+		f := strings.Fields(d)
+		if len(f) == 0 {
+			continue
+		}
+		if strings.HasPrefix(f[0], "style-src") {
+			return false
+		}
+		if strings.Join(f, " ") == "default-src 'none'" {
+			none = true
+		}
+	}
+	return none
 }
 
 // TestTemplates_CarryNoInlineStyle is the product-wide net for CSP `style-src 'self'`: every
@@ -127,31 +216,10 @@ func TestTemplates_CarryNoInlineStyle(t *testing.T) {
 	if !strings.Contains(operatorSrc, `const operatorCSP = "default-src 'none'; style-src 'self';`) || strings.Contains(operatorSrc, `'unsafe-inline';`) {
 		t.Error("internal/handler/operator/render.go: operatorCSP no longer reads style-src 'self' -- the inline-style net assumes it")
 	}
-	// THE LIST ABOVE IS HAND-KEPT, so it is checked against the sources: every *CSP constant
-	// declared in this package must be in constCSPs, and the operator package must declare only
-	// operatorCSP -- a new policy cannot be added without this net reading it.
-	cspDecl := regexp.MustCompile(`(?m)^(?:const\s+|\t)(\w+CSP)\s*=[^=]`)
-	declared := func(dir ...string) []string {
-		files, err := filepath.Glob(filepath.Join(append(append([]string{"..", ".."}, dir...), "*.go")...))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var names []string
-		for _, f := range files {
-			if strings.HasSuffix(f, "_test.go") {
-				continue
-			}
-			raw, err := os.ReadFile(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, m := range cspDecl.FindAllStringSubmatch(string(raw), -1) {
-				names = append(names, m[1])
-			}
-		}
-		sort.Strings(names)
-		return names
-	}
+	// THE LIST ABOVE IS HAND-KEPT, so it is checked against the sources: every *CSP constant or
+	// variable declared in this package must be in constCSPs, and the operator package must declare
+	// only operatorCSP -- a new policy cannot be added without this net reading it.
+	declared := func(dir ...string) []string { return cspDeclaredIn(cspDirSources(t, dir...)) }
 	var listed []string
 	for name := range constCSPs {
 		listed = append(listed, name)
@@ -162,6 +230,21 @@ func TestTemplates_CarryNoInlineStyle(t *testing.T) {
 	}
 	if got := declared("internal", "handler", "operator"); strings.Join(got, ",") != "operatorCSP" {
 		t.Errorf("internal/handler/operator declares the policies %v, the inline-style net reads only operatorCSP", got)
+	}
+	// A POLICY WRITTEN INTO THE CALL is no declaration the list above reads, so every header write
+	// whose policy is a string literal is read from the product's Go and held to the same premise.
+	// Today there are two, both on JSON answers (the /app/v1 headers and the live screen's JSON),
+	// and both default-src 'none' with no style-src: inline style is dropped there too.
+	literals := cspLiteralSets(nonTestGoSource(t, "internal", "cmd"))
+	for at, csp := range literals {
+		if !cspDropsInlineStyle(csp) {
+			t.Errorf("%s sends the policy %q: the inline-style net assumes every policy drops inline style "+
+				"(style-src 'self', or no style-src under default-src 'none', and no 'unsafe-inline')", at, csp)
+		}
+	}
+	if len(literals) < 2 {
+		t.Errorf("ANTI-VACUITY: %d literal Content-Security-Policy header write(s) found, want the two of "+
+			"internal/handler/app.go and internal/handler/livescreen.go -- is the scan reading the call?", len(literals))
 	}
 
 	root := filepath.Join("..", "..", "web", "templates")
@@ -268,6 +351,75 @@ func TestTemplates_CarryNoInlineStyle(t *testing.T) {
 		if n, ok := exemptHits[f]; !ok || n == 0 {
 			t.Errorf("%s is exempt from the inline-style scan but holds no inline style (found=%v, hits=%d): "+
 				"drop the exemption", f, ok, n)
+		}
+	}
+}
+
+// TestInlineStyleNet_SeesAVarPolicyAndALiteralHeader is the mutation set of the policy half of
+// TestTemplates_CarryNoInlineStyle (the panel redesign's deferred finding, M12-48): a policy declared
+// as a var, and a policy written as a literal into the header call, are both read. Each mutant is
+// injected into the real package's text; the real text alone is the CONTROL.
+func TestInlineStyleNet_SeesAVarPolicyAndALiteralHeader(t *testing.T) {
+	t.Parallel()
+
+	handlerSrc := cspDirSources(t, "internal", "handler")
+	product := nonTestGoSource(t, "internal", "cmd")
+	with := func(base map[string]string, file, add string) map[string]string {
+		out := map[string]string{}
+		for k, v := range base {
+			out[k] = v
+		}
+		out[file] += add
+		return out
+	}
+	realNames := cspDeclaredIn(handlerSrc)
+	realLiterals := cspLiteralSets(product)
+	for at, csp := range realLiterals {
+		if !cspDropsInlineStyle(csp) {
+			t.Fatalf("CONTROL: the real %s already fails (%q)", at, csp)
+		}
+	}
+
+	declMutants := []struct{ what, add, want string }{
+		{"a top-level var", "\nvar embedCSP = \"default-src 'self'; style-src 'self' 'unsafe-inline'\"\n", "embedCSP"},
+		{"a typed var", "\nvar typedCSP string = \"style-src 'self'\"\n", "typedCSP"},
+		{"a typed const", "\nconst typedConstCSP string = \"style-src 'self'\"\n", "typedConstCSP"},
+		{"a grouped var block", "\nvar (\n\tblockCSP = \"style-src 'self'\"\n)\n", "blockCSP"},
+	}
+	for _, m := range declMutants {
+		got := cspDeclaredIn(with(handlerSrc, filepath.Join("..", "..", "internal", "handler", "app.go"), m.add))
+		if !slices.Contains(got, m.want) || len(got) != len(realNames)+1 {
+			t.Errorf("%s: declared %v, want the real %v and %s", m.what, got, realNames, m.want)
+		}
+	}
+
+	setMutants := []struct{ what, add string }{
+		{"a literal that admits inline style", "\nfunc mut(w http.ResponseWriter) {\n\tw.Header().Set(\"Content-Security-Policy\", \"default-src 'self'; style-src 'self' 'unsafe-inline'\")\n}\n"},
+		{"a raw literal through Add, lower-case name", "\nfunc mut(h http.Header) {\n\th.Add(\"content-security-policy\", `default-src 'self'`)\n}\n"},
+		{"default-src 'none' with its own style-src", "\nfunc mut(h http.Header) {\n\th.Set(\"Content-Security-Policy\", \"default-src 'none'; style-src *\")\n}\n"},
+	}
+	for _, m := range setMutants {
+		got := cspLiteralSets(with(product, "internal/handler/app.go", m.add))
+		failing := 0
+		for _, csp := range got {
+			if !cspDropsInlineStyle(csp) {
+				failing++
+			}
+		}
+		if len(got) != len(realLiterals)+1 || failing != 1 {
+			t.Errorf("%s: %d literal(s), %d failing the premise; want %d and 1", m.what, len(got), failing, len(realLiterals)+1)
+		}
+	}
+
+	for _, csp := range []string{"default-src 'none'; frame-ancestors 'none'", "default-src 'none'; style-src 'self'", tapCSP, adminCSP} {
+		if !cspDropsInlineStyle(csp) {
+			t.Errorf("cspDropsInlineStyle(%q) = false, want true", csp)
+		}
+	}
+	for _, csp := range []string{"", "default-src 'self'", "default-src 'none'; style-src *", "default-src 'none'; style-src-attr 'unsafe-hashes'",
+		"default-src 'none'; style-src 'self' 'unsafe-inline'"} {
+		if cspDropsInlineStyle(csp) {
+			t.Errorf("cspDropsInlineStyle(%q) = true, want false", csp)
 		}
 	}
 }
