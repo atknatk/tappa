@@ -91,6 +91,12 @@ func TestRetentionDays_NoProductCodeDropsTheBool(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
+			// A nested checkout (a worktree under .claude, say) is another tree's code, not this module's (T87).
+			if path != root {
+				if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
+					return filepath.SkipDir
+				}
+			}
 			switch d.Name() {
 			case ".git", ".tools", "node_modules", "vendor", "android", "mobile", "testdata":
 				return filepath.SkipDir
