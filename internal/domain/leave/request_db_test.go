@@ -274,6 +274,40 @@ func TestRequestDB_RefusalsWriteNothing(t *testing.T) {
 			t.Errorf("CONTROL: %d records, want the one request", n)
 		}
 	})
+	t.Run("the horizon is the business's date", func(t *testing.T) {
+		// 2026-08-31 22:30 UTC is already 1 September 00:30 in Malta (CEST): the Malta business's horizon is
+		// 2028-03-01, the UTC date's would be 2028-02-29.
+		instant := time.Date(2026, time.August, 31, 22, 30, 0, 0, time.UTC)
+		malta, utc := newLeaveWorld(t), newLeaveWorld(t)
+		utc.exec(`UPDATE tenants SET timezone = 'UTC' WHERE id = $1`, utc.tenant)
+		for _, w := range []*leaveWorld{malta, utc} {
+			w.svc.now = func() time.Time { return instant }
+		}
+		day := func(m time.Month, d int) workweek.Date { return workweek.Date{Year: 2028, Month: m, Day: d} }
+		ask := func(w *leaveWorld, d workweek.Date) error {
+			_, err := w.svc.Request(ctx, w.requester(w.employee), RequestCmd{Code: leaverules.Annual, From: d, Through: d})
+			return err
+		}
+		if got := requestHorizon(workweek.DateIn(instant, malta.zone)); got != day(time.March, 1) {
+			t.Fatalf("the Malta date's horizon is %s, want 2028-03-01", got)
+		}
+		// Malta: the day after its own horizon is refused, and the UTC date's horizon would refuse its horizon day.
+		wantIs(t, ask(malta, day(time.March, 2)), ErrBeyondHorizon, "Malta: the day after its horizon")
+		if n := malta.recordCount(); n != 0 {
+			t.Errorf("Malta: %d records written past the horizon", n)
+		}
+		if err := ask(malta, day(time.March, 1)); err != nil {
+			t.Errorf("Malta: its own horizon (the Malta date's, not the UTC date's): %v", err)
+		}
+		// CONTROL: the same instant on a UTC business is the UTC date's horizon, 2028-02-29.
+		wantIs(t, ask(utc, day(time.March, 1)), ErrBeyondHorizon, "CONTROL: UTC: the Malta horizon day")
+		if n := utc.recordCount(); n != 0 {
+			t.Errorf("CONTROL: UTC: %d records written past the horizon", n)
+		}
+		if err := ask(utc, day(time.February, 29)); err != nil {
+			t.Errorf("CONTROL: UTC: its own horizon: %v", err)
+		}
+	})
 	t.Run("a type turned off", func(t *testing.T) {
 		w := newLeaveWorld(t)
 		w.types(func(code string) (bool, bool, any, any) {
