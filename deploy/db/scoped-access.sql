@@ -82,17 +82,29 @@
 --                                     art. 9), the rejection reason is free text;
 --       employee_passwords, employee_password_links -- 00182 (M16-51, ADR 0051 §2.2 [B3-N11]): a
 --                                     staff app password's bcrypt digest, a link's token digest and
---                                     the address it went to. Never GRANTed (Q13-S2, 2026-12-26);
---       business_deletion_requests -- 00185 (M16-55, ADR 0051 §2.9.4): confirm_to is a plain e-mail
---                                     address, and the copy would hand tappa_readwrite tappa_app's
---                                     UPDATE (completed_at, confirm_to, confirm_attempts). Never GRANTed
---                                     (M16-55's final review, Q13-S2, 2026-12-26).
+--                                     the address it went to. Never GRANTed (Q13-S2, 2026-12-26).
 --     Every other table M17 creates stays readable on purpose (no personal data; the migrations
 --     say so): 00122 admin_user_scopes; 00123 positions, company_labels, employment_type_labels,
 --     employee_pay_periods; 00127 employee_unit_assignments; 00128 admin_preferences; 00142
 --     planned_shifts, shift_templates, shift_template_slots, shift_log; 00144 leave_types,
 --     hr_settings, annual_leave_entitlements, public_holidays (every CREATE TABLE of 00122-00144,
---     read 2026-12-22).
+--     read 2026-12-22); 00160 employee_day_cutoff_history, employee_day_cutoff_exceptions,
+--     day_cutoff_tier_history and 00161 work_week_locks, work_week_lock_days, work_week_lock_people
+--     (ids, dates, times, minutes, counts, a level/source/action word, home, tx_id -- read column by
+--     column, no later ALTER; coordinator decision for the shared branch, 2026-12-26).
+--   * THE FREE-TEXT COLUMNS: a column, not a table, withheld from both roles -- every privilege on
+--     it; the table's SELECT becomes a column list of every OTHER column, so the row itself stays
+--     readable. Today one:
+--       transaction_voids.reason -- 00147 (M17-29): the void's free-text reason, like the leave
+--                                   rejection reason above; id, tenant_id, transaction_id, voided_by
+--                                   and created_at stay readable (who voided which record, when).
+--                                   tappa_readwrite's copied INSERT loses the column too, and since
+--                                   reason is NOT NULL it can no longer insert a void at all.
+--     Coordinator decision for the shared branch, acting for the user, 2026-12-26. ⚠️ NOT A LIVE
+--     CHANGE BY ITSELF: the user deferred narrowing the live grants; if this part reaches a live run
+--     of this file, that run is asked as a line of its own (deploy/README.md).
+--     The list is written in three places, each a VALUES row: the withheld check (which skips a
+--     table here, as it skips tags), the REVOKE block and postcondition (11).
 --     The list is written ONCE, at the top of the file, into the transaction-local setting
 --     scoped_access.withheld, next to scoped_access.txid = txid_current() of the writing
 --     transaction; the withheld check, the REVOKE block and postcondition (9) read it, and each
@@ -217,7 +229,7 @@ REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
 DO $$
 BEGIN
     PERFORM pg_catalog.set_config('scoped_access.withheld',
-                                  'public.employee_personal_details,public.leave_records,public.leave_steps,public.employee_passwords,public.employee_password_links,public.business_deletion_requests',
+                                  'public.employee_personal_details,public.leave_records,public.leave_steps,public.employee_passwords,public.employee_password_links',
                                   true);
     PERFORM pg_catalog.set_config('scoped_access.txid', pg_catalog.txid_current()::text, true);
 END
@@ -255,6 +267,8 @@ BEGIN
       FROM pg_catalog.pg_class c
      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
        AND c.oid <> 'public.tags'::regclass
+       -- THE FREE-TEXT COLUMNS (header): their table's SELECT is a column list on purpose, like tags'.
+       AND c.oid IS DISTINCT FROM pg_catalog.to_regclass('public.transaction_voids')
        AND NOT EXISTS (SELECT 1 FROM unnest(withheld) AS w(name) WHERE pg_catalog.to_regclass(w.name) = c.oid)
        AND NOT (EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readonly'::regrole AND x.privilege_type = 'SELECT')
             AND EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readwrite'::regrole AND x.privilege_type = 'SELECT'));
@@ -392,6 +406,7 @@ DO $$
 DECLARE
     rel regclass;
     w record;
+    cols text;
     -- Trusted only if this transaction wrote it (header): another txid is treated as no list at all.
     withheld text[] := CASE WHEN pg_catalog.current_setting('scoped_access.txid', true) = pg_catalog.txid_current()::text
                             THEN pg_catalog.string_to_array(
@@ -400,13 +415,34 @@ BEGIN
     IF withheld IS NULL THEN
         RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set by this transaction; run the whole file in ONE transaction (psql -1), as the header says';
     END IF;
-    -- The personal tables: every privilege, both roles (00123's, 00144's and 00182's REVOKE ALL; 00185 revokes nothing from them, the list does).
+    -- The personal tables: every privilege, both roles (00123's, 00144's and 00182's REVOKE ALL).
     FOR rel IN
         SELECT pg_catalog.to_regclass(t.name)
           FROM unnest(withheld) AS t(name)
          WHERE pg_catalog.to_regclass(t.name) IS NOT NULL
     LOOP
         EXECUTE format('REVOKE ALL ON %s FROM tappa_readonly, tappa_readwrite', rel);
+    END LOOP;
+
+    -- The free-text columns (header): the table's SELECT becomes every other column, and no verb is left on the
+    -- column itself. A table-level REVOKE SELECT takes the column SELECTs with it; INSERT, UPDATE and REFERENCES
+    -- are revoked on the column (a table-level grant of them would survive that, and postcondition (11) refuses it).
+    FOR w IN
+        SELECT c.oid::regclass AS rel, a.attname AS col
+          FROM (VALUES ('transaction_voids', 'reason')) AS v(tab, col)
+          JOIN pg_catalog.pg_class c ON c.relname = v.tab AND c.relnamespace = 'public'::regnamespace
+          JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = v.col AND a.attnum > 0 AND NOT a.attisdropped
+    LOOP
+        SELECT string_agg(quote_ident(b.attname), ', ' ORDER BY b.attnum) INTO cols
+          FROM pg_catalog.pg_attribute b
+         WHERE b.attrelid = w.rel AND b.attnum > 0 AND NOT b.attisdropped AND b.attname <> w.col;
+        IF cols IS NULL THEN
+            RAISE EXCEPTION 'scoped-access: % has no column besides %; refusing to guess', w.rel, w.col;
+        END IF;
+        EXECUTE format('REVOKE SELECT ON %s FROM tappa_readonly, tappa_readwrite', w.rel);
+        EXECUTE format('GRANT SELECT (%s) ON %s TO tappa_readonly, tappa_readwrite', cols, w.rel);
+        EXECUTE format('REVOKE INSERT (%1$I), UPDATE (%1$I), REFERENCES (%1$I) ON %2$s FROM tappa_readonly, tappa_readwrite',
+                       w.col, w.rel);
     END LOOP;
 
     -- The scope boundary (Q84): admin_user_scopes' three writes, table-level (column grants with them).
@@ -601,7 +637,7 @@ BEGIN
             OR (v.verb IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
                 AND pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(t.name), v.verb)));
     IF bad IS NOT NULL THEN
-        RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite reaches an M17 personal table (00123, 00144, 00182, 00185): %', bad;
+        RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite reaches an M17 personal table (00123, 00144, 00182): %', bad;
     END IF;
 
     -- (10) the scope boundary (Q84): none of the eight writes, for either role, through the same
@@ -632,6 +668,37 @@ BEGIN
            END;
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite holds a write that widens a manager''s scope (M17-04, Q84): %', bad;
+    END IF;
+
+    -- (11) the free-text columns (header): no privilege on the column, for either role, through the same chain
+    -- (has_column_privilege counts a table-level grant too); and every OTHER column of the table is readable by both
+    -- roles, so the row itself is not withheld by accident.
+    WITH RECURSIVE up(member, via) AS (
+        SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+        UNION
+        SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+    )
+    SELECT string_agg(DISTINCT pg_catalog.pg_get_userbyid(up.member) || ' via ' || pg_catalog.pg_get_userbyid(up.via)
+                      || ':' || c.relname || '.' || a.attname || ':' || v.verb, ', ')
+      INTO bad
+      FROM up
+     CROSS JOIN (VALUES ('transaction_voids', 'reason')) AS f(tab, col)
+      JOIN pg_catalog.pg_class c ON c.relname = f.tab AND c.relnamespace = 'public'::regnamespace
+      JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = f.col AND a.attnum > 0 AND NOT a.attisdropped
+     CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) AS v(verb)
+     WHERE pg_catalog.has_column_privilege(up.via, c.oid, a.attnum, v.verb);
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite reaches a withheld free-text column (00147): %', bad;
+    END IF;
+    SELECT string_agg(r.n || ':' || c.relname || '.' || a.attname, ', ')
+      INTO bad
+      FROM (VALUES ('transaction_voids', 'reason')) AS f(tab, col)
+      JOIN pg_catalog.pg_class c ON c.relname = f.tab AND c.relnamespace = 'public'::regnamespace
+      JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname <> f.col AND a.attnum > 0 AND NOT a.attisdropped
+     CROSS JOIN (VALUES ('tappa_readonly'), ('tappa_readwrite')) AS r(n)
+     WHERE NOT pg_catalog.has_column_privilege(r.n, c.oid, a.attnum, 'SELECT');
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'scoped-access: a free-text column''s table lost a column it keeps readable: %', bad;
     END IF;
 END
 $$;
