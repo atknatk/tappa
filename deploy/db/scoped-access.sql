@@ -94,17 +94,25 @@
 --     column, no later ALTER; coordinator decision for the shared branch, 2026-12-26).
 --   * THE FREE-TEXT COLUMNS: a column, not a table, withheld from both roles -- every privilege on
 --     it; the table's SELECT becomes a column list of every OTHER column, so the row itself stays
---     readable. Today one:
+--     readable. Today two:
 --       transaction_voids.reason -- 00147 (M17-29): the void's free-text reason, like the leave
 --                                   rejection reason above; id, tenant_id, transaction_id, voided_by
 --                                   and created_at stay readable (who voided which record, when).
 --                                   tappa_readwrite's copied INSERT loses the column too, and since
 --                                   reason is NOT NULL it can no longer insert a void at all.
---     Coordinator decision for the shared branch, acting for the user, 2026-12-26. ⚠️ NOT A LIVE
+--       business_deletion_requests.confirm_to -- 00185 (M16-55): the address the completion's
+--                                   confirmation goes to, a plain e-mail address; the request's
+--                                   existence, state and dates stay readable. tappa_readwrite's
+--                                   copied INSERT and UPDATE lose the column.
+--     THE ERASURE JOB'S WRITE: no human role writes business_deletion_requests.completed_at. Only
+--     the erasure job's role does, today tappa_app's UPDATE (completed_at, ...) grant; the copy would
+--     hand it to tappa_readwrite, so that one column UPDATE is revoked after the copy (the rest of
+--     the copied UPDATE, confirm_attempts, stays). Postcondition (12) refuses it back.
+--     Coordinator decisions for the shared branch, acting for the user, 2026-12-26. ⚠️ NOT A LIVE
 --     CHANGE BY ITSELF: the user deferred narrowing the live grants; if this part reaches a live run
 --     of this file, that run is asked as a line of its own (deploy/README.md).
---     The list is written in three places, each a VALUES row: the withheld check (which skips a
---     table here, as it skips tags), the REVOKE block and postcondition (11).
+--     The column list is written in three places, each a VALUES row: the withheld check (which
+--     skips a table here, as it skips tags), the REVOKE block and postcondition (11).
 --     The list is written ONCE, at the top of the file, into the transaction-local setting
 --     scoped_access.withheld, next to scoped_access.txid = txid_current() of the writing
 --     transaction; the withheld check, the REVOKE block and postcondition (9) read it, and each
@@ -268,7 +276,7 @@ BEGIN
      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
        AND c.oid <> 'public.tags'::regclass
        -- THE FREE-TEXT COLUMNS (header): their table's SELECT is a column list on purpose, like tags'.
-       AND c.oid IS DISTINCT FROM pg_catalog.to_regclass('public.transaction_voids')
+       AND c.relname NOT IN (SELECT v.tab FROM (VALUES ('transaction_voids'), ('business_deletion_requests')) AS v(tab))
        AND NOT EXISTS (SELECT 1 FROM unnest(withheld) AS w(name) WHERE pg_catalog.to_regclass(w.name) = c.oid)
        AND NOT (EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readonly'::regrole AND x.privilege_type = 'SELECT')
             AND EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readwrite'::regrole AND x.privilege_type = 'SELECT'));
@@ -427,15 +435,20 @@ BEGIN
     -- The free-text columns (header): the table's SELECT becomes every other column, and no verb is left on the
     -- column itself. A table-level REVOKE SELECT takes the column SELECTs with it; INSERT, UPDATE and REFERENCES
     -- are revoked on the column (a table-level grant of them would survive that, and postcondition (11) refuses it).
+    -- One withheld column per table today; the SELECT list leaves out every listed column of its table all the same.
     FOR w IN
         SELECT c.oid::regclass AS rel, a.attname AS col
-          FROM (VALUES ('transaction_voids', 'reason')) AS v(tab, col)
+          FROM (VALUES ('transaction_voids', 'reason'), ('business_deletion_requests', 'confirm_to')) AS v(tab, col)
           JOIN pg_catalog.pg_class c ON c.relname = v.tab AND c.relnamespace = 'public'::regnamespace
           JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = v.col AND a.attnum > 0 AND NOT a.attisdropped
     LOOP
         SELECT string_agg(quote_ident(b.attname), ', ' ORDER BY b.attnum) INTO cols
           FROM pg_catalog.pg_attribute b
-         WHERE b.attrelid = w.rel AND b.attnum > 0 AND NOT b.attisdropped AND b.attname <> w.col;
+         WHERE b.attrelid = w.rel AND b.attnum > 0 AND NOT b.attisdropped
+           AND b.attname NOT IN (SELECT v.col
+                                   FROM (VALUES ('transaction_voids', 'reason'), ('business_deletion_requests', 'confirm_to'))
+                                        AS v(tab, col)
+                                  WHERE pg_catalog.to_regclass('public.' || v.tab) = w.rel);
         IF cols IS NULL THEN
             RAISE EXCEPTION 'scoped-access: % has no column besides %; refusing to guess', w.rel, w.col;
         END IF;
@@ -444,6 +457,13 @@ BEGIN
         EXECUTE format('REVOKE INSERT (%1$I), UPDATE (%1$I), REFERENCES (%1$I) ON %2$s FROM tappa_readonly, tappa_readwrite',
                        w.col, w.rel);
     END LOOP;
+
+    -- The erasure job's write (header): completed_at, where the column exists.
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+                WHERE a.attrelid = pg_catalog.to_regclass('public.business_deletion_requests')
+                  AND a.attname = 'completed_at' AND a.attnum > 0 AND NOT a.attisdropped) THEN
+        REVOKE UPDATE (completed_at) ON public.business_deletion_requests FROM tappa_readonly, tappa_readwrite;
+    END IF;
 
     -- The scope boundary (Q84): admin_user_scopes' three writes, table-level (column grants with them).
     IF pg_catalog.to_regclass('public.admin_user_scopes') IS NOT NULL THEN
@@ -682,23 +702,40 @@ BEGIN
                       || ':' || c.relname || '.' || a.attname || ':' || v.verb, ', ')
       INTO bad
       FROM up
-     CROSS JOIN (VALUES ('transaction_voids', 'reason')) AS f(tab, col)
+     CROSS JOIN (VALUES ('transaction_voids', 'reason'), ('business_deletion_requests', 'confirm_to')) AS f(tab, col)
       JOIN pg_catalog.pg_class c ON c.relname = f.tab AND c.relnamespace = 'public'::regnamespace
       JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = f.col AND a.attnum > 0 AND NOT a.attisdropped
      CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) AS v(verb)
      WHERE pg_catalog.has_column_privilege(up.via, c.oid, a.attnum, v.verb);
     IF bad IS NOT NULL THEN
-        RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite reaches a withheld free-text column (00147): %', bad;
+        RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite reaches a withheld column (00147, 00185): %', bad;
     END IF;
     SELECT string_agg(r.n || ':' || c.relname || '.' || a.attname, ', ')
       INTO bad
-      FROM (VALUES ('transaction_voids', 'reason')) AS f(tab, col)
+      FROM (VALUES ('transaction_voids', 'reason'), ('business_deletion_requests', 'confirm_to')) AS f(tab, col)
       JOIN pg_catalog.pg_class c ON c.relname = f.tab AND c.relnamespace = 'public'::regnamespace
       JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname <> f.col AND a.attnum > 0 AND NOT a.attisdropped
      CROSS JOIN (VALUES ('tappa_readonly'), ('tappa_readwrite')) AS r(n)
      WHERE NOT pg_catalog.has_column_privilege(r.n, c.oid, a.attnum, 'SELECT');
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'scoped-access: a free-text column''s table lost a column it keeps readable: %', bad;
+    END IF;
+
+    -- (12) the erasure job's write (header): neither role updates business_deletion_requests.completed_at, through
+    -- the same chain.
+    WITH RECURSIVE up(member, via) AS (
+        SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+        UNION
+        SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+    )
+    SELECT string_agg(DISTINCT pg_catalog.pg_get_userbyid(up.member) || ' via ' || pg_catalog.pg_get_userbyid(up.via), ', ')
+      INTO bad
+      FROM up
+      JOIN pg_catalog.pg_attribute a ON a.attrelid = pg_catalog.to_regclass('public.business_deletion_requests')
+                                    AND a.attname = 'completed_at' AND a.attnum > 0 AND NOT a.attisdropped
+     WHERE pg_catalog.has_column_privilege(up.via, a.attrelid, a.attnum, 'UPDATE');
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'scoped-access: a human role can write business_deletion_requests.completed_at, the erasure job''s write (00185): %', bad;
     END IF;
 END
 $$;

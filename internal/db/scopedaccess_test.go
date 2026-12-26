@@ -76,7 +76,8 @@ const scopedAccessWithheldColumn = `(c.relname IN ('employee_personal_details', 
 	     OR (c.relname = 'admin_users' AND v.p = 'UPDATE' AND a.attname IN ('scope_gen', 'scope_mode', 'role'))
 	     OR (c.relname = 'admin_users' AND v.p = 'INSERT' AND a.attname = 'role')
 	     OR (c.relname = 'employees' AND v.p = 'UPDATE' AND a.attname = 'admin_user_id')
-	     OR (c.relname = 'transaction_voids' AND a.attname = 'reason'))`
+	     OR (c.relname = 'transaction_voids' AND a.attname = 'reason')
+	     OR (c.relname = 'business_deletion_requests' AND (a.attname = 'confirm_to' OR (v.p = 'UPDATE' AND a.attname = 'completed_at'))))`
 
 // scopedAccessSnapshot lists every privilege either role holds in public, one line each.
 func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
@@ -122,8 +123,9 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 // bare or schema-qualified, occurs once; (m) its three readers trust it only when this transaction
 // wrote it (scoped_access.txid = txid_current()): an empty list, an empty or earlier txid, and a
 // session-level value left by an earlier transaction are each refused; (n) the staff password tables
-// (00182) refuse either role's SELECT with 42501, beside a readable control table, and transaction_voids.reason
-// (00147) is refused while the void's other columns read.
+// (00182) refuse either role's SELECT with 42501, beside a readable control table; transaction_voids.reason
+// (00147) and business_deletion_requests.confirm_to (00185) are refused while their rows' other columns read;
+// neither role writes business_deletion_requests.completed_at, and tappa_app does.
 //
 // MUTANT (measured, 2026-11-17, second model): the table-level copy loop's `x.grantee =
 // 'tappa_app'::regrole` removed (every grantee's verbs copied) -> the file's postcondition (1)
@@ -290,7 +292,7 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	      SELECT c.relname || ' SELECT' FROM pg_class c
 	       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
 	         AND c.relname NOT IN ('tags', 'employee_personal_details', 'leave_records', 'leave_steps', 'employee_passwords',
-	                               'employee_password_links', 'transaction_voids')
+	                               'employee_password_links', 'transaction_voids', 'business_deletion_requests')
 	         AND NOT (has_table_privilege('tappa_readonly', c.oid, 'SELECT') AND has_table_privilege('tappa_readwrite', c.oid, 'SELECT'))`)
 	if err != nil {
 		t.Fatal(err)
@@ -388,6 +390,14 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	        + (to_regclass('public.employee_password_links') IS NOT NULL)::int`); n != 2 {
 		t.Fatalf("(n) anti-vacuity: %d of the two staff password tables exist (00182)", n)
 	}
+	// An APPROVED deletion request, for the erasure job's write below (00185: completed_at only after an approval).
+	bdOp := opNewActive(t, ctx, tx)
+	bdHash, _ := opNewSession(t, ctx, tx, bdOp.id, true)
+	bdBusiness := bdNewBusiness(t, ctx, tx, "", "")
+	bdID := bdRequest(t, ctx, tx, bdBusiness)
+	if err := opExecAs(t, ctx, tx, "tappa_operator", approveBusinessDeletionSQL, bdHash, bdBusiness.tenant, bdID); err != nil {
+		t.Fatalf("(n) PREMISE: the approval: %v", err)
+	}
 	for _, role := range []string{"tappa_readonly", "tappa_readwrite"} {
 		as := func(stmt string) error {
 			sp, err := tx.Begin(ctx)
@@ -413,6 +423,28 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 		if err := as(`SELECT id, tenant_id, transaction_id, voided_by, created_at FROM public.transaction_voids`); err != nil {
 			t.Errorf("(n) %s reading transaction_voids without its reason: %v", role, err)
 		}
+		// business_deletion_requests (coordinator decision, 2026-12-26): confirm_to, an e-mail address, is withheld;
+		// the request's existence, state and dates are not; and no human role writes completed_at, the erasure
+		// job's write.
+		opWant(t, as(`SELECT confirm_to FROM public.business_deletion_requests`), sqlstateInsufficientPrivi,
+			"(n) "+role+" reading business_deletion_requests.confirm_to")
+		if err := as(`SELECT id, tenant_id, requested_by, requested_at, approved_at, completed_at, cancelled_at, confirm_attempts
+		        FROM public.business_deletion_requests`); err != nil {
+			t.Errorf("(n) %s reading business_deletion_requests without confirm_to: %v", role, err)
+		}
+		opWant(t, as(`UPDATE public.business_deletion_requests SET completed_at = clock_timestamp() WHERE id = '`+bdID.String()+`'`),
+			sqlstateInsufficientPrivi, "(n) "+role+" writing business_deletion_requests.completed_at")
+	}
+	// The erasure job's role writes it: tappa_app, on the approved request.
+	if err := bdAsApp(t, ctx, tx, bdBusiness.tenant, func(sp pgx.Tx) error {
+		_, err := sp.Exec(ctx, `UPDATE business_deletion_requests SET completed_at = clock_timestamp() WHERE tenant_id = $1 AND id = $2`,
+			bdBusiness.tenant, bdID)
+		return err
+	}); err != nil {
+		t.Errorf("(n) tappa_app completing the approved request: %v", err)
+	}
+	if s := bdStateOf(t, ctx, tx, bdID); !s.completed {
+		t.Errorf("(n) the approved request is not completed after tappa_app's write: %+v", s)
 	}
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM (VALUES ('tappa_readonly'), ('tappa_readwrite')) r(n)
 	        CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) v(p)

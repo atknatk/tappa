@@ -3466,12 +3466,14 @@ kez koşup aynı sonucu ölçer).
 - **(a′) Serbest metin sütunu** (koordinatör kararı, kullanıcı adına, yalnız ortak dal, 2026-12-26) — `transaction_voids.reason`
   (00147, M17-29): sütunda iki rolün de hiçbir yetkisi yok; tablonun SELECT'i öteki sütunların listesidir (`id`, `tenant_id`,
   `transaction_id`, `voided_by`, `created_at` — iptalin kendisi okunur). `tappa_readwrite`'ın kopyalanan INSERT'i sütunu da kaybeder;
-  `reason` NOT NULL olduğu için bu rol artık iptal yazamaz. Son koşul (11) ölçer; `scopedaccess_test.go` (n) 42501'i ve öteki
-  sütunların okunduğunu sorar. **Bilerek okunur:** 00160'ın `employee_day_cutoff_history`, `employee_day_cutoff_exceptions`,
+  `reason` NOT NULL olduğu için bu rol artık iptal yazamaz. Aynı biçimde `business_deletion_requests.confirm_to` (00185; düz adres;
+  talebin varlığı, durumu, tarihleri okunur) ve ayrıca **silme işinin yazması**: `business_deletion_requests.completed_at`'in
+  UPDATE'i iki rolde de yok (yalnız `tappa_app`, yani silme işi). Son koşullar (11) ve (12) ölçer; `scopedaccess_test.go` (n)
+  42501'leri, öteki sütunların okunduğunu ve `tappa_app`'ın onaylı talebi tamamlayabildiğini sorar. **Bilerek okunur:** 00160'ın `employee_day_cutoff_history`, `employee_day_cutoff_exceptions`,
   `day_cutoff_tier_history` ve 00161'in `work_week_locks`, `work_week_lock_days`, `work_week_lock_people` tabloları (kimlik, tarih,
   saat, dakika, sayı, `level`/`source`/`action` sözcüğü, `home`, `tx_id`). 🔴 **Bu canlı bir yetki değişikliği DEĞİLDİR:**
   kullanıcı canlı yetkileri daraltmayı erteledi; betiğin bu kısmı canlı bir koşuya girerse o koşu kullanıcıya **ayrı bir satır**
-  olarak sorulur.
+  olarak sorulur (`transaction_voids.reason` ve `business_deletion_requests`'in iki sütunu birlikte).
 - **(b) Q84'ün sekiz kapsam yazması**, iki grup:
   - *kullanıcı kararı (a), 2026-12-14 — dört:* `admin_user_scopes` INSERT, `admin_user_scopes` DELETE,
     `admin_users (scope_mode)` UPDATE, `employees (admin_user_id)` UPDATE;
@@ -8017,9 +8019,12 @@ alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi 
   (`00182:218-229`), ama betik her koşuda yetkileri yeniden kurar; listede olmayan tablo betiğin bir sonraki koşusunda okunur hâle
   gelebilir. Betiğin üretim koşusu ops'tadır (koordinatör üzerinden istendi); bu satır runbook'un kaydıdır. Koşudan sonra üretimde
   `has_table_privilege` / `has_any_column_privilege` ile iki rolün iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır).
-  `business_deletion_requests` (00185) geri tutulan listede **değildir**: 00185'in bıraktığı gibi iki role okunur ve kopya
-  `tappa_readwrite`'a `tappa_app`'ın `UPDATE (completed_at, confirm_to, confirm_attempts)`'ını verir; karar koordinatörde bekler
-  (`confirm_to` düz bir adrestir — M16-55'in son denetimi, M16-61'in ön koşulu).
+  `business_deletion_requests` (00185) tablo olarak geri tutulan listede **değildir**; koordinatör kararıyla (kullanıcı adına,
+  yalnız ortak dal, 2026-12-26) **iki sütunu** daralır: `confirm_to` (düz e-posta adresi) iki role de kapalıdır, talebin varlığı,
+  durumu ve tarihleri okunur; `completed_at`'i hiçbir insan rolü yazmaz — yalnız silme işinin rolü (bugün `tappa_app`'ın
+  `UPDATE (completed_at, …)`'ı), yani kopyadan `tappa_readwrite`'ın `UPDATE (completed_at)`'ı geri alınır. Son koşullar (11) ve (12)
+  ölçer, `scopedaccess_test.go` (n) sorar (bkz. aşağıdaki (a′)). 🔴 **Canlı bir yetki değişikliği DEĞİLDİR**; canlı sürümün kullanıcı
+  sorusuna `transaction_voids.reason` ile birlikte **ayrı bir satır** olarak girer.
 - **Anahtarlar kapalı doğar.** `TAPPA_STAFF_PASSWORD_TENANTS` boş: `/staff/password` (GET ve POST) ve `POST /app/v1/password/request`
   yoktur, 404'tür (`TestStaffPasswords_H51k_AnEmptyListIsAnUnknownPath`). `TAPPA_BUSINESS_DELETION` boş: owner formu yoktur.
 
