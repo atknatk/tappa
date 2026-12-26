@@ -47,6 +47,9 @@ type outcomeWorld struct {
 	logged  *outcomeLog
 	mu      sync.Mutex
 	minted  []adminauth.ResetGrant
+	// stalled counts the accounts IssueForEmail answered as stalls (T310): with minted, every account a
+	// request resolved is one or the other in these worlds -- none has a live link to keep.
+	stalled int
 	// afterMint runs between the mint and the fallback writes, on the request's goroutine.
 	afterMint func([]adminauth.ResetGrant)
 }
@@ -149,6 +152,11 @@ type mintHook struct {
 
 func (m *mintHook) IssueForEmail(ctx context.Context, email string) ([]adminauth.ResetGrant, []adminauth.Reset, []adminauth.StalledReset, error) {
 	g, k, st, err := m.Resets.IssueForEmail(ctx, email)
+	if err == nil {
+		m.w.mu.Lock()
+		m.w.stalled += len(st)
+		m.w.mu.Unlock()
+	}
 	if err == nil && len(g) > 0 {
 		m.w.mu.Lock()
 		m.w.minted = append(m.w.minted, g...)
@@ -165,6 +173,29 @@ func (w *outcomeWorld) mintedCount() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return len(w.minted)
+}
+
+// stalledCount is how many accounts the flow's IssueForEmail answered as stalls so far.
+func (w *outcomeWorld) stalledCount() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.stalled
+}
+
+// mintAccounting is T310's exact form of the retry-queue tests' floor: every account the requests resolved
+// either minted a link or was answered as a stall -- none is silently missing -- and, where the flow's log is
+// read (logged >= 0), each stall wrote its one lineStalledMint. The floor (at least half minted) stays the
+// premise that the queue was filled; this is what makes the count exact.
+func mintAccounting(want, minted, stalled, logged int) []string {
+	var out []string
+	if minted+stalled != want {
+		out = append(out, fmt.Sprintf("%d minted + %d stalled = %d, want every one of the %d accounts: %d went missing without a stall",
+			minted, stalled, minted+stalled, want, want-minted-stalled))
+	}
+	if logged >= 0 && logged != stalled {
+		out = append(out, fmt.Sprintf("%d stall line(s) logged, want one per stalled account (%d)", logged, stalled))
+	}
+	return out
 }
 
 // outcomeLog is a buffer two goroutines can log into, counted by sentence.
@@ -576,6 +607,10 @@ func TestResetOutcomeDB_AShortStallDoesNotOverflowTheRetryQueue(t *testing.T) {
 	t.Logf("%d of %d links minted", total, requests*adminauth.ResetWindow)
 	if total < requests*adminauth.ResetWindow/2 {
 		t.Fatalf("only %d of %d links minted: the queue under test was barely filled", total, requests*adminauth.ResetWindow)
+	}
+	// T310: the floor above is a premise, not the count. Every link not minted is a counted, logged stall.
+	for _, p := range mintAccounting(requests*adminauth.ResetWindow, total, w.stalledCount(), w.logged.count(lineStalledMint)) {
+		t.Error(p)
 	}
 	if n := w.rows(t); n != total {
 		t.Errorf("%d row(s), want %d", n, total)
@@ -1084,4 +1119,36 @@ func recordHas(r slog.Record, key, value string) bool {
 		return true
 	})
 	return found
+}
+
+// TestMintAccounting_CatchesAMissingAccountTheFloorPasses is T310's CONTROL: the shapes a run can take,
+// against the exact form and against the floor it tightens. A run where one account neither minted nor
+// stalled (a silent skip) passed the floor (at least half minted) and is a finding now; so is a stall
+// without its line. The shapes CI measured -- every link minted, or a few stalled and logged -- pass.
+func TestMintAccounting_CatchesAMissingAccountTheFloorPasses(t *testing.T) {
+	const want = 128
+	floor := func(minted int) bool { return minted >= want/2 }
+	for _, tc := range []struct {
+		name                    string
+		minted, stalled, logged int
+		findings                int
+	}{
+		{"every link minted", 128, 0, 0, 0},
+		{"three stalled, each logged (125 of 128 minted, as CI measured before T329)", 125, 3, 3, 0},
+		{"the flood test's form: the lines are not read", 125, 3, -1, 0},
+		{"one account silently missing", 125, 2, 2, 1},
+		{"a stall without its line", 125, 3, 2, 1},
+		{"half the window gone without a word", 64, 0, 0, 1},
+		{"a stall counted twice", 125, 4, 4, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mintAccounting(want, tc.minted, tc.stalled, tc.logged)
+			if len(got) != tc.findings {
+				t.Errorf("mintAccounting(%d, %d, %d, %d) = %q, want %d finding(s)", want, tc.minted, tc.stalled, tc.logged, got, tc.findings)
+			}
+			if tc.findings > 0 && tc.minted+tc.stalled != want && !floor(tc.minted) {
+				t.Errorf("PREMISE: %q is a case the old floor already refused; the CONTROL is for what it passed", tc.name)
+			}
+		})
+	}
 }

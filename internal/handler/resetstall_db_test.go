@@ -358,6 +358,12 @@ func TestResetOutcomeDB_KeptRowsCannotCrowdOutAnUndeliveredOutcome(t *testing.T)
 	if minted := w.mintedCount() - seeded; minted < undeliveredRequests*win/2 {
 		t.Fatalf("only %d of %d links minted: too few undelivered outcomes for the flood to crowd out", minted, undeliveredRequests*win)
 	}
+	// T310: every undelivered account minted or stalled. Read here, before the flood: each request has
+	// returned from IssueForEmail (awaitMint), and the flood's own stalls must not count. The stall lines
+	// are written after the requests are released and mix with the flood's, so only the count is read.
+	for _, p := range mintAccounting(undeliveredRequests*win, w.mintedCount()-seeded, w.stalledCount(), -1) {
+		t.Error(p)
+	}
 	release := w.stall(t, true, true)
 	releaseAfter(5*time.Minute, release)
 
