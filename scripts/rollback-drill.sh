@@ -12,14 +12,25 @@
 #      POST /api/checkin: sun.Verify, the atomic counter, tap.Decide, one transactions row);
 #   4. while it runs, the rows the new code writes with NO actor are put in place, one of each kind, in
 #      the new writers' column shape (see write_actorless_rows): an 'api' week lock and its unlock (00176),
-#      an 'api' plan slice with its log entries (00178), an employee's own leave request (00180);
+#      an 'api' plan slice with its log entries (00178), an employee's own leave request (00180); and a
+#      connected app's grant carrying the scopes 00167/00173/00175/00176/00177 added, which the old
+#      release's Developers section reads;
 #   5. the NEW binary stops; the README's binary-rollback preconditions are run, cut out of the README
 #      itself: Faz A steps 1 and 3 (00136's scope rows), Faz D's locked-week count per business (with a
 #      positive control: 1 while the 'api' lock stands, 0 after its unlock) and Faz F's switch count;
 #   6. the OLD binary starts against the SAME database, which is ahead of it; it answers /readyz, records
-#      a tap (one more transactions row, counted as the owner), serves the panel (every /admin link
-#      reachable from the dashboard, crawled) and the employee's own hours page without a 5xx, and logs
-#      no ERROR line.
+#      a tap (one more transactions row, counted as the owner) and serves the panel: a crawl of every /admin
+#      link it can reach from where the sign-in lands (one sample per path and query key, no cap left with
+#      links queued), then a must-visit list -- every fixed GET the old release mounts for a signed-in
+#      panel, checked against its own mountSections -- each required to end on a 200; any 4xx or 5xx on
+#      /admin fails the drill. With the business's My hours switch on (the old release's own column), the
+#      employee's /me/hours must answer 200 with the week, not the signed-out page. It logs no ERROR line.
+#      Both binaries run with TAPPA_ADMIN_IDENTITY=on, production's value (deploy/k8s/05-config.yaml).
+#
+# CI ONLY: the database is the dev compose project ("tappa": the Makefile's fixed -p, docker-compose.yml's
+# container name tappa-db and host port 5432), so the drill refuses to run unless CI=true. A different
+# project name alone would not help: the container name and the port would still collide with a
+# developer's dev database.
 #
 # WHAT IT DOES NOT PROVE: production's data volume and lock times, real plaques (the seed's keys are
 # FAKE -- derived from a public label, test/fixtures/tagkeys.go), the rollout window itself (two binaries
@@ -55,6 +66,7 @@ die() {
 	echo "rollback-drill: FAILED: $*" >&2
 	exit 1
 }
+[ "${CI:-}" = true ] || die "this drill runs in CI only (CI=true): it migrates and seeds the dev compose project 'tappa', which on a developer's machine is the dev database"
 for tool in docker go make git openssl python3 curl awk; do
 	command -v "$tool" >/dev/null 2>&1 || die "'$tool' is not on PATH"
 done
@@ -87,6 +99,10 @@ on_exit() {
 		echo "rollback-drill: the last server log lines ($SERVER_LOG):" >&2
 		tail -n 60 "$SERVER_LOG" >&2 || true
 	fi
+	# The old tree's worktree and the work directory (per-run keys, the panel password, the session tokens)
+	# go with the run, red or green. The pattern is mktemp's own, so an unset WORK removes nothing.
+	if [ -d "$OLD" ]; then git -C "$NEW" worktree remove --force "$OLD" >/dev/null 2>&1 || true; fi
+	case $WORK in */tappa-rollback-drill.??????) rm -rf -- "$WORK" ;; esac
 }
 trap on_exit EXIT
 
@@ -98,6 +114,18 @@ one() { # one value: one() -c "SELECT ..."
 	local v
 	v=$(sql "$@") || die "a query failed: $*"
 	printf '%s' "$v"
+}
+# sql_quiet LABEL: stdin to psql as the owner, for the two writes whose input carries a credential (a token's
+# hash, the wrapped plaque keys). psql's answer goes to a file and only the SQLSTATE is printed: a statement
+# echoed into the log of a public repository's CI would carry what it wrote.
+sql_quiet() {
+	local err=$WORK/psql-quiet.err state
+	if ! { printf '\\set VERBOSITY sqlstate\n'; cat; } | sql >/dev/null 2>"$err"; then
+		state=$(awk '/ERROR:/ { print $NF; exit }' "$err")
+		rm -f -- "$err"
+		die "$1 was refused (SQLSTATE ${state:-unknown})"
+	fi
+	rm -f -- "$err"
 }
 
 # field FILE NAME: the value of the first `name="NAME" value="..."` in an HTML page, &amp; decoded, no
@@ -195,6 +223,7 @@ chmod 600 "$OLD_PW"
 		echo "TAPPA_ENV=dev"
 		echo "TAPPA_LOG_LEVEL=info"
 		echo "TAPPA_RETENTION_YEARS=2"
+		echo "TAPPA_ADMIN_IDENTITY=on" # production's value (deploy/k8s/05-config.yaml): the gated panel pages mount
 		echo "DATABASE_URL=$DATABASE_URL"
 		for k in TAPPA_SESSION_HMAC_KEY TAPPA_TAG_KEK TAPPA_INVITE_HMAC_KEY TAPPA_API_KEY_HMAC_KEY \
 			TAPPA_OAUTH_HMAC_KEY TAPPA_WEBHOOK_KEK TAPPA_LIVE_QR_KEY; do
@@ -238,7 +267,7 @@ sql <"$OLD/test/fixtures/seed.sql" >/dev/null || die "the old release's seed did
 	set +a
 	cd "$OLD"
 	go run ./test/fixtures/seedkeys
-) | sql >/dev/null || die "the old release's seed keys did not load"
+) | sql_quiet "the old release's seed keys" || die "the old release's seed keys did not load"
 TENANT=$(one -c "SELECT tenant_id FROM tags WHERE uid = '$TAG_UID' AND status = 'active' AND location_id IS NOT NULL")
 [ -n "$TENANT" ] || die "the seed has no active, mounted plaque $TAG_UID"
 LOCATION=$(one -c "SELECT location_id FROM tags WHERE uid = '$TAG_UID'")
@@ -307,7 +336,7 @@ for path, v in ((sys.argv[2], 'header = "Cookie: tappa_session=%s"\n' % tok),
 PY
 	hash=$(cat "$WORK/$label.hash")
 	printf "INSERT INTO sessions (tenant_id, employee_id, token_hash) VALUES ('%s', '%s', '%s');\n" "$TENANT" "$emp" "$hash" |
-		sql >/dev/null || die "the $label session row was refused"
+		sql_quiet "the $label session row"
 }
 
 # tap PORT LABEL EMPLOYEE: one NFC tap through GET /t and POST /api/checkin; one more transactions row.
@@ -399,6 +428,29 @@ sql >/dev/null <<SQL || die "the employee's leave request (00180 shape) was refu
 INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, requester_link)
 VALUES ('$TENANT', '$E_NEW', 'annual', '$LEAVE_DAY', '$LEAVE_DAY', 'pending', 'employee', NULL);
 SQL
+# A CONNECTED APP'S GRANT WITH THE SCOPES THE OLD RELEASE DOES NOT KNOW (00167 employment:write, 00173 shifts:read,
+# 00175 leave:read, 00176 weeks:write, 00177 shifts:write; punches:read is one it knows). The old release's
+# Developers section lists the business's grants (95392f9e db/queries/oauth.sql ListConnectedApps) and names each
+# app through resolve_oauth_client. Column sets: the app is op_register_oauth_client's INSERT (00167; its operator a
+# platform_admins row, 'disabled' so it carries no credential), the grant InsertOAuthGrant's (db/queries/oauth.sql,
+# §5.2 step 7), approved by the owner the drill signs in as. The secret hash is random bytes: no secret hashes to it.
+OWNER_ID=$(one -c "SELECT id FROM admin_users WHERE tenant_id = '$TENANT' AND role = 'owner' AND status = 'active' ORDER BY created_at, id LIMIT 1")
+[ -n "$OWNER_ID" ] || die "the business has no active owner"
+DRILL_APP="Rollback drill app"
+APP_SCOPES='{employment:write,leave:read,punches:read,shifts:read,shifts:write,weeks:write}'
+sql >/dev/null <<SQL || die "the connected app's grant (the new scope set) was refused"
+BEGIN;
+INSERT INTO platform_admins (email, display_name, status)
+VALUES ('rollback-drill-operator@example.invalid', 'Rollback drill operator', 'disabled')
+RETURNING id AS operator_id \gset
+INSERT INTO oauth_clients (name, redirect_uris, allowed_scopes, secret_hash, secret_hint, created_by)
+VALUES ('$DRILL_APP', '{https://drill.example.invalid/callback}', '$APP_SCOPES', '$(openssl rand -hex 32)', 'tt_cs_test_drll', :'operator_id')
+RETURNING id AS client_id \gset
+INSERT INTO oauth_grants (tenant_id, client_id, scopes, created_by)
+VALUES ('$TENANT', :'client_id', '$APP_SCOPES', '$OWNER_ID');
+COMMIT;
+SQL
+say "a connected app's grant with scopes $APP_SCOPES, approved by the business's owner"
 ACTORLESS=$(one -c "SELECT (SELECT count(*) FROM work_week_locks WHERE actor_id IS NULL) || ' ' ||
   (SELECT count(*) FROM planned_shifts WHERE created_by IS NULL) || ' ' ||
   (SELECT count(*) FROM shift_log WHERE created_by IS NULL) || ' ' ||
@@ -407,8 +459,12 @@ ACTORLESS=$(one -c "SELECT (SELECT count(*) FROM work_week_locks WHERE actor_id 
 say "actorless rows in place -- work_week_locks 2 (lock + unlock), planned_shifts 1, shift_log 2, leave_records 1"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$NEW_PORT/readyz")" = 200 ] || die "the new binary stopped answering /readyz"
 NEW_ERRORS=$(grep -c 'level=ERROR' "$SERVER_LOG" || true)
+[ "$NEW_ERRORS" -eq 0 ] || {
+	grep 'level=ERROR' "$SERVER_LOG" >&2 || true
+	die "the new binary logged $NEW_ERRORS ERROR lines on its own schema"
+}
 stop_server
-say "the new binary stopped cleanly ($NEW_ERRORS ERROR log lines)"
+say "the new binary logged no ERROR line and stopped cleanly"
 
 # ==================================================================================================
 lap "6. the README's binary-rollback preconditions, cut out of the README"
@@ -432,14 +488,18 @@ start_server "$WORK/tappa-old" "$OLD_PORT" old
 say "the old binary (last migration $OLD_LAST) started against a database at $NEW_HEAD"
 tap "$OLD_PORT" old "$E_OLD"
 
-# The panel, signed in as the business's owner (the seed's documented dev-only password), and every /admin page
-# linked from the page the sign-in lands on and from the pages those link to (GET only; sign-out and sign-in pages
-# are left out). The landing page is read from the sign-in's own Location, never assumed: the first run (51983345290)
-# asked for /admin/dashboard, which the old release does not route.
+# My hours on for the drill's business, the way the old release stores the owner's choice (95392f9e
+# db/queries/tenants.sql SetTenantStaffHoursWeeks: NULL is off, else 1, 2, 4 or 13 weeks -- 00117's CHECK). Off,
+# /me/hours is the router's 404 by design and measures nothing (the first two runs).
+sql -c "UPDATE tenants SET staff_hours_weeks = 4 WHERE id = '$TENANT'" >/dev/null || die "the My hours switch could not be set"
+
+# The panel, signed in as the business's owner (the seed's documented dev-only password). The landing page is read
+# from the sign-in's own Location, never assumed: the first run (51983345290) asked for /admin/dashboard, which the
+# old release does not route.
 BASE=http://localhost:$OLD_PORT
 JAR=$WORK/panel.cookies
-one -c "SELECT email FROM admin_users WHERE tenant_id = '$TENANT' AND role = 'owner' AND status = 'active' ORDER BY created_at, id LIMIT 1" >"$WORK/owner-email"
-[ -s "$WORK/owner-email" ] || die "the business has no active owner to sign in as"
+one -c "SELECT email FROM admin_users WHERE id = '$OWNER_ID'" >"$WORK/owner-email"
+[ -s "$WORK/owner-email" ] || die "the owner's sign-in address could not be read"
 curl -sS -c "$JAR" -b "$JAR" -o "$WORK/login.html" "$BASE/admin/login"
 field "$WORK/login.html" csrf >"$WORK/csrf"
 [ -s "$WORK/csrf" ] || die "the old sign-in page has no csrf field"
@@ -459,31 +519,108 @@ if [ "${LANDING%%\?*}" = /admin/login/choose ]; then
 fi
 case $LANDING in /admin*) ;; *) die "the old panel's sign-in did not land on a panel page (Location: ${LANDING:-none})" ;; esac
 say "the old panel's sign-in lands on $LANDING"
-printf '%s\n/admin\n' "$LANDING" | awk '!seen[$0]++' >"$WORK/queue"
-: >"$WORK/seen"
+
+# THE CRAWL: every /admin link reachable from the landing page, GET only (sign-out and sign-in pages left out).
+# One sample per path and query key: a link is queued when its path has not been seen bare (no query) or when one
+# of its query keys has not been sampled on that path -- thirty /admin/employees?manage=<id> are one page, not
+# thirty (the second run's 80 requests were 15 paths). A redirect inside the panel queues its target; one to the
+# sign-in is a lost session and fails the drill. The cap is a runaway guard: hitting it with links still queued
+# fails the drill rather than calling a partial crawl complete.
+CAP=400
+: >"$WORK/queue"
+: >"$WORK/sampled"
 : >"$WORK/crawl"
+enqueue() {
+	local link=$1 path=${1%%\?*} keys k new=0
+	case $link in *logout* | *signout* | /admin/login*) return 0 ;; esac
+	keys=-
+	if [ "$path" != "$link" ]; then
+		keys=$(printf '%s' "${link#*\?}" | tr '&' '\n' | sed 's/=.*//' | awk 'NF' | sort -u)
+		[ -n "$keys" ] || keys=-
+	fi
+	while read -r k; do grep -qxF "$path $k" "$WORK/sampled" || new=1; done <<<"$keys"
+	[ "$new" = 1 ] || return 0
+	while read -r k; do printf '%s %s\n' "$path" "$k"; done <<<"$keys" >>"$WORK/sampled"
+	printf '%s\n' "$link" >>"$WORK/queue"
+}
+enqueue "$LANDING"
+enqueue /admin
 n=0
-while [ "$n" -lt 80 ]; do
+while :; do
 	p=$(sed -n "$((n + 1))p" "$WORK/queue")
 	[ -n "$p" ] || break
+	[ "$n" -lt "$CAP" ] || die "the crawl reached its cap of $CAP pages with links still queued: it did not finish"
 	n=$((n + 1))
-	code=$(curl -sS -c "$JAR" -b "$JAR" -o "$WORK/page.html" -w '%{http_code}' "$BASE$p" || echo 000)
+	code=$(curl -sS -c "$JAR" -b "$JAR" -o "$WORK/page.html" -D "$WORK/page.h" -w '%{http_code}' "$BASE$p") || code=000
 	printf '%s %s\n' "$code" "$p" >>"$WORK/crawl"
-	[ "$code" = 200 ] || continue
+	case $code in
+	200) ;;
+	30?)
+		loc=$(location "$WORK/page.h")
+		case $loc in
+		/admin/login*) die "the crawl lost its session at $p (redirected to the sign-in)" ;;
+		/admin*) enqueue "$loc" ;;
+		esac
+		continue
+		;;
+	*) continue ;;
+	esac
 	awk '{ while (match($0, /href="\/admin[^"#]*/)) { print substr($0, RSTART + 6, RLENGTH - 6); $0 = substr($0, RSTART + RLENGTH) } }' \
-		"$WORK/page.html" | sed 's/&amp;/\&/g' | sort -u | while read -r link; do
-		case $link in *logout* | *signout* | /admin/login*) continue ;; esac
-		grep -qxF "$link" "$WORK/queue" || printf '%s\n' "$link" >>"$WORK/queue"
-	done
+		"$WORK/page.html" | sed 's/&amp;/\&/g' | sort -u >"$WORK/links"
+	while read -r link; do enqueue "$link"; done <"$WORK/links"
 done
-code=$(curl -sS -K "$WORK/old.cookie" -o /dev/null -w '%{http_code}' "$BASE/me/hours")
-printf '%s %s\n' "$code" "/me/hours (the employee's own page)" >>"$WORK/crawl"
-cat "$WORK/crawl"
-FIVE=$(awk '$1 >= 500 || $1 == "000"' "$WORK/crawl")
-[ -z "$FIVE" ] || die "the old binary answered a 5xx (or no answer) on: $FIVE"
-OK_PAGES=$(awk '$1 == 200' "$WORK/crawl" | wc -l | tr -d ' ')
-[ "$OK_PAGES" -ge 5 ] || die "only $OK_PAGES pages answered 200: the sign-in did not reach the panel, so the crawl proves nothing"
-say "old panel crawl: $n /admin pages + /me/hours, $OK_PAGES answered 200, no 5xx"
+echo "rollback-drill: the crawl, per path (requests, then statuses):"
+awk '{ p = $2; sub(/\?.*/, "", p); n[p]++; c[p] = c[p] (c[p] ? "," : "") $1 } END { for (p in n) printf "  %3d  %-44s %s\n", n[p], p, c[p] }' "$WORK/crawl" | sort -k2
+PATHS=$(awk '{ p = $2; sub(/\?.*/, "", p); print p }' "$WORK/crawl" | sort -u | wc -l | tr -d ' ')
+
+# THE MUST-VISIT LIST: every GET the old release's mountSections registers (95392f9e internal/handler/dashboard.go),
+# each resolved to its address in that tree -- the eleven PanelSections hrefs (web/templates/pages/adminview.go),
+# claimsHref (claimqueue.go), connectedAppsHref (connectedapps.go: 303s the owner to the Developers section, where
+# the card is drawn), docketFragmentPath (transactions.go), reportsCSVHref (reportscsv.go), manualEntryHref
+# (manualentry.go, ?id= an employee), policyVersionHref (policyactions.go, ?policy=&no= -- taken from the crawl,
+# which reaches it from the Rules section), billingCSVHref (billing.go), and the three pages mounted only while
+# TAPPA_ADMIN_IDENTITY is on: adminSwitchHref, managersHref, accountLinkBusinessesHref. Both lists are checked
+# against the old tree first, so a section the list does not name stops the drill instead of going unvisited.
+want_sections="/admin /admin/account /admin/anomalies /admin/api-keys /admin/billing /admin/employees /admin/group /admin/locations /admin/policies /admin/reports /admin/review"
+got_sections=$(sed -n 's/^.*Tab: Tab[A-Za-z]*, .*Href: "\(\/admin[^"]*\)".*$/\1/p' "$OLD/web/templates/pages/adminview.go" | LC_ALL=C sort -u | tr '\n' ' ')
+[ "$got_sections" = "$want_sections " ] || die "the old release's PanelSections are not the must-visit list's eleven: $got_sections"
+want_mounts="accountLinkBusinessesHref adminSwitchHref billingCSVHref claimsHref connectedAppsHref docketFragmentPath managersHref manualEntryHref policyVersionHref reportsCSVHref s.Href "
+got_mounts=$(awk '/^func \(a \*AdminAuth\) mountSections/,/^}/' "$OLD/internal/handler/dashboard.go" | sed -n 's/^.*\.Get(\([A-Za-z.]*\),.*$/\1/p' | LC_ALL=C sort -u | tr '\n' ' ')
+[ "$got_mounts" = "$want_mounts" ] || die "the old release's mountSections registers GETs the must-visit list does not name: $got_mounts"
+POLICY_VERSION=$(awk -F'?' '$1 == "/admin/policies/version" { print; exit }' "$WORK/queue")
+[ -n "$POLICY_VERSION" ] || die "the crawl never reached a stored policy version (/admin/policies/version?policy=&no=)"
+MUST=($want_sections /admin/review/claims /admin/api-keys/apps /admin/dockets /admin/reports.csv
+	"/admin/records/new?id=$E_OLD" "$POLICY_VERSION" /admin/billing.csv /admin/switch /admin/account/managers
+	/admin/account/link-businesses)
+: >"$WORK/must"
+for m in "${MUST[@]}"; do
+	out=$(curl -sS -L -c "$JAR" -b "$JAR" -o "$WORK/must.html" -w '%{http_code} %{url_effective}' "$BASE$m") || out="000 $BASE$m"
+	code=${out%% *}
+	final=${out#* }
+	final=${final#"$BASE"}
+	[ "$code" = 200 ] && case $final in /admin/login*) false ;; *) true ;; esac || code="$code(ended on ${final%%\?*})"
+	if [ "${final%%\?*}" = "${m%%\?*}" ]; then
+		printf '%s %s\n' "$code" "${m%%\?*}" >>"$WORK/must"
+	else
+		printf '%s %s -> %s\n' "$code" "${m%%\?*}" "${final%%\?*}" >>"$WORK/must"
+	fi
+	[ "${final%%\?*}" != /admin/api-keys ] || cp "$WORK/must.html" "$WORK/developers.html"
+done
+echo "rollback-drill: the must-visit list:"
+sed 's/^/  /' "$WORK/must"
+MISSED=$(awk '$1 != "200"' "$WORK/must")
+[ -z "$MISSED" ] || die "the old binary did not answer 200 on a page it mounts: $MISSED"
+# The Developers section read the grant: the app is named (resolve_oauth_client), not the card's read failure.
+grep -qF "$DRILL_APP" "$WORK/developers.html" || die "the old Developers section does not list the connected app written under the new scope set"
+
+BAD=$(awk '$1 !~ /^(200|30[12378])$/' "$WORK/crawl")
+[ -z "$BAD" ] || die "the old binary answered a 4xx, a 5xx or nothing on /admin pages: $(printf '%s' "$BAD" | tr '\n' ';')"
+
+# The employee's own hours, with the switch on: a 200 that is the week, not the signed-out page.
+code=$(curl -sS -K "$WORK/old.cookie" -o "$WORK/myhours.html" -w '%{http_code}' "$BASE/me/hours") || code=000
+[ "$code" = 200 ] || die "the old binary answered $code on /me/hours with My hours on, want 200"
+grep -qF 'Open this on the phone you clock in with.' "$WORK/myhours.html" && die "/me/hours answered the signed-out page: the employee's session was not recognised"
+say "old panel: $n crawled requests over $PATHS distinct paths, every one 200 or an in-panel redirect; ${#MUST[@]} must-visit pages 200; the connected app listed; /me/hours 200 with the week"
 
 sleep 5
 kill -0 "$SERVER_PID" 2>/dev/null || die "the old binary died"

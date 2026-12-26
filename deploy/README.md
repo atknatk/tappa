@@ -7601,7 +7601,9 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 
 **CI provası (sentetik veri) — iş akışı `rollback-drill`.** `.github/workflows/rollback-drill.yml` elle (`workflow_dispatch`)
 ve yalnız `m17-rollback-drill` dalına push'ta koşar; `scripts/rollback-drill.sh`'ı çağırır. `environment:`, secret, kayıt defteri ya
-da küme yok; iki binary'nin anahtarları her koşuda `openssl rand` ile üretilir ve basılmaz. **Durum: ilk yeşil koşu bekleniyor —
+da küme yok; iki binary'nin anahtarları her koşuda `openssl rand` ile üretilir ve basılmaz. Betik yalnız CI'da koşar (`CI=true`
+değilse durur): veritabanı dev compose projesidir (`tappa`, `tappa-db`, 5432) ve geliştiricinin makinesinde dev veritabanını
+ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: ilk yeşil koşu bekleniyor —
 yeşil koşunun kimliği buraya yazılmadan prova yapılmış sayılmaz.** Sırası:
 - `main`'in ağacı (`95392f9e`, son migration 00117) taze bir compose veritabanını kendi migration'larıyla 00117'ye getirir ve
   **kendi** seed'ini yükler (veri üretimdeki gibi eski biçimde yazılmıştır); bu ağaç onu başına götürür. 00117'nin üstündeki her
@@ -7609,15 +7611,30 @@ yeşil koşunun kimliği buraya yazılmadan prova yapılmış sayılmaz.** Sıra
 - Yeni binary `/readyz` 200 verir ve gerçek yoldan bir NFC dokunuşu yazar (`GET /t` → `POST /api/checkin`: `sun.Verify`, atomik
   `ctr`, `tap.Decide`; `transactions` +1). Çalışırken aktörsüz satırlar, yeni yazarların sütun biçimiyle, sahip rolüyle konur:
   `'api'` hafta kilidi ve açması (00176, `actor_id` NULL), `'api'` plan dilimi ve günlüğü (00178, `created_by` NULL), çalışanın
-  kendi izin isteği (00180, `created_by` NULL).
+  kendi izin isteği (00180, `created_by` NULL). Ayrıca bir bağlı uygulama izni (`oauth_grants`), eski sürümün tanımadığı
+  kapsamlarla (00167 `employment:write`, 00173 `shifts:read`, 00175 `leave:read`, 00176 `weeks:write`, 00177 `shifts:write`):
+  uygulama `op_register_oauth_client`'ın, izin `InsertOAuthGrant`'ın sütunlarıyla. Yeni binary'nin logunda `ERROR` satırı olmamalıdır.
 - Ön koşullar **bu dosyadan kesilip** koşulur: Faz A 1. ve 3. adım (00136'nın kapsam satırları; sentetik veride boştur — eski
   seed'in yöneticisi yok ve 00122 var olan satırlara `'all'` yazar; ops bloğunun pozitif yolu `TestRollbackRehearsalDB_…`
   testindedir), Faz D sayımı her işletmede (pozitif kontrol: `'api'` kilidi dururken **1**, açmadan sonra **0**) ve Faz F anahtar
   sayımı `0 / 0`.
 - Eski binary aynı, kendisinden ileride olan veritabanında açılır (goose'a bağımlılığı yoktur; şema sürümünü okumaz), `/readyz`
-  200 verir, bir dokunuş yazar (`transactions` +1, sahip rolüyle sayılır), sahibin oturumuyla panodan erişilen her `/admin`
-  sayfası ve çalışanın `/me/hours`'u 5xx vermez, logunda `ERROR` satırı yoktur. Eski ağaç plan, izin ve kilit tablolarının
-  hiçbirini adlandırmaz (`git grep` 0 dosya); aktörsüz satırlar onun hiçbir okumasına girmez.
+  200 verir, bir dokunuş yazar (`transactions` +1, sahip rolüyle sayılır) ve paneli sahibin oturumuyla servis eder:
+  - **Tarama:** girişin indiği sayfadan erişilen her `/admin` bağlantısı; yol ve sorgu anahtarı başına bir örnek (otuz
+    `/admin/employees?manage=…` tek sayfadır), sınıra (400) bağlantı kuyruktayken varmak provayı düşürür. Panel içi yönlendirme
+    hedefi kuyruğa girer, girişe yönlendirme oturum kaybıdır.
+  - **Zorunlu liste:** eski ağacın `mountSections`'ının kaydettiği her GET — `PanelSections`'ın on bir sekmesi, `claimsHref`,
+    `connectedAppsHref` (sahibi Developers bölümüne 303'ler; kart orada çizilir), `docketFragmentPath`, `reportsCSVHref`,
+    `manualEntryHref`, `policyVersionHref` (taramadan), `billingCSVHref` ve yalnız `TAPPA_ADMIN_IDENTITY` açıkken bağlanan
+    üç sayfa (`/admin/switch`, `/admin/account/managers`, `/admin/account/link-businesses`). İki liste önce eski ağaçla
+    karşılaştırılır; listede olmayan bir kayıt provayı durdurur. Her biri 200'le bitmelidir; Developers bölümü bağlı
+    uygulamayı adıyla listelemelidir.
+  - Taramada ya da listede **4xx, 5xx ya da cevapsızlık** provayı düşürür.
+  - İşletmenin My hours anahtarı eski sürümün kendi sütunuyla açılır (`tenants.staff_hours_weeks = 4`, `SetTenantStaffHoursWeeks`);
+    çalışanın `/me/hours`'u **200** ve oturumsuz sayfa değil, haftası olmalıdır (kapalıyken 404 tasarım gereğidir ve bir şey
+    ölçmez).
+  - Logunda `ERROR` satırı yoktur. Eski ağaç plan, izin ve kilit tablolarının hiçbirini adlandırmaz (`git grep` 0 dosya);
+    aktörsüz satırlar onun hiçbir okumasına girmez.
 
 **CI provasının kanıtlamadıkları.** Üretimin veri hacmi ve kilit süreleri (B13 ayrı); gerçek plaketler (seed anahtarları
 sahtedir); rollout penceresinde iki binary'nin aynı anda koşması; eski binary altında `/v1`, webhook ve operatör yüzeyi;
