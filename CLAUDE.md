@@ -669,7 +669,8 @@ ediyorsa **dur ve sor**, sessizce uygulama.
    fonksiyonu çalıştıramaz. Yalnız üretimde, operatörün bant dışı uyguladığı
    `deploy/db/scoped-access.sql` ile yetki alır (geliştirmede rol var, yetki yok); yalnız `tappa`'ya
    bağlanır ve yalnız `tappa-viewer` kimliğinin `tappa-postgres-0`'a port-forward'u üzerinden ulaşılır
-   (`deploy/k8s/02-viewer-rbac.yaml`). İkisi de her tabloyu okur (geri tutulan liste hariç: `deploy/db/scoped-access.sql`); `tappa_readwrite`'ın yazma yetkisi
+   (`deploy/k8s/02-viewer-rbac.yaml`) (erişim yolu eski: üretim veritabanı db1'e taşındı; yeni yol ADR 0048
+   değişikliğinde yazılacak). İkisi de her tabloyu okur (geri tutulan liste hariç: `deploy/db/scoped-access.sql`); `tappa_readwrite`'ın yazma yetkisi
    **`tappa_app`'ın kendi INSERT/UPDATE/DELETE'inin kopyasıdır** (tablo ve sütun düzeyinde, dosyanın her
    koşusunda) — definer'ların tabloları (`feed_counters`, `holding*`, `platform_*`, `oauth_clients`,
    `operator_read_tickets`, `admin_identities`) ve append-only tablolarda UPDATE/DELETE kapalı kalır
