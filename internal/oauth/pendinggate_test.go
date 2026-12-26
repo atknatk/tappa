@@ -93,6 +93,23 @@ func TestOAuthScope_ASyntheticPendingWordIsRefusedAtEveryCheck(t *testing.T) {
 	if _, err := srv.approve(context.Background(), uuid.New(), uuid.New(), req, nil); !errors.Is(err, errApproveReached) || st.calls != 1 {
 		t.Fatalf("CONTROL: approve with an empty list: %v after %d transaction(s); want the store reached once", err, st.calls)
 	}
+
+	// The single-word form PendingUserApproval answers from (pendingIn([]string{s}, list); the body is pinned below): the
+	// listed word is pending, a word the list does not hold is not, and with an empty list none is.
+	for _, tc := range []struct {
+		word    string
+		pending []string
+		want    bool
+	}{
+		{ScopeTimesheetsRead, syntheticPending, true},
+		{ScopeEmployeesRead, syntheticPending, false},
+		{"", syntheticPending, false},
+		{ScopeTimesheetsRead, nil, false},
+	} {
+		if got := pendingIn([]string{tc.word}, tc.pending); got != tc.want {
+			t.Errorf("pendingIn([%q], %v) = %t, want %t", tc.word, tc.pending, got, tc.want)
+		}
+	}
 }
 
 // gateCheck is one of the gate's three checks: its name, whether it is a method, and the exported entry that must call it
@@ -125,14 +142,16 @@ func lastArgIs(c *ast.CallExpr, name string) bool {
 }
 
 // gateFindings reads the package's product sources (file name -> text) and names every way the gate's wiring is off:
-// pendingIn called outside the three checks, or by one of them with a list other than its own parameter `pending`, or
-// not exactly once per check; a check called from anywhere but its exported entry; an entry that does not call its check
+// pendingIn called outside the three checks and PendingUserApproval, or by one of the checks with a list other than its
+// own parameter `pending`, or not exactly once per check; PendingUserApproval's body other than
+// `return pendingIn([]string{s}, pendingUserApproval)` with s its parameter; a check called from anywhere but its exported entry; an entry that does not call its check
 // with pendingUserApproval as the last argument.
 func gateFindings(files map[string]string) []string {
 	var out []string
 	fset := token.NewFileSet()
 	pendingCalls := map[string]int{}
 	entryOK := map[string]bool{}
+	predicateOK := false
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		f, err := parser.ParseFile(fset, name, files[name], 0)
 		if err != nil {
@@ -146,6 +165,14 @@ func gateFindings(files map[string]string) []string {
 			}
 			fn := fd.Name.Name
 			isMethod := fd.Recv != nil
+			if fn == "PendingUserApproval" && !isMethod {
+				if answersFromTheRealList(fd) {
+					predicateOK = true
+				} else {
+					out = append(out, fmt.Sprintf("%s: PendingUserApproval does not answer pendingIn([]string{s}, pendingUserApproval)", name))
+				}
+				continue
+			}
 			ast.Inspect(fd.Body, func(n ast.Node) bool {
 				c, ok := n.(*ast.CallExpr)
 				if !ok {
@@ -179,6 +206,9 @@ func gateFindings(files map[string]string) []string {
 			})
 		}
 	}
+	if !predicateOK {
+		out = append(out, "PendingUserApproval is not pendingIn([]string{s}, pendingUserApproval)")
+	}
 	for _, g := range gateChecks {
 		if pendingCalls[g.name] != 1 {
 			out = append(out, fmt.Sprintf("%s calls pendingIn(…, pending) %d time(s), want once", g.name, pendingCalls[g.name]))
@@ -190,11 +220,46 @@ func gateFindings(files map[string]string) []string {
 	return out
 }
 
+// answersFromTheRealList reports whether fd's body is exactly `return pendingIn([]string{p}, pendingUserApproval)`, p its
+// one parameter.
+func answersFromTheRealList(fd *ast.FuncDecl) bool {
+	ps := fd.Type.Params.List
+	if len(ps) != 1 || len(ps[0].Names) != 1 || len(fd.Body.List) != 1 {
+		return false
+	}
+	ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 {
+		return false
+	}
+	c, ok := ret.Results[0].(*ast.CallExpr)
+	if !ok || len(c.Args) != 2 || !lastArgIs(c, "pendingUserApproval") {
+		return false
+	}
+	if name, viaSel := callName(c); name != "pendingIn" || viaSel {
+		return false
+	}
+	lit, ok := c.Args[0].(*ast.CompositeLit)
+	if !ok || len(lit.Elts) != 1 {
+		return false
+	}
+	arr, ok := lit.Type.(*ast.ArrayType)
+	if !ok || arr.Len != nil {
+		return false
+	}
+	if elt, ok := arr.Elt.(*ast.Ident); !ok || elt.Name != "string" {
+		return false
+	}
+	w, ok := lit.Elts[0].(*ast.Ident)
+	return ok && w.Name == ps[0].Names[0].Name
+}
+
 // TestOAuthScope_TheGateReadsTheRealList (MEDIUM-1 of O1's lens): the product's Authorize, Recheck and Approve each pass
-// pendingUserApproval to their check, each check consults pendingIn once with that list, and nothing else calls either
-// -- so the behaviour test above, which feeds the checks a synthetic list, is the behaviour of the real entries. CONTROL:
-// each of four cuts of the real sources (an entry passing nil, a check consulting another list, a check that no longer
-// consults it, and a second caller of a check) is named.
+// pendingUserApproval to their check, each check consults pendingIn once with that list, PendingUserApproval is
+// exactly pendingIn([]string{s}, pendingUserApproval) (O1's lens LOW), and nothing else calls either -- so the behaviour
+// test above, which feeds pendingIn and the checks a synthetic list, is the behaviour of the real entries and of the
+// operator's check. CONTROL: each of six cuts of the real sources (an entry passing nil, a check consulting another
+// list, a check that no longer consults it, a second caller of a check, PendingUserApproval answering false or
+// consulting another list) is named.
 func TestOAuthScope_TheGateReadsTheRealList(t *testing.T) {
 	paths, err := filepath.Glob("*.go")
 	if err != nil {
@@ -222,6 +287,8 @@ func TestOAuthScope_TheGateReadsTheRealList(t *testing.T) {
 		{"recheck consults another list", "request.go", "!pendingIn(r.Scopes, pending)", "!pendingIn(r.Scopes, nil)"},
 		{"approve no longer consults the list", "server.go", "if pendingIn(r.Scopes, pending) {", "if false {"},
 		{"a second caller of recheck", "request.go", "func Recheck(", "func recheckAgain(c Client, r Request) (bool, bool) { return recheck(c, r, nil) }\n\nfunc Recheck("},
+		{"PendingUserApproval answers false", "params.go", "{ return pendingIn([]string{s}, pendingUserApproval) }", "{ return false }"},
+		{"PendingUserApproval consults another list", "params.go", "pendingIn([]string{s}, pendingUserApproval)", "pendingIn([]string{s}, nil)"},
 	}
 	for _, cut := range cuts {
 		t.Run(cut.name, func(t *testing.T) {

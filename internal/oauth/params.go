@@ -107,8 +107,10 @@ var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeEmploym
 // note); the gate stays for the next word whose sentence is not approved.
 var pendingUserApproval = []string{}
 
-// PendingUserApproval reports whether s waits for the USER's approval of its consent sentence (pendingUserApproval).
-func PendingUserApproval(s string) bool { return slices.Contains(pendingUserApproval, s) }
+// PendingUserApproval reports whether s waits for the USER's approval of its consent sentence (pendingUserApproval). It
+// answers from pendingIn, the gate's one membership check, so the synthetic list's tests are its behaviour too
+// (TestOAuthScope_TheGateReadsTheRealList pins the body).
+func PendingUserApproval(s string) bool { return pendingIn([]string{s}, pendingUserApproval) }
 
 // pendingIn reports whether a word of s is in pending. The gate's three checks (authorize, recheck, approve) take the
 // list as an argument so their tests can feed a list of their own without writing the package's: the exported Authorize,
