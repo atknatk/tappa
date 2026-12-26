@@ -388,6 +388,29 @@ func (q *Queries) GetTenantSuspended(ctx context.Context, tenantID uuid.UUID) (b
 	return suspended, err
 }
 
+const getTenantWeekLockRange = `-- name: GetTenantWeekLockRange :one
+SELECT timezone, created_at
+FROM tenants
+WHERE id = $1
+`
+
+type GetTenantWeekLockRangeRow struct {
+	Timezone  string
+	CreatedAt time.Time
+}
+
+// The business's zone and its first instant (00001's created_at): the range a connected system's week lock may name
+// (M17-47 choice 1) -- from the week the business was created in, in its own zone, to the business's current week. Read
+// in the /v1 week lock's own transaction, before any statement that carries the asked week (CLAUDE.md §7: the client's
+// date is checked in Go, never sent to a query out of range). §4.5: `id = @tenant_id` is the explicit predicate and
+// app.tenant_id is RLS's; a business with no row is pgx.ErrNoRows, an error, never "in range".
+func (q *Queries) GetTenantWeekLockRange(ctx context.Context, tenantID uuid.UUID) (GetTenantWeekLockRangeRow, error) {
+	row := q.db.QueryRow(ctx, getTenantWeekLockRange, tenantID)
+	var i GetTenantWeekLockRangeRow
+	err := row.Scan(&i.Timezone, &i.CreatedAt)
+	return i, err
+}
+
 const setTenantDayCutoff = `-- name: SetTenantDayCutoff :one
 UPDATE tenants
 SET day_cutoff = $1

@@ -128,6 +128,8 @@ An `Idempotency-Key` works as on every write ([3.3](#idempotency)).
   Taptime panel, by the employer, and a punch already in the feed is never changed. When Taptime has
   turned on corrections in the feed for the business, a punch the employer voids comes again as its
   next version (`version` `2`, `status` `voided`); otherwise `version` stays `1`.
+- A business connected to its payroll system locks its weeks through the API ([section 4.1](#locations-weeks)): a
+  correction in a locked week waits until the week is unlocked.
 - It has no endpoints for departments as such (a KM department is a location), and it cannot delete
   a location.
 - It does not manage the webhook: the endpoint, its address and its signing key are the business
@@ -225,7 +227,7 @@ Each operation of the OpenAPI document lists, in `x-error-codes`, exactly the co
 | `not_found` | 404 | No such resource (also: an unknown path, or a method the path does not take). |
 | `email_unavailable` | 409 | Another active employee of the business has this e-mail address. |
 | `already_activated` | 409 | The employee has activated already. |
-| `week_locked` | 409 | The home location would change in a locked week; nothing was changed ([5.7](#employees-employment)). |
+| `week_locked` | 409 | The home location would change in a locked week; nothing was changed ([5.7](#employees-employment)). Or a unit of the location holds a lock made in Taptime ([4.1](#locations-weeks)). |
 | `idempotency_key_reused` | 422 | The Idempotency-Key was used with a different request. |
 | `validation_failed` | 422 | A body field, or the path's reference, the contract refuses. |
 | `timezone_mismatch` | 422 | A location's time zone must be its business's. |
@@ -266,6 +268,10 @@ The values of `reason`:
 | `malformed_json` | `invalid_request` | The body is not one JSON object. |
 | `invalid_utf8` | `invalid_request` | The body is not UTF-8, or a string carries an unpaired surrogate escape. |
 | `unencoded_plus` | `invalid_request` | An instant's `+` was sent unencoded (it arrives as a space). |
+| `not_a_monday` | `validation_failed` | The path's `{monday}` is not a Monday. |
+| `week_out_of_range` | `validation_failed` | The week is before the business's first week or after its current week. |
+| `locking_not_available` | `validation_failed` | The business cannot lock weeks yet. |
+| `locked_in_taptime` | `week_locked` | A unit of the location holds a lock made in Taptime; nothing was unlocked. |
 
 A **503 `unavailable`** is Taptime's failure, never yours: retry it after a short, growing wait. A
 write retried with the same Idempotency-Key is safe (a failed write recorded nothing). A request
@@ -470,6 +476,29 @@ curl -sS -X PUT "$TAPTIME_API/v1/locations/KF-VLT" \
 ```
 
 KM puts its department `DEP-1` ("Production") the same way: a KM department is a location.
+
+<a id="locations-weeks"></a>
+### 4.1 Locking a week
+
+`PUT /v1/locations/{ref}/weeks/{monday}` with the body `{"locked": true}` locks one week of a location, and
+`{"locked": false}` unlocks it. Its scope is `weeks:write`.
+
+- It opens only for a business connected to its payroll system; elsewhere it is **404 `not_found`**, the
+  unknown-route answer.
+- `{monday}` is the week's Monday, `YYYY-MM-DD`; any other day is 422 `validation_failed` with `reason`
+  `not_a_monday`. The week must be from the week the business was created in to its current week, in its time zone:
+  otherwise `week_out_of_range`.
+- **A lock covers every department of the location**, the location's own unit included. Locking a week freezes its
+  hours and closes it to corrections and approvals in Taptime. A unit already locked is left as it is.
+- **Clock-ins and clock-outs that arrive after the lock are recorded** and go to a manager for review; such a record
+  waits for a decision until the week is unlocked.
+- **Unlocking reopens the week, even after payroll — but only your own locks.** While a unit of the location holds a
+  lock made in Taptime nothing is unlocked: **409 `week_locked`**, `reason` `locked_in_taptime`.
+- A week already in the asked state writes nothing and is 200. The answer is the location's units — `department`
+  `null` for the location's own unit — each with `locked` and `source` (`api`, `panel` or `null`), and `state`:
+  `locked`, `unlocked` or `partial`.
+- While the business cannot lock weeks yet the answer is 422 `validation_failed`, `reason` `locking_not_available`.
+  While the business is suspended this endpoint is 403 `tenant_suspended` ([section 11](#suspension)).
 
 <a id="employees"></a>
 ## 5. Employees and activation
@@ -1652,6 +1681,7 @@ registered as well.
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
 | `leave:read` | `GET /v1/leave` |
+| `weeks:write` | `PUT /v1/locations/{ref}/weeks/{monday}` |
 
 - **`employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` are not grantable
   yet**: their consent sentences are waiting for approval. Until then an authorization request that names one is refused

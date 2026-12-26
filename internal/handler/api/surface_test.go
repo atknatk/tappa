@@ -853,6 +853,7 @@ func TestWrite_ACommitWithoutTheCheckpointIsRefused(t *testing.T) {
 		{"suspended, location put", true, WriteLocationPut, false, 403},
 		{"suspended, employee change", true, WriteEmployeeChange, false, 403},
 		{"suspended, employee delete", true, WriteEmployeeDelete, false, 403},
+		{"suspended, week lock", true, WriteWeekLock, false, 403},
 		{"suspended, unnamed", true, writeUnnamed, false, 403},
 		{"suspended, a class nobody declared", true, WriteClass(200), false, 403},
 		{"suspended, employee create", true, WriteEmployeeCreate, false, 201},

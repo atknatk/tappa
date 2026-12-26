@@ -243,6 +243,16 @@ SELECT (rms_connected_at IS NOT NULL)::boolean AS connected
 FROM tenants
 WHERE id = @tenant_id;
 
+-- name: GetTenantWeekLockRange :one
+-- The business's zone and its first instant (00001's created_at): the range a connected system's week lock may name
+-- (M17-47 choice 1) -- from the week the business was created in, in its own zone, to the business's current week. Read
+-- in the /v1 week lock's own transaction, before any statement that carries the asked week (CLAUDE.md §7: the client's
+-- date is checked in Go, never sent to a query out of range). §4.5: `id = @tenant_id` is the explicit predicate and
+-- app.tenant_id is RLS's; a business with no row is pgx.ErrNoRows, an error, never "in range".
+SELECT timezone, created_at
+FROM tenants
+WHERE id = @tenant_id;
+
 -- name: GetTenantFeedCorrectionsFrom :one
 -- When the operator opened this business's corrections (M17-46's switch, 00166's feed_corrections_from), NULL while
 -- closed -- the ONE read of GET /v1/manual-records' switch (M17-53; tenant.FeedCorrections, behind ledger's

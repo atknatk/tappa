@@ -3793,6 +3793,12 @@ type Querier interface {
 	// one RLS hides, is no row: pgx.ErrNoRows, which the checkpoint answers as an outage (503), never
 	// as "not suspended".
 	GetTenantSuspended(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	// The business's zone and its first instant (00001's created_at): the range a connected system's week lock may name
+	// (M17-47 choice 1) -- from the week the business was created in, in its own zone, to the business's current week. Read
+	// in the /v1 week lock's own transaction, before any statement that carries the asked week (CLAUDE.md §7: the client's
+	// date is checked in Go, never sent to a query out of range). §4.5: `id = @tenant_id` is the explicit predicate and
+	// app.tenant_id is RLS's; a business with no row is pgx.ErrNoRows, an error, never "in range".
+	GetTenantWeekLockRange(ctx context.Context, tenantID uuid.UUID) (GetTenantWeekLockRangeRow, error)
 	// WHO decided this record, and how. Read ONLY after a unique violation, to answer
 	// the one question the refusal cannot answer on its own: was it you?
 	//

@@ -265,6 +265,8 @@ func TestScopes_EveryAuthenticatedRouteIsInTheTable(t *testing.T) {
 		"GET /v1/shifts": "shifts:read",
 		// M17-45: the approved leave has a scope of its own (00175); no other grant reaches it.
 		"GET /v1/leave": "leave:read",
+		// M17-47: the week lock has a scope of its own (00176); locations:write does not open it.
+		"PUT /v1/locations/{ref}/weeks/{monday}": "weeks:write",
 	}
 	for k, v := range want {
 		if routeScopes[k] != v {

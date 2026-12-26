@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,6 +30,13 @@ var ErrNotConnected = errors.New("worklock: the business is not connected")
 // (choice 5): nothing was unlocked (409 week_locked, details.reason locked_in_taptime).
 var ErrLockedInTaptime = errors.New("worklock: a unit of the venue is locked in Taptime")
 
+// ErrUnknownVenue: no venue of this business holds the ref -- the same answer for a ref another business holds (404).
+var ErrUnknownVenue = errors.New("worklock: this business has no venue with that ref")
+
+// ErrWeekOutOfRange: the asked week is before the week the business was created in, or after its current week, both in
+// the business's zone (choice 1; 422 week_out_of_range). Nothing was read for that week.
+var ErrWeekOutOfRange = errors.New("worklock: the week is outside the business's range")
+
 // LocationCommand is one PUT /v1/locations/{ref}/weeks/{monday}, as the handler parsed it.
 type LocationCommand struct {
 	// TenantID is the key's tenant -- the ONE authority (ADR 0028 §2).
@@ -39,11 +47,13 @@ type LocationCommand struct {
 	Via string
 	// ClientID is detail.client_id for an OAuth grant ("app_<uuid>"), "" for an API key.
 	ClientID string
-	// LocationID is the venue the ref resolved to, in the runner's transaction.
-	LocationID uuid.UUID
-	Week       workweek.Week
+	// LocationRef is the venue's ref (PUT /v1/locations' key), resolved in the runner's transaction.
+	LocationRef string
+	Week        workweek.Week
 	// Locked is the asked state: true locks, false unlocks.
 	Locked bool
+	// Now is the request's moment: the business's current week is read from it in the business's zone.
+	Now time.Time
 }
 
 // UnitLock is one unit's state in a LocationState.
@@ -70,6 +80,8 @@ type LocationState struct {
 	State string
 	// Changed: at least one event was written.
 	Changed bool
+	// LocationID is the venue the ref resolved to (the runner's stored result: a replay reads the state again by it).
+	LocationID uuid.UUID
 }
 
 // venueUnits is the set a connected system's lock covers: EVERY unit of the venue -- its own unit and each department
@@ -120,7 +132,8 @@ func (c LocationCommand) apiDetail(unit tenant.Unit) lockDetail {
 // venue-week already in the asked state writes nothing and answers its state (choice 4).
 //
 // The refusals: ErrInvalid, ErrNotAvailable (the parity switch is off or no freezer: 422 locking_not_available),
-// ErrNotConnected, ErrUnknownUnit (the venue has no unit row), ErrUnitBusy and ErrLockedInTaptime.
+// ErrNotConnected, ErrWeekOutOfRange, ErrUnknownVenue, ErrUnknownUnit (the venue has no unit row), ErrUnitBusy and
+// ErrLockedInTaptime.
 func (s *Service) SetLocationTx(ctx context.Context, tx pgx.Tx, c LocationCommand) (LocationState, error) {
 	if tx == nil {
 		return LocationState{}, errors.New("worklock: nil transaction")
@@ -128,7 +141,7 @@ func (s *Service) SetLocationTx(ctx context.Context, tx pgx.Tx, c LocationComman
 	if c.TenantID == uuid.Nil || c.CredentialID == uuid.Nil || c.Via == "" {
 		return LocationState{}, errors.New("worklock: an API act needs its business, its credential and its detail.via (K-23)")
 	}
-	if c.LocationID == uuid.Nil || !c.Week.Monday().Valid() {
+	if c.LocationRef == "" || !c.Week.Monday().Valid() || c.Now.IsZero() {
 		return LocationState{}, ErrInvalid
 	}
 	if !s.on(c.TenantID) || s.freezer == nil {
@@ -142,28 +155,28 @@ func (s *Service) SetLocationTx(ctx context.Context, tx pgx.Tx, c LocationComman
 	if !connected {
 		return LocationState{}, ErrNotConnected
 	}
-	rows, err := q.ListPanelUnits(ctx, c.TenantID)
-	if err != nil {
-		return LocationState{}, fmt.Errorf("worklock: read the venue's units: %w", err)
+	if err := inRange(ctx, q, c.TenantID, c.Week, c.Now); err != nil {
+		return LocationState{}, err
 	}
-	units := venueUnits(rows, c.LocationID)
-	if len(units) == 0 {
-		return LocationState{}, ErrUnknownUnit
+	ref := c.LocationRef
+	venue, err := q.GetLocationIDByExternalRef(ctx, store.GetLocationIDByExternalRefParams{TenantID: c.TenantID, ExternalRef: &ref})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LocationState{}, ErrUnknownVenue
+	}
+	if err != nil {
+		return LocationState{}, fmt.Errorf("worklock: resolve the venue: %w", err)
+	}
+	units, err := readVenueUnits(ctx, q, c.TenantID, venue)
+	if err != nil {
+		return LocationState{}, err
 	}
 	if err := s.takeVenueKeys(ctx, q, c.TenantID, units); err != nil {
 		return LocationState{}, err
 	}
-	for i := range units {
-		ev, locked, err := newest(ctx, q, c.TenantID, units[i].Unit, c.Week)
-		if err != nil {
-			return LocationState{}, err
-		}
-		units[i].Locked = locked
-		if locked {
-			units[i].Source = ev.Source
-		}
+	if err := readUnitStates(ctx, q, c.TenantID, units, c.Week); err != nil {
+		return LocationState{}, err
 	}
-	out := LocationState{Units: units}
+	out := LocationState{Units: units, LocationID: venue}
 	if !c.Locked && slices.ContainsFunc(units, func(u UnitLock) bool { return u.Locked && u.Source == SourcePanel }) {
 		return LocationState{}, ErrLockedInTaptime
 	}
@@ -187,7 +200,7 @@ func (s *Service) SetLocationTx(ctx context.Context, tx pgx.Tx, c LocationComman
 	}
 	out.State = summaryOf(out.Units)
 	if out.Changed {
-		s.log.Info("venue week set from the connected system", "location_id", c.LocationID,
+		s.log.Info("venue week set from the connected system", "location_id", venue,
 			"week_start", c.Week.Monday().String(), "locked", c.Locked)
 	}
 	return out, nil
@@ -221,6 +234,74 @@ func (s *Service) takeVenueKeys(ctx context.Context, q *store.Queries, tenantID 
 	}
 	if err := q.RestoreLockTimeout(ctx, bound.Previous); err != nil {
 		return fmt.Errorf("worklock: restore the wait: %w", err)
+	}
+	return nil
+}
+
+// LocationStateOf is a venue-week's state, read in its own transaction: a replayed PUT's answer (the runner stores the
+// venue's id, not the units). ErrUnknownUnit when the venue has no unit row any more.
+func (s *Service) LocationStateOf(ctx context.Context, tenantID, venue uuid.UUID, week workweek.Week) (LocationState, error) {
+	if tenantID == uuid.Nil || venue == uuid.Nil || !week.Monday().Valid() {
+		return LocationState{}, ErrInvalid
+	}
+	var out LocationState
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		q := store.New(tx)
+		units, err := readVenueUnits(ctx, q, tenantID, venue)
+		if err != nil {
+			return err
+		}
+		if err := readUnitStates(ctx, q, tenantID, units, week); err != nil {
+			return err
+		}
+		out = LocationState{Units: units, State: summaryOf(units), LocationID: venue}
+		return nil
+	})
+	return out, err
+}
+
+// readVenueUnits is the venue's units (venueUnits) as the business's unit list holds them now.
+func readVenueUnits(ctx context.Context, q *store.Queries, tenantID, venue uuid.UUID) ([]UnitLock, error) {
+	rows, err := q.ListPanelUnits(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("worklock: read the venue's units: %w", err)
+	}
+	units := venueUnits(rows, venue)
+	if len(units) == 0 {
+		return nil, ErrUnknownUnit
+	}
+	return units, nil
+}
+
+// readUnitStates puts each unit's newest event on it: locked, and the lock's source.
+func readUnitStates(ctx context.Context, q *store.Queries, tenantID uuid.UUID, units []UnitLock, week workweek.Week) error {
+	for i := range units {
+		ev, locked, err := newest(ctx, q, tenantID, units[i].Unit, week)
+		if err != nil {
+			return err
+		}
+		units[i].Locked, units[i].Source = locked, ""
+		if locked {
+			units[i].Source = ev.Source
+		}
+	}
+	return nil
+}
+
+// inRange is choice 1's range, in Go before any statement carries the week: from the week the business was created in
+// to its current week, both in the business's zone (a zone the runtime cannot load is an error, never a guess).
+func inRange(ctx context.Context, q *store.Queries, tenantID uuid.UUID, week workweek.Week, now time.Time) error {
+	r, err := q.GetTenantWeekLockRange(ctx, tenantID)
+	if err != nil {
+		return fmt.Errorf("worklock: read the business's range: %w", err)
+	}
+	zone, err := time.LoadLocation(r.Timezone)
+	if err != nil {
+		return fmt.Errorf("worklock: load the business's zone: %w", err)
+	}
+	first, current := workweek.WeekAt(r.CreatedAt, zone), workweek.WeekAt(now, zone)
+	if week.Monday().Compare(first.Monday()) < 0 || week.Monday().Compare(current.Monday()) > 0 {
+		return ErrWeekOutOfRange
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -44,6 +45,17 @@ func (w *wlWorld) department(name string) uuid.UUID {
 	return id
 }
 
+// venueRef is the ref the tests give the venue (PUT /v1/locations' key).
+const venueRef = "M1747-VENUE"
+
+// apiReady gives the venue its ref and moves the business's creation eight weeks back, so the probes' week (the week
+// before) is in the venue lock's range.
+func (w *wlWorld) apiReady() {
+	w.t.Helper()
+	w.exec(`UPDATE locations SET external_ref = $3 WHERE tenant_id = $1 AND id = $2`, w.tenant, w.venue, venueRef)
+	w.exec(`UPDATE tenants SET created_at = now() - interval '56 days' WHERE id = $1`, w.tenant)
+}
+
 // connect marks the business connected to its RMS (or takes the mark away), as the owner -- op_set_rms_connected's
 // column, written directly (the operator's path is internal/db's test).
 func (w *wlWorld) connect(on bool) {
@@ -59,6 +71,11 @@ func (w *wlWorld) connect(on bool) {
 // as the API's (a _test.go may set the marker -- redline R5d), with no Actor.Mark.
 func (w *wlWorld) apiSet(svc *worklock.Service, credential uuid.UUID, locked bool) (worklock.LocationState, error) {
 	w.t.Helper()
+	return w.apiSetWeek(svc, credential, locked, venueRef, w.week)
+}
+
+func (w *wlWorld) apiSetWeek(svc *worklock.Service, credential uuid.UUID, locked bool, ref string, week workweek.Week) (worklock.LocationState, error) {
+	w.t.Helper()
 	var st worklock.LocationState
 	err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor_source', 'api', true)`); err != nil {
@@ -67,7 +84,7 @@ func (w *wlWorld) apiSet(svc *worklock.Service, credential uuid.UUID, locked boo
 		var err error
 		st, err = svc.SetLocationTx(ctx, tx, worklock.LocationCommand{
 			TenantID: w.tenant, CredentialID: credential, Via: "api", ClientID: "app_" + credential.String(),
-			LocationID: w.venue, Week: w.week, Locked: locked,
+			LocationRef: ref, Week: week, Locked: locked, Now: time.Now(),
 		})
 		return err
 	})
@@ -86,6 +103,7 @@ func (w *wlWorld) events(source, action string) int {
 func TestWorklockDB_ConnectedSystem_LocksEveryUnitOfTheVenue(t *testing.T) {
 	w := newWLWorld(t)
 	w.pinLastWeek()
+	w.apiReady()
 	kitchen, bar := w.department("m17-47 kitchen"), w.department("m17-47 bar")
 	w.connect(true)
 	credential := uuid.New()
@@ -105,7 +123,7 @@ func TestWorklockDB_ConnectedSystem_LocksEveryUnitOfTheVenue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the venue lock: %v", err)
 	}
-	if !st.Changed || st.State != worklock.LocationLocked || len(st.Units) != 3 {
+	if !st.Changed || st.State != worklock.LocationLocked || len(st.Units) != 3 || st.LocationID != w.venue {
 		t.Fatalf("the venue lock's state %+v, want three units locked and a change", st)
 	}
 	for _, u := range st.Units {
@@ -163,6 +181,9 @@ func TestWorklockDB_ConnectedSystem_LocksEveryUnitOfTheVenue(t *testing.T) {
 	if again, err := w.apiSet(w.svc, credential, false); err != nil || again.Changed {
 		t.Errorf("the second venue unlock: %+v, %v -- want no change", again, err)
 	}
+	if read, err := w.svc.LocationStateOf(w.ctx, w.tenant, w.venue, w.week); err != nil || read.State != worklock.LocationUnlocked || len(read.Units) != 3 {
+		t.Errorf("the replay's read: %+v, %v -- want the three units unlocked", read, err)
+	}
 }
 
 // TestWorklockDB_ConnectedSystem_UnlockStopsAtAPanelLock: a panel lock made before the connection stays a unit's lock;
@@ -171,6 +192,7 @@ func TestWorklockDB_ConnectedSystem_LocksEveryUnitOfTheVenue(t *testing.T) {
 func TestWorklockDB_ConnectedSystem_UnlockStopsAtAPanelLock(t *testing.T) {
 	w := newWLWorld(t)
 	w.pinLastWeek()
+	w.apiReady()
 	w.department("m17-47 kitchen")
 	w.lock()
 	w.connect(true)
@@ -213,6 +235,7 @@ func TestWorklockDB_ConnectedSystem_UnlockStopsAtAPanelLock(t *testing.T) {
 func TestWorklockDB_ConnectedSystem_ThePanelsRules(t *testing.T) {
 	w := newWLWorld(t)
 	w.pinLastWeek()
+	w.apiReady()
 	w.lock()
 	if _, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week); err != nil {
 		t.Fatalf("CONTROL: an unconnected business's panel unlock: %v", err)
@@ -257,10 +280,13 @@ func TestWorklockDB_ConnectedSystem_ThePanelsRules(t *testing.T) {
 }
 
 // TestWorklockDB_ConnectedSystem_TheGates: an unconnected business's venue lock is ErrNotConnected and the switch off is
-// ErrNotAvailable, neither writing anything. CONTROL: connected and on, the same PUT locks.
+// ErrNotAvailable; a week before the business's first week, a week after its current week and a ref no venue holds are
+// ErrWeekOutOfRange, ErrWeekOutOfRange and ErrUnknownVenue; none writes anything. CONTROL: connected and on, the same
+// PUT locks -- the current week too.
 func TestWorklockDB_ConnectedSystem_TheGates(t *testing.T) {
 	w := newWLWorld(t)
 	w.pinLastWeek()
+	w.apiReady()
 	if _, err := w.apiSet(w.svc, uuid.New(), true); !errors.Is(err, worklock.ErrNotConnected) {
 		t.Errorf("an unconnected business's venue lock: %v, want ErrNotConnected", err)
 	}
@@ -273,7 +299,28 @@ func TestWorklockDB_ConnectedSystem_TheGates(t *testing.T) {
 		t.Errorf("%d events after two refused PUTs, want 0", n)
 	}
 	w.on = true
+	current := workweek.WeekAt(time.Now(), w.zone)
+	for _, c := range []struct {
+		name string
+		ref  string
+		week workweek.Week
+		want error
+	}{
+		{"a week before the business's first", venueRef, workweek.WeekOf(current.Monday().AddDays(-9 * 7)), worklock.ErrWeekOutOfRange},
+		{"the week after the current one", venueRef, current.Next(), worklock.ErrWeekOutOfRange},
+		{"a ref no venue holds", "M1747-NOBODY", w.week, worklock.ErrUnknownVenue},
+	} {
+		if _, err := w.apiSetWeek(w.svc, uuid.New(), true, c.ref, c.week); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+	}
+	if n := w.count(`SELECT count(*) FROM work_week_locks WHERE tenant_id = $1`, w.tenant); n != 0 {
+		t.Errorf("%d events after five refused PUTs, want 0", n)
+	}
 	if st, err := w.apiSet(w.svc, uuid.New(), true); err != nil || st.State != worklock.LocationLocked {
 		t.Errorf("CONTROL: connected and on: %+v, %v", st, err)
+	}
+	if st, err := w.apiSetWeek(w.svc, uuid.New(), true, venueRef, current); err != nil || st.State != worklock.LocationLocked {
+		t.Errorf("CONTROL: the current week: %+v, %v", st, err)
 	}
 }
