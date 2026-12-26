@@ -59,7 +59,8 @@ func TestDecide_LockedWeekFlagsAnOkTapAndKeepsTheEngineTrail(t *testing.T) {
 			if locked.Verdict != VerdictFlag {
 				t.Fatalf("the locked week: %q via %q, want flag", locked.Verdict, locked.MatchedSid)
 			}
-			if locked.MatchedSid != open.MatchedSid || locked.Layer != open.Layer || locked.PolicyVersionID != open.PolicyVersionID ||
+			// PolicyVersionID is a pointer: each decision carries its own, so the ids are compared, not the pointers.
+			if locked.MatchedSid != open.MatchedSid || locked.Layer != open.Layer || !reflect.DeepEqual(locked.PolicyVersionID, open.PolicyVersionID) ||
 				locked.Trust != open.Trust || !reflect.DeepEqual(locked.PolicyContext, open.PolicyContext) {
 				t.Errorf("the engine's trail changed: sid %q/%q layer %q/%q trust %d/%d", locked.MatchedSid, open.MatchedSid,
 					locked.Layer, open.Layer, locked.Trust, open.Trust)
