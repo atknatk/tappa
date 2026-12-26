@@ -74,7 +74,8 @@ var (
 	ErrTemplateName = errors.New("shifts: not a template name")
 	// ErrTemplateNameTaken: the unit has a live template of that name, whatever the case. 409.
 	ErrTemplateNameTaken = errors.New("shifts: the unit has a template of that name")
-	// ErrNoTrail: the service has no audit trail (WithTrail). 503; nothing is written.
+	// ErrNoTrail: the service has no audit trail (WithTrail): a template's save and deletion, and a /v1 plan write
+	// (ReplaceDaysByRefTx, M17-44b choice 11), are refused. 503; nothing is written.
 	ErrNoTrail = errors.New("shifts: templates are not available")
 )
 

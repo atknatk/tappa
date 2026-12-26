@@ -749,7 +749,10 @@ func workHoursLockOf(l workhours.Lock, branch, canLock bool, unit uuid.UUID, wee
 		}
 	case branch:
 		out.Band = true
-		out.Sentence = "This week is not locked yet. Head office locks it when the hours are final."
+		out.Sentence = weekBandBranch
+		if l.Connected {
+			out.Sentence = weekBandBranchConnected
+		}
 	}
 	return out
 }

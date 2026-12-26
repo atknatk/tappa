@@ -18,8 +18,7 @@ import (
 
 // ConnectedSystemLabel is the panel's name for the connected system where a member's name would stand: an event the
 // connected system wrote through /v1 names no panel member (00176: a week lock's actor_id is NULL for source 'api'), so
-// the panel names the system instead. USER text, placeholder (M17-47 choice 7: the card's proposal, skill tappa-brand);
-// the USER's wording replaces it here, once.
+// the panel names the system instead. USER-approved 2026-12-26 (text page; M17-47 choice 7, skill tappa-brand).
 const ConnectedSystemLabel = "Connected system"
 
 // Connected reports whether the operator marked the business connected to its system of record (M17-42's mark,
@@ -28,6 +27,11 @@ const ConnectedSystemLabel = "Connected system"
 // are for information. One plain read in its own transaction (GetTenantRMSConnected), as each of those pages' reads is
 // its own; a business with no row is an error, never "not connected" -- the page answers its failure, the sentence is
 // never drawn or dropped by a guess.
+//
+// M17-54 reads it too, through the same Connection option (internal/handler/rmsowned.go): to draw the connected
+// system's fields read only (the card's employment fields and pay type, the move's venues, a venue's name) and to
+// refuse their presses early. Its policy on a failure is its own: it draws the fields open and refuses nothing early,
+// because the write's own transaction reads the mark again (rmsConnectedTx) and refuses there.
 func (s *Staff) Connected(ctx context.Context, tenantID uuid.UUID) (bool, error) {
 	if tenantID == uuid.Nil {
 		return false, errors.New("tenant: tenant id is required")

@@ -169,18 +169,9 @@ func (r *Reader) Shifts(ctx context.Context, tenantID uuid.UUID, q ShiftsQuery) 
 		if err != nil {
 			return fmt.Errorf("read the RMS mark: %w", err)
 		}
-		clock, err := qs.GetTenantClock(ctx, tenantID)
+		zone, err := planZone(ctx, qs, tenantID)
 		if err != nil {
-			return fmt.Errorf("load tenant clock: %w", err)
-		}
-		// The panel's loadZone falls back to UTC with a log line; here the instants leave the system and an RMS
-		// would file 09:00 Malta as 09:00Z, so a zone that does not load is a failed read (503), never a guess.
-		if clock.Timezone == "" {
-			return errors.New("the business has no time zone")
-		}
-		zone, err := time.LoadLocation(clock.Timezone)
-		if err != nil {
-			return fmt.Errorf("load the business's time zone: %w", err)
+			return err
 		}
 		out.Authoritative, out.Zone, out.Location = !connected, zone, location
 
@@ -212,6 +203,64 @@ func (r *Reader) Shifts(ctx context.Context, tenantID uuid.UUID, q ShiftsQuery) 
 	})
 	if err != nil {
 		return ShiftsPage{}, fmt.Errorf("ledger: shifts: %w", err)
+	}
+	return out, nil
+}
+
+// planZone is the business's zone for the plan's instants. The panel's loadZone falls back to UTC with a log line;
+// here the instants leave the system and an RMS would file 09:00 Malta as 09:00Z, so a zone that does not load is a
+// failed read (503), never a guess.
+func planZone(ctx context.Context, qs *store.Queries, tenantID uuid.UUID) (*time.Location, error) {
+	clock, err := qs.GetTenantClock(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("load tenant clock: %w", err)
+	}
+	if clock.Timezone == "" {
+		return nil, errors.New("the business has no time zone")
+	}
+	zone, err := time.LoadLocation(clock.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("load the business's time zone: %w", err)
+	}
+	return zone, nil
+}
+
+// EntryShifts is EntryShiftsTx in a transaction of its own: a replayed /v1 plan write's answer (M17-44b choice 9).
+func (r *Reader) EntryShifts(ctx context.Context, tenantID, entry uuid.UUID) ([]PlannedShift, error) {
+	var out []PlannedShift
+	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = r.EntryShiftsTx(ctx, tx, tenantID, entry)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// EntryShiftsTx reads the slices one /v1 plan write created -- its parent entry's 'created' children -- in GET
+// /v1/shifts' item shape and order (M17-44b choice 1): the write's answer, read in its own transaction, and its
+// replay's. The rows are the entry's whether or not a later write replaced them (ListAPIShiftsOfEntry reads history),
+// so a replay answers what the write did. A panel entry's id, or one of another business, reads no slice.
+func (r *Reader) EntryShiftsTx(ctx context.Context, tx pgx.Tx, tenantID, entry uuid.UUID) ([]PlannedShift, error) {
+	qs := store.New(tx)
+	zone, err := planZone(ctx, qs, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("ledger: entry shifts: %w", err)
+	}
+	rows, err := qs.ListAPIShiftsOfEntry(ctx, store.ListAPIShiftsOfEntryParams{TenantID: tenantID, EntryID: entry})
+	if err != nil {
+		return nil, fmt.Errorf("ledger: entry shifts: %w", err)
+	}
+	out := make([]PlannedShift, 0, len(rows))
+	for _, row := range rows {
+		// The two rows carry the same columns in the same order (apishifts.sql): one conversion, one mapper.
+		s, err := plannedShiftOf(store.ListAPIShiftsPageRow(row), zone)
+		if err != nil {
+			return nil, fmt.Errorf("ledger: entry shifts: %w", err)
+		}
+		out = append(out, s)
 	}
 	return out, nil
 }

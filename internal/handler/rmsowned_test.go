@@ -38,13 +38,25 @@ func (f *fakeRMSMark) Connected(context.Context, uuid.UUID) (bool, error) {
 	return f.connected, f.err
 }
 
+func (f *fakeRMSMark) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads
+}
+
+// rmsReadsPerPage is how many times one request of each golden page reads the mark when its row has a ref: the
+// People card (the move form), the card's edit page and the venue form once each, the Locations list never. A row
+// with no ref reads it on no page (rmsOwned asks the ref first).
+var rmsReadsPerPage = map[string]int{"people-card": 1, "card-edit": 1, "locations": 0, "venue-form": 1}
+
 // rmsSentence is the USER-approved sentence (2026-12-26, text page) as a page carries it.
 var rmsSentence = html.EscapeString(components.RMSOwnedSentence)
 
 // TestRMSOwned_TheGoldensHoldWhereTheMarkOrTheRefIsMissing (acceptance 4): with the mark wired, a row with no ref on
 // a connected business, a row with a ref on a business that is not connected, and a mark that cannot be read answer
-// the goldens recorded before the card. CONTROL: a row with a ref on a connected business does not -- its edit page
-// and its venue form carry the sentence.
+// the goldens recorded before the card. Each request reads the mark at most once, and only for a row with a ref
+// (rmsReadsPerPage; lens B2 after the single-reader merge). CONTROL: a row with a ref on a connected business does not
+// answer its golden -- its edit page and its venue form carry the sentence.
 func TestRMSOwned_TheGoldensHoldWhereTheMarkOrTheRefIsMissing(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -57,7 +69,15 @@ func TestRMSOwned_TheGoldensHoldWhereTheMarkOrTheRefIsMissing(t *testing.T) {
 	} {
 		b := rmsGoldenWorld{refs: c.refs, more: []AdminAuthOption{Connection(c.mark)}}.panel(t)
 		for _, p := range rmsGoldenPages() {
+			before := c.mark.count()
 			rmsGoldenCompare(t, c.name+" "+p.name, rmsGoldenFile(p.name, c.refs), rmsGoldenGet(t, b, p.name, p.href))
+			want := 0
+			if c.refs {
+				want = rmsReadsPerPage[p.name]
+			}
+			if got := c.mark.count() - before; got != want {
+				t.Errorf("%s %s: one request read the mark %d times, want %d", c.name, p.name, got, want)
+			}
 		}
 	}
 

@@ -686,7 +686,8 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 	up173, down173 := opMigrationSections(t, shiftsReadFile)
 	up175, down175 := opMigrationSections(t, leaveReadFile)
 	up176, down176 := opMigrationSections(t, weekLockAPIFile)
-	walked := slices.Concat(opRMSDownTables, downTables(down167), downTables(down173), downTables(down175), downTables(down176))
+	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
+	walked := slices.Concat(opRMSDownTables, downTables(down167), downTables(down173), downTables(down175), downTables(down176), downTables(down177))
 	slices.Sort(walked)
 	walked = slices.Compact(walked)
 	lockForDowns(t, ctx, tx, walked)
@@ -695,6 +696,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 	aiExec(t, ctx, tx, shiftsReadSetAsideSQL)
 	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
 	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
+	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
 	a := opNewActive(t, ctx, tx)
 	_, session := opNewSession(t, ctx, tx, a.id, true)
 
@@ -795,6 +797,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 				named := uuid.New()
 				row = opLogInsert(t, ctx, sp, opLogRow{kind: "rms_connected_set", session: &session, actor: &a.id, tenant: &named})
 			}
+			opRunSection(t, ctx, sp, down177, "00177 Down")
 			opRunSection(t, ctx, sp, down176, "00176 Down")
 			opRunSection(t, ctx, sp, down175, "00175 Down")
 			opRunSection(t, ctx, sp, down173, "00173 Down")
@@ -823,6 +826,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 			opRunSection(t, ctx, sp, up173, "00173 Up again")
 			opRunSection(t, ctx, sp, up175, "00175 Up again")
 			opRunSection(t, ctx, sp, up176, "00176 Up again")
+			opRunSection(t, ctx, sp, up177, "00177 Up again")
 			atHead(read(sp), "after the Up again")
 		})
 	}

@@ -29,7 +29,10 @@ import (
 // 00167's four scope CHECKs and its two op_* scope functions, so 00167's Down can only follow 00173's and the catalogue
 // is HEAD's again only after 00173's Up; 00175 (M17-45) rewrites 00173's the same way and adds the approved leave's
 // period index on leave_records; 00176 (M17-47) rewrites 00175's the same way, adds work_week_locks.source and its two
-// CHECKs, and rewrites the week lock's belt, which reads 00166's rms_connected_at.
+// CHECKs, and rewrites the week lock's belt, which reads 00166's rms_connected_at; 00177 (M17-44b) rewrites 00176's
+// scope places the same way and creates nothing. 00178 (M17-44b's plan half) stays applied, as 00174 does: it touches
+// none of these files' objects, and its Down takes the plan tables' ACCESS EXCLUSIVE lock (TestShiftsWrite00178_TheDown
+// is its own proof).
 //
 // "NEWEST FIRST" IS THE ORDER WITHIN fzFiles, NOT GOOSE'S ORDER OVER THE CHAIN. The walk runs 00173's Down while 00174
 // (M17-44's period index on planned_shifts) stays applied, where goose would take 00174 back first, after 00175. That is
@@ -37,7 +40,7 @@ import (
 // left out on purpose, because its Down takes planned_shifts' ACCESS EXCLUSIVE lock and no scope walk locks the plan. Its
 // own populated proof is TestShifts00174_TheIndexGoesBackOverAPopulatedPlan. A file added to fzFiles goes in goose's
 // place in this list.
-var fzFiles = []string{op00166File, employmentFile, fvFile, shiftsReadFile, leaveReadFile, weekLockAPIFile}
+var fzFiles = []string{op00166File, employmentFile, fvFile, shiftsReadFile, leaveReadFile, weekLockAPIFile, shiftsWriteScopeFile}
 
 // fzCounted are the tables the walk touches whose rows are counted, each with the column naming its business ("" =
 // tenant-less: oauth_clients is the operator's register, ADR 0047).
@@ -232,6 +235,10 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 			      + (SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + weeksWriteScope + `)`},
 		{"00176", "a seed week lock from the connected system",
 			`SELECT count(*) FROM public.work_week_locks WHERE tenant_id = ANY ($1::uuid[]) AND source = 'api'`},
+		{"00177", "a seed grant, code or token carrying shifts:write",
+			`SELECT (SELECT count(*) FROM public.oauth_grants WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsWriteScope + `)
+			      + (SELECT count(*) FROM public.oauth_codes WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsWriteScope + `)
+			      + (SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsWriteScope + `)`},
 	} {
 		if n := opInt(t, ctx, tx, c.sql, seed); n != 0 {
 			t.Errorf("FINDING: the seed carries %d of %s, which %s's Down refuses over; the walk stops here and sets nothing of the seed aside", n, c.what, c.migration)
@@ -243,6 +250,7 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 
 	// The rows outside the seed that the Downs refuse over -- committed by other packages' tests -- are set aside in
 	// this transaction, as every walk does; the rollback brings them back.
+	opRunSection(t, ctx, tx, shiftsWriteScopeSetAsideSQL, "set aside the rows 00177's Down refuses over")
 	opRunSection(t, ctx, tx, weekLockAPISetAsideSQL, "set aside the rows 00176's Down refuses over")
 	opRunSection(t, ctx, tx, leaveReadSetAsideSQL, "set aside the rows 00175's Down refuses over")
 	opRunSection(t, ctx, tx, shiftsReadSetAsideSQL, "set aside the rows 00173's Down refuses over")
@@ -272,7 +280,7 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 	}
 
 	// THE OAUTH CONTROL. Its scopes are the app's own and belong to the set at 00165: 00167's three, 00173's shifts:read,
-	// 00175's leave:read and 00176's weeks:write are left out, because those Downs refuse over them. It is planted after the set-aside, which
+	// 00175's leave:read, 00176's weeks:write and 00177's shifts:write are left out, because those Downs refuse over them. It is planted after the set-aside, which
 	// would take none of it anyway.
 	ow := newOAuthWorld(t, ctx, tx)
 	oauthOld := []string{"timesheets:read", "employees:read", "employees:write"}

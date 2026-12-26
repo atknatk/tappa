@@ -277,13 +277,15 @@ func TestEmployment00167_TheDown(t *testing.T) {
 	up173, down173 := opMigrationSections(t, shiftsReadFile)
 	up175, down175 := opMigrationSections(t, leaveReadFile)
 	up176, down176 := opMigrationSections(t, weekLockAPIFile)
-	tables := slices.Concat(downTables(down), downTables(down173), downTables(down175), downTables(down176))
+	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
+	tables := slices.Concat(downTables(down), downTables(down173), downTables(down175), downTables(down176), downTables(down177))
 	slices.Sort(tables)
 	lockForDowns(t, ctx, tx, slices.Compact(tables))
 	aiExec(t, ctx, tx, employmentSetAsideSQL)
 	aiExec(t, ctx, tx, shiftsReadSetAsideSQL)
 	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
 	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
+	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
 	state := func() (source, def string) {
 		t.Helper()
 		source, _ = opConstraint(t, ctx, tx, "employee_unit_assignments", "employee_unit_assignments_source_known")
@@ -357,6 +359,7 @@ func TestEmployment00167_TheDown(t *testing.T) {
 	aiExec(t, ctx, tx, `ALTER TABLE public.operator_audit_log DISABLE TRIGGER operator_audit_log_append_only;
 DELETE FROM public.operator_audit_log WHERE kind = 'oauth_client_scopes_changed';
 ALTER TABLE public.operator_audit_log ENABLE TRIGGER operator_audit_log_append_only`)
+	opRunSection(t, ctx, tx, down177, "00177's Down")
 	opRunSection(t, ctx, tx, down176, "00176's Down")
 	opRunSection(t, ctx, tx, down175, "00175's Down")
 	opRunSection(t, ctx, tx, down173, "00173's Down")
@@ -436,6 +439,7 @@ ALTER TABLE public.operator_audit_log ADD CONSTRAINT operator_audit_log_kind_che
 	opRunSection(t, ctx, tx, up173, "00173's Up again")
 	opRunSection(t, ctx, tx, up175, "00175's Up again")
 	opRunSection(t, ctx, tx, up176, "00176's Up again")
+	opRunSection(t, ctx, tx, up177, "00177's Up again")
 	if got := scopes(); !maps.Equal(got, headScopes) {
 		t.Errorf("after the Ups the scope CHECKs are %v, want HEAD's %v", got, headScopes)
 	}

@@ -181,12 +181,14 @@ func TestLeaveRead00175_TheDown(t *testing.T) {
 	up, down := opMigrationSections(t, leaveReadFile)
 	up173, _ := opMigrationSections(t, shiftsReadFile)
 	up176, down176 := opMigrationSections(t, weekLockAPIFile)
-	tables := slices.Concat(downTables(down), downTables(down176))
+	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
+	tables := slices.Concat(downTables(down), downTables(down176), downTables(down177))
 	slices.Sort(tables)
 	tables = slices.Compact(tables)
 	lockForDowns(t, ctx, tx, tables)
 	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
 	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
+	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
 
 	checks := func(q pgx.Tx) map[string]string {
 		t.Helper()
@@ -219,7 +221,7 @@ func TestLeaveRead00175_TheDown(t *testing.T) {
 	}
 	headChecks, headBodies, headIndex := checks(tx), bodies(tx), index(tx)
 	for name, def := range headChecks {
-		if !strings.Contains(def, ",shifts:read,leave:read,weeks:write}'::text[]") {
+		if !strings.Contains(def, ",shifts:read,leave:read,weeks:write,shifts:write}'::text[]") {
 			t.Fatalf("PREMISE: at HEAD %s is %s", name, def)
 		}
 	}
@@ -303,6 +305,7 @@ func TestLeaveRead00175_TheDown(t *testing.T) {
 		}
 	})
 
+	opRunSection(t, ctx, tx, down177, "00177's Down")
 	opRunSection(t, ctx, tx, down176, "00176's Down")
 	opRunSection(t, ctx, tx, down, "00175's Down")
 	if extra := strongTableLocksOutside(t, ctx, tx, tables); len(extra) > 0 {
@@ -379,6 +382,7 @@ func TestLeaveRead00175_TheDown(t *testing.T) {
 
 	opRunSection(t, ctx, tx, up, "00175's Up again")
 	opRunSection(t, ctx, tx, up176, "00176's Up again")
+	opRunSection(t, ctx, tx, up177, "00177's Up again")
 	if got := checks(tx); !maps.Equal(got, headChecks) {
 		t.Errorf("after the Up the scope CHECKs are %v, want HEAD's %v", got, headChecks)
 	}

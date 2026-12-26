@@ -964,6 +964,16 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// system, and the /v1 week lock tests commit both -- set aside the same way.
 			down = weekLockAPISetAsideSQL + "\n" + down
 		}
+		if n == shiftsWriteScopeMigration {
+			// M17-44b: 00177's Down refuses while an OAuth row carries shifts:write, and the /v1 plan write's tests commit
+			// such rows -- set aside the same way.
+			down = shiftsWriteScopeSetAsideSQL + "\n" + down
+		}
+		if n == shiftsWriteMigration {
+			// M17-44b: 00178's Down refuses while a plan or log row is 'api', and the /v1 plan write's tests commit such
+			// rows -- set aside the same way.
+			down = shiftsWriteSetAsideSQL + "\n" + down
+		}
 		if n == businessDayMigration {
 			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.

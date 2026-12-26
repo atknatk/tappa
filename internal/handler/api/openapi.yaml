@@ -711,6 +711,82 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/employees/{ref}/shifts:
+    put:
+      operationId: putShifts
+      summary: Replace an employee's planned shifts at one unit on days of one week.
+      description: |
+        Opens only for a business with a connected system; elsewhere a request that passes the credential and
+        scope checks gets 404 `not_found` with the unknown-route message, and a token without the path's scope
+        gets 403 `insufficient_scope` first. One request is one employee at one unit -- a location (`location`,
+        its reference) and one of its departments (`department`, the `dep_` id GET /v1/shifts gives) or null for
+        the location's own unit -- on 1 to 7 days of one week, Monday to Sunday (`dates`). On every date sent,
+        the employee's shifts at that unit become exactly `slices` (0 to 8, each a start and an end, HH:MM in the
+        business's time; an end no later than the start falls on the following day); `[]` empties the days. The
+        employee's shifts at other units and on other dates are kept. Every write gives its shifts new ids:
+        match a shift by its fields.
+
+        The refusals come in this order: the location or the department is not the business's (404
+        `not_found`), or the department is not the location's (422, `details.reason` `unit_mismatch`); the
+        week has begun, so its plan is locked (409 `week_locked`, `details.reason` `plan_week_begun`); the
+        slices sent overlap each other (422 `slices_overlap`); the employee is not the business's or is
+        archived (404 `not_found`), or a date is outside their employment (422 `outside_employment`,
+        `details.date`); the employee has leave on a date -- Taptime keeps the leave (422 `leave_on_day`,
+        `details.date`); a slice overlaps the employee's shift at another unit (422
+        `clashes_with_another_unit`, with `details.date`, `details.location` and `details.department` naming
+        that unit). A refusal writes nothing. While the business is suspended this endpoint is 403
+        `tenant_suspended`.
+      x-error-codes: [invalid_request, body_too_large, unauthorized, api_disabled, tenant_suspended, insufficient_scope, not_found, week_locked, idempotency_key_reused, validation_failed, rate_limited, unavailable]
+      security:
+        - bearer: []
+        - oauth: ["shifts:write"]
+      parameters:
+        - $ref: "#/components/parameters/EmployeeRef"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftsPut"
+            examples:
+              jane:
+                summary: E-1042 at KF-VLT's own unit on next week's Monday, 09:00-17:00.
+                value: {"location": "KF-VLT", "department": null, "dates": ["2026-11-09"], "slices": [{"start": "09:00", "end": "17:00"}]}
+      responses:
+        "200":
+          description: The shifts the write created, in GET /v1/shifts' order.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlannedShifts"
+              examples:
+                jane:
+                  summary: E-1042's shift on Monday 9 November.
+                  value: {"data": [{"id": "shf_6a0f3c1e-2b4d-4e8a-9c7f-1d2e3f4a5b6c",
+                    "employee": {"id": "emp_8973fbc8-5e76-48e2-a80b-67d5b10baa91", "externalRef": "E-1042", "employeeCode": "1042"},
+                    "location": {"id": "loc_0c6f2a4e-7b1d-4f3a-8e5c-9d2b1a0f4e3d", "externalRef": "KF-VLT", "name": "Valletta"},
+                    "department": null, "workDate": "2026-11-09", "start": "09:00", "end": "17:00", "endsNextDay": false,
+                    "startsAt": "2026-11-09T08:00:00Z", "endsAt": "2026-11-09T16:00:00Z"}]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/punches:
     get:
       operationId: listPunches
@@ -1528,6 +1604,7 @@ components:
             "shifts:read": The business's planned shifts (GET /v1/shifts). timesheets:read and punches:read do not open it.
             "leave:read": The business's approved leave, each record's class and never its type (GET /v1/leave). timesheets:read and shifts:read do not open it.
             "weeks:write": Locking and unlocking the weeks of the business's locations (PUT /v1/locations/{ref}/weeks/{monday}). locations:write does not open it.
+            "shifts:write": Replacing an employee's planned shifts at one unit, on days of one week (PUT /v1/employees/{ref}/shifts). shifts:read does not open it.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -1705,6 +1782,47 @@ components:
         externalRef:
           type: string
           description: Optional. When present it must be the reference in the path.
+    ShiftsPut:
+      type: object
+      additionalProperties: false
+      required: [location, department, dates, slices]
+      properties:
+        location:
+          $ref: "#/components/schemas/ExternalRef"
+        department:
+          type: ["string", "null"]
+          description: A department of the location, as GET /v1/shifts names it; null for the location's own unit.
+          pattern: "^dep_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        dates:
+          type: array
+          description: 1 to 7 different days of one week, Monday to Sunday; outside that, 422 validation_failed.
+          items:
+            type: string
+            format: date
+        slices:
+          type: array
+          description: The employee's shifts at the unit on every date sent, 0 to 8 (more is 422 validation_failed); [] empties the days.
+          items:
+            type: object
+            additionalProperties: false
+            required: [start, end]
+            properties:
+              start:
+                type: string
+                pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+              end:
+                type: string
+                pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                description: The end; at or before the start (00:00 among them), it is on the next day. Never the start.
+    PlannedShifts:
+      type: object
+      additionalProperties: true
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Shift"
     WeekPut:
       type: object
       additionalProperties: false
@@ -2538,16 +2656,16 @@ components:
     ErrorDetails:
       type: object
       additionalProperties: true
-      description: Machine-readable specifics; may be empty. Every key is optional; none repeats a value the request sent.
+      description: Machine-readable specifics; may be empty. Every key is optional; none repeats a value the request sent, except date -- which of the dates sent a plan write's refusal is about.
       properties:
         field:
           type: string
           description: The body field (or `ref`, the path's reference) at fault -- validation_failed, timezone_mismatch.
-          enum: [name, active, timezone, externalRef, ref, firstName, lastName, email, employeeCode, locationRef, employmentType, registrationStatus, contractHours, standardHoursPerDay, payType, payTypeFrom, hireDate, monday, locked]
+          enum: [name, active, timezone, externalRef, ref, firstName, lastName, email, employeeCode, locationRef, employmentType, registrationStatus, contractHours, standardHoursPerDay, payType, payTypeFrom, hireDate, monday, locked, location, department, dates, slices]
         reason:
           type: string
-          description: "Why: required, type, invalid, mismatch, unknown_field, duplicate_field, hidden_character, administrator_address, not_a_monday, week_out_of_range, locking_not_available (validation_failed); locked_in_taptime (week_locked); malformed_json, invalid_utf8, unencoded_plus (invalid_request)."
-          enum: [required, type, invalid, mismatch, unknown_field, duplicate_field, hidden_character, administrator_address, malformed_json, invalid_utf8, unencoded_plus, not_a_monday, week_out_of_range, locking_not_available, locked_in_taptime]
+          description: "Why: required, type, invalid, mismatch, unknown_field, duplicate_field, hidden_character, administrator_address, not_a_monday, week_out_of_range, locking_not_available, dates_not_one_week, start_is_end, unit_mismatch, slices_overlap, outside_employment, leave_on_day, clashes_with_another_unit (validation_failed); locked_in_taptime, plan_week_begun (week_locked); malformed_json, invalid_utf8, unencoded_plus (invalid_request)."
+          enum: [required, type, invalid, mismatch, unknown_field, duplicate_field, hidden_character, administrator_address, malformed_json, invalid_utf8, unencoded_plus, not_a_monday, week_out_of_range, locking_not_available, locked_in_taptime, dates_not_one_week, start_is_end, unit_mismatch, plan_week_begun, slices_overlap, outside_employment, leave_on_day, clashes_with_another_unit]
         parameter:
           type: string
           description: The query parameter at fault.
@@ -2588,7 +2706,17 @@ components:
         scope:
           type: string
           description: The OAuth scope the route needs (insufficient_scope; an OAuth access token only).
-          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write, manual-records:read, shifts:read, leave:read, weeks:write]
+          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write, manual-records:read, shifts:read, leave:read, weeks:write, shifts:write]
+        date:
+          type: string
+          format: date
+          description: The date a plan write's refusal is about (outside_employment, leave_on_day, clashes_with_another_unit).
+        location:
+          type: ["string", "null"]
+          description: The other unit's location reference (clashes_with_another_unit); null for a location with none.
+        department:
+          type: ["string", "null"]
+          description: The other unit's department id (clashes_with_another_unit); null for the location's own unit.
   responses:
     BadRequest:
       description: "invalid_request or body_too_large: a parameter, header or body the contract refuses."
@@ -2641,7 +2769,7 @@ components:
             not_found:
               value: {"code": "not_found", "message": "This business has no employee with that reference.", "details": {}}
     Conflict:
-      description: "email_unavailable: another active employee of the business has the address; already_activated: the employee has activated already; week_locked: the home location would change in a locked week, or a unit of the location holds a lock made in Taptime (details.reason locked_in_taptime)."
+      description: "email_unavailable: another active employee of the business has the address; already_activated: the employee has activated already; week_locked: the home location would change in a locked week, or a unit of the location holds a lock made in Taptime (details.reason locked_in_taptime), or a plan write's week has begun (details.reason plan_week_begun)."
       content:
         application/json:
           schema:

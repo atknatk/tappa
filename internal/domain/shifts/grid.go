@@ -584,13 +584,17 @@ type LogChild struct {
 
 // LogEntry is one parent entry and its children.
 type LogEntry struct {
-	ID               uuid.UUID
-	Kind             string
-	Unit             string
-	Writer           string
-	At               time.Time
-	Created, Removed int
-	Children         []LogChild
+	ID   uuid.UUID
+	Kind string
+	Unit string
+	// Writer is the panel member's name; "" for an entry the connected system wrote (FromConnectedSystem).
+	Writer string
+	// FromConnectedSystem is an entry written through /v1 (00178's source 'api'): it names no member, and the page
+	// labels it (M17-44b choice 15).
+	FromConnectedSystem bool
+	At                  time.Time
+	Created, Removed    int
+	Children            []LogChild
 	// Labels are the entry's label lines (M17-23 choice 7), marked before removed, by day.
 	Labels []LogLabel
 }
@@ -632,8 +636,12 @@ func (s *Service) Log(ctx context.Context, tenantID uuid.UUID, f LogFilter) ([]L
 			}
 			at[r.ID] = len(entries)
 			parents = append(parents, r.ID)
-			entries = append(entries, LogEntry{ID: r.ID, Kind: r.Kind, Unit: u.Name(), Writer: r.CreatedByName,
-				At: r.CreatedAt, Created: int(r.CreatedCount), Removed: int(r.RemovedCount)})
+			e := LogEntry{ID: r.ID, Kind: r.Kind, Unit: u.Name(), FromConnectedSystem: r.Source == sourceAPI,
+				At: r.CreatedAt, Created: int(r.CreatedCount), Removed: int(r.RemovedCount)}
+			if r.CreatedByName != nil {
+				e.Writer = *r.CreatedByName
+			}
+			entries = append(entries, e)
 		}
 		if len(parents) > 0 {
 			children, err := db.ListShiftLogChildren(ctx, store.ListShiftLogChildrenParams{

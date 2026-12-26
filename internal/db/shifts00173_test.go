@@ -203,13 +203,15 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 	up167, _ := opMigrationSections(t, employmentFile)
 	up175, down175 := opMigrationSections(t, leaveReadFile)
 	up176, down176 := opMigrationSections(t, weekLockAPIFile)
-	tables := slices.Concat(downTables(down), downTables(down175), downTables(down176))
+	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
+	tables := slices.Concat(downTables(down), downTables(down175), downTables(down176), downTables(down177))
 	slices.Sort(tables)
 	tables = slices.Compact(tables)
 	lockForDowns(t, ctx, tx, tables)
 	aiExec(t, ctx, tx, shiftsReadSetAsideSQL)
 	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
 	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
+	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
 
 	checks := func(q pgx.Tx) map[string]string {
 		t.Helper()
@@ -300,6 +302,7 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 		}
 	})
 
+	opRunSection(t, ctx, tx, down177, "00177's Down")
 	opRunSection(t, ctx, tx, down176, "00176's Down")
 	opRunSection(t, ctx, tx, down175, "00175's Down")
 	opRunSection(t, ctx, tx, down, "00173's Down")
@@ -386,6 +389,7 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 	}
 	opRunSection(t, ctx, tx, up175, "00175's Up again")
 	opRunSection(t, ctx, tx, up176, "00176's Up again")
+	opRunSection(t, ctx, tx, up177, "00177's Up again")
 	if got := checks(tx); !maps.Equal(got, headChecks) {
 		t.Errorf("after the Ups the scope CHECKs are %v, want HEAD's %v", got, headChecks)
 	}

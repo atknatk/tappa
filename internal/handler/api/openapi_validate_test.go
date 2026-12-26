@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -44,12 +45,14 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
+	"github.com/atknatk/tappa/internal/planwire"
 	"github.com/atknatk/tappa/internal/punchwire"
 	"github.com/atknatk/tappa/internal/webhook"
 	"github.com/atknatk/tappa/internal/webhook/delivery"
@@ -857,6 +860,60 @@ func (probeLeave) ApprovedForAPI(_ context.Context, _ uuid.UUID, q leave.APIQuer
 	return leave.APIPage{Entries: entries, HasMore: true, Next: &leave.APICursor{Start: entries[1].From, ID: entries[1].ID}}, nil
 }
 
+// probeShiftPlan answers a plan write of two slices, or err (M17-44b). It asks admit first, as the domain asks it
+// right after the mark: a suspended business is refused before anything else of the write.
+type probeShiftPlan struct{ err error }
+
+func (p probeShiftPlan) WritePlanTx(ctx context.Context, _ pgx.Tx, _ uuid.UUID, w planwire.Write, admit func(context.Context) error) (uuid.UUID, error) {
+	if err := admit(ctx); err != nil {
+		return uuid.Nil, p.PlanRefusal(err, workweek.WeekOf(w.Dates[0]))
+	}
+	if p.err != nil {
+		return uuid.Nil, p.PlanRefusal(p.err, workweek.WeekOf(w.Dates[0]))
+	}
+	return uuid.New(), nil
+}
+
+// PlanRefusal is the domain's own translation (it reads no field of the Service), so a probe's domain error reaches
+// the surface as the real writer's would.
+func (probeShiftPlan) PlanRefusal(err error, w workweek.Week) error {
+	return (*shifts.Service)(nil).PlanRefusal(err, w)
+}
+
+// The real writer satisfies the surface's consumer interface (the surface itself may not import the shifts domain).
+var _ ShiftPlan = (*shifts.Service)(nil)
+
+// probePlanEntries answers the slices a write created -- a venue unit's day slice with both identifiers and a
+// department's overnight slice with none -- so the answer exercises the whole Shift schema; replayErr is the replay's
+// read's answer.
+type probePlanEntries struct{ replayErr error }
+
+func (probePlanEntries) slices() []ledger.PlannedShift {
+	ref, code, locRef := "E-1042", "1042", "KF-VLT"
+	day := workweek.Date{Year: 2026, Month: time.November, Day: 9}
+	at := time.Date(2026, time.November, 9, 0, 0, 0, 0, time.UTC)
+	return []ledger.PlannedShift{
+		{ID: uuid.New(), Employee: ledger.ShiftEmployee{ID: uuid.New(), ExternalRef: &ref, EmployeeCode: &code},
+			Location: ledger.ShiftLocation{ID: uuid.New(), ExternalRef: &locRef, Name: "Valletta"}, WorkDate: day,
+			Start: 9 * 60, End: 17 * 60, StartsAt: at.Add(8 * time.Hour), EndsAt: at.Add(16 * time.Hour)},
+		{ID: uuid.New(), Employee: ledger.ShiftEmployee{ID: uuid.New()},
+			Location:   ledger.ShiftLocation{ID: uuid.New(), Name: "Kitchen venue"},
+			Department: &ledger.ShiftDepartment{ID: uuid.New(), Name: "Kitchen"}, WorkDate: day,
+			Start: 22 * 60, End: 6 * 60, EndsNextDay: true, StartsAt: at.Add(21 * time.Hour), EndsAt: at.Add(29 * time.Hour)},
+	}
+}
+
+func (p probePlanEntries) EntryShiftsTx(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) ([]ledger.PlannedShift, error) {
+	return p.slices(), nil
+}
+
+func (p probePlanEntries) EntryShifts(context.Context, uuid.UUID, uuid.UUID) ([]ledger.PlannedShift, error) {
+	if p.replayErr != nil {
+		return nil, p.replayErr
+	}
+	return p.slices(), nil
+}
+
 // probeWeeks answers a venue-week of two units, the venue's own and a department, both locked by the connected system
 // (M17-47), or err; byIDErr is the replay's read's answer.
 type probeWeeks struct{ err, byIDErr error }
@@ -920,6 +977,7 @@ func (p probe) run(t *testing.T) *httptest.ResponseRecorder {
 		c.Shifts = probeShifts{}
 		c.Leave = probeLeave{}
 		c.Weeks = probeWeeks{}
+		c.ShiftPlan, c.PlanEntries = probeShiftPlan{}, probePlanEntries{}
 		c.Business = probeBusiness{}
 		if p.cfg != nil {
 			p.cfg(c)
@@ -986,6 +1044,12 @@ func surfaceProbes() []probe {
 	job := func(e probeEmployment) func(*Config) { return func(c *Config) { c.Employment = e } }
 	weeks := func(e probeWeeks) func(*Config) { return func(c *Config) { c.Weeks = e } }
 	const weekPathOf, weekBodyOf = "/v1/locations/KF-VLT/weeks/2026-11-02", `{"locked":true}`
+	plans := func(e probeShiftPlan) func(*Config) { return func(c *Config) { c.ShiftPlan = e } }
+	const planPathOf = "/v1/employees/E-1042/shifts"
+	planBody := func(dates, slices string) string {
+		return `{"location":"KF-VLT","department":null,"dates":` + dates + `,"slices":` + slices + `}`
+	}
+	planBodyOf := planBody(`["2026-11-09"]`, `[{"start":"09:00","end":"17:00"}]`)
 	var out []probe
 	// The three documents.
 	for _, doc := range []string{"/v1/openapi.yaml", "/v1/guide.md", "/v1/guide.tr.md"} {
@@ -1007,7 +1071,8 @@ func surfaceProbes() []probe {
 		{"GET", "/v1/punches?scope=employer", ""}, {"GET", "/v1/directory", ""}, {"GET", "/v1/timesheets?from=2026-11-02&to=2026-11-08", ""},
 		{"GET", "/v1/business", ""}, {"GET", "/v1/employees/E-1042/employment", ""}, {"PUT", "/v1/employees/E-1042/employment", jobBody},
 		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", ""}, {"GET", "/v1/shifts?from=2026-11-02&to=2026-11-08", ""},
-		{"GET", "/v1/leave?from=2026-11-02&to=2026-11-08", ""}, {"PUT", "/v1/locations/KF-VLT/weeks/2026-11-02", `{"locked":true}`}}
+		{"GET", "/v1/leave?from=2026-11-02&to=2026-11-08", ""}, {"PUT", "/v1/locations/KF-VLT/weeks/2026-11-02", `{"locked":true}`},
+		{"PUT", planPathOf, planBodyOf}}
 	for _, rt := range routes {
 		out = append(out,
 			probe{name: "no key", method: rt.method, path: rt.path, body: rt.body, want: 401, code: CodeUnauthorized},
@@ -1032,7 +1097,9 @@ func surfaceProbes() []probe {
 		// M17-45: a grant for the timesheet or the plan does not reach the approved leave.
 		"leave:read": {"timesheets:read", "shifts:read"},
 		// M17-47: a grant for the locations does not reach their weeks.
-		"weeks:write": {"locations:write"}}
+		"weeks:write": {"locations:write"},
+		// M17-44b: a grant to read the plan does not reach its write.
+		"shifts:write": {"shifts:read"}}
 	for _, rt := range routes {
 		pattern := strings.NewReplacer("/KF-VLT", "/{ref}", "/E-1042", "/{ref}", "/2026-11-02", "/{monday}").Replace(strings.SplitN(rt.path, "?", 2)[0])
 		need, listed := RouteScope(rt.method, pattern)
@@ -1171,6 +1238,34 @@ func surfaceProbes() []probe {
 		probe{name: "a key reused", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, hdr: idem, cfg: mismatch, want: 422, code: CodeIdempotencyKeyReused},
 		probe{name: "a replay whose location is gone", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, hdr: idem, cfg: func(c *Config) { replay(c); c.Weeks = probeWeeks{byIDErr: worklock.ErrUnknownUnit} }, want: 404, code: CodeNotFound},
 		probe{name: "a unit being locked", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrUnitBusy}), want: 503, code: CodeUnavailable},
+		// PUT /v1/employees/{ref}/shifts (M17-44b): A -- the gate, the body; B -- the domain's refusals, in its order.
+		probe{name: "a plan write", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, want: 200},
+		probe{name: "a plan write that empties the days", method: "PUT", path: planPathOf, body: planBody(`["2026-11-09","2026-11-15"]`, `[]`), auth: k, want: 200},
+		probe{name: "a replay", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, hdr: idem, cfg: replay, want: 200},
+		probe{name: "a business it is closed to", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "a reference outside the pattern", method: "PUT", path: "/v1/employees/E%2F1/shifts", body: planBodyOf, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "malformed JSON", method: "PUT", path: planPathOf, body: `{"location":`, auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown field", method: "PUT", path: planPathOf, body: `{"location":"KF-VLT","department":null,"dates":["2026-11-09"],"slices":[],"label":"x"}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "location missing", method: "PUT", path: planPathOf, body: `{"department":null,"dates":["2026-11-09"],"slices":[]}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "department missing", method: "PUT", path: planPathOf, body: `{"location":"KF-VLT","dates":["2026-11-09"],"slices":[]}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "department not an id", method: "PUT", path: planPathOf, body: `{"location":"KF-VLT","department":"Kitchen","dates":["2026-11-09"],"slices":[]}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "no date", method: "PUT", path: planPathOf, body: planBody(`[]`, `[]`), auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "dates of two weeks", method: "PUT", path: planPathOf, body: planBody(`["2026-11-08","2026-11-09"]`, `[]`), auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "nine slices", method: "PUT", path: planPathOf, body: planBody(`["2026-11-09"]`, `[`+strings.Repeat(`{"start":"01:00","end":"02:00"},`, 8)+`{"start":"03:00","end":"04:00"}]`), auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a slice whose start is its end", method: "PUT", path: planPathOf, body: planBody(`["2026-11-09"]`, `[{"start":"09:00","end":"09:00"}]`), auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a mark cleared since the gate", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrNotConnected}), want: 404, code: CodeNotFound},
+		probe{name: "suspended", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: suspended, want: 403, code: CodeTenantSuspended},
+		probe{name: "a unit never held", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrUnknownUnit}), want: 404, code: CodeNotFound},
+		probe{name: "a department of another location", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrUnitMismatch}), want: 422, code: CodeValidationFailed},
+		probe{name: "a week whose plan has begun", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: &shifts.WeekLockedError{Week: workweek.WeekOf(workweek.Date{Year: 2026, Month: time.November, Day: 9})}}), want: 409, code: CodeWeekLocked},
+		probe{name: "slices that overlap", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrSelfOverlap}), want: 422, code: CodeValidationFailed},
+		probe{name: "a person never held", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrUnknownPerson}), want: 404, code: CodeNotFound},
+		probe{name: "a date outside the employment", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: &shifts.EmploymentError{Date: workweek.Date{Year: 2026, Month: time.November, Day: 9}}}), want: 422, code: CodeValidationFailed},
+		probe{name: "a date with leave", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: &shifts.LeaveOnDayError{Date: workweek.Date{Year: 2026, Month: time.November, Day: 9}}}), want: 422, code: CodeValidationFailed},
+		probe{name: "a shift at another unit", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: &shifts.ClashError{Date: workweek.Date{Year: 2026, Month: time.November, Day: 9}, Venue: "Kitchen venue", Department: "Kitchen", Unit: shifts.Unit{LocationID: uuid.New(), DepartmentID: func() *uuid.UUID { d := uuid.New(); return &d }()}}}), want: 422, code: CodeValidationFailed},
+		probe{name: "no leave half", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrNoLeaveHalf}), want: 503, code: CodeUnavailable},
+		probe{name: "a key reused", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, hdr: idem, cfg: mismatch, want: 422, code: CodeIdempotencyKeyReused},
+		probe{name: "a replay whose read fails", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, hdr: idem, cfg: func(c *Config) { replay(c); c.PlanEntries = probePlanEntries{replayErr: errors.New("probe")} }, want: 503, code: CodeUnavailable},
 		// GET /v1/business (issue #37)
 		probe{name: "the business", method: "GET", path: "/v1/business", auth: k, want: 200},
 		probe{name: "a query parameter", method: "GET", path: "/v1/business?x=1", auth: k, want: 400, code: CodeInvalidRequest},

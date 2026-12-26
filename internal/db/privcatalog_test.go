@@ -334,7 +334,11 @@ SELECT line FROM (
 // tappa_holdingdefiner's lines do not move; no other role -- 00176 -- M17-47 -- widens tappa_app's SELECT on
 // work_week_locks by source (its INSERT stays 00161's six columns: source is its DEFAULT's, from the /v1 runner's
 // marker); its other changes (the scope CHECKs, the two replaced op_* bodies, the belt) change no privilege; no other
-// role -- 00179 -- M17-54 -- adds the connected system's three INVOKER belts (execute=- each:
+// role -- 00178 -- M17-44b -- adds the source column to planned_shifts and shift_log (tappa_app SELECT alone: every
+// row's value is the DEFAULT, which reads the /v1 runner's marker), so the two SELECT lines widen by source and the
+// INSERT lines do not move; it adds the closure's INVOKER trigger function (shift_plan_follows_the_connection,
+// execute=-) and redefines shift_plan_names_the_actor with CREATE OR REPLACE and REVOKEs it again (its line does not
+// move); no other role -- 00179 -- M17-54 -- adds the connected system's three INVOKER belts (execute=- each:
 // employees_follow_the_connected_system, employee_pay_periods_follow_the_connected_system,
 // locations_follow_the_connected_system); no grant moves; no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
@@ -516,7 +520,7 @@ column password_resets tappa_identitydefiner SELECT id,tenant_id,admin_user_id,t
 column password_resets tappa_identitydefiner UPDATE used_at,cancelled_at
 column password_resets tappa_resolver SELECT id,tenant_id,admin_user_id,token_hash,expires_at,used_at,cancelled_at
 column planned_shifts tappa_app INSERT tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by
-column planned_shifts tappa_app SELECT id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at
+column planned_shifts tappa_app SELECT id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at,source
 column platform_admins tappa_opdefiner SELECT id,email,display_name,status,totp_last_step,totp_failures,totp_locked_until,enroll_token_hash,enroll_expires_at,enroll_used_at
 column platform_admins tappa_opdefiner UPDATE status,password_hash,totp_secret_sealed,totp_last_step,totp_failures,totp_locked_until,last_login_at,enroll_used_at
 column platform_admins tappa_operator SELECT id,email,display_name,status,password_hash,totp_secret_sealed,totp_locked_until
@@ -540,7 +544,7 @@ column punch_events tappa_holdingdefiner INSERT tenant_id,seq,punch_id,punch_ten
 column sessions tappa_app UPDATE last_used_at,revoked_at
 column sessions tappa_resolver SELECT id,tenant_id,employee_id,token_hash,revoked_at
 column shift_log tappa_app INSERT tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by
-column shift_log tappa_app SELECT id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at
+column shift_log tappa_app SELECT id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at,source
 column shift_template_slots tappa_app INSERT tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code
 column shift_template_slots tappa_app SELECT id,tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code
 column shift_templates tappa_app INSERT tenant_id,location_id,department_id,name,source_monday,created_by
@@ -737,6 +741,7 @@ function resolve_session_by_token_hash(text) owner=tappa_resolver definer=true e
 function resolve_tag_by_uid(character) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function sessions_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function shift_log_child_fits_its_parent() owner=tappa_owner definer=false execute=-
+function shift_plan_follows_the_connection() owner=tappa_owner definer=false execute=-
 function shift_plan_names_the_actor() owner=tappa_owner definer=false execute=-
 function shift_plan_week_is_open() owner=tappa_owner definer=false execute=-
 function shift_templates_stamp_the_deletion() owner=tappa_owner definer=false execute=-

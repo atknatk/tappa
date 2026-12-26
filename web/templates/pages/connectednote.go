@@ -4,7 +4,7 @@ package pages
 // Hours and Overtime pages, the card's Work hours section and the work-hours files (the unit's spreadsheet, the
 // person's spreadsheet and PDF) say whose the official figures are.
 //
-// UNPUBLISHED -- A PLACEHOLDER. The USER has not confirmed the words (M17-55, choice 4); they are not to be shown to a
-// business before that. One term throughout: "connected system" (TestConnectedNote_OneTermAndOneConstant).
+// USER-approved 2026-12-26 (text page; M17-55, choice 4). One term throughout: "connected system"
+// (TestConnectedNote_OneTermAndOneConstant).
 const ConnectedFiguresNote = "Your connected system keeps the official hours and overtime for this business. " +
 	"The figures here are for your information."
