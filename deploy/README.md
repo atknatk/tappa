@@ -28,6 +28,9 @@ Hedef: `https://taptime.mt` · küme: k3s v1.35.4, tek node
 | `k8s/00-namespace.yaml` | namespace + `pod-security enforce=restricted` | `deploy.yml` (**ilk kez** operatör) |
 | `k8s/01-rbac.yaml` | 🔴 **deploy'un kendi kimliği** — SA + Role + RoleBinding + tek adlı ClusterRole/Binding | **operatör** (bir kez; deploy **kendi rolünü değiştiremez**) |
 | `k8s/05-config.yaml` | sırsız ortam değişkenleri | `deploy.yml` |
+| `k8s/02-viewer-rbac.yaml` | 🔴 **bir insanın salt-görüntüleme kimliği** `tappa-viewer` — SA + Role + RoleBinding, yalnız `ns/tappa`; get/list/watch, log, port-forward **yalnız** `tappa-postgres-0`; secret/exec/yazma **yok**, küme kapsamlı nesne **yok** (ADR 0048) | **operatör** (bir kez; `deploy.yml` uygulamaz) |
+| `k8s/viewer/tappa-viewer-token.yaml` | o kimliğin **iptal edilebilir** token Secret'ı (değer taşımaz; denetleyici yazar) — alt dizinde, çünkü üst düzey manifestlerde Secret yasak | **operatör** |
+| `db/scoped-access.sql` | `tappa_readonly` / `tappa_readwrite`'ın yetkileri (BYPASSRLS; ikisi de okur, readwrite'ın yazması `tappa_app`'ınkinin kopyası) — `01-roles.sql`'in SCOPED ACCESS ROLES bloğuyla tek transaction'da (ADR 0048) | **operatör** (bant dışı; yeni tablo getiren ya da `tappa_app`'ın yetkisini değiştiren her deploy'dan sonra yeniden) |
 | `examples/secret.example.yaml` | **şablon**, değer yok, adı **canlıyla çakışmaz** | **operatör** (kopyasını) |
 | `examples/externalsecret.example.yaml` | **önerilen** yol: Infisical + external-secrets | **operatör** |
 | `k8s/12-networkpolicy.yaml` | 5432'ye yalnız Tappa pod'ları | `deploy.yml` |
@@ -88,7 +91,8 @@ küme kapsamlı olanlar **hâlâ 3**, çünkü `CronJob` namespace'li):
 > ⚠️ 2026-10-10 (T112): `41-operator-ingress.yaml`'ın iki `Ingress`'i (namespace'li) →
 > ⚠️ 2026-10-26 (M14-10a): `40-ingress.yaml`'ın üçüncü `Ingress`'i (`tappa-panel`, namespace'li) →
 > ⚠️ 2026-12-11 (db1): `36-db-role-check-job.yaml`'ın `Job`'ı (namespace'li) →
-> **Güncel sayım: 22/3/19** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
+> ⚠️ 2026-11-17 (ADR 0048): `02-viewer-rbac.yaml`'ın `ServiceAccount`'u, `Role`'ü ve `RoleBinding`'i (üçü de namespace'li; token Secret'ı alt dizinde, `k8s/viewer/`) →
+> **Güncel sayım: 25/3/22** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
 > tutulmuyor: `TestPackaging_TheReadmeCountsTheManifestObjects` dosyalardaki sütun-0 `kind:`
 > satırlarını sayar (yukarıdaki `grep`'in aynısı), türleri kapsamına göre ayırır ve bu çapayı
 > arar — bir manifest eklenip sayı güncellenmezse kırmızı. `--dry-run=client` ölçümü yine
@@ -3381,6 +3385,298 @@ sonra kırmızı; curl hatası (çözülemeyen ad dahil) UNCHECKED, kırmızı. 
 Kapı rollout'tan **sonra** koşar: kırmızı olduğunda uygulanan hiçbir şey geri alınmaz, yalnız sonuç
 *"failure"* olur. 2xx, `cf-ray`'den önce yargılanır (Cloudflare arkasında sunulan bir sayfa sayfa olarak
 raporlanır).
+
+## Kapsamlı erişim (ADR 0048) — `tappa-viewer` ve `tappa_readonly` / `tappa_readwrite`
+
+Bir insana, cluster-admin ve `tappa_owner` vermeden, **yalnız tappa'ya** dar bir pencere: kubectl
+ile `ns/tappa`'yı görüntüleme + log + `tappa-postgres-0`'a port-forward, ve o tünelden iki
+veritabanı rolü. Gerekçe, her yetkinin ölçümü ve sayılı sınırlar: [ADR 0048](../docs/adr/0048-kapsamli-insan-erisimi.md),
+`k8s/02-viewer-rbac.yaml` ve `db/scoped-access.sql`'in başlıkları. **Uygulandı: 2026-11-17**
+(üretim; teslim dosyaları kullanıcının makinesinde `~/.config/tappa-access/`, 0700).
+
+🔴 **Bunların hiçbirini `deploy.yml` yapmaz ve yapmamalı.** RBAC'ı değiştirmek
+`rbac.authorization.k8s.io` ister (deploy kimliğinde yok); veritabanı yetkileri bir migration
+değildir (migration'lar geliştirmede ve CI'da da koşar — ADR 0048 §2.1). İkisi de operatörün,
+cluster-admin kubeconfig'iyle, bant dışı.
+
+### 0) Alıcının ön koşulu — tailnet, `--accept-routes`, ve dar bir ACL
+
+Kubeconfig'in sunucusu `https://10.43.0.1:443`'tür; bu adres yalnız tailnet'ten, kümenin subnet
+router'ı üzerinden erişilir. Alıcının makinesi tailnet'te olmalı ve router'ın duyurduğu rotayı kabul
+etmeli (Linux'ta `tailscale up --accept-routes`; macOS/Windows istemcisinde *"Use Tailscale subnets"*
+açık). Sınama: `nc -z 10.43.0.1 443`.
+
+🔴 **Router `10.43.0.0/16`'nın TAMAMINI duyurur** (Service CIDR). Alıcının ACL'i yalnız `10.43.0.1:443`'e
+izin vermezse, `kube-dns`'e bir PTR taraması bütün `svc.namespace` adlarını ve ClusterIP'ler başka
+ürünlerin servislerini açar — kubeconfig'siz, RBAC'sız (ADR 0048 §5 madde 9). RBAC bunu kapatamaz;
+kapatan Tailscale ACL'idir ve onu **kullanıcı** yönetir. Grant'ı hedefe göre daralt — `<alıcı>` bir kişi
+(`kisi@ornek.com`) ya da bir etiket (`tag:tappa-access`) yer tutucusudur:
+
+```text
+"grants": [
+  {
+    "src": ["<alıcı>"],
+    "dst": ["10.43.0.1/32"],
+    "ip":  ["tcp:443"]
+  }
+]
+```
+
+Alıcı için `10.43.0.0/16`'ya ya da `*`'a açılan başka bir grant/ACL satırı varsa bu daraltma bir şey
+kapatmaz; ilk önce o satırlar daraltılır.
+
+### 1) Küme kimliği — RBAC, sonra token
+
+```bash
+kubectl --context hetzner-k8s-1 apply -f deploy/k8s/02-viewer-rbac.yaml
+kubectl --context hetzner-k8s-1 apply -f deploy/k8s/viewer/tappa-viewer-token.yaml
+kubectl --context hetzner-k8s-1 -n tappa get secret tappa-viewer-token -o jsonpath='{.type}'
+```
+
+beklenen: üç nesne `created`/`unchanged`, bir Secret `created`, sonra `kubernetes.io/service-account-token`
+
+### 2) Veritabanı rolleri ve yetkileri — tek transaction
+
+`01-roles.sql`'in SCOPED ACCESS ROLES bloğu (rolleri yaratır ya da niteliklerini indirger; girişe
+dokunmaz) ve ardından `db/scoped-access.sql` (yetkiler, varsayılan yetkiler, `postgres` ve
+`template1`'den PUBLIC'in CONNECT'i), **aynı** `psql -1` içinde. Ön koşul ya da son koşul düşerse
+hiçbir şey kalmaz. Betik geri alınan tablo listesini (`scoped_access.withheld`) yazdığı işlemin kimliğiyle
+(`scoped_access.txid` = `txid_current()`) damgalar; listeyi okuyan üç blok damga kendi işleminin değilse (oturumda önceki
+bir işlemden kalmış ya da elle konmuş değer) listesiz koşuyla aynı biçimde reddeder. Depo kökünden:
+
+```bash
+{ sed -n '/>>> SCOPED ACCESS ROLES (ADR 0048) >>>/,/<<< SCOPED ACCESS ROLES (ADR 0048) <<</p' scripts/db-init/01-roles.sql
+  cat deploy/db/scoped-access.sql; } \
+  | kubectl --context hetzner-k8s-1 -n tappa exec -i statefulset/tappa-postgres -- \
+      sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -1 -f - -U tappa_owner -d tappa'
+```
+
+beklenen: çıktı yok, çıkış 0. ⚠️ **Yeni tablo getiren her deploy'dan sonra bu bloğu yeniden koş:**
+varsayılan yetki yeni tabloya iki role de **yalnız SELECT** verir (bilerek — ADR 0048 §3); yazma,
+bu koşunun `tappa_app`'ın o tablodaki yetkisini kopyalamasıyla gelir. Aynı şey bir migration
+`tappa_app`'ın yetkisini değiştirdiğinde de geçerlidir. Koşu idempotenttir (`internal/db/scopedaccess_test.go` iki
+kez koşup aynı sonucu ölçer).
+
+🔴 **M17'nin kişisel tabloları ve kapsam sınırı (2026-12-22).** Betik kopyadan **sonra** iki küme geri alır (başlığı:
+*"THE M17 PERSONAL TABLES"*, *"THE SCOPE BOUNDARY"*). Var olmayan tablo ve sütun atlanır (`to_regclass` / `pg_attribute`).
+
+- **(a) Kişisel tablolar** — `employee_personal_details` (00123), `leave_records` ve `leave_steps` (00144): iki rolden **her**
+  yetki, SELECT dahil; migration'ların kendi `REVOKE ALL`'unun aynası.
+- **(b) Q84'ün sekiz kapsam yazması**, iki grup:
+  - *kullanıcı kararı (a), 2026-12-14 — dört:* `admin_user_scopes` INSERT, `admin_user_scopes` DELETE,
+    `admin_users (scope_mode)` UPDATE, `employees (admin_user_id)` UPDATE;
+  - *(a)'nın ötesindeki genişletmeler — dört:* `admin_user_scopes` UPDATE (denetim turu 2), `admin_users (scope_gen)` UPDATE
+    (denetim turu 2), `admin_users (role)` UPDATE (orkestratör), `admin_users (role)` INSERT (denetim turu 3).
+- 🔴 **Bunu üretimde koşmak önce kullanıcının onayını ister:** 00117'de değişen tek yetkiler `tappa_readwrite`'ın `role`
+  INSERT/UPDATE'idir ve ikisi de (a)'nın ötesindeki genişletmelerdir (geçici veritabanında ölçüldü, 2026-12-22: eski ve yeni
+  betiğin yetki dökümü arasındaki tek fark bu iki satır).
+- **Liste bir yasak listesidir, betik onun boşluğunda kapalı başarısız olur.** Hiçbir şeyi geri almadan ve vermeden önce, iki
+  rolden birinin tablo düzeyi SELECT'i olmayan her tabloyu okur. Varsayılan yetki `tappa_owner`'ın yarattığı her tabloya ikisine
+  de SELECT verir; bu yüzden ilk koşudan sonra SELECT'siz bir tablo bilerek geri alınmıştır. O tablo listede (ya da `tags`)
+  değilse koşu adıyla reddeder: listeye ekle (tek yer: betiğin başındaki `scoped_access.withheld`) ya da iki role bilerek `GRANT
+  SELECT` ver ve yeniden koş. Varsayılan yetkinin kapsamadığı bir rolün tablosu da aynı biçimde, sahibiyle birlikte reddedilir.
+  Kontrol yalnız önceki bir koşunun izi yokken atlanır: `tappa_owner`'ın `public`'teki, `tappa_readonly`'ye tablolarda SELECT veren
+  `pg_default_acl` satırı (betiğin `ALTER DEFAULT PRIVILEGES`'i). İlk koşuda yoktur; elle toplu `REVOKE` onu silmez (o durumda koşu
+  reddedilir). Bu deponun yedeği (`scripts/pg-backup.sh`, `pg_dump --format=plain`, `-x` yok) satırı taşır; `--no-acl`/`-x` ile
+  alınmış bir döküm onu bütün GRANT'larla birlikte düşürür (geçici veritabanında ölçüldü, 2026-12-22). Kontrol yalnız SELECT'i
+  görür: bir migration ops rollerinden yalnız bir **yazmayı** geri alır ve `tappa_app` onu tutarsa, betik onu sessizce geri
+  kopyalar; bugün bu sınıfın tek örneği Q84'tür ve kendi açık listesiyle korunur.
+- 🔴 **Yetkiler sıfırlandıktan sonra** (ACL'siz geri yükleme, elle `REVOKE ALL`, varsayılan yetkinin kaybı) betiği koşmadan önce
+  elle doğrula: migration'ların ops rollerinden geri aldığı her tablo listede mi — `grep -n -E 'tappa_readonly|tappa_readwrite'
+  db/migrations/*.sql` çıktısındaki her `REVOKE`'un tablosu `scoped_access.withheld`'de olmalı. İz yokken betik bunu kendisi
+  soramaz.
+- 🔴 **M17 deploy'undan sonra betiğin daha eski bir sürümünü asla koşma:** kişisel tabloları iki role geri verir. Sürüm commit
+  hash'iyle değil **içerikle** ölçülür (rebase/squash hash'i değiştirir): koşacağın betik hem tek kaynaklı listeyi hem önceden
+  kontrolü taşımalı. Koşmadan önce, depo kökünden:
+
+  ```bash
+  grep -q "set_config('scoped_access.withheld'" deploy/db/scoped-access.sql \
+    && grep -q 'withheld these from the ops roles' deploy/db/scoped-access.sql && echo OK || echo 'ESKI SURUM -- KOSMA'
+  ```
+
+  Bilgi için: bu iki satırı ilk taşıyan sürüm `ops-scoped-leave-work` dalındadır; `3385743e` ikisini de taşımaz.
+
+Son koşullar (9) ve (10) iki kümeyi `pg_auth_members` zincirinin her halkasında (mirassız üyelik dahil) yeniden ölçer ve bir
+yetki kalırsa koşuyu reddeder. Koşudan sonra salt okuma ölçüm — `tappa_owner` ya da süper kullanıcı ile; **0 satır** beklenir.
+Kişisel tablolar:
+
+```sql
+WITH RECURSIVE up(member, via) AS (
+    SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+    UNION
+    SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+)
+SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via, t.rel, v.verb
+  FROM up
+ CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps')) AS t(rel)
+ CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS v(verb)
+ WHERE pg_catalog.to_regclass(t.rel) IS NOT NULL
+   AND (pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(t.rel), v.verb)
+        OR (v.verb IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
+            AND pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(t.rel), v.verb)));
+```
+
+Q84 kapsam yazmaları — var olmayan tablo ve sütunu atlar, bu yüzden **00117'de de** koşar (orada yalnız
+`admin_users (role)` INSERT/UPDATE satırı çıkabilir, bugün ölçülebilen tek değişiklik budur) ve M17'den sonra sekizini de ölçer:
+
+```sql
+WITH RECURSIVE up(member, via) AS (
+    SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+    UNION
+    SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+)
+SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via, w.name, w.col, w.verb
+  FROM up
+ CROSS JOIN (VALUES ('public.admin_user_scopes', NULL, 'INSERT'), ('public.admin_user_scopes', NULL, 'UPDATE'),
+                    ('public.admin_user_scopes', NULL, 'DELETE'), ('public.admin_users', 'scope_gen', 'UPDATE'),
+                    ('public.admin_users', 'scope_mode', 'UPDATE'), ('public.admin_users', 'role', 'UPDATE'),
+                    ('public.admin_users', 'role', 'INSERT'), ('public.employees', 'admin_user_id', 'UPDATE')) AS w(name, col, verb)
+ WHERE pg_catalog.to_regclass(w.name) IS NOT NULL
+   AND CASE WHEN w.col IS NULL AND w.verb = 'DELETE'
+                 THEN pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(w.name), 'DELETE')
+            WHEN w.col IS NULL
+                 THEN pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(w.name), w.verb)
+            ELSE EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+                          WHERE a.attrelid = pg_catalog.to_regclass(w.name) AND a.attname = w.col AND a.attnum > 0 AND NOT a.attisdropped
+                            AND pg_catalog.has_column_privilege(up.via, a.attrelid, a.attnum, w.verb)) END;
+```
+
+⚠️ M17 dalındaki `deploy/README.md` → *"Bekleyen ops adımı — Q84"* bölümünün üç sorgusu `admin_user_scopes`'u ve
+`admin_users.scope_mode`/`scope_gen`'i adıyla anar: **00117'de hata verir** (ilişki/sütun yok). Onlar M17 migration'larından sonra
+içindir; bugün yukarıdaki korumalı sorguyu kullan.
+
+### 3) Parolalar — üret, Secret'a yaz, rollere ver (ekrana basmadan)
+
+Değerler kabuk değişkeninde ve `mktemp -d`'nin 0700 dizinindedir; argv'ye, log'a, terminale
+girmez (`--from-file` bir **dizinle**: her dosya adı bir anahtar olur). Secret `tappa-db-access` (`TAPPA_DB_READONLY_PASSWORD`, `TAPPA_DB_READWRITE_PASSWORD`);
+`tappa-viewer` onu **okuyamaz** — parolayı kullanıcıya operatör teslim eder (5. adım).
+
+```bash
+RO_PW=$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-40)
+RW_PW=$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-40)
+T=$(mktemp -d)
+printf '%s' "$RO_PW" > "$T/TAPPA_DB_READONLY_PASSWORD"
+printf '%s' "$RW_PW" > "$T/TAPPA_DB_READWRITE_PASSWORD"
+kubectl --context hetzner-k8s-1 -n tappa create secret generic tappa-db-access --from-file="$T" \
+  --dry-run=client -o yaml | kubectl --context hetzner-k8s-1 apply --server-side --force-conflicts -f -
+rm -rf "$T"
+```
+
+`--server-side` ve düz `apply` değil: düz `apply` nesneye `last-applied-configuration`
+ek açıklamasını yazar — yani iki parolanın **ikinci bir kopyasını**. Ölçüldü (2026-11-17, geçici bir
+Secret'la): server-side apply hem yaratmada hem üzerine yazmada exit 0, ek açıklama **yok**, değer
+güncellendi; `--force-conflicts` ilk kurulumun `kubectl create`'inin alan sahipliğini devralır.
+
+Girişi aç ve parolaları `\password` ile ver — *"Operator surface (M10 OP-7)"* 2. adımın kalıbı:
+psql parolayı istemcide SCRAM doğrulayıcısına çevirir, sunucu log'una düz metin gitmez.
+
+```bash
+{ printf 'ALTER ROLE tappa_readonly LOGIN;\nALTER ROLE tappa_readwrite LOGIN;\n\\password tappa_readonly\n'
+  printf '%s\n%s\n' "$RO_PW" "$RO_PW"
+  printf '\\password tappa_readwrite\n'
+  printf '%s\n%s\n' "$RW_PW" "$RW_PW"; } \
+  | kubectl --context hetzner-k8s-1 -n tappa exec -i statefulset/tappa-postgres -- \
+      sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+beklenen: iki `ALTER ROLE`, dört parola istemi (değer yankılanmaz), çıkış 0. 🔴 **Parolayı başka
+yoldan değiştirme.** Düz `ALTER ROLE … PASSWORD '…'` başarısız olursa Postgres ifadeyi `STATEMENT:`
+satırıyla pod log'una yazar (`log_min_error_statement = error`), ve `tappa-viewer` o log'u **okur**
+(`pods/log`) — ADR 0048 §5 madde 10. Aynı iki blok
+**döndürmedir** de: Secret `apply` ile üzerine yazılır, `\password` eski parolayı geçersiz kılar.
+Döndürmeden sonra 5. adımın `db.env`'ini yeniden üret.
+
+### 4) Doğrula — değer basmaz
+
+```bash
+kubectl --context hetzner-k8s-1 -n tappa exec -i statefulset/tappa-postgres -- \
+    sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -At -U tappa_owner -d tappa' <<'SQL'
+SELECT rolname, rolcanlogin, rolbypassrls, rolsuper, starts_with(rolpassword, 'SCRAM-SHA-256')
+  FROM pg_authid WHERE rolname IN ('tappa_readonly', 'tappa_readwrite') ORDER BY 1;
+SQL
+```
+
+beklenen: `tappa_readonly|t|t|f|t` ve `tappa_readwrite|t|t|f|t`
+
+### 5) Teslim — kubeconfig ve `db.env`, depo DIŞINDA
+
+Sunucu tailnet adresidir (`10.43.0.1`), ts.net proxy **değil** (proxy bearer token'ı yok sayar ve
+Tailscale kimliğini taklit eder — adım 5). Token ve parolalar yalnız dosyaya yazılır (0600).
+
+```bash
+umask 077
+D=~/.config/tappa-access
+mkdir -p "$D"
+CA=$(kubectl --context hetzner-k8s-1 -n tappa get cm kube-root-ca.crt -o jsonpath='{.data.ca\.crt}' | base64 | tr -d '\n')
+TOK=$(kubectl --context hetzner-k8s-1 -n tappa get secret tappa-viewer-token -o jsonpath='{.data.token}' | base64 -d)
+printf 'apiVersion: v1\nkind: Config\nclusters:\n- name: tappa\n  cluster:\n    server: https://10.43.0.1:443\n    certificate-authority-data: %s\nusers:\n- name: tappa-viewer\n  user:\n    token: %s\ncontexts:\n- name: tappa\n  context:\n    cluster: tappa\n    user: tappa-viewer\n    namespace: tappa\ncurrent-context: tappa\n' "$CA" "$TOK" > "$D/tappa-viewer.kubeconfig"
+printf '%s\n' '# Tappa production database access (ADR 0048). Open the tunnel first, in another terminal:' \
+  '#   kubectl --kubeconfig ~/.config/tappa-access/tappa-viewer.kubeconfig port-forward pod/tappa-postgres-0 15432:5432' \
+  '# then: set -a; . ~/.config/tappa-access/db.env; set +a' > "$D/db.env"
+printf '%s=%s\n' PGHOST localhost PGPORT 15432 PGDATABASE tappa \
+  TAPPA_DB_READONLY_USER tappa_readonly TAPPA_DB_READONLY_PASSWORD "$RO_PW" \
+  TAPPA_DB_READWRITE_USER tappa_readwrite TAPPA_DB_READWRITE_PASSWORD "$RW_PW" >> "$D/db.env"
+unset TOK RO_PW RW_PW
+kubectl --kubeconfig "$D/tappa-viewer.kubeconfig" auth whoami
+```
+
+beklenen: `system:serviceaccount:tappa:tappa-viewer`. Kullanım — bir terminalde tünel, ötekinde psql:
+
+```bash
+kubectl --kubeconfig ~/.config/tappa-access/tappa-viewer.kubeconfig port-forward pod/tappa-postgres-0 15432:5432
+```
+
+```bash
+set -a; . ~/.config/tappa-access/db.env; set +a
+PGPASSWORD="$TAPPA_DB_READONLY_PASSWORD" psql -h "$PGHOST" -p "$PGPORT" -U "$TAPPA_DB_READONLY_USER" -d "$PGDATABASE"
+```
+
+Tünelden gelen oturum sunucuda `127.0.0.1`'dendir; `scripts/verify-deployment.sh db-role` bu iki
+rolü **yalnız loopback'ten** kabul eder (açık bir psql oturumu artık deploy'u düşürmez; uygulamanın
+DSN'ine bu rollerden biri yazılırsa bağlantısı pod adresinden gelir ve kapı yine düşer).
+
+### 6) İptal
+
+🔴 **Token Secret'ını silmek kurulmuş port-forward tünelini KESMEZ.** Ölçüldü (ADR 0048 §4, geçici bir
+SA ile): silindikten 15 s sonra açık tünelden yeni bir psql bağlantısı da açıldı, açık oturum yaşamaya
+devam etti; yalnız **yeni** tünel düştü. Port-forward akışı bir kez yetkilendirilir. Bu yüzden iptal üç
+adımdır ve sıra önemlidir: önce veritabanı girişi kapanır (açık tünelden yeni giriş olmasın), sonra açık
+oturumlar kesilir, en son küme kimliği.
+
+Veritabanı — girişi kapat ve açık oturumları kes (yetkiler kalır; yeniden açmak 3. adım). Rolleri **DROP
+etme**: yetkilerini taşıyan bir yedek, rol yoksa B YOLU'nda yüklenmez (ADR 0048 §2.1).
+
+```bash
+kubectl --context hetzner-k8s-1 -n tappa exec -i statefulset/tappa-postgres -- \
+    sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -v ON_ERROR_STOP=1 -U tappa_owner -d tappa' <<'SQL'
+ALTER ROLE tappa_readonly NOLOGIN;
+ALTER ROLE tappa_readwrite NOLOGIN;
+SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity
+ WHERE usename IN ('tappa_readonly', 'tappa_readwrite');
+SELECT count(*) AS still_connected FROM pg_stat_activity
+ WHERE usename IN ('tappa_readonly', 'tappa_readwrite');
+SQL
+```
+
+beklenen: iki `ALTER ROLE`, kesilen her oturum için bir `t` satırı (her biri en çok 5 sn bekler — oturum
+gerçekten kapanmadan sayım okunmasın), sonra `still_connected` = 0.
+
+Küme — token Secret'ını sil. ⚠️ **Anında değil:** API sunucusunun token önbelleği silinen token'ı
+~10 s daha kabul eder (ölçüldü). Ondan sonra **yeni** tünel ve **yeni** her kubectl isteği
+`Unauthorized`; kurulmuş `get -w` ve `logs -f` akışları ise istek başında yetkilendirildiği için sürer
+(port-forward gibi) — açık bir izleme varsa alıcı onu kendisi kapatana ya da bağlantı kopana dek akar.
+Yeniden vermek: 1. adımın ikinci satırı yeni bir token üretir, 5. adımla yeni kubeconfig.
+
+```bash
+kubectl --context hetzner-k8s-1 -n tappa delete secret tappa-viewer-token
+```
+
+⚠️ **Geri yüklemeden sonra (B YOLU, taze küme):** iki rol `01-roles.sql`'den **NOLOGIN** doğar
+(roller ve parolalar dökümde yoktur; yetkiler vardır). Erişim isteniyorsa 3. adım.
+
+🔴 **İz:** readwrite'ın yazdığı satır, uygulamanın yazdığından ayırt edilemez ve bağlantılar
+loglanmaz (ADR 0048 §5 madde 12 — PG17 rol düzeyinde `log_connections`'ı reddediyor, ifade log'u
+SigNoz'a e-posta taşırdı). Bu rolü kime verdiğin kaydın kendisidir.
 
 ## Webhook (M11 API-9) — `TAPPA_WEBHOOK_KEK` ve düğüm/ingress adres listesi
 
@@ -8187,7 +8483,8 @@ girdiği görünmelidir. Son kayıt girilip panelde görüldükten sonra `rm -rf
 tahmin edebilirsin. Bunu bir kayıp beyanı olarak yaz; bir kaza olarak değil.
 
 **B1. Postgres'i normal yoldan ayağa kaldır — ve init script'leri KOŞSUN.**
-Roller (`tappa_app`, `tappa_resolver`, `tappa_operator`, `tappa_opdefiner`) dump'ta
+Roller (`tappa_app`, `tappa_resolver`, `tappa_operator`, `tappa_opdefiner`; ADR 0048'den beri
+`tappa_readonly` ve `tappa_readwrite` de — dökümde onların GRANT'ları var) dump'ta
 **yoktur**, bu repodan gelir — ve **geri yüklemeyi yaptığın checkout'un**
 `01-roles.sql`'inden: M10 öncesi bir checkout'un init'i operatör rollerini yaratmaz.
 Ölçüldü (T45, operatör bloğu çıkarılmış bir init'le): B3'ün `ON_ERROR_STOP=1`'li
