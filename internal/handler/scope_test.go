@@ -551,6 +551,7 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		"POST /admin/account/managers/enable", "POST /admin/account/managers/invite", "POST /admin/account/managers/link",
 		"POST /admin/account/managers/make-manager", "POST /admin/account/managers/make-owner",
 		"POST /admin/account/managers/scope", "POST /admin/account/managers/unlink", "POST /admin/account/staff-hours",
+		"POST /admin/account/staff-app-sign-in", // M16-51 (Q13-S2): the staff app sign-in switch, owner-only
 		"POST /admin/account/staff-shifts", "POST /admin/api-keys", "POST /admin/api-keys/apps/disconnect",
 		"POST /admin/api-keys/revoke", "POST /admin/api-keys/revoke-all", "POST /admin/api-keys/webhook",
 		"POST /admin/api-keys/webhook/address", "POST /admin/api-keys/webhook/disable", "POST /admin/api-keys/webhook/enable",
