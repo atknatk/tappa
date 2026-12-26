@@ -167,8 +167,11 @@ type ListRow struct {
 
 // cardDoneHeading and cardProblemSentence are the edit outcomes' words.
 func cardDoneHeading(done string) string {
-	if done == "unchanged" {
+	switch done {
+	case "unchanged":
 		return "Nothing to change"
+	case "anonymised": // Q13 S6 (anonymise.go)
+		return AnonymiseDoneHeading
 	}
 	return "Saved"
 }

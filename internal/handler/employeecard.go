@@ -120,7 +120,7 @@ func cardEditHref(id uuid.UUID) string { return employeeCardEditHref + "?id=" + 
 
 // The closed vocabularies a card URL may carry back.
 var (
-	cardDoneWords    = []string{"saved", "unchanged"}
+	cardDoneWords    = []string{"saved", "unchanged", "anonymised"}
 	cardProblemWords = []string{"unreadable", "invalid", "probation", "dictionary", "overlap", "name"}
 	// cardFieldWords are the field names a refusal may point at (CardFieldError's names).
 	cardFieldWords = []string{"full_name", "hire_date", "fixed_hours", "standard_hours_per_day", "employment_type",
@@ -222,8 +222,9 @@ func (a *AdminAuth) employeeCardPage(w http.ResponseWriter, r *http.Request) {
 	v.PanelChrome.Crumbs = []pages.Crumb{{Label: pages.SectionLabel(pages.TabEmployees), Href: employeesHref}, {Label: c.Name}}
 	v.PanelChrome.Title = c.Name
 	v.PanelChrome.Kicker = "Person card"
-	if head {
-		// THE EDIT AND THE ARCHIVE ARE HEAD OFFICE'S (class 1): a branch manager is drawn neither.
+	if head && !c.Anonymised() {
+		// THE EDIT AND THE ARCHIVE ARE HEAD OFFICE'S (class 1): a branch manager is drawn neither. An anonymised person
+		// (Q13 S6) is drawn neither either: nothing is left to edit, and the archive is final.
 		v.EditHref = cardEditHref(c.ID)
 		v.Archive = cardArchive(c)
 	}
@@ -257,6 +258,8 @@ func (a *AdminAuth) employeeCardPage(w http.ResponseWriter, r *http.Request) {
 	for _, act := range c.Activity {
 		v.Activity = append(v.Activity, pages.CardActivityRow{When: act.At.In(c.Zone).Format("2 Jan 2006 15:04"), Text: activityText(act)})
 	}
+	// Q13 S6: the anonymisation's marker or button, in the heading's actions (anonymise.go).
+	r = a.anonymiseCardActions(r, c)
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminEmployeeCard(v))
 }
 

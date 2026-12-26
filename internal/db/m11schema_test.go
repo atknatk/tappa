@@ -774,6 +774,9 @@ var m11Columns = []m11Column{
 	// 00139/00140 (M17-07, user decision 2026-12-19): the returned mark. The same table-wide grant covers it -- the
 	// guard is 00139's trigger, not a column list -- and the operator's billing read is the one other reader (00140).
 	{"employees", "returned_at", map[string]string{"tappa_app": "SIU", "tappa_opdefiner": "S"}},
+	// 00181 (Q13 S6): the anonymisation marker. The same table-wide grant covers it (no column list -- 00181's head);
+	// its one writer is AnonymiseEmployee, and no other role reads it.
+	{"employees", "anonymised_at", map[string]string{"tappa_app": "SIU"}},
 	// 00064 (M15-02, ADR 0032 §A.5): the frozen business day of a tap. transactions' table-level
 	// SELECT and INSERT (00005), nothing else: written once by the tap's INSERT, never updated (§4.3).
 	// Neither feed writer reads it -- the punch event and the site projection carry no business day.

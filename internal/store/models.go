@@ -296,6 +296,8 @@ type Employee struct {
 	AdminUserID         *uuid.UUID
 	// M17-07 (00139): when the person was first brought back from the archive. Written once by UnarchiveEmployee, never changed or cleared (employees_keep_the_returned_mark); read by the unstamped count only.
 	ReturnedAt *time.Time
+	// Q13 S6 (00181): when the person was anonymised from the panel. Written once by AnonymiseEmployee; an anonymised row stays deactivated (employees_anonymised_stays_archived).
+	AnonymisedAt *time.Time
 }
 
 type EmployeeDayCutoffException struct {

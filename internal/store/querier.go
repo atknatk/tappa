@@ -47,6 +47,22 @@ type Querier interface {
 	// prev's outputs (old_uid/old_ctr) removes any bare `uid` and satisfies both
 	// sqlc and Postgres.
 	AdvanceTagCounter(ctx context.Context, arg AdvanceTagCounterParams) (AdvanceTagCounterRow, error)
+	// The employee row's direct identifiers, the link and the marker, on an archived row that is not anonymised yet: a
+	// second run finds no row (the caller reads ErrAlreadyAnonymised from LockEmployeeForAnonymise before it gets here).
+	// full_name takes the caller's fixed placeholder (NOT NULL, 00003). first_name, last_name, email, employee_code and role
+	// are cleared (each CHECK holds only on a value, 00037). external_ref is cleared, or on a row with no home venue becomes
+	// 'deleted-<id>' (00037's employees_home_or_external_ref; the shape regex holds; a deactivated row is outside
+	// employees_tenant_external_ref_key). admin_user_id, the ADR 0037 link, is cleared: 00135's arm admits the change only
+	// under an owner's mark, which the domain writes first, and 00132's trigger writes the link's own trail row; admin_users
+	// is not touched (U2). anonymised_at is the transaction's now() (00181), and employees_anonymised_stays_archived keeps
+	// the row deactivated. The booleans say which field held something before (the trail names them; it never carries a
+	// value).
+	AnonymiseEmployee(ctx context.Context, arg AnonymiseEmployeeParams) (AnonymiseEmployeeRow, error)
+	// The person's K6 row (00123): every personal field NULL and the greeting flag back to its default (true). The row is
+	// kept -- tappa_app has no DELETE on the table, and its column-listed UPDATE (privcatalog) is all this needs. No row:
+	// the person never had personal details (pgx.ErrNoRows -- nothing to clear). The booleans say which field held
+	// something before.
+	AnonymiseEmployeePersonalDetails(ctx context.Context, arg AnonymiseEmployeePersonalDetailsParams) (AnonymiseEmployeePersonalDetailsRow, error)
 	// DID A DIRECTED RECORD OF THIS PERSON'S COMMIT AFTER THIS TRANSACTION BEGAN? (M15-05; ADR 0032
 	// §A.6 "Eşzamanlı yazım"). internal/domain/manual asks it right after taking the person's tap
 	// lock (LockEmployeeForTap), and starts its transaction again when the answer is yes.
@@ -7166,6 +7182,21 @@ type Querier interface {
 	// retirement (staffapi.go) then sees it. activated_at says whether the person has ever
 	// activated (K-15: an activated person's new address gets no invitation).
 	LockEmployeeForAPI(ctx context.Context, arg LockEmployeeForAPIParams) (LockEmployeeForAPIRow, error)
+	// anonymise.sql -- Q13 step S6: the owner's "anonymise this person" (internal/domain/tenant/anonymise.go). Three
+	// statements, run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row locked
+	// (refuseOwnLinkedRow's FOR NO KEY UPDATE). None of them reads or writes transactions, punch_events, site_punches,
+	// leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id, and the name is anonymised
+	// where it lives.
+	//
+	// 🔴 NO VALUE COMES BACK. The before-image each write needs (which fields held something, for the trail's list of
+	// changed field NAMES -- ADR 0052 K6, CLAUDE.md section 7) is returned as booleans, computed in the statement. Go
+	// never holds a personal value of the person it anonymises.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every statement carries the explicit tenant_id predicate beside RLS.
+	// The person as the step judges them, under the transaction's row lock: the status (an archived person only), the
+	// marker (a second press), and the name the owner typed to confirm -- compared in the statement, so the name does not
+	// come back to Go either. The confirmation compares the trimmed text case-insensitively (lower() on both sides).
+	LockEmployeeForAnonymise(ctx context.Context, arg LockEmployeeForAnonymiseParams) (LockEmployeeForAnonymiseRow, error)
 	// The person a history or exception write is for, held FOR NO KEY UPDATE until the write commits: two writes of one
 	// person's business day queue here, so the second reads the first's row before it judges "the value is already this"
 	// (SDH-06). NO KEY: a tap's foreign-key check (FOR KEY SHARE) does not wait on it.
@@ -7223,9 +7254,10 @@ type Querier interface {
 	// same person (employees.admin_user_id, 00129) -- the owner's link screen, its reads and its one writer.
 	//
 	// 🔴 THE LINK HAS EXACTLY TWO WRITERS (ADR 0037 §4): SetEmployeeManagerLink below (the owner's screen) and the carry in
-	// employees.sql's CreateEmployee. internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes refuses a third statement in
-	// db/queries and any Go string that writes the column; 00135 refuses a change whose transaction names no owner who can
-	// sign in; 00132 trails every change.
+	// employees.sql's CreateEmployee. A third statement only CLEARS it: anonymise.sql's AnonymiseEmployee (Q13 S6), on an
+	// archived row, under the owner's mark. internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes refuses a fourth
+	// statement in db/queries and any Go string that writes the column; 00135 refuses a change whose transaction names no
+	// owner who can sign in; 00132 trails every change.
 	//
 	// TENANT SCOPE (§4.5, belt + braces on RLS): every table reference below binds its tenant_id to @tenant_id.
 	// The employee row the owner links or unlinks, locked FOR NO KEY UPDATE -- the lock the UPDATE below takes anyway,

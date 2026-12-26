@@ -156,7 +156,13 @@ type Card struct {
 	// BusinessDay is the cutoff the tap uses for the person and its source (DayCutoffs.Person's value), read in the
 	// card's own transaction after the in-view read; nil for an archived person (they tap nothing).
 	BusinessDay *PersonCutoff
+	// AnonymisedAt is when the person was anonymised from the panel (Q13 S6, 00181), nil when they were not. The card's
+	// name is then the placeholder; the time and leave records stay.
+	AnonymisedAt *time.Time
 }
+
+// Anonymised reports whether the person was anonymised (Q13 S6).
+func (c Card) Anonymised() bool { return c.AnonymisedAt != nil }
 
 // Archived reports whether the person is archived (deactivated; ADR 0052 K3).
 func (c Card) Archived() bool { return c.Status == statusDeactivated }
@@ -209,7 +215,8 @@ func (s *Staff) Card(ctx context.Context, tenantID, employeeID uuid.UUID, view p
 				PositionID: r.PositionID, CompanyLabelID: r.CompanyLabelID, DefaultPayType: r.DefaultPayType,
 			},
 			PositionName: deref(r.PositionName), CompanyCode: deref(r.CompanyCode), CompanyName: deref(r.CompanyName),
-			TypeLabels: map[string]string{},
+			TypeLabels:   map[string]string{},
+			AnonymisedAt: r.AnonymisedAt,
 		}
 		clock, err := q.GetTenantClock(ctx, tenantID)
 		if err != nil {

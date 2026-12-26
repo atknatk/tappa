@@ -39,6 +39,9 @@ var (
 	// ErrUnarchiveExternalRefTaken: another live row holds the person's reference now
 	// (employees_tenant_external_ref_key) -- #3b's belt, reached only if the refusal above is bypassed.
 	ErrUnarchiveExternalRefTaken = errors.New("tenant: another employee uses this integration reference now")
+	// ErrUnarchiveAnonymised (Q13 S6): the person was anonymised (00181); a nameless row does not come back as a live
+	// person -- the business adds them again as a new person. employees_anonymised_stays_archived is the refusal.
+	ErrUnarchiveAnonymised = errors.New("tenant: an anonymised employee is not brought back from the archive")
 )
 
 // The two partial unique keys a returning row can collide with (00037 for both: WHERE status <> 'deactivated').
@@ -166,44 +169,11 @@ func (s *Staff) unarchiveOnce(ctx context.Context, c UnarchiveCommand) (Unarchiv
 			}
 			return unarchiveWriteErr(err)
 		}
-		sessions, err := q.RevokeSessionsForEmployee(ctx, store.RevokeSessionsForEmployeeParams{
-			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
-		})
+		cut, err := cutOldBonds(ctx, q, c.TenantID, c.EmployeeID)
 		if err != nil {
-			return fmt.Errorf("revoke sessions: %w", err)
+			return err
 		}
-		devices, err := q.RevokeAppDevicesForEmployee(ctx, store.RevokeAppDevicesForEmployeeParams{
-			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
-		})
-		if err != nil {
-			return fmt.Errorf("revoke app devices: %w", err)
-		}
-		invites, err := q.CancelPendingInvitesForEmployee(ctx, store.CancelPendingInvitesForEmployeeParams{
-			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
-		})
-		if err != nil {
-			return fmt.Errorf("cancel invitations: %w", err)
-		}
-		var withdrawn int64
-		for _, inviteID := range invites {
-			n, err := q.WithdrawOpenActivationRequests(ctx, store.WithdrawOpenActivationRequestsParams{
-				TenantID: c.TenantID, InviteID: inviteID,
-			})
-			if err != nil {
-				return fmt.Errorf("withdraw approval requests: %w", err)
-			}
-			withdrawn += n
-		}
-		queued, err := q.DeleteInviteRequest(ctx, store.DeleteInviteRequestParams{
-			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
-		})
-		if err != nil {
-			return fmt.Errorf("remove the queued invitation: %w", err)
-		}
-		out = Unarchived{
-			Sessions: len(sessions), AppDevices: len(devices), Invites: len(invites),
-			ActivationRequests: int(withdrawn), InviteRequests: int(queued),
-		}
+		out = cut
 		// The trail shares the whole act's fate: if it cannot be written, nothing above happened.
 		_, err = s.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: c.TenantID,
@@ -220,10 +190,59 @@ func (s *Staff) unarchiveOnce(ctx context.Context, c UnarchiveCommand) (Unarchiv
 	return out, err
 }
 
+// cutOldBonds is steps 2-6 of Unarchive, shared with Anonymise (Q13 S6): every live tap session and app device of the
+// person revoked, every invitation that could still be spent cancelled with its open approval requests, and a queued
+// invitation request deleted -- counted, never named. It runs inside the caller's transaction, after the employee row
+// is locked; any failure rolls the caller's whole act back.
+func cutOldBonds(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID) (Unarchived, error) {
+	sessions, err := q.RevokeSessionsForEmployee(ctx, store.RevokeSessionsForEmployeeParams{
+		TenantID: tenantID, EmployeeID: employeeID,
+	})
+	if err != nil {
+		return Unarchived{}, fmt.Errorf("revoke sessions: %w", err)
+	}
+	devices, err := q.RevokeAppDevicesForEmployee(ctx, store.RevokeAppDevicesForEmployeeParams{
+		TenantID: tenantID, EmployeeID: employeeID,
+	})
+	if err != nil {
+		return Unarchived{}, fmt.Errorf("revoke app devices: %w", err)
+	}
+	invites, err := q.CancelPendingInvitesForEmployee(ctx, store.CancelPendingInvitesForEmployeeParams{
+		TenantID: tenantID, EmployeeID: employeeID,
+	})
+	if err != nil {
+		return Unarchived{}, fmt.Errorf("cancel invitations: %w", err)
+	}
+	var withdrawn int64
+	for _, inviteID := range invites {
+		n, err := q.WithdrawOpenActivationRequests(ctx, store.WithdrawOpenActivationRequestsParams{
+			TenantID: tenantID, InviteID: inviteID,
+		})
+		if err != nil {
+			return Unarchived{}, fmt.Errorf("withdraw approval requests: %w", err)
+		}
+		withdrawn += n
+	}
+	queued, err := q.DeleteInviteRequest(ctx, store.DeleteInviteRequestParams{
+		TenantID: tenantID, EmployeeID: employeeID,
+	})
+	if err != nil {
+		return Unarchived{}, fmt.Errorf("remove the queued invitation: %w", err)
+	}
+	return Unarchived{
+		Sessions: len(sessions), AppDevices: len(devices), Invites: len(invites),
+		ActivationRequests: int(withdrawn), InviteRequests: int(queued),
+	}, nil
+}
+
 // unarchiveWriteErr names the database's refusals of the returning row by constraint, never by message: a 23505
-// on the address or the reference key becomes its sentence, anything else stays an error (the panel's 503).
+// on the address or the reference key becomes its sentence, 00181's CHECK on an anonymised row its own refusal, anything
+// else stays an error (the panel's 503).
 func unarchiveWriteErr(err error) error {
 	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23514" && pg.ConstraintName == anonymisedStaysArchived {
+		return ErrUnarchiveAnonymised
+	}
 	if errors.As(err, &pg) && pg.Code == "23505" {
 		switch pg.ConstraintName {
 		case employeeEmailKey:

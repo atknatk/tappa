@@ -1441,6 +1441,12 @@ func wrap(op string, err error) error {
 		errors.Is(err, ErrUnarchiveExternalRef),
 		errors.Is(err, ErrUnarchiveEmailTaken),
 		errors.Is(err, ErrUnarchiveExternalRefTaken),
+		// Q13 S6's anonymisation (anonymise.go) and its refusal of an unarchive.
+		errors.Is(err, ErrUnarchiveAnonymised),
+		errors.Is(err, ErrAnonymiseActive),
+		errors.Is(err, ErrAlreadyAnonymised),
+		errors.Is(err, ErrAnonymiseNameMismatch),
+		errors.Is(err, ErrAnonymiseNotPermitted),
 		// M17-54: the connected system's field (rmsowned.go).
 		errors.Is(err, ErrRMSOwned):
 		return err

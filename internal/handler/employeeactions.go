@@ -851,6 +851,10 @@ func (a *AdminAuth) employeeUnarchive(w http.ResponseWriter, r *http.Request) {
 		a.redirect(w, rosterReturn(f, employeeID, "", "unarchive-email-taken"))
 	case errors.Is(err, tenant.ErrUnarchiveExternalRefTaken):
 		a.redirect(w, rosterReturn(f, employeeID, "", "unarchive-external-ref-taken"))
+	case errors.Is(err, tenant.ErrUnarchiveAnonymised):
+		// Q13 S6: the roster's sentences are its template's; this refusal's is the step's own page (anonymise.go).
+		a.log.Info("panel unarchive refused: the person was anonymised", "employee_id", employeeID)
+		a.renderProblem(w, r, http.StatusConflict, problemUnarchiveAnon)
 	case errors.Is(err, tenant.ErrOwnLinkedRow):
 		// ADR 0037 (M17-49): the row is linked to this manager's own login.
 		a.log.Warn("panel unarchive refused: the manager's own linked row", "employee_id", employeeID)

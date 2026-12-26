@@ -1,0 +1,279 @@
+package tenant
+
+// anonymise.go -- Q13 step S6 (docs/plan/open-questions.md Q13; the coordinator's S6 design, U2/U4/U5/U7): the owner's
+// "anonymise this person". One archived person's direct identifiers, personal details and old bonds go, in ONE
+// transaction; the time and leave records stay (CLAUDE.md section 4.3), keyed by the same employee id, and show the
+// placeholder name because the name lives only on the employee row (U4).
+//
+// 🔴 IT IS THE EMPLOYER'S EXPLICIT DECISION, NOT THE PERIOD'S. The step does not read termination_date or the
+// retention period: an Art. 17 request may come before any period ends, and an undated archive (no termination_date,
+// archived before 00137) is anonymised only this way (U7). The period (config.Retention) is the switch that makes the
+// panel offer the step at all, and it is the later automatic job's (S7) measure -- not this step's.
+//
+// 🔴 WHAT IT DOES NOT TOUCH: transactions, punch_events, site_punches, leave_records, leave_steps (section 4.3, U4,
+// U5); admin_users and every identity table (U2) -- only the employee row's link to a login is cleared. It writes no
+// deletion of any record: a later step decided by the lawyer's answer (deleting nameless time records when the period
+// ends) stays possible, because this one is a separate, idempotent step that leaves its marker (00181's anonymised_at)
+// and adds no trigger or constraint that would refuse a DELETE.
+//
+// THE ORDER INSIDE THE WRITE is Unarchive's: the actor is marked FIRST (00135's owner arm reads it when the link is
+// cleared), then the employee row is locked (refuseOwnLinkedRow, FOR NO KEY UPDATE -- the person's lock for this
+// write), and only then is admin_users read, by a plain read (ADR 0052's M17-50 note (c), managerlink.go's lock order).
+//
+// LOGS AND THE TRAIL: ids, counts and field NAMES only (CLAUDE.md section 7, ADR 0052 K6). No statement hands a
+// personal value back to Go: the before-image is booleans, and the typed confirmation is compared in SQL.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/store"
+)
+
+// ActionEmployeeAnonymised is the trail row of an anonymisation: the actor, the person as target, the names of the
+// fields that changed and the counts of what was cut -- never a value.
+const ActionEmployeeAnonymised = "employee.anonymised"
+
+// anonymisedStaysArchived is 00181's CHECK: an anonymised row is a deactivated row.
+const anonymisedStaysArchived = "employees_anonymised_stays_archived"
+
+// anonymiseAttempts bounds the 40P01 retry (the revokes take the same locks as Unarchive's).
+const anonymiseAttempts = signOutAttempts
+
+// maxPlaceholder is employees.full_name's bound for every other writer (the panel's name rule, 120 characters).
+const maxPlaceholder = 120
+
+var (
+	// ErrAnonymiseActive: the person is not archived. An active (or invited) person is archived first; nothing was
+	// written.
+	ErrAnonymiseActive = errors.New("tenant: only an archived employee can be anonymised")
+	// ErrAlreadyAnonymised: the person carries 00181's marker -- a second press, or a stale page. Nothing was written.
+	ErrAlreadyAnonymised = errors.New("tenant: the employee has already been anonymised")
+	// ErrAnonymiseNameMismatch: the typed confirmation is not the person's name. Nothing was written.
+	ErrAnonymiseNameMismatch = errors.New("tenant: the confirmation does not match the employee's name")
+	// ErrAnonymiseNotPermitted: the actor is not an active owner of this business. The panel's route is owner-only;
+	// this is the belt behind it (and 00135's arm behind this one, for a linked row).
+	ErrAnonymiseNotPermitted = errors.New("tenant: only an owner of the business can anonymise an employee")
+	// ErrAnonymisePlaceholder: the caller's placeholder is not a name the card could hold. A programming error.
+	ErrAnonymisePlaceholder = errors.New("tenant: the anonymised name is not a valid name")
+)
+
+// AnonymiseCommand anonymises one archived person.
+type AnonymiseCommand struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	// ActorID is the admin of the verified panel session, never the request's.
+	ActorID uuid.UUID
+	// Actor is the same admin (adminauth.Actor in production): clearing the link needs an owner's mark (00135).
+	Actor CardActor
+	// ConfirmName is what the owner typed; it must be the person's name (trimmed, case-insensitive).
+	ConfirmName string
+	// Placeholder is the fixed name the row takes (the panel's one constant; every screen shows it).
+	Placeholder string
+}
+
+// Anonymised is what the step changed: the names of the fields it cleared or replaced, and the old bonds it cut.
+type Anonymised struct {
+	// Fields are the column names that held something and now do not (or hold the placeholder), employees' first,
+	// then employee_personal_details' -- in a fixed order. Names only.
+	Fields []string
+	Bonds  Unarchived
+}
+
+// anonymiseDetail is the trail row's payload: field names and counts only -- no name, no address, no number, no id of a
+// session, device, invitation or request (CLAUDE.md section 7; ADR 0052 K6).
+type anonymiseDetail struct {
+	Fields                      []string `json:"fields"`
+	SessionsRevoked             int      `json:"sessions_revoked"`
+	AppDevicesRevoked           int      `json:"app_devices_revoked"`
+	InvitesCancelled            int      `json:"invites_cancelled"`
+	ActivationRequestsWithdrawn int      `json:"activation_requests_withdrawn"`
+	InviteRequestsRemoved       int      `json:"invite_requests_removed"`
+}
+
+// validPlaceholder is the name rule the placeholder must keep: present, trimmed, bounded, no control character.
+func validPlaceholder(s string) bool {
+	if s == "" || s != strings.TrimSpace(s) || utf8.RuneCountInString(s) > maxPlaceholder || !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// Anonymise runs the step (see the file's head), retrying a deadlock as Unarchive does.
+func (s *Staff) Anonymise(ctx context.Context, c AnonymiseCommand) (Anonymised, error) {
+	if err := requireIDs(c.TenantID, c.EmployeeID, c.ActorID); err != nil {
+		return Anonymised{}, err
+	}
+	if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
+		return Anonymised{}, err
+	}
+	if !validPlaceholder(c.Placeholder) {
+		return Anonymised{}, ErrAnonymisePlaceholder
+	}
+	if strings.TrimSpace(c.ConfirmName) == "" {
+		return Anonymised{}, ErrAnonymiseNameMismatch
+	}
+	var (
+		out Anonymised
+		err error
+	)
+	for attempt := 1; ; attempt++ {
+		out, err = s.anonymiseOnce(ctx, c)
+		if !isDeadlock(err) || attempt == anonymiseAttempts {
+			break
+		}
+		// The whole transaction was rolled back, so the next try starts from nothing.
+		s.log.Warn("employee anonymisation deadlocked; retrying", "employee_id", c.EmployeeID, "attempt", attempt)
+	}
+	if err != nil {
+		return Anonymised{}, wrap("anonymise", err)
+	}
+	// Ids, counts and field names only (section 7).
+	s.log.Info("employee anonymised",
+		"employee_id", c.EmployeeID, "actor_id", c.ActorID, "fields", len(out.Fields),
+		"sessions_revoked", out.Bonds.Sessions, "app_devices_revoked", out.Bonds.AppDevices,
+		"invites_cancelled", out.Bonds.Invites, "activation_requests_withdrawn", out.Bonds.ActivationRequests,
+		"invite_requests_removed", out.Bonds.InviteRequests)
+	return out, nil
+}
+
+func (s *Staff) anonymiseOnce(ctx context.Context, c AnonymiseCommand) (Anonymised, error) {
+	var out Anonymised
+	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// THE ACTOR FIRST: 00135's owner arm reads the mark when the link is cleared.
+		if err := c.Actor.Mark(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
+		}
+		q := store.New(tx)
+		// ADR 0037 (M17-49): a manager does not act on the row linked to their own login; an owner may. This locks the
+		// row (FOR NO KEY UPDATE) for the rest of the transaction -- before any read of admin_users.
+		if err := refuseOwnLinkedRow(ctx, q, c.TenantID, c.ActorID, c.EmployeeID); err != nil {
+			return err
+		}
+		actor, err := q.GetLinkMember(ctx, store.GetLinkMemberParams{TenantID: c.TenantID, ID: c.ActorID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrAnonymiseNotPermitted
+		}
+		if err != nil {
+			return fmt.Errorf("read the actor: %w", err)
+		}
+		if actor.Role != "owner" || actor.Status != "active" {
+			return ErrAnonymiseNotPermitted
+		}
+		who, err := q.LockEmployeeForAnonymise(ctx, store.LockEmployeeForAnonymiseParams{
+			ConfirmName: c.ConfirmName, TenantID: c.TenantID, ID: c.EmployeeID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnknownEmployee
+		}
+		if err != nil {
+			return fmt.Errorf("lock the employee: %w", err)
+		}
+		switch {
+		case who.Status != statusDeactivated:
+			return ErrAnonymiseActive
+		case who.Anonymised:
+			return ErrAlreadyAnonymised
+		case !who.NameMatches:
+			return ErrAnonymiseNameMismatch
+		}
+		row, err := q.AnonymiseEmployee(ctx, store.AnonymiseEmployeeParams{
+			Placeholder: c.Placeholder, TenantID: c.TenantID, ID: c.EmployeeID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			// The row is locked and was read archived and unmarked above: no row here is a broken premise.
+			return errors.New("the employee row changed under its own lock")
+		}
+		if err != nil {
+			return fmt.Errorf("anonymise the employee row: %w", err)
+		}
+		out.Fields = employeeFieldsChanged(row)
+		personal, err := q.AnonymiseEmployeePersonalDetails(ctx, store.AnonymiseEmployeePersonalDetailsParams{
+			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			// No personal row: nothing to clear.
+		case err != nil:
+			return fmt.Errorf("anonymise the personal details: %w", err)
+		default:
+			out.Fields = append(out.Fields, personalFieldsChanged(personal)...)
+		}
+		if out.Bonds, err = cutOldBonds(ctx, q, c.TenantID, c.EmployeeID); err != nil {
+			return err
+		}
+		// The trail shares the whole act's fate: if it cannot be written, nothing above happened.
+		_, err = s.trail.RecordTx(ctx, tx, audit.Event{
+			TenantID: c.TenantID,
+			ActorID:  &c.ActorID,
+			Action:   ActionEmployeeAnonymised,
+			Target:   c.EmployeeID.String(),
+			Detail: anonymiseDetail{
+				Fields:          nonNilFields(out.Fields),
+				SessionsRevoked: out.Bonds.Sessions, AppDevicesRevoked: out.Bonds.AppDevices,
+				InvitesCancelled: out.Bonds.Invites, ActivationRequestsWithdrawn: out.Bonds.ActivationRequests,
+				InviteRequestsRemoved: out.Bonds.InviteRequests,
+			},
+		})
+		return err
+	})
+	return out, err
+}
+
+// employeeFieldsChanged names the employee row's fields that held something before the step, in a fixed order.
+func employeeFieldsChanged(r store.AnonymiseEmployeeRow) []string {
+	var out []string
+	for _, f := range []struct {
+		name    string
+		changed bool
+	}{
+		{"full_name", r.FullNameChanged}, {"first_name", r.FirstNameChanged}, {"last_name", r.LastNameChanged},
+		{"email", r.EmailChanged}, {"employee_code", r.EmployeeCodeChanged}, {"role", r.RoleChanged},
+		{"external_ref", r.ExternalRefChanged}, {"admin_user_id", r.AdminUserIDChanged},
+	} {
+		if f.changed {
+			out = append(out, f.name)
+		}
+	}
+	return out
+}
+
+// personalFieldsChanged names the personal row's fields that held something before the step, in a fixed order.
+func personalFieldsChanged(r store.AnonymiseEmployeePersonalDetailsRow) []string {
+	var out []string
+	for _, f := range []struct {
+		name    string
+		changed bool
+	}{
+		{"nickname", r.NicknameChanged}, {"gender", r.GenderChanged}, {"birth_date", r.BirthDateChanged},
+		{"nationality", r.NationalityChanged}, {"id_card_number", r.IDCardNumberChanged},
+		{"passport_number", r.PassportNumberChanged}, {"address", r.AddressChanged},
+		{"phone_primary", r.PhonePrimaryChanged}, {"phone_secondary", r.PhoneSecondaryChanged},
+		{"greeting_language", r.GreetingLanguageChanged}, {"greetings_enabled", r.GreetingsEnabledChanged},
+	} {
+		if f.changed {
+			out = append(out, f.name)
+		}
+	}
+	return out
+}
+
+// nonNilFields keeps the trail's "fields" a JSON array, never null.
+func nonNilFields(f []string) []string {
+	if f == nil {
+		return []string{}
+	}
+	return f
+}

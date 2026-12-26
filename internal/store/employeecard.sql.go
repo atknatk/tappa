@@ -310,7 +310,8 @@ SELECT e.id,
        e.company_label_id,
        c.code                         AS company_code,
        c.name                         AS company_name,
-       e.default_pay_type
+       e.default_pay_type,
+       e.anonymised_at
 FROM employees e
 LEFT JOIN locations      l ON l.tenant_id = e.tenant_id AND l.id = e.location_id
 LEFT JOIN departments    d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
@@ -352,6 +353,7 @@ type GetEmployeeCardInViewRow struct {
 	CompanyCode         *string
 	CompanyName         *string
 	DefaultPayType      string
+	AnonymisedAt        *time.Time
 }
 
 // ------------------------------------------------------------- the card's screens (M17-06) --
@@ -394,6 +396,7 @@ func (q *Queries) GetEmployeeCardInView(ctx context.Context, arg GetEmployeeCard
 		&i.CompanyCode,
 		&i.CompanyName,
 		&i.DefaultPayType,
+		&i.AnonymisedAt,
 	)
 	return i, err
 }

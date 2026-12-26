@@ -567,6 +567,8 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		"POST /admin/leave/decide", // M17-22: a pending record is decided by an owner or head office (Ç4)
 		// M17-25: the card's annual allowance is a leave setting -- head office's (ActLeaveSettings).
 		"POST /admin/employees/card/annual", "POST /admin/employees/card/annual/delete",
+		// Q13 S6: anonymising an archived person -- the confirmation and the press (owner-only inside, 404 while off).
+		"GET /admin/employees/card/anonymise", "POST /admin/employees/card/anonymise",
 		// M17-24: head office's HR settings -- the page and its six presses (ActLeaveSettings).
 		"GET /admin/hr", "POST /admin/hr/settings", "POST /admin/hr/types", "POST /admin/hr/holidays",
 		"POST /admin/hr/holidays/edit", "POST /admin/hr/holidays/remove", "POST /admin/hr/holidays/seed",

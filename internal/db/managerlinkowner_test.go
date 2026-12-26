@@ -208,9 +208,10 @@ func TestManagerLinkOwner00135_TheMaintenancePathDisablesOneTriggerAndChecksItIs
 
 // ------------------------------------------------------------------------------------- the two writers --
 
-// mloWriters are the two pinned writers of employees.admin_user_id (ADR 0037 §4: "Bağı iki ifade yazar"): the owner's
-// link statement and the carry on the panel's add.
-var mloWriters = []string{"SetEmployeeManagerLink", "CreateEmployee"}
+// mloWriters are the pinned writers of employees.admin_user_id (ADR 0037 §4: "Bağı iki ifade yazar"): the owner's
+// link statement and the carry on the panel's add -- the two that SET it -- and Q13 S6's anonymisation, which only
+// clears it on an archived row under the owner's mark (00135's owner arm; its 00135 header names the case).
+var mloWriters = []string{"SetEmployeeManagerLink", "CreateEmployee", "AnonymiseEmployee"}
 
 // mloLinkReaders are statements that WRITE employees and NAME admin_user_id without writing the link -- each one read
 // and filed by hand (the word net below cannot tell a read from a write, on purpose). Empty today.
@@ -393,7 +394,7 @@ func mloFindings(sqlc map[string]string, goStrings []asGoString) []string {
 		_, reader := mloLinkReaders[name]
 		switch {
 		case writes && !slices.Contains(mloWriters, name) && !reader:
-			out = append(out, "db/queries "+name+": writes employees and names admin_user_id, and is not one of the two pinned writers")
+			out = append(out, "db/queries "+name+": writes employees and names admin_user_id, and is not one of the pinned writers")
 		case !writes && slices.Contains(mloWriters, name):
 			out = append(out, "db/queries "+name+": a pinned writer that no longer writes employees.admin_user_id")
 		}

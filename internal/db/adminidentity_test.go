@@ -1010,6 +1010,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// before it, refuses nothing over rows).
 			down = returnedMarkSetAsideSQL + "\n" + down
 		}
+		if n == anonymisedMigration {
+			// Q13 S6: 00181's Down refuses while a person carries the anonymisation marker, and the anonymisation's
+			// domain tests commit marked rows -- set aside the same way (anonymisedSetAsideSQL).
+			down = anonymisedSetAsideSQL + "\n" + down
+		}
 		out = append(out, aiLaterMigration{e.Name(), up, down})
 	}
 	slices.SortFunc(out, func(a, b aiLaterMigration) int { return strings.Compare(a.name, b.name) })

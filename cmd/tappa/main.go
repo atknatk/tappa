@@ -978,6 +978,9 @@ func run() error {
 	panelOptions = append(panelOptions, handler.PanelPreferences(panelPrefs))
 	// M17-06: the person card's screens (employeecard.go) -- the same Staff the roster writes through.
 	panelOptions = append(panelOptions, handler.EmployeeCard(staff))
+	// Q13 S6: the owner's "anonymise this person" on the card -- offered only while the retention period is
+	// configured (the Q13 legal gate; off, its routes answer 404 and the card draws nothing of it).
+	panelOptions = append(panelOptions, handler.PersonAnonymisation(staff, cfg.Retention.Set()))
 	// M17-55 (U9): the connection mark the Work Hours and Overtime pages, the card's Work hours and the files read.
 	// M17-54 reads the same option: it draws the connected system's fields read only and refuses their presses early
 	// (fail-open on a failed read: the domain reads the mark again in each write's own transaction).

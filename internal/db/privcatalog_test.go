@@ -343,7 +343,9 @@ SELECT line FROM (
 // locations_follow_the_connected_system); no grant moves; no other role -- 00180 -- M17-56 -- adds requester_link to
 // leave_records (tappa_app SELECT and INSERT by column: the two column lines widen at their ends, no line is added)
 // and replaces 00144's three belt bodies (leave_names_the_actor, leave_records_writer_may_decide,
-// leave_steps_writer_may_decide; their lines do not move); no other role -- and READ line by line before
+// leave_steps_writer_may_decide; their lines do not move); no other role -- 00181 -- Q13 S6 -- adds
+// employees.anonymised_at (tappa_app's table-level grant covers it) and its CHECK; no function, no grant moves; no
+// other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
