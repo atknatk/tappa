@@ -1185,15 +1185,17 @@ değişiklik yine önce sorulur.
   `deploy.yml`'in tek işi (`deploy`) bu ortamda koştuğu için derleme, migration ve rollout dahil hepsi onayı bekler.
   Yereldeki `gh` oturumu **onaycı hesabın kendisidir**: bu yüzden hiçbir oturum, alt ajan ya da betik bir dağıtımı
   onaylamaz (`pending_deployments` API'si, Actions'taki *Approve*) ve yönetici geçişini (*admin bypass*) kullanmaz.
-  Kuralın canlı denemesi canlıya istek açarak yapılmaz. `can_admins_bypass` bugün açıktır; kapatılması ayrı bir
-  kullanıcı sözü ister.
+  Kuralın canlı denemesi canlıya istek açarak yapılmaz. Yönetici geçişi **kapalıdır** (`can_admins_bypass=false`,
+  kullanıcı kararı 2026-12-26: depo sahibi de onaysız geçemez) — **acil geri dönüş dahil**, `deploy.yml`'den geçen her
+  dağıtım kullanıcının tarayıcıdaki onayını bekler. Onay beklerken ne yapılacağı: `deploy/README.md`, *"Dağıtım onayı"*.
 - **Yeni bir host'u uygulamaya yönlendiren Ingress, deploy'da rollout beklemesinden SONRA uygulanır** —
   önce uygulanırsa ad, ilk deploy'da o host'u tanımayan eski pod'lara gider (T119, M11 API-13a ölçtü).
 - **İş feature dalında yapılır** (kullanıcı kararı, 2026-09-09 — bu, *"doğrudan
   `main`'de çalışılır"* diyen 2026-07-24 kararının **yerini alır**). Gerekçe
   ölçüldü: **`main` üretime deploy eder.** `.github/workflows/deploy.yml`
   `workflow_run … branches: [main]` ile bağlı, yani `main`'e atılan her commit
-  CI yeşilse **canlıya çıkar**; oysa `ci.yml` `on: push` ile **her dalda** koşar.
+  CI yeşilse deploy işini başlatır ve kullanıcı onaylayınca **canlıya çıkar** (onay kuralı 2026-12-26'dan beri);
+  oysa `ci.yml` `on: push` ile **her dalda** koşar.
   Dal bu yüzden bedava: tam CI doğrulaması verir, deploy riski vermez.
   Kullanıcı istemedikçe **`main`'e birleştirme** — birleştirme bir deploy
   kararıdır, kod kararı değil. Dal push'u serbest, `main` push'u değil.
