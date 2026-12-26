@@ -72,6 +72,13 @@ amaçlıdır · (b) iki sistem aynı eşleme ve iş günü tanımıyla hesaplar,
 **KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) RMS'ten salt okur itme · (b) Taptime'da düzenlenebilir. Seçilen: (a); bağlı işletmede
 replace-day yazma yolu kapanır.
 
+> **Not (2026-12-26, M17-44b; kullanıcı cevapları S1 (a), S2 ve S3, koordinatör aracılığıyla).** D5'in *"itme"*si
+> `PUT /v1/employees/{ref}/shifts`'tir (kapsam `shifts:write`, migration 00177; onay cümlesi USER onaylı, bekleyen listede değil):
+> bağlı sistem bir kişinin bir birimdeki tek haftalık günlerini replace-day olarak yazar, satırlar `source = 'api'` ve yazarsız doğar
+> (00178). Bağlı işletmede panelin vardiya yazması kapanır; gün etiketleri ve izin Taptime'da kalır, izinli güne vardiya yazılmaz
+> (`leave_on_day`). Planın haftası Pazartesi 00:00'da kilitlenir, `/v1` için de (`plan_week_begun`). Her başarılı yazma `audit_log`'a
+> `shift_plan.replaced` yazar.
+
 ### D6 — Kilit yayılımı
 
 **KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) RMS'in kilidi Taptime'daki panel yazmalarını durdurur; kilitli haftaya gelen geç dokunuş
@@ -145,6 +152,7 @@ anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). Seç
 | M17-46 düzeltmelerin akışı | D3, K-6 | ADR 0028 notu |
 | M17-45 `/v1` izin | D2 | ~~`leave_records.origin` CHECK'ine `api`~~ — **2026-12-25:** onaylı iznin okuması; kapsam (ad önerisi `leave:read`, ad ve onay cümlesi kullanıcı onayına bağlı); RMS istek yazmaz (yukarıdaki not) |
 | M17-44 `/v1` vardiya | D5 | (a) ise yalnız okuma |
+| M17-44b `/v1` plan yazması | D5 | **2026-12-26:** bağlı sistemin replace-day'i, kapsam `shifts:write` (00177, 00178; D5'in notu) |
 | M17-47 ~~onay/ret ve~~ kilit | ~~D4,~~ D6 | §4.6: geç dokunuş `flag` — **2026-12-25:** yalnız kilit yayılımı; kapsam (ad önerisi `weeks:write`, ad ve onay cümlesi kullanıcı onayına bağlı); onay, ret ve iptal Taptime'da (yukarıdaki not) |
 | M17-48 kapanış | — | büyük koşu bir kez |
 

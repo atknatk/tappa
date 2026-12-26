@@ -1840,3 +1840,19 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   `shifts:read`; kanonik sıra, aşağıdaki notun dördüne `leave:read` eklendi): `leave:read`'in onay cümlesi yazılmadı, onay ekranının
   etiketi çizilmeyen bir yer tutucudur. API anahtarı kapsam sormadan geçer (adlı bedel: bağlı işletmenin var olan her anahtarı
   onaylı izni yeni onaysız okur).
+
+## Not — M17-44b (2026-12-26): `shifts:write` ve `PUT /v1/employees/{ref}/shifts`
+
+- **§8.2'nin kapalı kümesi** on ikinci kapsamla genişledi: `shifts:write` → `PUT /v1/employees/{ref}/shifts` (bağlı sistemin bir
+  kişinin bir birimdeki tek haftalık günlerini yeniden yazması; migration 00177, gövdeler 00176'dan, Down onları bayt bayt geri koyar).
+  Örtük içerme yok: `shifts:read` bu rotayı açmaz, `shifts:write` de `GET /v1/shifts`'i açmaz; var olan onaylar genişlemez.
+- **Çerez:** `shifts:write` `scopeBits`'in **11.** konumudur (koordinatör kararı; 10 `weeks:write`'ındır). On iki konumun kümesi
+  4095'tir, dört hane: en kötü çerez yine 3687 bayttır (hesap; `TestOAuthRequest_TheCookieHasASizeBound` onu konum sayısından hesaplar,
+  sınır 3900). `TestOAuthRequest_TheScopeBitsAreFrozen` 11. konumu adıyla dondurur.
+- **Onay cümlesi USER onaylıdır** (2026-12-26, M17-44b S2): *"Replace your employees' planned shifts with your connected system's
+  plan"*. Bu yüzden kapsam `pendingUserApproval`'a **girmez** ve ilk günden verilebilir — kartın "bekleyen listeye" taslağından adlı
+  sapma, koordinatörün sözüyle.
+- **Eş mekân yoktur:** yazılan satırın kişisi ve birimi işletmenin kendisinindir; holding fonksiyonu çağrılmaz. Token ve anahtar aynı
+  yazmayı yapar; anahtar kapsam sormadan geçer (adlı bedel: bağlı işletmenin var olan her anahtarı planı yeni onaysız yazar). Her başarılı
+  yazma `audit_log`'a `shift_plan.replaced` yazar; `detail`'i kapalı bir alan listesidir (kişi ve birim kimliği, hafta, günler, doğan
+  dilim sayısı, `via`, kimlik bilgisi, OAuth ise `client_id`).
