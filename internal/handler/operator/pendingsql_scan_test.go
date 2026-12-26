@@ -27,7 +27,10 @@ package operator_test
 // PendingUserApproval on any other receiver are not the gate.
 //
 // KNOWN LIMITS -- what the scan does not see, by name:
-//   - A name built from pieces at run time escapes it (the precedent's stated limit).
+//   - A name built from pieces at run time escapes it (the precedent's stated limit), and so do two names the scan
+//     reads past: a pull-style //go:linkname, whose target names a wrapper only in a comment, and reflect's
+//     MethodByName("..."), which names it only in a string -- the scan reads Go names as identifiers and strings only
+//     for the two SQL names.
 //   - The SQL-level indirect path: a new op_* function written in a migration that calls either function, called from
 //     Go by its own name, is invisible -- db/migrations is not scanned.
 //   - Data flow. "Before" is source order inside one function, not control flow, and the scan does not follow values:
@@ -347,13 +350,14 @@ func pendingSQLStatementFindings(files map[string]string) []string {
 	return slices.Compact(out)
 }
 
-// pendingRepoGo reads every non-test Go file under cmd, internal and test -- internal/store's generated wrappers
+// pendingRepoGo reads every non-test Go file under cmd, internal, test, web and docs -- every product Go file of the
+// repository (web's generated templates and docs/api/embed.go are Go too); internal/store's generated wrappers
 // included, unlike the precedent: a sqlc wrapper names the function in its SQL string.
 func pendingRepoGo(t *testing.T) map[string]string {
 	t.Helper()
 	root := filepath.Join("..", "..", "..")
 	out := map[string]string{}
-	for _, dir := range []string{"cmd", "internal", "test"} {
+	for _, dir := range []string{"cmd", "internal", "test", "web", "docs"} {
 		base := filepath.Join(root, dir)
 		err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -455,6 +459,15 @@ func TestPendingScopes_EverySQLWriterOfAnAppsScopesIsGated(t *testing.T) {
 	if scan.gated < 1 {
 		t.Errorf("ANTI-VACUITY: %d gated namings; the operator console's registration (Surface.registerApp) is one", scan.gated)
 	}
+	web := 0
+	for k := range goFiles {
+		if strings.HasPrefix(k, "web/") {
+			web++
+		}
+	}
+	if _, ok := goFiles["docs/api/embed.go"]; !ok || web == 0 {
+		t.Errorf("ANTI-VACUITY: the scan read %d web/ file(s) and docs/api/embed.go %v: its roots miss product Go", web, ok)
+	}
 	if !strings.Contains(goFiles["internal/db/operator.go"], "op_register_oauth_client(") {
 		t.Error("ANTI-VACUITY: internal/db/operator.go no longer carries op_register_oauth_client's call: the scan reads something else")
 	}
@@ -498,6 +511,16 @@ func TestPendingScopes_TheScanCatchesAnUngatedCaller(t *testing.T) {
 	if !strings.Contains(opSrc, anchor) {
 		t.Fatalf("PREMISE: %s's const block carries %q", opFile, anchor)
 	}
+	// The web mutant edits a file the scan read from the real tree, so it fails when the roots miss web.
+	pagesFile := ""
+	for k := range goFiles {
+		if strings.HasPrefix(k, "web/templates/pages/") && (pagesFile == "" || k < pagesFile) {
+			pagesFile = k
+		}
+	}
+	if pagesFile == "" {
+		t.Fatal("PREMISE: the scan read no web/templates/pages file: its roots miss web")
+	}
 	// R1's escape: a new-named constant in the listed const block, a wrapper that runs it, and a handler calling the
 	// wrapper without the gate. The constant is its own place, so it is the finding.
 	newConst := strings.Replace(opSrc, anchor,
@@ -524,6 +547,9 @@ func TestPendingScopes_TheScanCatchesAnUngatedCaller(t *testing.T) {
 		{"a new wrapper in internal/db, not on the plumbing list", map[string]string{"internal/db/oauthscopes.go": "package db\n" +
 			"const setOAuthClientScopesSQL = `SELECT public.op_set_oauth_client_scopes($1, $2, $3)`\n"},
 			"internal/db/oauthscopes.go:const setOAuthClientScopesSQL"},
+		{"a web/templates/pages file calling the wrapper ungated", map[string]string{pagesFile: goFiles[pagesFile] +
+			"\nfunc editAppScopes(vs []string) {\n\t" + write + "\n}\n"},
+			pagesFile + ":editAppScopes"},
 		{"a generated sqlc wrapper's text", map[string]string{"internal/store/oauthscopes.sql.go": "package store\n" +
 			"const setOAuthClientScopes = `-- name: SetOAuthClientScopes :exec\nSELECT public.op_set_oauth_client_scopes($1, $2, $3)`\n"},
 			"internal/store/oauthscopes.sql.go:const setOAuthClientScopes"},
