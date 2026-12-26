@@ -1429,7 +1429,7 @@ curl -sS "$TAPTIME_API/v1/leave?from=2026-11-02&to=2026-11-08" \
 ### 9.8 Writing the shift plan
 
 `PUT /v1/employees/{ref}/shifts` replaces an employee's **planned shifts at one unit** on days of one week. For a
-business connected to its RMS the plan's shifts come from the connected system: this is how they reach Taptime, and the
+business with a connected system the plan's shifts come from that system: this is how they reach Taptime, and the
 Taptime panel does not write them there (it keeps the day labels and the leave). Its scope is `shifts:write`.
 
 ```sh
@@ -1440,7 +1440,7 @@ curl -sS -X PUT "$TAPTIME_API/v1/employees/E-1042/shifts" \
   --data-binary '{"location": "KF-VLT", "department": null, "dates": ["2026-11-09"], "slices": [{"start": "09:00", "end": "17:00"}]}'
 ```
 
-- **Opened per business.** Only for a business connected to its RMS — the mark that opens the employment
+- **Opened per business.** Only for a business with a connected system — the mark that opens the employment
   sub-resource ([5.7](#employees-employment)). For any other business the endpoint is **404 `not_found`**.
 - **The unit:** `location`, a location's `externalRef`, and `department`: a department's `id` (`dep_…`) as
   [9.6](#timesheets-shifts) gives it, or `null` for the location's own unit. Both are required.
@@ -1961,4 +1961,4 @@ once its credentials are accepted.
 | 9 | 2026-12-25 | §9.6 is new: `GET /v1/shifts` — the business's planned shifts in a period, as the plan is when read, each slice with its wall clock and its two instants, and `authoritative` (whether Taptime holds the plan of record), under the new scope `shifts:read` (§13.2). §3.1: `location` is a value of `details.parameter`. §3.8: two more identifiers, `dep_` and `shf_`. |
 | 10 | 2026-12-25 | §9.7 is new: `GET /v1/leave` — the business's approved leave in a period, each record with its class (`paid`, `unpaid` or `rest`, never the type of leave) and its status when read (`approved`, or `cancelled` with `cancelledAt`), for a business connected to its RMS, under the new scope `leave:read` (§13.2). §3.8: one more identifier, `lve_`. §5.7, §9.5, §9.6, §9.7 and §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` are not grantable yet — their consent sentences are waiting for approval, and an authorization request that names one is refused with `invalid_scope` before the consent page is shown. |
 | 11 | 2026-12-26 | §5.7, §9.5, §9.6, §9.7 and §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` can be granted: their consent sentences are approved, and an authorization request that names one, from an app registered with it, shows the consent page. |
-| 12 | 2026-12-26 | §9.8 is new: `PUT /v1/employees/{ref}/shifts` — the connected system replaces an employee's planned shifts at one unit on days of one week, for a business connected to its RMS, under the new scope `shifts:write` (§13.2); the plan of a week locks when the week begins. §3.1: `date`, `location` and `department` are keys of `details`, eight more values of `reason`, and `week_locked` also answers a plan write's begun week. §9.6: there the connected system writes the plan's shifts, and the Taptime panel does not. |
+| 12 | 2026-12-26 | §9.8 is new: `PUT /v1/employees/{ref}/shifts` — the connected system replaces an employee's planned shifts at one unit on days of one week, for a business with a connected system, under the new scope `shifts:write` (§13.2); the plan of a week locks when the week begins. §3.1: `date`, `location` and `department` are keys of `details`, eight more values of `reason`, and `week_locked` also answers a plan write's begun week. §9.6: there the connected system writes the plan's shifts, and the Taptime panel does not. |

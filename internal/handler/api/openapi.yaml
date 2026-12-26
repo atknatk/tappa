@@ -716,7 +716,7 @@ paths:
       operationId: putShifts
       summary: Replace an employee's planned shifts at one unit on days of one week.
       description: |
-        Opens only for a business connected to its RMS; elsewhere a request that passes the credential and
+        Opens only for a business with a connected system; elsewhere a request that passes the credential and
         scope checks gets 404 `not_found` with the unknown-route message, and a token without the path's scope
         gets 403 `insufficient_scope` first. One request is one employee at one unit -- a location (`location`,
         its reference) and one of its departments (`department`, the `dep_` id GET /v1/shifts gives) or null for

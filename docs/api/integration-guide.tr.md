@@ -1442,7 +1442,7 @@ curl -sS "$TAPTIME_API/v1/leave?from=2026-11-02&to=2026-11-08" \
 ### 9.8 Vardiya planını yazmak
 
 `PUT /v1/employees/{ref}/shifts`, bir çalışanın bir haftanın günlerindeki **tek bir birimdeki planlı vardiyalarını**
-değiştirir. RMS'ine bağlı bir işletmede planın vardiyaları bağlı sistemden gelir: Taptime'a böyle ulaşırlar ve orada
+değiştirir. Bağlı sistemi olan bir işletmede planın vardiyaları o sistemden gelir: Taptime'a böyle ulaşırlar ve orada
 Taptime paneli onları yazmaz (gün etiketlerini ve izni o tutar). Kapsamı `shifts:write`'tır.
 
 ```sh
@@ -1453,7 +1453,7 @@ curl -sS -X PUT "$TAPTIME_API/v1/employees/E-1042/shifts" \
   --data-binary '{"location": "KF-VLT", "department": null, "dates": ["2026-11-09"], "slices": [{"start": "09:00", "end": "17:00"}]}'
 ```
 
-- **İşletme başına açılır.** Yalnız RMS'ine bağlı bir işletmede — istihdam alt kaynağını açan işaret
+- **İşletme başına açılır.** Yalnız bağlı sistemi olan bir işletmede — istihdam alt kaynağını açan işaret
   ([5.7](#employees-employment)). Başka her işletmede uç **404 `not_found`**'dur.
 - **Birim:** `location`, bir lokasyonun `externalRef`'i, ve `department`: [9.6](#timesheets-shifts)'nın verdiği
   biçimde bir departmanın `id`'si (`dep_…`) ya da lokasyonun kendi birimi için `null`. İkisi de zorunludur.
@@ -1975,4 +1975,4 @@ başına dakikada 600.
 | 9 | 2026-12-25 | §9.6 yeni: `GET /v1/shifts` — işletmenin bir dönemdeki planlanmış vardiyaları, planın okuma anındaki hâliyle, her dilim duvar saati ve iki anıyla, ve `authoritative` (kayıttaki planı Taptime mı tutuyor), yeni kapsam `shifts:read` altında (§13.2). §3.1: `location` artık `details.parameter`'ın bir değeridir. §3.8: iki yeni kimlik, `dep_` ve `shf_`. |
 | 10 | 2026-12-25 | §9.7 yeni: `GET /v1/leave` — işletmenin bir dönemdeki onaylı izni, her kayıt sınıfıyla (`paid`, `unpaid` ya da `rest`, asla izin tipi değil) ve okuma anındaki durumuyla (`approved`, ya da `cancelledAt` ile `cancelled`), RMS'ine bağlı bir işletmede, yeni kapsam `leave:read` altında (§13.2). §3.8: bir yeni kimlik, `lve_`. §5.7, §9.5, §9.6, §9.7 ve §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read` henüz verilemez — onay cümleleri kullanıcının kararını bekliyor; birini adlandıran bir yetkilendirme isteği onay sayfası gösterilmeden `invalid_scope` ile reddedilir. |
 | 11 | 2026-12-26 | §5.7, §9.5, §9.6, §9.7 ve §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read` artık verilebilir: onay cümleleri onaylandı ve onunla kaydedilmiş bir uygulamadan gelen, birini adlandıran bir yetkilendirme isteği onay sayfasını gösterir. |
-| 12 | 2026-12-26 | §9.8 yeni: `PUT /v1/employees/{ref}/shifts` — bağlı sistem, RMS'ine bağlı bir işletmede bir çalışanın bir haftanın günlerindeki tek bir birimdeki planlı vardiyalarını değiştirir, yeni kapsam `shifts:write` altında (§13.2); bir haftanın planı hafta başlarken kilitlenir. §3.1: `date`, `location` ve `department` artık `details`'in anahtarlarıdır, `reason`'ın sekiz yeni değeri var ve `week_locked` bir plan yazmasının başlamış haftasını da yanıtlar. §9.6: orada planın vardiyalarını bağlı sistem yazar, Taptime paneli yazmaz. |
+| 12 | 2026-12-26 | §9.8 yeni: `PUT /v1/employees/{ref}/shifts` — bağlı sistem, bağlı sistemi olan bir işletmede bir çalışanın bir haftanın günlerindeki tek bir birimdeki planlı vardiyalarını değiştirir, yeni kapsam `shifts:write` altında (§13.2); bir haftanın planı hafta başlarken kilitlenir. §3.1: `date`, `location` ve `department` artık `details`'in anahtarlarıdır, `reason`'ın sekiz yeni değeri var ve `week_locked` bir plan yazmasının başlamış haftasını da yanıtlar. §9.6: orada planın vardiyalarını bağlı sistem yazar, Taptime paneli yazmaz. |
