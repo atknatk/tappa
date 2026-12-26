@@ -128,7 +128,7 @@ An `Idempotency-Key` works as on every write ([3.3](#idempotency)).
   Taptime panel, by the employer, and a punch already in the feed is never changed. When Taptime has
   turned on corrections in the feed for the business, a punch the employer voids comes again as its
   next version (`version` `2`, `status` `voided`); otherwise `version` stays `1`.
-- A business connected to its payroll system locks its weeks through the API ([section 4.1](#locations-weeks)): a
+- A business with a connected system locks its weeks through the API ([section 4.1](#locations-weeks)): a
   correction in a locked week waits until the week is unlocked.
 - It has no endpoints for departments as such (a KM department is a location), and it cannot delete
   a location.
@@ -494,7 +494,7 @@ KM puts its department `DEP-1` ("Production") the same way: a KM department is a
 `PUT /v1/locations/{ref}/weeks/{monday}` with the body `{"locked": true}` locks one week of a location, and
 `{"locked": false}` unlocks it. Its scope is `weeks:write`.
 
-- It opens only for a business connected to its payroll system; elsewhere it is **404 `not_found`**, the
+- It opens only for a business with a connected system; elsewhere it is **404 `not_found`**, the
   unknown-route answer.
 - `{monday}` is the week's Monday, `YYYY-MM-DD`; any other day is 422 `validation_failed` with `reason`
   `not_a_monday`. The week must be from the week the business was created in to its current week, in its time zone:

@@ -1,7 +1,7 @@
 package tap
 
 // weeklock.go -- the tap engine's one step outside the policy engine (M17-47, ADR 0054 D6, CLAUDE.md §5): an ok tap in
-// a week the connected payroll system's lock froze is recorded for a manager's review. U6: USER 2026-12-26: yes -- this
+// a week the connected system's lock froze is recorded for a manager's review. U6: USER 2026-12-26: yes -- this
 // file is the rule's one place.
 //
 // WHY AFTER THE VERDICT, NOT A GUARDRAIL (K2): a guardrail is terminal. It would drop the baseline's evidence notes,
@@ -13,10 +13,10 @@ package tap
 // WeekLockedNote is the record's note for such a tap. USER text, placeholder (the 2026-12-25 list): it enters the
 // immutable transactions row (§4.3), so it does not merge without the USER's word. The panel shows it; the person's
 // result screen prints no note (CLAUDE.md §9).
-const WeekLockedNote = "Week locked by the connected payroll system; decide after it is unlocked."
+const WeekLockedNote = "Week locked by the connected system; decide after it is unlocked."
 
 // WeekLock is the facts the caller reads in the employer's context (a holding tap's record is the employer's, so its
-// connection, switch and home unit are): whether the business is connected to its payroll system, whether its parity
+// connection, switch and home unit are): whether the business has a connected system (its RMS), whether its parity
 // switch is on, and the tap's candidate weeks -- the week of the tap's local day and of the day before (the belt's
 // model, 00161's tappa_hr_week_open). The caller reads no week while the switch is off.
 type WeekLock struct {

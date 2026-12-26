@@ -84,7 +84,7 @@ const (
 	weekHintBranch     = "Ask head office to unlock it."
 	// weekHintConnected is the step when the connected system made the lock and the business is connected: the panel
 	// cannot unlock it (M17-47 choice 5). USER text, placeholder (the 2026-12-25 list; the card's proposal).
-	weekHintConnected = "Ask the connected payroll system to unlock it."
+	weekHintConnected = "Ask the connected system to unlock it."
 )
 
 // weekLockProblem is the week lock's refusal as a full page, for a writer whose press is a form post rather than a

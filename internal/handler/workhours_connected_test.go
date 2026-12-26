@@ -80,7 +80,7 @@ func TestWorkHours_TheConnectedRefusalsAre409WithTheirWords(t *testing.T) {
 	}
 	lock.err = worklock.ErrConnectedLocks
 	rec = b.do(http.MethodPost, workHoursLockHref, form)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "locked by its connected payroll system") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "locked by its connected system") {
 		t.Errorf("a connected business's lock press answered %d without its sentence", rec.Code)
 	}
 }
