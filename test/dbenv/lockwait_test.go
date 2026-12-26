@@ -41,11 +41,15 @@ func TestDBEnv_RetryLockWaitRetriesOnlyALockTimeout(t *testing.T) {
 		t.Fatal("PREMISE: the synthetic lock timeout keeps the PgError in the chain; the scope read's does not")
 	}
 	busy := errors.New("someone is locking this week")
+	// foreverCeiling bounds the "never clears" answer: past it the call goes through. The real deadline stops at call 3,
+	// far below; a mutant without the deadline then ends at call foreverCeiling+1 with no failure, and wantCalls names
+	// it at once instead of the package timeout (10 min) catching an endless loop.
+	const foreverCeiling = 100
 
 	tests := []struct {
 		name      string
 		errs      []error // the call's answers in turn; nil once they run out
-		forever   bool    // the call answers a numbered lock timeout every time
+		forever   bool    // the call answers a numbered lock timeout every time, up to foreverCeiling calls
 		wantCalls int
 		wantLogs  int
 		wantFail  string // "" = no failure
@@ -69,6 +73,9 @@ func TestDBEnv_RetryLockWaitRetriesOnlyALockTimeout(t *testing.T) {
 			retries := retryLockWait(r, "premise", busy, func() error {
 				calls++
 				if tc.forever {
+					if calls > foreverCeiling {
+						return nil
+					}
 					return fmt.Errorf("attempt %d: %w", calls, timeout)
 				}
 				if calls <= len(tc.errs) {
