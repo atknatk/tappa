@@ -4,7 +4,7 @@ package components
 // writes, and the refusal when a write of one reaches the server anyway. Every screen and every refusal prints THIS
 // constant; none spells the text itself.
 //
-// 🔴 UNPUBLISHED PLACEHOLDER. The text is the coordinator's placeholder (2026-12-26) and has not been shown to the
-// user; it is not to be published until the user confirms it (U8-b). One term only, "connected system" -- the RMS is
-// not named on any screen.
+// USER-approved 2026-12-26 (text page). The user approved the text page with this sentence on it, word for word (U8-b);
+// the text is frozen -- a change goes back to the user first. One term only, "connected system" -- the RMS is not named
+// on any screen.
 const RMSOwnedSentence = "This comes from your connected system. Change it there."

@@ -13027,7 +13027,7 @@ CONTROL taşır.
 > **Durum güncellemesi (2026-12-26): kod `m17-54-code` dalında, denetim bekliyor.** USER U8 EVET, U8-a HAYIR (ad, e-posta ve arşiv
 > açık kalır), U8-c açık (sahip ref'i kaldırırsa satır panele döner). Koordinatör: S1 yarış adlandırılmış bedel (`FOR SHARE` yok,
 > yeni sorgu yok — `GetTenantRMSConnected`); S3 EVET — DB kemeri 00179 (`deploy/README.md` ayırma tablosu; 00176–00178'den sonra
-> birleşir). Metin tek terimle (*"connected system"*), tek sabitte (`components.RMSOwnedSentence`), yayımlanmamış yer tutucu.
+> birleşir). Metin tek terimle (*"connected system"*), tek sabitte (`components.RMSOwnedSentence`), USER-approved 2026-12-26 (text page).
 > Altın dosyalar koddan önce CI'da kaydedildi (`internal/handler/testdata/m1754/`).
 
 **Kapsam.** ADR 0054 D1: çalışanın birim ataması ve lokasyon RMS'indir, *"öteki okur"* (ADR 0054 §1). Bugün bağlı işletmede panel bu
@@ -13138,6 +13138,8 @@ başka bir yazarı varsa kapatılabilir.
   açık kalsın** (yalnız sahip, izli, adlı bedel).
 - **U8-b (metinler, USER onayına bağlı):** kartın ve Locations'ın salt okur cümlesi ile ret cümlesi. Yer tutucu: *"This comes from
   your RMS. Change it there."* (ink, tonsuz, kartın bugünkü öz-kart cümlesinin yeri). Onaya dek yayımlanmaz.
+  **Cevap: USER-approved 2026-12-26 (text page)** — kullanıcı metin sayfasını onayladı (10:39Z); onaylanan cümle tek terimlidir:
+  *"This comes from your connected system. Change it there."* (`components.RMSOwnedSentence`). Metin dondurulmuştur.
 
 **Koordinatöre sorular.**
 - **S1 — yarış:** adlı bedel mi (öneri), yoksa her panel yazmasında işletme satırında `FOR SHARE` kilidi mi? Kilit operatörün UPDATE'ini

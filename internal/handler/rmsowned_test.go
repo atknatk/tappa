@@ -37,7 +37,7 @@ func (f *fakeRMSMark) RMSConnected(context.Context, uuid.UUID) (bool, error) {
 	return f.connected, f.err
 }
 
-// rmsSentence is the placeholder as a page carries it.
+// rmsSentence is the USER-approved sentence (2026-12-26, text page) as a page carries it.
 var rmsSentence = html.EscapeString(components.RMSOwnedSentence)
 
 // TestRMSOwned_TheGoldensHoldWhereTheMarkOrTheRefIsMissing (acceptance 4): with the mark wired, a row with no ref on

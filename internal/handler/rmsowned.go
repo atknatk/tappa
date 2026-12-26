@@ -61,7 +61,7 @@ func (a *AdminAuth) rmsOwned(r *http.Request, ref string) bool {
 }
 
 // problemRMSOwned is the refusal of a write of the connected system's field: nothing was written. One sentence
-// (components.RMSOwnedSentence, unpublished).
+// (components.RMSOwnedSentence, USER-approved 2026-12-26 (text page)).
 var problemRMSOwned = pages.ProblemView{
 	Title:   "Nothing was changed",
 	Message: components.RMSOwnedSentence,

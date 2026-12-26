@@ -131,7 +131,7 @@ anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). Seç
 | M17-44 `/v1` vardiya | D5 | (a) ise yalnız okuma |
 | M17-47 ~~onay/ret ve~~ kilit | ~~D4,~~ D6 | §4.6: geç dokunuş `flag` — **2026-12-25:** yalnız kilit yayılımı; kapsam (ad önerisi `weeks:write`, ad ve onay cümlesi kullanıcı onayına bağlı); onay, ret ve iptal Taptime'da (yukarıdaki not) |
 | M17-48 kapanış | — | büyük koşu bir kez |
-| M17-54 panelin bağlı alanları | D1 (kullanıcı U8, 2026-12-26) | bağlı işletmede ref'li satırın `/v1`'in yazdığı alanları (istihdam alanları, ödeme tipi, ref'li başka şubeye taşıma, ref'li şubenin adı) panelde salt okur; Go kapıları + 00179'un DB kemeri (00132 kalıbı, yalnız `tappa_app`, `/v1` kaynağı ve migration geçer). Adlandırılmış bedeller: işaret yarışı (`FOR SHARE` yok — işaretten hemen önceki tek yazma geçer), `employee_unit_assignments` kemersiz (taşımanın profil satırı kemerlidir), sahip rolünün elle yazması kemersiz. Metin tek sabitte, yayımlanmamış yer tutucu (U8-b) |
+| M17-54 panelin bağlı alanları | D1 (kullanıcı U8, 2026-12-26) | bağlı işletmede ref'li satırın `/v1`'in yazdığı alanları (istihdam alanları, ödeme tipi, ref'li başka şubeye taşıma, ref'li şubenin adı) panelde salt okur; Go kapıları + 00179'un DB kemeri (00132 kalıbı, yalnız `tappa_app`, `/v1` kaynağı ve migration geçer). Adlandırılmış bedeller: işaret yarışı (`FOR SHARE` yok — işaretten hemen önceki tek yazma geçer), `employee_unit_assignments` kemersiz (taşımanın profil satırı kemerlidir), sahip rolünün elle yazması kemersiz. Metin tek sabitte, USER-approved 2026-12-26 (text page) (U8-b) |
 
 ## 5. A–E'den devir (M17-41 satır 13'ün okuması, 2026-12-24)
 
