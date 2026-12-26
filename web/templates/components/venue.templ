@@ -50,11 +50,16 @@ templ VenueForm(v VenueFormView, side VenueFormSide) {
 							value={ v.Name }
 							autocomplete="off"
 							spellcheck="false"
+							readonly?={ v.NameFromRMS }
 							aria-invalid={ ariaInvalid(v.ErrorField, "name") }
 							aria-describedby="venue-name-help"
 						/>
 						@fieldNote("venue-name-help", v.ErrorField, "name", v.ErrorMessage) {
-							What your staff call this place.
+							if v.NameFromRMS {
+								{ RMSOwnedSentence }
+							} else {
+								What your staff call this place.
+							}
 						}
 					</div>
 				}

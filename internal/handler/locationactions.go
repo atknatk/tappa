@@ -125,6 +125,18 @@ func (a *AdminAuth) saveVenue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// M17-54: a venue with a ref on a connected business keeps the connected system's name; its evidence, shift and
+	// Wi-Fi are still saved here. The early refusal reads the venue only when the business is connected.
+	if sub.VenueID != uuid.Nil && a.rms != nil && a.rmsConnected(r) {
+		if ven, err := a.venues.Venue(r.Context(), id.TenantID(), sub.VenueID); err == nil && ven.ExternalRef != "" &&
+			strings.TrimSpace(sub.Name) != ven.Name {
+			a.log.Info("panel venue save refused: the connected system's name", "venue_id", sub.VenueID)
+			form := venueFormFromSubmission(sub, r)
+			form.Name, form.NameFromRMS = ven.Name, true
+			a.renderVenueFormAgain(w, r, form, "name", components.RMSOwnedSentence)
+			return
+		}
+	}
 	saved, err := a.venues.SaveVenue(r.Context(), tenant.VenueCommand{
 		TenantID: id.TenantID(),
 		VenueID:  sub.VenueID,
@@ -143,6 +155,13 @@ func (a *AdminAuth) saveVenue(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, tenant.ErrUnknownVenue):
 		a.log.Warn("panel venue save refused: no such venue in this tenant")
 		a.redirect(w, venueReturn("", "unknown-venue"))
+		return
+	case errors.Is(err, tenant.ErrRMSOwned):
+		// M17-54: the domain's own refusal (or 00179's belt) of the connected system's name.
+		a.log.Info("panel venue save refused: the connected system's name", "venue_id", sub.VenueID)
+		form := venueFormFromSubmission(sub, r)
+		form.NameFromRMS = true
+		a.renderVenueFormAgain(w, r, form, "name", components.RMSOwnedSentence)
 		return
 	case errors.Is(err, tenant.ErrNameHiddenCharacter):
 		a.log.Warn("panel venue save refused: a new name carries a refused character", "venue_id", sub.VenueID)

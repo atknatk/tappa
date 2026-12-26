@@ -1250,6 +1250,14 @@ func (v *Venues) SaveVenue(ctx context.Context, c VenueCommand) (Venue, error) {
 				}
 				return fmt.Errorf("load venue: %w", err)
 			}
+			// THE CONNECTED SYSTEM'S NAME (M17-54): on a connected business a venue with a ref is named by /v1
+			// (PutVenueTx); the panel does not rename it. Its evidence, shift and Wi-Fi stay the panel's (/v1 names none
+			// of them), and so does its removal (/v1 has none).
+			if name != before.Name {
+				if err := refuseRMSOwned(ctx, q, c.TenantID, before.ExternalRef); err != nil {
+					return err
+				}
+			}
 			if err := refuseHiddenName(name, before.Name, ErrVenueName); err != nil {
 				return err
 			}
@@ -1272,6 +1280,9 @@ func (v *Venues) SaveVenue(ctx context.Context, c VenueCommand) (Venue, error) {
 				WifiSsid:   strOrNil(c.WiFiSSID),
 			})
 			if err != nil {
+				if belt := rmsBelt(err); errors.Is(belt, ErrRMSOwned) {
+					return belt
+				}
 				if errors.Is(err, pgx.ErrNoRows) {
 					// The row was read a moment ago inside this transaction, so zero rows
 					// here means it went away underneath us rather than that it was never
@@ -1807,7 +1818,8 @@ func wrapVenue(op string, err error) error {
 		errors.Is(err, ErrDepartmentName),
 		errors.Is(err, ErrExternalRef),
 		errors.Is(err, ErrExternalRefTaken),
-		errors.Is(err, ErrSameExternalRef):
+		errors.Is(err, ErrSameExternalRef),
+		errors.Is(err, ErrRMSOwned):
 		return err
 	default:
 		return fmt.Errorf("tenant: %s: %w", op, err)

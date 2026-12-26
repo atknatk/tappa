@@ -298,6 +298,10 @@ type AdminAuth struct {
 	// card is the person card's service (M17-06, employeecard.go). Given by the EmployeeCard option; nil: the card's
 	// routes answer "not available" and the People page draws no card filter, stat card or card link.
 	card panelCard
+	// rms reads the business's RMS connection mark for the panel (M17-54, rmsowned.go). Given by the RMSMark option;
+	// nil: every page draws the connected system's fields open and the handlers refuse nothing early -- the domain's
+	// own read in the write's transaction still refuses.
+	rms rmsMark
 	// scopes is the owner's mode-and-scope press on the Managers page (M17-04); nil: the press is not offered.
 	scopes managerScopes
 	// shifts is the shift plan's one write (M17-14, shiftwrite.go). Given by the ShiftPlan option; nil: the route

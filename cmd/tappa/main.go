@@ -975,6 +975,9 @@ func run() error {
 	panelOptions = append(panelOptions, handler.PanelPreferences(panelPrefs))
 	// M17-06: the person card's screens (employeecard.go) -- the same Staff the roster writes through.
 	panelOptions = append(panelOptions, handler.EmployeeCard(staff))
+	// M17-54: the RMS connection mark, read for drawing the connected system's fields read only and for the early
+	// refusals; the domain reads it again in each write's own transaction.
+	panelOptions = append(panelOptions, handler.RMSMark(staff))
 	managerScopes, err := adminauth.NewScopes(data, trail)
 	if err != nil {
 		return err

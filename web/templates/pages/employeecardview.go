@@ -89,10 +89,13 @@ type EmployeeCardEditView struct {
 }
 
 // CardEmploymentForm is the employment form. ReadOnly: the session is linked to this person and is not an owner
-// (ADR 0037): the protected fields are drawn disabled and the server refuses a change to them.
+// (ADR 0037): the protected fields are drawn disabled and the server refuses a change to them. FromRMS is the second
+// reason (M17-54): the business is connected to its RMS and the row has a ref, so the same fields are the connected
+// system's -- for everyone, the owner too -- and its sentence is the one drawn.
 type CardEmploymentForm struct {
 	Action         string
 	ReadOnly       bool
+	FromRMS        bool
 	Positions      []components.OptionView
 	Companies      []components.OptionView
 	Types          []components.OptionView
@@ -106,12 +109,16 @@ type CardEmploymentForm struct {
 	DefaultPay     string
 }
 
-// CardPayForm sets the pay type from a day; ReadOnly as CardEmploymentForm's.
+// CardPayForm sets the pay type from a day; ReadOnly and FromRMS as CardEmploymentForm's.
 type CardPayForm struct {
 	Action   string
 	ReadOnly bool
+	FromRMS  bool
 	Type     string
 }
+
+// locked reports whether the protected fields are drawn read only, for either reason.
+func (f CardEmploymentForm) locked() bool { return f.ReadOnly || f.FromRMS }
 
 // CardUnitForm moves the person to another unit, from next Monday (the existing move).
 type CardUnitForm struct {

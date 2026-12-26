@@ -772,6 +772,8 @@ func (a *AdminAuth) venueForms(w http.ResponseWriter, r *http.Request, screen te
 			return nil, nil, nil
 		}
 		f := venueFormOf(ven)
+		// M17-54: a venue with a ref on a connected business is named by the connected system.
+		f.NameFromRMS = a.rmsOwned(r, ven.ExternalRef)
 		if err := a.attachVenueRemoval(w, r, &f, ven); err != nil {
 			return nil, nil, err
 		}

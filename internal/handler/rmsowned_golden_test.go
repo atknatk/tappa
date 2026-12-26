@@ -42,10 +42,20 @@ const (
 
 // rmsGoldenWorld is an owner's panel over fixed fakes: two venues (Alpha, Beta) and a department at Alpha, a person
 // at Alpha, the card's service wired with that person's card. refs gives the person and Alpha an external ref; Beta
-// never has one.
+// has one only when betaRef is set (never in a golden). tweak, when set, sees the fakes before the panel is built
+// (rmsowned_test.go reads what the panel handed them).
 type rmsGoldenWorld struct {
-	refs bool
-	more []AdminAuthOption
+	refs    bool
+	betaRef bool
+	more    []AdminAuthOption
+	tweak   func(rmsGoldenFakes)
+}
+
+// rmsGoldenFakes are the panel's fakes a test reads after a press.
+type rmsGoldenFakes struct {
+	venues *fakeVenues
+	staff  *fakeStaff
+	card   *fakeCard
 }
 
 func (g rmsGoldenWorld) panel(t *testing.T) *browser {
@@ -85,6 +95,12 @@ func (g rmsGoldenWorld) panel(t *testing.T) *browser {
 	c := card.cards[cardPersonHome]
 	c.ID, c.Name, c.LocationID, c.LocationName, c.ExternalRef = goldenPersonA, "Ana Abela", &home, "Alpha", personRef
 	card.cards = map[uuid.UUID]tenant.Card{goldenPersonA: c}
+	if g.betaRef {
+		venues.screen.Venues[1].ExternalRef = "loc-beta"
+	}
+	if g.tweak != nil {
+		g.tweak(rmsGoldenFakes{venues: venues, staff: staff, card: card})
+	}
 	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, staff, &fakeInviter{}, venues,
 		&fakePlaques{}, entries, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
 		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler),

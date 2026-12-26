@@ -1197,6 +1197,12 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 		if !permission.HeadOffice(actor) {
 			return ErrHeadOfficeOnly
 		}
+		// THE CONNECTED SYSTEM'S PLACEMENT (M17-54 choice 3): a person with a ref is not moved to another venue with a
+		// ref on a connected business. Before the own-row rule (choice 8): it is the row's fact, not the actor's. It
+		// locks the person's row in the mode refuseOwnLinkedRow and MoveEmployee take anyway.
+		if err := refuseRMSMove(ctx, q, c); err != nil {
+			return err
+		}
 		// ADR 0037's self-decision rule, as archive and unarchive apply it (M17 Phase A audit): a manager does not
 		// move the row linked to their own login -- a move changes their own business day, the shift their lateness
 		// is measured against and their dated home unit (M17-08). An owner may. The row lock is the one MoveEmployee
@@ -1227,6 +1233,9 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 			DepartmentID: c.DepartmentID,
 		})
 		if err != nil {
+			if belt := rmsBelt(err); errors.Is(belt, ErrRMSOwned) {
+				return belt
+			}
 			if errors.Is(err, pgx.ErrNoRows) {
 				// The employee was found a moment ago inside this transaction, so zero
 				// rows here means the PLACEMENT did not resolve: the statement's join
@@ -1431,7 +1440,9 @@ func wrap(op string, err error) error {
 		errors.Is(err, ErrNotArchived),
 		errors.Is(err, ErrUnarchiveExternalRef),
 		errors.Is(err, ErrUnarchiveEmailTaken),
-		errors.Is(err, ErrUnarchiveExternalRefTaken):
+		errors.Is(err, ErrUnarchiveExternalRefTaken),
+		// M17-54: the connected system's field (rmsowned.go).
+		errors.Is(err, ErrRMSOwned):
 		return err
 	default:
 		return fmt.Errorf("tenant: %s: %w", op, err)

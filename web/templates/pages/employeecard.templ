@@ -219,7 +219,10 @@ templ AdminEmployeeCardEdit(v EmployeeCardEditView) {
 templ cardEmploymentForm(id string, f CardEmploymentForm) {
 	<section class="panel-card min-w-0" aria-labelledby="edit-employment">
 		<h2 id="edit-employment" class="font-display text-lg font-bold tracking-tight text-ink">Employment</h2>
-		if f.ReadOnly {
+		// M17-54: the connected system's reason comes first (the row's fact, not the actor's).
+		if f.FromRMS {
+			<p class="text-sm text-ink/85">{ components.RMSOwnedSentence }</p>
+		} else if f.ReadOnly {
 			<p class="text-sm text-ink/85">This is your own card: the hours, the employment type, the registration and the hire date are the owner's to change.</p>
 		}
 		<form method="post" action={ templ.URL(components.Bound(ctx, f.Action)) } class="card-employment flex flex-col gap-3">
@@ -255,7 +258,7 @@ templ cardEmploymentForm(id string, f CardEmploymentForm) {
 				</div>
 				<div class="field-stack min-w-0">
 					<label class="lbl" for="edit-employment-type">Employment type</label>
-					<select class="field-input" id="edit-employment-type" name="employment_type" disabled?={ f.ReadOnly }>
+					<select class="field-input" id="edit-employment-type" name="employment_type" disabled?={ f.locked() }>
 						<option value="" selected?={ f.EmploymentType == "" }>Not set</option>
 						for _, o := range f.Types {
 							<option value={ o.Value } selected?={ o.Value == f.EmploymentType }>{ o.Label }</option>
@@ -264,7 +267,7 @@ templ cardEmploymentForm(id string, f CardEmploymentForm) {
 				</div>
 				<div class="card-registration field-stack min-w-0">
 					<label class="lbl" for="edit-registration">Registration status</label>
-					<select class="field-input" id="edit-registration" name="registration_status" disabled?={ f.ReadOnly }>
+					<select class="field-input" id="edit-registration" name="registration_status" disabled?={ f.locked() }>
 						<option value="" selected?={ f.Registration == "" }>Not set</option>
 						<option value="registered" selected?={ f.Registration == "registered" }>Registered</option>
 						<option value="unregistered" selected?={ f.Registration == "unregistered" }>Unregistered</option>
@@ -272,7 +275,7 @@ templ cardEmploymentForm(id string, f CardEmploymentForm) {
 				</div>
 				<div class="field-stack min-w-0">
 					<label class="lbl" for="edit-hire-date">Hire date</label>
-					<input class="field-input field-input--mono" id="edit-hire-date" type="date" name="hire_date" value={ f.HireDate } disabled?={ f.ReadOnly }/>
+					<input class="field-input field-input--mono" id="edit-hire-date" type="date" name="hire_date" value={ f.HireDate } disabled?={ f.locked() }/>
 				</div>
 				<div class="field-stack min-w-0">
 					<label class="lbl" for="edit-default-pay">Default pay type for new periods</label>
@@ -284,11 +287,11 @@ templ cardEmploymentForm(id string, f CardEmploymentForm) {
 				</div>
 				<div class="field-stack min-w-0">
 					<label class="lbl" for="edit-fixed-hours">Weekly hours</label>
-					<input class="field-input field-input--mono" id="edit-fixed-hours" type="text" inputmode="decimal" name="fixed_hours" value={ f.FixedHours } readonly?={ f.ReadOnly }/>
+					<input class="field-input field-input--mono" id="edit-fixed-hours" type="text" inputmode="decimal" name="fixed_hours" value={ f.FixedHours } readonly?={ f.locked() }/>
 				</div>
 				<div class="field-stack min-w-0">
 					<label class="lbl" for="edit-day-hours">Standard hours per day</label>
-					<input class="field-input field-input--mono" id="edit-day-hours" type="text" inputmode="decimal" name="standard_hours_per_day" value={ f.DayHours } readonly?={ f.ReadOnly }/>
+					<input class="field-input field-input--mono" id="edit-day-hours" type="text" inputmode="decimal" name="standard_hours_per_day" value={ f.DayHours } readonly?={ f.locked() }/>
 				</div>
 			</div>
 			<button type="submit" class="btn btn--primary self-start rounded-xl">Save employment</button>
@@ -300,7 +303,9 @@ templ cardEmploymentForm(id string, f CardEmploymentForm) {
 templ cardPayForm(id string, f CardPayForm) {
 	<section class="panel-card min-w-0" aria-labelledby="edit-pay">
 		<h2 id="edit-pay" class="font-display text-lg font-bold tracking-tight text-ink">Pay type from a day</h2>
-		if f.ReadOnly {
+		if f.FromRMS {
+			<p class="text-sm text-ink/85">{ components.RMSOwnedSentence }</p>
+		} else if f.ReadOnly {
 			<p class="text-sm text-ink/85">This is your own card: the pay type is the owner's to change.</p>
 		} else {
 			<form method="post" action={ templ.URL(components.Bound(ctx, f.Action)) } class="flex flex-col gap-3">
