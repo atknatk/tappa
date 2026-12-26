@@ -225,6 +225,15 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 
 	v := pages.OvertimeView{PanelChrome: a.chrome(r, pages.TabOvertime)}
 	v.Title, v.Kicker = "Overtime", "The hours"
+	// M17-55 (U9): the connection mark, read before any branch; a failed read is the board's own failure (the
+	// sentence is outside the board, so that answer draws none), never a guess.
+	connected, ok := a.businessConnected(r, id.TenantID())
+	if !ok {
+		v.Failed, v.RetryHref = true, r.URL.RequestURI()
+		a.renderScripted(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminOvertime(v))
+		return
+	}
+	v.Connected = connected
 	today, _, err := a.overtime.today.Today(r.Context(), id.TenantID())
 	if err != nil {
 		a.log.Error("panel: could not read the business's day for overtime", "class", logErrClass(err))

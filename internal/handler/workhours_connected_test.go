@@ -12,13 +12,13 @@ import (
 	"github.com/atknatk/tappa/internal/domain/worklock"
 )
 
-// The Work Hours page in a business connected to its RMS (M17-47 choices 5-7): the connected system's lock is named by
-// the one label, head office has no press on it while connected and is told the next step, a connected business's open
+// The Work Hours page in a business connected to its RMS (M17-47 choices 5-7): the connected system's lock is named in
+// the band, head office has no press on it while connected and is told the next step, a connected business's open
 // week has no Lock press, and a lock made in the panel keeps its Unlock press. Each with its CONTROL.
 
-// TestWorkHours_TheConnectedSystemsLockIsNamedAndHasNoPress: a lock from the connected system draws the label in the
-// band; while connected head office has no Unlock press and the band says whom to ask. CONTROL: the same lock once the
-// connection is gone keeps the label and draws the press (the escape route), without the hint.
+// TestWorkHours_TheConnectedSystemsLockIsNamedAndHasNoPress: a lock from the connected system is named in the band ("by
+// the connected system"); while connected head office has no Unlock press and the band says whom to ask. CONTROL: the
+// same lock once the connection is gone keeps the name and draws the press (the escape route), without the hint.
 func TestWorkHours_TheConnectedSystemsLockIsNamedAndHasNoPress(t *testing.T) {
 	at := time.Date(2026, 6, 22, 7, 30, 0, 0, time.UTC)
 	for _, c := range []struct {
@@ -29,7 +29,7 @@ func TestWorkHours_TheConnectedSystemsLockIsNamedAndHasNoPress(t *testing.T) {
 			g := whWeek()
 			g.Lock = workhours.Lock{Locked: true, At: at, ActorName: tenant.ConnectedSystemLabel, Source: worklock.SourceAPI, Connected: c.connected}
 			body := whGET(t, whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: g}, &fakeWeekLock{}, true), whURL(gridVenue), http.StatusOK)
-			if !strings.Contains(body, "This week is locked by "+tenant.ConnectedSystemLabel+" since Mon 22 Jun 2026, 07:30.") {
+			if !strings.Contains(body, "This week is locked by the connected system since Mon 22 Jun 2026, 07:30.") {
 				t.Error("the band does not name the connected system")
 			}
 			pressed := strings.Contains(body, `aria-pressed="true"`) && strings.Contains(body, workHoursUnlockHref)
@@ -75,12 +75,55 @@ func TestWorkHours_TheConnectedRefusalsAre409WithTheirWords(t *testing.T) {
 	}
 	lock.err = worklock.ErrLockedByConnectedSystem
 	rec := b.do(http.MethodPost, workHoursUnlockHref, form)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), weekHintConnected) {
-		t.Errorf("the unlock of the connected system's lock answered %d without the hint", rec.Code)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "This week was locked by the connected system. Nothing was changed.") ||
+		!strings.Contains(rec.Body.String(), weekHintConnected) {
+		t.Errorf("the unlock of the connected system's lock answered %d without its sentence and the hint", rec.Code)
 	}
 	lock.err = worklock.ErrConnectedLocks
 	rec = b.do(http.MethodPost, workHoursLockHref, form)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "locked by its connected system") {
-		t.Errorf("a connected business's lock press answered %d without its sentence", rec.Code)
+	if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "locked by its connected system") ||
+		!strings.Contains(body, "Lock the week from the connected system.") || strings.Contains(body, "Nothing was locked.") {
+		t.Errorf("a connected business's lock press answered %d without its sentence and its next step", rec.Code)
+	}
+}
+
+// TestWorkHours_OnlyTheConnectedSystemsLockNamesIt (the coordinator's rule, 2026-12-26): the band names the connected
+// system only when the newest lock event is that system's (source api); a panel lock in the same connected business
+// keeps its member's name and draws neither the system nor its hint. Each arm is the other's CONTROL -- the words one
+// must not draw are the words the other draws -- and a panel lock whose member's name does not read says no name.
+func TestWorkHours_OnlyTheConnectedSystemsLockNamesIt(t *testing.T) {
+	at := time.Date(2026, 6, 22, 7, 30, 0, 0, time.UTC)
+	byTheSystem := "This week is locked by the connected system since Mon 22 Jun 2026, 07:30."
+	byTheMember := "This week is locked by Anna Vella since Mon 22 Jun 2026, 07:30."
+	for _, c := range []struct {
+		name      string
+		lock      workhours.Lock
+		want      string
+		wantHint  bool
+		mustNotBe []string
+	}{
+		{"the connected system's lock", workhours.Lock{Locked: true, At: at, ActorName: tenant.ConnectedSystemLabel, Source: worklock.SourceAPI, Connected: true},
+			byTheSystem, true, []string{byTheMember}},
+		{"a panel lock in the connected business", workhours.Lock{Locked: true, At: at, ActorName: "Anna Vella", Source: worklock.SourcePanel, Connected: true},
+			byTheMember, false, []string{byTheSystem, "by the connected system", "by " + tenant.ConnectedSystemLabel}},
+		{"a panel lock whose member's name does not read", workhours.Lock{Locked: true, At: at, Source: worklock.SourcePanel, Connected: true},
+			"This week is locked since Mon 22 Jun 2026, 07:30.", false, []string{"by the connected system", "by " + tenant.ConnectedSystemLabel}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := whWeek()
+			g.Lock = c.lock
+			body := whGET(t, whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: g}, &fakeWeekLock{}, true), whURL(gridVenue), http.StatusOK)
+			if !strings.Contains(body, c.want) {
+				t.Errorf("the band does not say %q", c.want)
+			}
+			for _, not := range c.mustNotBe {
+				if strings.Contains(body, not) {
+					t.Errorf("the band says %q", not)
+				}
+			}
+			if hint := strings.Contains(body, weekHintConnected); hint != c.wantHint {
+				t.Errorf("the connected hint drawn = %v, want %v", hint, c.wantHint)
+			}
+		})
 	}
 }

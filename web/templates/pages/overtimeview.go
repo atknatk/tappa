@@ -7,6 +7,9 @@ import "strconv"
 // reader's minutes; the template computes nothing.
 type OvertimeView struct {
 	PanelChrome
+	// Connected: the business is connected to its system of record (M17-55, U9) -- the page says its figures are for
+	// information, above the board, so a month's step neither repeats nor loses it.
+	Connected bool
 	// Month is the month's label ("June 2026"); Step is its stepper.
 	Month string
 	Step  OvertimeStep

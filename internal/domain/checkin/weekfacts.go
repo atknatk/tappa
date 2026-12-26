@@ -35,6 +35,13 @@ import (
 // fails in Postgres (a Go error alone would not abort the transaction, and the savepoint's need would go unseen).
 type weekFactsReader func(ctx context.Context, q pgx.Tx, arg store.ReadPersonWeekLockedForTapParams) ([]store.ReadPersonWeekLockedForTapRow, error)
 
+// weekSavepointOpener opens the read's savepoint in the decision's transaction. Production is beginSavepoint; a test
+// substitutes one that hands back the decision's transaction itself, so the savepoint's absence is measured on the real
+// path (TestCheckinDB_AFailedWeekReadKeepsTheVerdictAndTheRecord's CONTROL).
+type weekSavepointOpener func(ctx context.Context, tx pgx.Tx) (pgx.Tx, error)
+
+func beginSavepoint(ctx context.Context, tx pgx.Tx) (pgx.Tx, error) { return tx.Begin(ctx) }
+
 func storeWeekFacts(ctx context.Context, q pgx.Tx, arg store.ReadPersonWeekLockedForTapParams) ([]store.ReadPersonWeekLockedForTapRow, error) {
 	return store.New(q).ReadPersonWeekLockedForTap(ctx, arg)
 }
@@ -45,7 +52,7 @@ func (s *Service) weekFacts(ctx context.Context, tx pgx.Tx, tenantID, employeeID
 	if s.parity == nil || !s.parity(tenantID) {
 		return tap.WeekLock{}
 	}
-	sp, err := tx.Begin(ctx)
+	sp, err := s.weekSavepoint(ctx, tx)
 	if err != nil {
 		s.weekFactsFailed(ctx, tenantID, err)
 		return tap.WeekLock{}

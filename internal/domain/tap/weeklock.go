@@ -1,8 +1,9 @@
 package tap
 
 // weeklock.go -- the tap engine's one step outside the policy engine (M17-47, ADR 0054 D6, CLAUDE.md §5): an ok tap in
-// a week the connected system's lock froze is recorded for a manager's review. U6: USER 2026-12-26: yes -- this
-// file is the rule's one place.
+// a locked week of the person's home unit is recorded for a manager's review. U6: USER 2026-12-26: yes -- this
+// file is the rule's one place. The lock's source is not asked: a unit-week whose newest event is 'lock' counts
+// whoever set it, so a panel lock set before the business connected counts too -- the step leans toward more review.
 //
 // WHY AFTER THE VERDICT, NOT A GUARDRAIL (K2): a guardrail is terminal. It would drop the baseline's evidence notes,
 // turn the business's own deny into a flag and replace the deciding rule's sid. The step changes ONE thing, an ok into
@@ -11,9 +12,10 @@ package tap
 // the record is flag; the note says why.
 
 // WeekLockedNote is the record's note for such a tap. USER text, placeholder (the 2026-12-25 list): it enters the
-// immutable transactions row (§4.3), so it does not merge without the USER's word. The panel shows it; the person's
+// immutable transactions row (§4.3), so it does not merge without the USER's word. It names no source, as the step
+// asks none (the coordinator's wording, 2026-12-26). The panel shows it; the person's
 // result screen prints no note (CLAUDE.md §9).
-const WeekLockedNote = "Week locked by the connected system; decide after it is unlocked."
+const WeekLockedNote = "Week locked; decide after it is unlocked."
 
 // WeekLock is the facts the caller reads in the employer's context (a holding tap's record is the employer's, so its
 // connection, switch and home unit are): whether the business has a connected system (its RMS), whether its parity

@@ -747,11 +747,12 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
 **Kilitli hafta — politika motorunun dışındaki tek adım (M17-47, ADR 0054 D6; kullanıcı kararı U6, 2026-12-26).** Tablonun
 numaraları ve guardrail listesi değişmez. `tap.Decide` etkiyi verdict'e çevirdikten **sonra** tek bir adım koşar
 (`internal/domain/tap/weeklock.go`): RMS'ine bağlı ve parity anahtarı açık işletmede kişinin **ev biriminin** dokunuş günündeki
-ya da önceki gündeki haftası kilitliyse ve sonuç `ok` ise sonuç `flag`'dir — kayıt yazılır, kuyruğa düşer (§4.6). Başka hiçbir
+ya da önceki gündeki haftası kilitliyse (kilidin kaynağı sorulmaz: işletme bağlanmadan önce panelden konmuş kilit de sayılır —
+eğilim daha çok incelemedir) ve sonuç `ok` ise sonuç `flag`'dir — kayıt yazılır, kuyruğa düşer (§4.6). Başka hiçbir
 sonuç değişmez: `reject` (işletmenin `deny`'ı dahil), `ignored` (satır 5 önce gelir), `redirect` ve `flag` aynen kalır; kanal fark
 etmez. Guardrail değildir (guardrail terminal olur, kanıt notlarını düşürür, `deny`'ı `flag`'e çevirirdi). `MatchedSid`, `Layer`,
-politika sürümü, `policy_context`, motorun notları ve güven puanı korunur; kayıt notuna *"Week locked by the connected
-system; decide after it is unlocked."* eklenir (USER metni, yer tutucu — onaysız birleşmez; adlandırılmış bedel: izde kural
+politika sürümü, `policy_context`, motorun notları ve güven puanı korunur; kayıt notuna *"Week locked; decide after it is
+unlocked."* eklenir (USER metni, yer tutucu — onaysız birleşmez; adlandırılmış bedel: izde kural
 `allow`, kayıt `flag`). Ev birimi olmayan hafta
 kilitsizdir; lokasyonun haftası okunmaz; holding dokunuşunda işverenin bağlantısı, anahtarı ve ev birimi geçerlidir. Okuma
 `checkin`'de, kişi kilidinin altında, bir savepoint'te düz bir okumadır (birim anahtarı yok, hata yükselten kemer fonksiyonu

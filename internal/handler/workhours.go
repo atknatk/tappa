@@ -204,7 +204,7 @@ var (
 	problemWeekLockConnected = pages.ProblemView{
 		Title:   "Not locked",
 		Message: "This business's weeks are locked by its connected system. Nothing was changed.",
-		Hint:    "Nothing was locked.",
+		Hint:    "Lock the week from the connected system.",
 	}
 	// problemWeekLockedByConnected: the connected system's lock, while the business is connected (M17-47 choice 5).
 	problemWeekLockedByConnected = pages.ProblemView{
@@ -275,6 +275,15 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 	for _, u := range units {
 		shiftsPickerAdd(&v.Picker, u, selected && u.Is(unit.Unit))
 	}
+	// M17-55 (U9): the connection mark, read before any branch so the sentence is under the toolbar whatever the
+	// board draws; a failed read is the page's own failure, never a guess.
+	connected, ok := a.businessConnected(r, id.TenantID())
+	if !ok {
+		v.Failed, v.RetryHref = true, r.URL.RequestURI()
+		a.renderPanel(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminWorkHours(v))
+		return
+	}
+	v.Connected = connected
 	if unitsErr != nil {
 		a.log.Error("panel: could not read the work hours' units", "err", unitsErr)
 		v.Failed, v.RetryHref = true, r.URL.RequestURI()
@@ -714,7 +723,12 @@ func workHoursLockOf(l workhours.Lock, branch, canLock bool, unit uuid.UUID, wee
 	case l.Locked:
 		out.Band = true
 		s := "This week is locked"
-		if l.ActorName != "" {
+		switch {
+		case fromConnected:
+			// The connected system's lock names the system inside the sentence (lowercase, with its article); a panel
+			// lock keeps its member's name. Only the lock's own source decides (the coordinator's rule, 2026-12-26).
+			s += " by the connected system"
+		case l.ActorName != "":
 			s += " by " + l.ActorName
 		}
 		if !l.At.IsZero() {
