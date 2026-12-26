@@ -13023,6 +13023,12 @@ CONTROL taşır.
 > kullanıcının 30 Aralık cevabını (U8) bekler. U8 *"iki yazar kalsın"* derse kart düşer ve bedel M17-48'in kapanış notuna yazılır.
 > Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında (2026-12-25) satır 1, satır 2 ve U8'in boşluğudur. Numara yer tutucudur.
 > **Kod yok.** Seçimler ÖNERİ'dir.
+>
+> **Durum güncellemesi (2026-12-26): kod `m17-54-code` dalında, denetim bekliyor.** USER U8 EVET, U8-a HAYIR (ad, e-posta ve arşiv
+> açık kalır), U8-c açık (sahip ref'i kaldırırsa satır panele döner). Koordinatör: S1 yarış adlandırılmış bedel (`FOR SHARE` yok,
+> yeni sorgu yok — `GetTenantRMSConnected`); S3 EVET — DB kemeri 00179 (`deploy/README.md` ayırma tablosu; 00176–00178'den sonra
+> birleşir). Metin tek terimle (*"connected system"*), tek sabitte (`components.RMSOwnedSentence`), yayımlanmamış yer tutucu.
+> Altın dosyalar koddan önce CI'da kaydedildi (`internal/handler/testdata/m1754/`).
 
 **Kapsam.** ADR 0054 D1: çalışanın birim ataması ve lokasyon RMS'indir, *"öteki okur"* (ADR 0054 §1). Bugün bağlı işletmede panel bu
 alanları yazmaya devam eder, yani iki yazar vardır. Kart, panelin `/v1` karşılığı olan yazmalarını bağlı işletmede kapatır. Kapanış
