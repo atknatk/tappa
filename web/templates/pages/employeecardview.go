@@ -34,6 +34,10 @@ type EmployeeCardView struct {
 	Annual *components.LeaveCardView
 	// WorkHours is the person's work days (M17-36 choice 9); nil draws nothing (the switch off, or no reader).
 	WorkHours *CardWorkHoursView
+	// Q13 S6 (anonymise.templ): AnonymisedMarker draws the heading's "Anonymised" pill; AnonymiseHref, the owner's
+	// button on an archived person ("" draws none). Both are unset while the step's switch is off.
+	AnonymisedMarker bool
+	AnonymiseHref    string
 }
 
 // CardArchiveView is THE ONE SEAM where the card's archive controls are drawn (M17-06 -> M17-07): today a link to
@@ -167,8 +171,11 @@ type ListRow struct {
 
 // cardDoneHeading and cardProblemSentence are the edit outcomes' words.
 func cardDoneHeading(done string) string {
-	if done == "unchanged" {
+	switch done {
+	case "unchanged":
 		return "Nothing to change"
+	case "anonymised": // Q13 S6 (anonymise.go)
+		return AnonymiseDoneHeading
 	}
 	return "Saved"
 }

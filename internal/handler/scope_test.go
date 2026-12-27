@@ -469,8 +469,12 @@ func TestScopeGate_EveryHeadOfficeReadRefusesABranchManager(t *testing.T) {
 	// page -- mounted with or without its service, which answers its own "not available"), three not.
 	// 2026-12-22 (M17-34): thirteen -- the week lock's confirmation is class 1 and mounted always; the gate refuses a
 	// branch manager before the handler asks the parity switch.
-	if refused != 13 || len(unmounted) != 3 {
-		t.Errorf("%d head-office reads refused and %d unmounted, want 13 and 3 (unmounted here: %v)", refused, len(unmounted), unmounted)
+	// 2026-12-26 (Q13 S6): fourteen -- the anonymisation's confirmation is class 1 and mounted always; the gate refuses
+	// a branch manager before the handler asks the retention switch.
+	// 2026-12-27 (Q13 S7): fifteen -- the retention action's confirmation is class 1 and mounted always; the gate refuses
+	// a branch manager before the handler asks the retention switch.
+	if refused != 15 || len(unmounted) != 3 {
+		t.Errorf("%d head-office reads refused and %d unmounted, want 15 and 3 (unmounted here: %v)", refused, len(unmounted), unmounted)
 	}
 	t.Logf("%d head-office reads refused; unmounted without their option: %v", refused, unmounted)
 }
@@ -551,6 +555,7 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		"POST /admin/account/managers/enable", "POST /admin/account/managers/invite", "POST /admin/account/managers/link",
 		"POST /admin/account/managers/make-manager", "POST /admin/account/managers/make-owner",
 		"POST /admin/account/managers/scope", "POST /admin/account/managers/unlink", "POST /admin/account/staff-hours",
+		"POST /admin/account/staff-app-sign-in", // M16-51 (Q13-S2): the staff app sign-in switch, owner-only
 		"POST /admin/account/staff-shifts", "POST /admin/api-keys", "POST /admin/api-keys/apps/disconnect",
 		"POST /admin/api-keys/revoke", "POST /admin/api-keys/revoke-all", "POST /admin/api-keys/webhook",
 		"POST /admin/api-keys/webhook/address", "POST /admin/api-keys/webhook/disable", "POST /admin/api-keys/webhook/enable",
@@ -567,6 +572,10 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		"POST /admin/leave/decide", // M17-22: a pending record is decided by an owner or head office (Ç4)
 		// M17-25: the card's annual allowance is a leave setting -- head office's (ActLeaveSettings).
 		"POST /admin/employees/card/annual", "POST /admin/employees/card/annual/delete",
+		// Q13 S6: anonymising an archived person -- the confirmation and the press (owner-only inside, 404 while off).
+		"GET /admin/employees/card/anonymise", "POST /admin/employees/card/anonymise",
+		// Q13 S7: anonymising the people past retention -- the confirmation and the press (owner-only inside, 404 while off).
+		"GET /admin/employees/retention", "POST /admin/employees/retention",
 		// M17-24: head office's HR settings -- the page and its six presses (ActLeaveSettings).
 		"GET /admin/hr", "POST /admin/hr/settings", "POST /admin/hr/types", "POST /admin/hr/holidays",
 		"POST /admin/hr/holidays/edit", "POST /admin/hr/holidays/remove", "POST /admin/hr/holidays/seed",

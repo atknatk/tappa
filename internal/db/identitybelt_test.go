@@ -105,6 +105,10 @@ var identityTenantWideReads = map[string]int{
 	"identity_request_email_change": 1,
 	"identity_change_email":         3,
 	"identity_revert_email_change":  3,
+	// Q13-S3 (00186, ADR 0051 §2.9.8): the erasure locks every membership of the row's identity (the lock order:
+	// identity -> memberships -> the row) and asks whether another of them is still linked (an existence test --
+	// the anonymisation's decision); every write is pinned to the row's id and tenant or to the identity.
+	"identity_erase_member": 2,
 }
 
 // identitySessionKeyLookups names, per function, how many statements find a session -- or (M14-05) a
@@ -273,6 +277,13 @@ var identityBeltAllowedConstructs = map[string]map[string]string{
 		"a call to public.gen_random_bytes": "... 32 random bytes from pgcrypto's strong source, discarded in the same expression ...",
 		"a call to public.gen_salt":         "... at cost 12 (adminauth.Cost); pgcrypto lives in public (scripts/db-init/01-roles.sql), 00072's precondition checks it",
 	},
+	// Q13-S3 (00186, ADR 0051 §2.9.8): the erased row's and the anonymised identity's password is the unlink's
+	// sentinel, made in SQL once (a digest from the caller could fail 00069's bcrypt CHECK) -- 00102's expression.
+	"identity_erase_member": {
+		"a call to public.crypt":            "ADR 0051 §2.9.8, ADR 0031 §5.8, S20: the sentinel digest is bcrypt (pgcrypto, a C function that reads no table) of ...",
+		"a call to public.gen_random_bytes": "... 32 random bytes from pgcrypto's strong source, discarded in the same expression ...",
+		"a call to public.gen_salt":         "... at cost 12 (adminauth.Cost); 00186's precondition checks pgcrypto",
+	},
 	// T173 (00102, ADR 0044 §5.3): the undo's password is the unlink's sentinel, made in SQL (a digest from
 	// the caller could fail 00069's bcrypt CHECK, whose DETAIL prints the address) -- 00079:422's expression.
 	"identity_revert_email_change": {
@@ -301,6 +312,8 @@ var identityBeltAllowedCounts = map[string]map[string]int{
 	"identity_unlink_backfilled": {"a call to public.crypt": 1, "a call to public.gen_random_bytes": 1, "a call to public.gen_salt": 1},
 	// T173 (00102): the undo's sentinel, the same expression once.
 	"identity_revert_email_change": {"a call to public.crypt": 1, "a call to public.gen_random_bytes": 1, "a call to public.gen_salt": 1},
+	// Q13-S3 (00186): the erasure's sentinel, the same expression once.
+	"identity_erase_member": {"a call to public.crypt": 1, "a call to public.gen_random_bytes": 1, "a call to public.gen_salt": 1},
 	// The ON CONFLICT (email) DO NOTHING of the other identity births (M14-08 00074/00076, M14-15 00077,
 	// M14-17 00078/00080): one arbiter clause each; and the registration drafts' sweep (00078).
 	"identity_create_for_signup":   {`"CONFLICT" in a predicate`: 1, `"DO" in a predicate`: 1, `"NOTHING" in a predicate`: 1},

@@ -103,6 +103,11 @@ type Surface struct {
 	// writes, and the client secret's minting and hash under TAPPA_OAUTH_HMAC_KEY.
 	appStore OAuthClientStore
 	secrets  ClientSecrets
+	// deletionStore and erasure are the business deletion requests' (deletions.go, M16-55): the requests'
+	// ticketed read and three void writes, and the one id pair handed to the application side after an
+	// approval or "Run the erasure" (a no-op until M16-61 -- erasureOrNone).
+	deletionStore DeletionRequestStore
+	erasure       ErasureNotice
 	// host is TAPPA_OPERATOR_HOST, validated by internal/config: the host gate's
 	// comparison (httpx.OnHost).
 	host string
@@ -149,8 +154,8 @@ func Unavailable() *Surface { return &Surface{unavailable: true} }
 // host, a base URL it can take the operator origin's scheme and port from, and a logger.
 func New(auth *operatorauth.Authenticator, legalStore LegalStore, tenantStore TenantStore, plaqueStore PlaqueStore,
 	auditStore AuditStore, billingStore BillingStore, vatStore VATStore, holdingStore HoldingStore,
-	suspensionStore SuspensionStore, appStore OAuthClientStore, secrets ClientSecrets, vies VATChecker,
-	texts LegalTexts, host, baseURL string, log *slog.Logger) (*Surface, error) {
+	suspensionStore SuspensionStore, appStore OAuthClientStore, deletionStore DeletionRequestStore, secrets ClientSecrets,
+	vies VATChecker, texts LegalTexts, erasure ErasureNotice, host, baseURL string, log *slog.Logger) (*Surface, error) {
 	if auth == nil {
 		return nil, errors.New("operator: a configured surface needs its Authenticator")
 	}
@@ -180,6 +185,9 @@ func New(auth *operatorauth.Authenticator, legalStore LegalStore, tenantStore Te
 	}
 	if appStore == nil {
 		return nil, errors.New("operator: a configured surface needs its app registry store (the operator database)")
+	}
+	if deletionStore == nil {
+		return nil, errors.New("operator: a configured surface needs its deletion request store (the operator database)")
 	}
 	if secrets == nil {
 		return nil, errors.New("operator: a configured surface needs the client secret minter (TAPPA_OAUTH_HMAC_KEY)")
@@ -213,6 +221,8 @@ func New(auth *operatorauth.Authenticator, legalStore LegalStore, tenantStore Te
 		holdingStore:    holdingStore,
 		suspensionStore: suspensionStore,
 		appStore:        appStore,
+		deletionStore:   deletionStore,
+		erasure:         erasureOrNone(erasure),
 		secrets:         secrets,
 		host:            host,
 		origin:          origin,

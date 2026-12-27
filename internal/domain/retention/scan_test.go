@@ -21,19 +21,22 @@ import (
 	"testing"
 )
 
-// scanImports are the package's allowed imports (a5): no other domain package, no HTTP.
+// scanImports are the package's allowed imports (a5): no other domain package, no HTTP. internal/config is there for
+// one name, the ceiling (scanPackageNames).
 var scanImports = []string{
 	"context", "errors", "fmt", "log/slog", "time",
 	"github.com/google/uuid", "github.com/jackc/pgx/v5",
+	"github.com/atknatk/tappa/internal/config",
 	"github.com/atknatk/tappa/internal/db", "github.com/atknatk/tappa/internal/store",
 }
 
 // scanStore are the store methods the package may call (a3) -- retention.sql's names, one for one.
 var scanStore = []string{"MarkRetentionReadOnly", "CountRetentionReach"}
 
-// scanPackageNames are the names the package may take from db and pgx (a3): the transaction's type and the no-row
-// error -- no pool, no other transaction runner, no batch.
-var scanPackageNames = map[string][]string{"db": {"TxFunc"}, "pgx": {"Tx", "ErrNoRows"}}
+// scanPackageNames are the names the package may take from db, pgx and config (a3): the transaction's type and the
+// no-row error -- no pool, no other transaction runner, no batch -- and config's day ceiling alone (Q13 S1): no period,
+// no switch, no Load.
+var scanPackageNames = map[string][]string{"db": {"TxFunc"}, "pgx": {"Tx", "ErrNoRows"}, "config": {"RetentionDaysMax"}}
 
 // scanRawCalls are the pgx methods that take SQL text or a raw write (a4).
 var scanRawCalls = []string{"Query", "QueryRow", "Exec", "SendBatch", "CopyFrom", "Prepare"}

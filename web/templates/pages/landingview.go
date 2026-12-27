@@ -1594,6 +1594,12 @@ type LegalPageView struct {
 	// "" when there is none. It is shown because a legal document with no date is a
 	// legal document nobody can cite.
 	PublishedAt string
+	// App is the native app's in-app browser (?client=app on this URL, or the app's view
+	// cookie -- appmode.go): the chrome without the site's links, and the document links
+	// carrying the flag. internal/handler answers such a page no-store, since it no longer
+	// depends on the URL alone; without it the page and its public Cache-Control are as
+	// before.
+	App bool
 }
 
 // Robots decides whether this page asks to be indexed, and it DERIVES the answer

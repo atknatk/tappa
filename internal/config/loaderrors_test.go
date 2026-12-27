@@ -43,7 +43,6 @@ var loadErrorVariables = map[string]bool{
 	"TAPPA_OPERATOR_TOKEN_HMAC_KEY":   true,
 	"TAPPA_OPERATOR_HOST":             true,
 	"TAPPA_API_HOST":                  true,
-	"TAPPA_RETENTION_YEARS":           true,
 	"TAPPA_TRUSTED_PROXIES":           true,
 	"TAPPA_RESET_DELIVERY":            true,
 	"TAPPA_INVITE_DELIVERY":           true,
@@ -58,9 +57,13 @@ var loadErrorVariables = map[string]bool{
 	"TAPPA_FRESHNESS_SECONDS":         true,
 	"TAPPA_BUSINESS_DAY_FROM":         true,
 	"TAPPA_PARITY_TENANTS":            true,
+	"TAPPA_RETENTION_DAYS":            true,
+	"TAPPA_RETENTION_AUTO_TENANTS":    true,
 	"TAPPA_ADMIN_IDENTITY":            true,
 	"TAPPA_APP_APPLE_TEAM_ID":         true,
 	"TAPPA_APP_ANDROID_SIGNER_SHA256": true,
+	"TAPPA_STAFF_PASSWORD_TENANTS":    true,
+	"TAPPA_BUSINESS_DELETION":         true,
 }
 
 // Two fixture values, built into their URLs below so no line of this file is a URL with a credential in

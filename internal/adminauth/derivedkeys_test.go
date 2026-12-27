@@ -103,6 +103,10 @@ func TestServices_PrintNoDerivedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	staff, err := NewStaffPasswords(&db.DB{}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name string
 		v    any
@@ -112,6 +116,7 @@ func TestServices_PrintNoDerivedKey(t *testing.T) {
 		{"SignupClaims", claims, []config.Key{claims.claimKey, claims.sessionKey}},
 		{"FormBinder", binder, []config.Key{binder.key}},
 		{"SwitchTokens", tokens, []config.Key{tokens.key}},
+		{"StaffPasswords", staff, []config.Key{staff.linkKey}},
 	} {
 		for _, k := range c.keys {
 			if k.Len() != sha256.Size {

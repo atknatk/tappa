@@ -1829,6 +1829,10 @@ var holdingDownTables = []string{
 	// 00179 (M17-54): its Down drops the connected system's three belt triggers -- DROP TRIGGER on employees,
 	// employee_pay_periods and locations (above); the walk to 00062 runs it first (CI run 51904321480).
 	"employees", "employee_pay_periods",
+	// 00182 (M16-51): its Down -- walked by TestApiKeys00051_DownGivesBackAndUpTakesItAgain before
+	// 00105's, since its two staff resolvers read tenants too -- LOCKs its two tables, employee_invites,
+	// employees and tenants (above) before it drops the tables and the three columns.
+	"employee_passwords", "employee_password_links", "employee_invites", "employees",
 }
 
 // holdingLockForDowns takes, inside the savepoint sp, ACCESS EXCLUSIVE on every one of

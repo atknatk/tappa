@@ -107,6 +107,8 @@ var expected = []matrixRow{
 	{ActOwnCardFields, selfDec, no, no, no, no, no, no, no},
 	{ActWorkHours, yes, yes, yes, no, no, no, no, no},
 	{ActManagerLink, yes, no, no, no, no, no, no, no},
+	// Q13 S6: anonymising an archived person is the owner's alone -- head office archives, it does not erase.
+	{ActEmployeeAnonymise, yes, no, no, no, no, no, no, no},
 }
 
 // TestMatrix_IsTheCardsTable: every act in every column. MUTATION (measured): moving
@@ -208,6 +210,12 @@ func TestMatrix_TheCellsAboutOneselfAndPeerVenues(t *testing.T) {
 		{"an owner linking another owner", owner, ActManagerLink, Target{OwnerMember: true}, yes},
 		{"head office linking itself", head, ActManagerLink, Target{SelfMember: true, OwnRecord: true}, no},
 		{"a branch manager linking in scope", branch, ActManagerLink, atA, no},
+		// Q13 S6: the owner anonymises whatever the target says about them; nobody else ever does.
+		{"an owner anonymising an archived person", owner, ActEmployeeAnonymise, Target{}, yes},
+		{"an owner anonymising their own linked row", owner, ActEmployeeAnonymise, Target{OwnRecord: true}, yes},
+		{"head office anonymising", head, ActEmployeeAnonymise, Target{}, no},
+		{"head office anonymising its own linked row", head, ActEmployeeAnonymise, Target{OwnRecord: true}, no},
+		{"a branch manager anonymising in scope", branch, ActEmployeeAnonymise, atA, no},
 	} {
 		if got := answer(Decide(c.actor, c.act, c.target)); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)

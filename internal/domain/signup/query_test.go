@@ -393,9 +393,10 @@ func tenantScopedTables(t *testing.T) map[string]bool {
 
 // scopeColumnFor names the scope column of the table a WHERE clause filters. It is
 // `tenant_id` everywhere except `tenants`, whose own scope key is its primary key
-// (ADR 0002 madde 5) -- which this package's scope CTE relies on.
+// (ADR 0002 madde 5) -- which this package's scope CTE relies on, and since M16-51 the UPDATE that
+// switches a new business's staff app sign-in on (SetTenantStaffPasswordSignin).
 func scopeColumnFor(before string) string {
-	froms := regexp.MustCompile(`(?i)\bFROM\s+([a-z_]+)`).FindAllStringSubmatch(before, -1)
+	froms := regexp.MustCompile(`(?i)\b(?:FROM|UPDATE)\s+([a-z_]+)`).FindAllStringSubmatch(before, -1)
 	if len(froms) > 0 && strings.EqualFold(froms[len(froms)-1][1], "tenants") {
 		return "id"
 	}

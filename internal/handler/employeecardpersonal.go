@@ -189,7 +189,7 @@ func (a *AdminAuth) employeeCardPersonal(w http.ResponseWriter, r *http.Request)
 	_, err = a.card.UpdatePersonalDetails(r.Context(), id.Admin.Actor(), employeeID, base, next)
 	if err != nil && !errors.Is(err, tenant.ErrCardUnchanged) {
 		var fe *tenant.CardFieldError
-		if !errors.As(err, &fe) && !errors.Is(err, tenant.ErrUnknownEmployee) {
+		if !errors.As(err, &fe) && !errors.Is(err, tenant.ErrUnknownEmployee) && !errors.Is(err, tenant.ErrAlreadyAnonymised) {
 			a.log.Error("panel: could not save the personal details", "employee_id", employeeID)
 		}
 	}

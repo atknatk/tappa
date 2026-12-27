@@ -34,6 +34,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -64,8 +65,10 @@ type Counts struct {
 
 // maxAfterDays is the longest period counted: a hundred years, deploy/README.md's dry-run block's ceiling. Past it a
 // count says nothing a hundred years does not, and a large enough count would move the cutoff out of the date range
-// (22008).
-const maxAfterDays = 36500
+// (22008). It is the retention switch's ceiling (TAPPA_RETENTION_DAYS, Q13 S1), taken from internal/config so the
+// switch and the count are one figure; config owns it because internal/db imports config and this package imports db.
+// A ceiling, not a period: no constant here names a period (package doc).
+const maxAfterDays = config.RetentionDaysMax
 
 var (
 	// ErrNegativeDays: a period is never negative.

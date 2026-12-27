@@ -118,6 +118,10 @@ import (
 // true, and that endpoint arrives with its own budget and its own bot challenge
 // (the M7-02 card requires both). This type is not where that goes.
 type Marketing struct {
+	// businessDeletion is TAPPA_BUSINESS_DELETION (M16-55): the cookie notice lists "Delete a business
+	// account"'s step cookie only while the owner form exists (ServeBusinessDeletion) -- the owner text is
+	// behind the flag, and so is the row that describes the owner form's cookie.
+	businessDeletion bool
 	// signupHref is where "Start free" points.
 	//
 	// ✅ IT IS signupPath AS OF M7-02, AND UNTIL THEN IT WAS "". M7-01 shipped this
@@ -217,6 +221,11 @@ type Marketing struct {
 	// Strings only, a value rather than a dependency
 	// (TestMarketing_HandlerHoldsNoStatefulDependency walks it).
 	share pages.ShareImages
+	// appView writes the native app's view cookie on a legal page opened with ?client=app
+	// (M16-54, appview.go): one bool (its Secure decision), a constant "1", no secret and no
+	// identity -- a value, not a codec. It is the ONE cookie this surface sets, only on a URL
+	// that carries the flag, and that response is not publicly cacheable (legal).
+	appView appViewCookie
 }
 
 // legalReader is the slice of internal/domain/legal.Store the PUBLIC surface needs.
@@ -293,6 +302,7 @@ func NewMarketing(texts legalReader, log *slog.Logger, apiHost, baseURL string) 
 		guideTR:        guideTR,
 		openAPIHref:    openAPI,
 		share:          shareImagesFor(static, baseURL),
+		appView:        newAppViewCookie(baseURL),
 	}
 }
 
@@ -711,15 +721,26 @@ func securityFigures() pages.SecurityFigures {
 // request arrived, so this handler is as cacheable and as unmetered as it was when
 // the pages were skeletons. A document with no text renders the skeleton, which is
 // the state the whole of pages.legal.templ was designed around.
+//
+// ⚠️ THE ONE EXCEPTION IS THE NATIVE APP'S VIEW (M16-54, ADR 0051 §2.6). A document is
+// drawn for the app's in-app browser when its URL carries ?client=app OR the request
+// carries the app's view cookie (appview.go) -- render code reading a cookie that decides
+// nothing else. The flag sets that cookie, so the app's view survives a page whose URL lost
+// the flag. Either way the page is no longer the same bytes for every visitor of a URL, so
+// it is answered no-store: no shared cache keeps it to hand to a browser. Without the flag
+// and the cookie, nothing here changed: no cookie is set, the header is the public one, and
+// the bytes are the golden's ([H54-b]).
 func (m *Marketing) legal(w http.ResponseWriter, r *http.Request, p pages.LegalPage) {
+	flagged := pages.AppClientRequested(r.URL.Query())
 	v := pages.LegalPageView{
 		Page:       p,
 		Share:      layout.Share{Description: p.Lede, Image: m.share.Legal},
 		SignInHref: adminLoginPath,
 		SignupHref: m.signupHref,
+		App:        flagged || appViewed(r),
 	}
 	if p.Path == cookieNoticePath {
-		v.Cookies = cookieNotice()
+		v.Cookies = cookieNoticeFor(m.businessDeletion)
 	}
 	if m.texts != nil {
 		published := m.texts.Published()
@@ -742,8 +763,19 @@ func (m *Marketing) legal(w http.ResponseWriter, r *http.Request, p pages.LegalP
 			v.PublishedAt = d.PublishedAt.UTC().Format("2 January 2006")
 		}
 	}
-	m.render(w, r, pages.Legal(v))
+	if !v.App {
+		m.render(w, r, pages.Legal(v))
+		return
+	}
+	if flagged {
+		m.appView.set(w)
+	}
+	m.writePage(w, r, http.StatusOK, appViewCacheControl, marketingCSP, r.URL.Path, pages.Legal(v))
 }
+
+// appViewCacheControl answers a page drawn for the native app's in-app browser (legal): it
+// depends on the request, not on the URL alone, so no cache may keep it.
+const appViewCacheControl = "no-store"
 
 // legalSlugOf turns "/legal/privacy" into "privacy".
 //
@@ -1088,6 +1120,32 @@ const (
 // anything (§4.7) and it does not say what a value is derived from beyond "a
 // hash" — a cookie notice is a disclosure of purpose and duration, not a design
 // document for whoever is attacking it.
+// ServeBusinessDeletion tells the public pages that the owner form of /account-deletion is on (cmd/tappa,
+// from TAPPA_BUSINESS_DELETION): only then does /legal/cookies list its step cookie.
+func (m *Marketing) ServeBusinessDeletion(on bool) {
+	if m != nil {
+		m.businessDeletion = on
+	}
+}
+
+// cookieNoticeFor is the notice /legal/cookies draws: every row, less the business deletion step cookie's
+// while TAPPA_BUSINESS_DELETION is off (M16-55: the owner form, and so its cookie, does not exist then).
+func cookieNoticeFor(businessDeletion bool) []pages.CookieRow {
+	all := cookieNotice()
+	if businessDeletion {
+		return all
+	}
+	out := make([]pages.CookieRow, 0, len(all))
+	for _, r := range all {
+		if r.Name != accountDeletionCookieName {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// cookieNotice is EVERY cookie the product can write -- the inventory the completeness tests hold to the
+// source; the page draws cookieNoticeFor's subset.
 func cookieNotice() []pages.CookieRow {
 	const flags = "HttpOnly · SameSite=Lax · Secure"
 	return []pages.CookieRow{
@@ -1278,6 +1336,39 @@ func cookieNotice() []pages.CookieRow {
 				"registration is finished or the link is refused.",
 			Lifetime: humanSeconds(signupConfirmCookieMaxAge),
 			Scope:    signupConfirmPath,
+			Flags:    flags,
+		},
+		// M16-54: the native app's view (appview.go). A session cookie: no Max-Age, so its
+		// lifetime is the browser's, not a number humanSeconds could print.
+		// ⚠️ DRAFT WORDING, pending the user's approval (the M16-54 review round, 2026-11-28).
+		{
+			Name: appViewCookieName,
+			Purpose: "Remembers that the page was opened from the Taptime app, so the registration " +
+				"form and the legal pages show no links to the rest of this website; it is deleted " +
+				"when the app's browser is closed.",
+			Lifetime: "until the app's browser is closed",
+			Scope:    appViewCookiePath,
+			Flags:    flags,
+		},
+		// M16-51: the staff app password page (ADR 0051 §2.3.5), the recovery link's pattern.
+		{
+			Name: staffPasswordCookieName,
+			Purpose: "Carries an app password link while the password is being chosen, so the link " +
+				"stays out of the address bar and out of browser history. Cleared as soon as the " +
+				"password is set or the link is refused.",
+			Lifetime: humanSeconds(staffPasswordCookieMaxAge),
+			Scope:    staffPasswordPagePath,
+			Flags:    flags,
+		},
+		// M16-55: "Delete a business account"'s owner form (ADR 0051 §2.9.3), signed by this server.
+		// ⚠️ DRAFT WORDING, pending the user's approval.
+		{
+			Name: accountDeletionCookieName,
+			Purpose: "Set only while a business owner fills in the form to delete their business: it protects " +
+				"the form against being submitted from another site and, after the password step, carries which " +
+				"businesses the owner may choose, signed by this server. Cleared as soon as the request is sent.",
+			Lifetime: humanSeconds(accountDeletionCookieMaxAge),
+			Scope:    accountDeletionPath,
 			Flags:    flags,
 		},
 	}

@@ -181,6 +181,9 @@ type AccountView struct {
 	StaffShift *AccountStaffShift
 	// StaffHours is the owner's My hours card (M16-30); nil for anybody else.
 	StaffHours *AccountStaffHours
+	// StaffPassword is the owner's "staff may sign in to the app with a password" switch (M16-51); nil
+	// for anyone else.
+	StaffPassword *AccountStaffPassword
 
 	// --- the password form (T73) --------------------------------------------------
 
@@ -395,6 +398,13 @@ type EmailUndoView struct {
 
 // AccountStaffShift is the owner's "these are my staff's real shifts" card (M16-45, ADR 0050 (iv)).
 type AccountStaffShift struct {
+	PostHref string
+	On       bool
+}
+
+// AccountStaffPassword is the owner's "staff may sign in to the app with a password" card (M16-51, ADR 0051
+// §2.8).
+type AccountStaffPassword struct {
 	PostHref string
 	On       bool
 }

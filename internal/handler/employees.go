@@ -281,6 +281,8 @@ func (a *AdminAuth) employeesView(w http.ResponseWriter, r *http.Request, reject
 	a.directory(r, f, &v)
 	v.Done = a.confirmedRosterAction(r, v.Actions)
 	v.Add = a.rosterAdd(r, f, screen, rejected)
+	// Q13 S7: the owner's link to the retention action, "" while the switch is off (retention.go).
+	v.RetentionHref = a.retentionPeopleHref(r)
 	// THE ADD FORM IS ITS OWN LAYOUT ON THE SAME URL (M12-31): a trail back to the list,
 	// the eyebrow and the title "New person". Nothing else about the request changes.
 	if v.Add.Possible && v.Add.Open {
@@ -600,7 +602,15 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 	// head-office viewer (scope.go refuses a branch manager the route), a row no integration manages (#3b: the
 	// integration rehires with a new row, K-25) -- and the warning is minted only then.
 	headOfficeOnly := permission.Branch(reviewActor(httpx.AdminOf(r).Admin))
-	canUnarchive := person.Deactivated() && person.ExternalRef == "" && !headOfficeOnly
+	// Q13 S6: never for an anonymised person -- the archive is final for them (tenant.ErrUnarchiveAnonymised).
+	canUnarchive := person.Deactivated() && person.ExternalRef == "" && !headOfficeOnly && !person.Anonymised
+	// The pill is the row's fact, drawn whatever the step's switch says (security delta LOW-3): with the switch off an
+	// anonymised row with no home venue (it carries a placeholder reference) must not read "your connected system
+	// manages this person".
+	anonymisedMarker := ""
+	if person.Anonymised {
+		anonymisedMarker = pages.AnonymisedMarker
+	}
 	unarchiving := r.URL.Query().Get("confirm") == "unarchive" && canUnarchive
 	unarchiveToken := ""
 	if unarchiving {
@@ -633,6 +643,8 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		TerminationField: "termination_date",
 		Today:            workweek.DateIn(now, screen.Zone).String(),
 		CanUnarchive:     canUnarchive,
+		Anonymised:       person.Anonymised,
+		AnonymisedMarker: anonymisedMarker,
 		Unarchiving:      unarchiving,
 		UnarchiveToken:   unarchiveToken,
 		UnarchiveHref:    confirmUnarchiveHref(f, person.ID),

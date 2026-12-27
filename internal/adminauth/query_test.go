@@ -86,10 +86,29 @@ func TestAdminAuthQueries_CarryAnExplicitTenantPredicate(t *testing.T) {
 				t.Fatalf("%s is declared somewhere but its body could not be read back", name)
 			}
 			for _, f := range beltFindings(t, body) {
+				if why, lock := adminAuthAdvisoryLocks[name]; lock && f == adminAuthNoWhereFinding {
+					// A tableless advisory lock: nothing to scope -- but only while it IS one.
+					if !strings.Contains(body, "pg_advisory_xact_lock(") || strings.Contains(strings.ToUpper(body), " FROM ") {
+						t.Errorf("%s (%s) is exempt as %q and is no longer only that", name, file, why)
+					}
+					continue
+				}
 				t.Errorf("%s (%s) %s", name, file, f)
 			}
 		})
 	}
+}
+
+// adminAuthNoWhereFinding is beltFindings' finding for a statement with no WHERE at all.
+const adminAuthNoWhereFinding = "has no WHERE clause at all: there is nothing for the §4.5 belt to check"
+
+// adminAuthAdvisoryLocks are the queries this package calls that are a transaction-scoped advisory lock
+// and nothing else -- no table, so no WHERE (internal/domain/tenant's LockEmployeeForTap entry, the same
+// shape). M16-51's staff password flow takes both: the link request's own, and the invitation lock its
+// password setting shares with M16-52's password invitation (ADR 0051 §2.3.5).
+var adminAuthAdvisoryLocks = map[string]string{
+	"LockTenantForStaffPasswordLimits": "an advisory lock (pg_advisory_xact_lock) keyed by the tenant, no table",
+	"LockTenantForInviteLimits":        "an advisory lock (pg_advisory_xact_lock) keyed by the tenant, no table",
 }
 
 // beltFindings is the per-statement check, as one function so TestBelt_SharedLexicalCorpus
@@ -118,7 +137,7 @@ func beltFindings(t *testing.T, body string) []string {
 	}
 	clauses := whereClauses(body)
 	if len(clauses) == 0 {
-		return append(out, "has no WHERE clause at all: there is nothing for the §4.5 belt to check")
+		return append(out, adminAuthNoWhereFinding)
 	}
 	// 🔴 EVERY CLAUSE, NOT "AT LEAST ONE" — AND THAT IS A DEVIATION FROM THE
 	// THREE SIBLING COPIES, MADE BECAUSE A MUTATION WALKED THROUGH THEIR RULE.

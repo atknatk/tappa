@@ -187,6 +187,10 @@ func (s *Staff) ChangeEmail(ctx context.Context, c EmailCommand) (EmailChange, e
 			}
 			return fmt.Errorf("lock employee: %w", err)
 		}
+		// Q13 S6: no address is written back onto an anonymised person.
+		if before.Anonymised {
+			return ErrAlreadyAnonymised
+		}
 		if sameAddress(before.Email, email) {
 			return ErrSameEmail
 		}

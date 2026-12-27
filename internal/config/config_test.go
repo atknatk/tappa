@@ -3,6 +3,7 @@ package config_test
 import (
 	"bytes"
 	"encoding/base64"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,7 +39,6 @@ func setRequired(t *testing.T) {
 	// The invite key must DIFFER from the session key (Load rejects equality), so
 	// this fixture cannot reuse `key` the way TAPPA_TAG_KEK does.
 	t.Setenv("TAPPA_INVITE_HMAC_KEY", otherKey)
-	t.Setenv("TAPPA_RETENTION_YEARS", "2") // required, no default
 	t.Setenv("TAPPA_TRUSTED_PROXIES", "")
 	t.Setenv("TAPPA_GPS_RADIUS_M", "")      // -> default 150
 	t.Setenv("TAPPA_DEBOUNCE_SECONDS", "")  // -> default 60
@@ -59,6 +59,8 @@ func setRequired(t *testing.T) {
 	// The native app's association values (M16-08): optional, unset in the shipped state.
 	t.Setenv(config.EnvAppAppleTeamID, "")
 	t.Setenv(config.EnvAppAndroidSignerSHA256, "")
+	// The staff password sign-in's list (M16-51): optional, empty in the shipped state.
+	t.Setenv(config.EnvStaffPasswordTenants, "")
 	t.Setenv("TAPPA_ADDR", "")                         // -> default :8080
 	t.Setenv("TAPPA_DEV_TOOLS", "")                    // off unless a test opts in
 	t.Setenv("TAPPA_ENV", fixtureEnv)                  // unset -> default dev (the sandbox build: sandbox)
@@ -112,46 +114,30 @@ func TestLoad_InviteKeyMustDifferFromSessionKey(t *testing.T) {
 	}
 }
 
-// TestLoad_RetentionYearsIsRequiredAndBounded covers the boot check. No screen or flow reads the
-// value since the user's decision of 2026-11-03 and retention is unresolved (Q13), but it stays
-// REQUIRED (a missing figure must not become a silent default) and bounded against typos until
-// the user decides.
-func TestLoad_RetentionYearsIsRequiredAndBounded(t *testing.T) {
-	cases := []struct {
-		name string
-		val  string
-		ok   bool
+// TestLoad_RetentionYearsIsNeitherRequiredNorRead (Q13 S7, 2026-12-27): the retention-years key used to be required at
+// boot and was read by nothing. A boot without it succeeds, and any value it still carries -- the rollback target's
+// manifest keeps one for a release -- is not read, so none is refused.
+func TestLoad_RetentionYearsIsNeitherRequiredNorRead(t *testing.T) {
+	for _, tc := range []struct {
+		name, val string
+		unset     bool
 	}{
-		{"unset is a startup failure", "", false},
-		{"zero would render \"kept for 0 years\"", "0", false},
-		{"negative", "-1", false},
-		{"at min", "1", true},
-		{"typical", "5", true},
-		{"at max", "30", true},
-		{"above max is indistinguishable from forever", "31", false},
-		{"non-numeric", "two", false},
-		{"float is not whole years", "2.5", false},
-	}
-	for _, tc := range cases {
+		{"unset", "", true},
+		{"empty", "", false},
+		{"the manifest's placeholder", "2", false},
+		{"a value the old check refused", "two", false},
+		{"zero", "0", false},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setRequired(t)
 			t.Setenv("TAPPA_RETENTION_YEARS", tc.val)
-			c, err := config.Load()
-			if tc.ok && err != nil {
-				t.Fatalf("%q should load: %v", tc.val, err)
-			}
-			if !tc.ok {
-				if err == nil {
-					t.Fatalf("%q should be refused", tc.val)
+			if tc.unset {
+				if err := os.Unsetenv("TAPPA_RETENTION_YEARS"); err != nil {
+					t.Fatal(err)
 				}
-				if !strings.Contains(err.Error(), "TAPPA_RETENTION_YEARS") {
-					t.Errorf("error should name the variable, got %v", err)
-				}
-				return
 			}
-			want, _ := strconv.Atoi(tc.val)
-			if c.RetentionYears != want {
-				t.Errorf("RetentionYears = %d, want %d", c.RetentionYears, want)
+			if _, err := config.Load(); err != nil {
+				t.Fatalf("Load: %v", err)
 			}
 		})
 	}

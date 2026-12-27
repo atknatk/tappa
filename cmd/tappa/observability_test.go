@@ -360,7 +360,6 @@ func requiredEnvForLoad() []envPair {
 	return []envPair{
 		{"TAPPA_ENV", "dev"},
 		{"DATABASE_URL", "postgres://probe@127.0.0.1:1/probe"},
-		{"TAPPA_RETENTION_YEARS", "2"},
 	}
 }
 
@@ -649,6 +648,11 @@ func TestObservability_AuditWritesAreDetachedFromTheRequest(t *testing.T) {
 	exempt := map[string]bool{
 		"internal/handler/adminresetoutcome.go:attemptOutcome": true,
 		"internal/handler/ownernotice.go:write":                true,
+		// M16-51: the person notices' row and the staff link outbox's row are the owner-notice worker's
+		// shape -- base is context.WithoutCancel of the request at submission, bounded by the drain's
+		// budget (mailJobQueue.rowContext) so Drain can return inside it.
+		"internal/handler/personnotice.go:record": true,
+		"internal/handler/apppassword.go:linkRow": true,
 	}
 
 	isSel := func(e ast.Expr, pkg, name string) bool {

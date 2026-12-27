@@ -98,6 +98,23 @@ func opOwnerDSN(t *testing.T) string {
 // start after it).
 const opLockWait = 15 * time.Minute
 
+// opAppName is the application_name opTx and bfTxOpen connect with: the test's name (printable ASCII,
+// at most 63 bytes, the server's limit), so a lock dump in another package -- internal/handler's reset lock
+// recorder -- names the test whose transaction holds or waits. A startup parameter of the connection, not a
+// statement: it takes no snapshot and is no set_config.
+func opAppName(t *testing.T) string {
+	b := []byte(t.Name())
+	for i, c := range b {
+		if c < 0x20 || c > 0x7e {
+			b[i] = '?'
+		}
+	}
+	if len(b) > 63 {
+		b = b[:63]
+	}
+	return string(b)
+}
+
 // opTx opens a dedicated owner connection and a REPEATABLE READ transaction that is
 // rolled back when the test ends. REPEATABLE READ so that every count this suite
 // takes sees this transaction's own writes and nothing another session committed in
@@ -120,6 +137,7 @@ func opTx(t *testing.T, onNotice ...pgconn.NoticeHandler) (context.Context, pgx.
 	if err != nil {
 		t.Fatalf("parse the owner connection string: %v", err)
 	}
+	cfg.RuntimeParams["application_name"] = opAppName(t)
 	switch len(onNotice) {
 	case 0:
 	case 1:
@@ -1077,6 +1095,11 @@ func TestOperator00026_PrivilegeMatrix(t *testing.T) {
 		"oauth_clients:SELECT": "id,name,redirect_uris,allowed_scopes,secret_hint,secret_rotated_at,created_at,created_by,disabled_at",
 		"oauth_clients:INSERT": "name,redirect_uris,allowed_scopes,secret_hash,secret_hint,created_by",
 		"oauth_clients:UPDATE": "redirect_uris,allowed_scopes,secret_hash,secret_hint,secret_rotated_at,disabled_at",
+		// 00185 (M16-55, ADR 0051 §2.9.4, §2.9.6; ADR 0021 §1 "Tutar"): the business deletion requests --
+		// SELECT on the table (op_read_deletion_requests reads the row, never returning confirm_to -- only
+		// confirm_to IS NOT NULL) and the two operator stamps. No INSERT, DELETE or TRUNCATE.
+		"business_deletion_requests:SELECT": "id,tenant_id,requested_by,requested_at,approved_at,completed_at,cancelled_at,confirm_to,confirm_attempts",
+		"business_deletion_requests:UPDATE": "approved_at,cancelled_at",
 	}
 	neverSelect := [][2]string{
 		{"tags", "aes_key_ref"}, {"tags", "app_key_ref"}, {"admin_users", "password_hash"},

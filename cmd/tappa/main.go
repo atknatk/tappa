@@ -66,6 +66,7 @@ import (
 	"github.com/atknatk/tappa/internal/encode"
 	"github.com/atknatk/tappa/internal/handler"
 	"github.com/atknatk/tappa/internal/handler/myleave"
+	"github.com/atknatk/tappa/internal/handler/operator"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/mail"
@@ -75,6 +76,7 @@ import (
 	"github.com/atknatk/tappa/internal/webhook/delivery"
 	"github.com/atknatk/tappa/internal/webhook/endpoints"
 	"github.com/atknatk/tappa/web"
+	"github.com/atknatk/tappa/web/templates/pages"
 )
 
 // httpShutdownGrace is how long the server drains in-flight requests after a signal.
@@ -169,6 +171,11 @@ func run() error {
 	config.AnnounceAdminIdentity(slog.Default(), cfg.AdminIdentity)
 	// The parity switch's size (FD-1, M17-37): the count only, never the ids.
 	config.AnnounceParity(slog.Default(), cfg.Parity)
+	// The retention switch's state (Q13 S1): "off" or "set", never the number. Set, it turns on the card's anonymise
+	// step (S6) and the retention page (S7) -- and, with the auto list, the daily job; anonymisation is irreversible.
+	config.AnnounceRetention(slog.Default(), cfg.Retention)
+	// Q13 S7's automatic job (U6 (b)): "on" or "off", never the businesses or the period.
+	config.AnnounceRetentionJob(slog.Default(), cfg.Retention, cfg.RetentionAuto)
 
 	// 🔴 A DELIVERY MODE THE CONFIGURATION ACCEPTS AND THIS BUILD DOES NOT IMPLEMENT
 	// STOPS THE BOOT HERE, before the database is dialled (M10 EM-3). Since M10 EM-7B
@@ -321,7 +328,10 @@ func run() error {
 	// reported first. It is handed the legal texts' snapshot (OP-10), which its legal
 	// screen refreshes, and the VIES checker above (OP-16); the operator's pool stays inside
 	// openOperatorSurface.
-	operatorSurface, closeOperator, err := openOperatorSurface(ctx, cfg, texts, vies, slog.Default())
+	// The business deletion's erasure notice (M16-55, ADR 0051 §2.9.7): nil -- the operator surface's no-op
+	// default -- until M16-61 builds the in-process eraser and hands it here.
+	var erasure operator.ErasureNotice
+	operatorSurface, closeOperator, err := openOperatorSurface(ctx, cfg, texts, vies, erasure, slog.Default())
 	if err != nil {
 		return err
 	}
@@ -831,6 +841,31 @@ func run() error {
 	if err := app.ServeDeletion(staff, ownerNotices); err != nil {
 		return err
 	}
+	// THE STAFF APP PASSWORD (M16-51, ADR 0051 §2.2, §2.3): the link service is built always and shares
+	// the ONE work gate (its cost-12 digest is password work like every other); the person notices -- a
+	// bounded background queue of their own around the ONE breaker, sending only under
+	// TAPPA_INVITE_DELIVERY=email, the switch of every letter to an employee's own address -- are built
+	// always too (M16-52 and M16-55 add kinds). The HTTP surface exists only while
+	// TAPPA_STAFF_PASSWORD_TENANTS names a business (openStaffPasswords); both queues drain at shutdown.
+	staffSigninService, err := adminauth.NewStaffPasswords(data, cfg, adminauth.WithWorkGate(passwordWork))
+	if err != nil {
+		return err
+	}
+	personNotices, err := handler.NewEmailPersonNotices(breaker, cfg.InviteDelivery == config.InviteDeliveryEmail, staffSigninService, cfg.BaseURL, trail, slog.Default())
+	if err != nil {
+		return err
+	}
+	staffLinks := handler.NewEmailStaffLinks(breaker, cfg.InviteDelivery == config.InviteDeliveryEmail)
+	staffSigninFlow, err := openStaffPasswords(cfg, staffSigninService, staffLinks, personNotices, trail, app, slog.Default())
+	if err != nil {
+		return err
+	}
+	// A nil Mounter while off (NewRouter skips it); the flow's Drain is nil-safe, so it is drained either way.
+	var staffSigninPage httpx.Mounter
+	if staffSigninFlow != nil {
+		staffSigninPage = staffSigninFlow
+	}
+	slog.Info("staff app sign-in", "enabled", staffSigninFlow != nil)
 
 	// THE PANEL IS GIVEN THE RECOVERY FLOW AS ITS CHANGE NOTIFIER (M10 EM-9), which is
 	// why the recovery flow is wired ABOVE it: a change of one's own password from the
@@ -976,6 +1011,12 @@ func run() error {
 	panelOptions = append(panelOptions, handler.PanelPreferences(panelPrefs))
 	// M17-06: the person card's screens (employeecard.go) -- the same Staff the roster writes through.
 	panelOptions = append(panelOptions, handler.EmployeeCard(staff))
+	// Q13 S6: the owner's "anonymise this person" on the card -- offered only while the retention period is
+	// configured (the Q13 legal gate; off, its routes answer 404 and the card draws nothing of it).
+	panelOptions = append(panelOptions, handler.PersonAnonymisation(staff, cfg.Retention.Set()))
+	// Q13 S7: the owner's "anonymise people past retention" on People -- the same gate, and the period it measures by.
+	retentionDays, retentionOn := cfg.Retention.Days()
+	panelOptions = append(panelOptions, handler.RetentionAction(staff, retentionDays, retentionOn))
 	// M17-55 (U9): the connection mark the Work Hours and Overtime pages, the card's Work hours and the files read.
 	// M17-54 reads the same option: it draws the connected system's fields read only and refuses their presses early
 	// (fail-open on a failed read: the domain reads the mark again in each write's own transaction).
@@ -1077,6 +1118,25 @@ func run() error {
 		return err
 	}
 
+	// "DELETE A BUSINESS ACCOUNT" (M16-55, ADR 0051 §2.9): /account-deletion. The employee section always; the
+	// owner form only under TAPPA_BUSINESS_DELETION=on -- then the panel's own Manager proves ownership with
+	// the panel sign-in's budgets (SignInBudgets: the same limiters), the request is the business's own
+	// transaction (tenant.BusinessDeletions), and the receipt and the other owners' notice ride the two
+	// notice queues. Off, nothing but the config is handed in: no password comparison can be reached.
+	var accountDeletion *handler.AccountDeletion
+	if cfg.BusinessDeletion {
+		deletions, err := tenant.NewBusinessDeletions(data, trail, slog.Default())
+		if err != nil {
+			return err
+		}
+		if accountDeletion, err = handler.NewAccountDeletion(cfg, admins, deletions, personNotices, ownerNotices, panelAuth.SignInBudgets(), slog.Default()); err != nil {
+			return err
+		}
+	} else if accountDeletion, err = handler.NewAccountDeletion(cfg, nil, nil, nil, nil, handler.SignInBudgets{}, slog.Default()); err != nil {
+		return err
+	}
+	slog.Info("business deletion owner form", "enabled", cfg.BusinessDeletion)
+
 	// The PUBLIC surface (M7-01): the landing page at / and the four legal documents
 	// under /legal. Until this line the root of the site answered 404 — the router
 	// registered /healthz and /static/* at the top level and nothing else (2026-11-27:
@@ -1097,6 +1157,8 @@ func run() error {
 	// IT IS MOUNTED LAST for readability only — chi matches on the pattern, not on
 	// registration order, and these paths overlap with nothing above.
 	marketing := handler.NewMarketing(texts, slog.Default(), cfg.APIHost, cfg.BaseURL)
+	// M16-55: /legal/cookies lists the business deletion step cookie only while its owner form is on.
+	marketing.ServeBusinessDeletion(cfg.BusinessDeletion)
 
 	// 🔴 THE SIGN-UP WIZARD (M7-02) — THE FIRST PATH IN THIS PROCESS THAT CREATES A
 	// TENANT. Until this line, `INSERT INTO tenants` existed only in the seed fixture
@@ -1139,6 +1201,9 @@ func run() error {
 	// The identity event log's 90 days (R17) and, since 00103, the address change links a day after they
 	// were spent, cancelled or expired (T294, ADR 0044 §5.9): identity_sweep_events, beside the drafts'.
 	go sweepIdentityEventsEvery(ctx, data, identityEventSweepPeriod, slog.Default())
+	// Q13 S7's automatic job (U6 (b), option A): only when BOTH TAPPA_RETENTION_DAYS and TAPPA_RETENTION_AUTO_TENANTS
+	// are set; it never takes a row linked to a panel sign-in (retentionjob.go).
+	startRetentionJob(ctx, cfg, staff, pages.AnonymisedName, slog.Default())
 
 	// READINESS (M8-01). /healthz is registered by the router itself and is given
 	// nothing; this is the endpoint that IS given the pool, because "can this process
@@ -1204,7 +1269,7 @@ func run() error {
 	srv := &http.Server{
 		Addr:        cfg.Addr,
 		BaseContext: assetContext(assets),
-		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, myLeave),
+		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, myLeave, staffSigninPage, accountDeletion),
 		// NO WriteTimeout, deliberately (WL-9 round 3): a recorded tap's confirmation
 		// may be written up to resultBrandWait after httpx.RequestTimeout, and a shorter
 		// WriteTimeout hands the client EOF while the access record says 200 (measured;
@@ -1241,7 +1306,7 @@ func run() error {
 		// attendance record, and records are never lost (CLAUDE.md §4). The reset
 		// outbox drains beside them; the deferred closes above run after both.
 		slog.Info("shutting down")
-		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, ownerNotices}, handler.ResetDrainGrace)
+		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, ownerNotices, personNotices, staffSigninFlow}, handler.ResetDrainGrace)
 	}
 }
 

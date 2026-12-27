@@ -128,6 +128,8 @@ func routeScopes() map[string]scopeClass {
 		managersLinkHref,                // the link screen (owner-only inside)
 		plaqueEncodeBusinessHref,        // the encode relay's business (plaques: head office)
 		employeeCardEditHref,            // the person card's edit page (M17-06)
+		employeeCardAnonymiseHref,       // the anonymisation's confirmation (Q13 S6): owner-only inside, 404 while off
+		employeesRetentionHref,          // the retention action's confirmation (Q13 S7): owner-only inside, 404 while off
 		employeeListsHref,               // the business's positions, companies and employment types (M17-06)
 		mustSectionHref(pages.TabHR),    // head office's HR settings (M17-24): holidays, leave types, HR parameters
 		workHoursLockHref,               // the week lock's confirmation (M17-34): the pre-lock list, ActWeekLock
@@ -170,7 +172,7 @@ func routeScopes() map[string]scopeClass {
 		liveQRCreateHref, liveQRRevokeHref,
 		policyChangeHref, policyApplyHref,
 		billingCloseHref, billingFreezeHref,
-		accountHref, accountStaffShiftHref, accountStaffHoursHref,
+		accountHref, accountStaffShiftHref, accountStaffHoursHref, accountStaffPasswordHref, // M16-51: owner-only, a write to tenants
 		businessDayHref, businessDayApplyHref,
 		businessDayHistoryHref, businessDayExceptionHref, businessDayExceptionWithdrawHref, // M17-28: ActBusinessDayWrite
 		apiKeysHref, apiKeyRevokeHref, apiKeyRevokeAllHref, appDisconnectHref,
@@ -182,6 +184,8 @@ func routeScopes() map[string]scopeClass {
 		plaqueEncodeHref, plaqueEncodeStepHref, plaqueEncodeAbortHref,
 		employeeCardNameHref, employeeCardEmploymentHref, employeeCardPersonalHref, employeeCardPayHref,
 		employeeListsHref,
+		employeeCardAnonymiseHref,                            // anonymising an archived person (Q13 S6): owner-only inside, 404 while off
+		employeesRetentionHref,                               // anonymising the people past retention (Q13 S7): owner-only inside, 404 while off
 		leaveDecideHref,                                      // deciding pending leave (M17-22): ActLeaveDecide, owners and head office; the pending block's form (M17-25)
 		employeeCardAnnualHref, employeeCardAnnualDeleteHref, // the card's annual allowance rows (M17-25): ActLeaveSettings
 		// The HR settings' presses (M17-24): ActLeaveSettings, head office alone.

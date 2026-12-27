@@ -393,10 +393,15 @@ templ AdminEmployees(v EmployeesView) {
 // peopleActions is the heading's control: "Add somebody", while the form is closed and
 // the business has a venue to add somebody to. Otherwise the body says what it can.
 func peopleActions(v EmployeesView) templ.Component {
-	if !v.Add.Possible || v.Add.Open {
+	if v.Add.Open {
 		return nil
 	}
-	return components.RosterAdd(v.Add)
+	var add templ.Component
+	if v.Add.Possible {
+		add = components.RosterAdd(v.Add)
+	}
+	// Q13 S7: the owner's link to the retention action, under the add control; RetentionHref "" draws exactly as before.
+	return retentionPeopleActions(add, v.RetentionHref)
 }
 
 // The panes' four boxes. Their classes are chosen here, written out whole, so the scan
