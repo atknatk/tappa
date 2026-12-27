@@ -163,6 +163,8 @@ func (a *AdminAuth) employeesRetention(w http.ResponseWriter, r *http.Request) {
 		a.renderProblem(w, r, http.StatusForbidden, problemRetentionOwner)
 		return
 	case errors.Is(err, tenant.ErrOwnLinkedRow):
+		// Unreachable today (refuseOwnLinkedRow passes an active owner, and only an owner reaches here); kept as defence
+		// in depth so a future change to that rule answers the card's own refusal, never a 500.
 		a.renderProblem(w, r, http.StatusForbidden, problemAnonymiseOwnRow)
 		return
 	default:

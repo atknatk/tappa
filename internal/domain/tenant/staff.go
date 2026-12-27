@@ -312,6 +312,10 @@ type Staff struct {
 	// BEFORE any lock (managerlink.go) -- a test's window to let a concurrent decision hold the person first and
 	// measure that no lock the link takes before the employee row conflicts with the decision's owner lock. nil in production.
 	afterLinkMarked func(ctx context.Context)
+	// afterRetentionLock, when set, runs inside a retention press's or job batch's transaction between the batch's lock
+	// and the count read after it (retention.go) -- a test's window to archive a person or start a second press while
+	// the first holds its rows. nil in production.
+	afterRetentionLock func(ctx context.Context)
 	// now is the server's clock the unit history's Mondays are worked out from (units.go), in the
 	// business's zone. time.Now in production; a test sets an instant.
 	now func() time.Time

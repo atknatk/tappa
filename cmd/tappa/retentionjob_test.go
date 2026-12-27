@@ -4,41 +4,39 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 )
 
-// fakeJobber answers each business's batches from a script, in order; past the script it answers an empty batch.
+// fakeJobber answers each business's run from a table; a business not in it took nobody.
 type fakeJobber struct {
-	mu     sync.Mutex
-	script map[uuid.UUID][]fakeBatch
-	calls  []uuid.UUID
-	days   []int
+	mu    sync.Mutex
+	runs  map[uuid.UUID]fakeRun
+	calls []uuid.UUID
+	seen  []string
 }
 
-type fakeBatch struct {
-	done tenant.RetentionJobDone
-	err  error
+type fakeRun struct {
+	run tenant.RetentionJobRun
+	err error
 }
 
-func (f *fakeJobber) RetentionJobBatch(_ context.Context, id uuid.UUID, days int, _ string) (tenant.RetentionJobDone, error) {
+func (f *fakeJobber) RetentionJobBusiness(_ context.Context, id uuid.UUID, days int, _ string, entry, maxBatches int) (tenant.RetentionJobRun, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, id)
-	f.days = append(f.days, days)
-	s := f.script[id]
-	if len(s) == 0 {
-		return tenant.RetentionJobDone{}, nil
-	}
-	f.script[id] = s[1:]
-	return s[0].done, s[0].err
+	f.seen = append(f.seen, fmt.Sprintf("days=%d entry=%d max=%d", days, entry, maxBatches))
+	r := f.runs[id]
+	return r.run, r.err
 }
 
 func retentionCfg(t *testing.T, days, list string) *config.Config {
@@ -68,7 +66,7 @@ func TestStartRetentionJob_OffWhenEitherKeyIsEmpty(t *testing.T) {
 		{"both", "30", id, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &fakeJobber{script: map[uuid.UUID][]fakeBatch{}}
+			f := &fakeJobber{}
 			ctx, cancel := context.WithCancel(context.Background())
 			// Cancelled before the start: the "on" row's goroutine returns before it calls anything.
 			cancel()
@@ -86,58 +84,63 @@ func TestStartRetentionJob_OffWhenEitherKeyIsEmpty(t *testing.T) {
 	}
 }
 
-// TestRunRetentionJob_BatchesUntilShortAndLogsNoId: a business is batched until a batch comes back short of a full
-// one; a failed batch ends that business's run and the next business goes on; the log names a business by its position
-// in the list and counts, never by its id.
-func TestRunRetentionJob_BatchesUntilShortAndLogsNoId(t *testing.T) {
-	a, b, c := uuid.New(), uuid.New(), uuid.New()
-	full := tenant.RetentionJobDone{Anonymised: tenant.RetentionBatch, Remaining: 130, LinkedLeftOut: 1}
-	f := &fakeJobber{script: map[uuid.UUID][]fakeBatch{
-		a: {{done: full}, {done: full}, {done: tenant.RetentionJobDone{Anonymised: 30, Remaining: 1, LinkedLeftOut: 1}}},
-		b: {{err: errors.New("tenant: retention job: boom")}, {done: full}},
-		c: {{done: tenant.RetentionJobDone{Remaining: 2, LinkedLeftOut: 2}}},
+// TestRunRetentionJob_AFailureGoesOnAndTheLogNamesNoIdAndNoErrorText: every business is run once, in list order, with
+// its position and the run's batch bound; a failing business (a database error whose detail quotes a value) is logged
+// by its position and its SQLSTATE class only, and the next business goes on; a suspended one is logged as skipped; the
+// run's last line holds counts only.
+func TestRunRetentionJob_AFailureGoesOnAndTheLogNamesNoIdAndNoErrorText(t *testing.T) {
+	a, b, c, d := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	poison := fmt.Errorf("tenant: retention job: %w", &pgconn.PgError{Code: "23514", Message: "check failed",
+		Detail: "Failing row contains (poison-value@iso.example)."})
+	f := &fakeJobber{runs: map[uuid.UUID]fakeRun{
+		a: {run: tenant.RetentionJobRun{Batches: 3, Anonymised: 230, Remaining: 1, LinkedLeftOut: 1}},
+		b: {run: tenant.RetentionJobRun{Batches: 1, Anonymised: 100}, err: poison},
+		c: {run: tenant.RetentionJobRun{Suspended: true}},
 	}}
 	var buf bytes.Buffer
-	runRetentionJob(context.Background(), f, []uuid.UUID{a, b, c}, 30, "Anonymised person", slog.New(slog.NewJSONHandler(&buf, nil)))
-	count := map[uuid.UUID]int{}
-	for _, id := range f.calls {
-		count[id]++
+	runRetentionJob(context.Background(), f, []uuid.UUID{a, b, c, d}, 30, "Anonymised person", slog.New(slog.NewJSONHandler(&buf, nil)))
+	if len(f.calls) != 4 || f.calls[0] != a || f.calls[1] != b || f.calls[2] != c || f.calls[3] != d {
+		t.Fatalf("the run called %v, want each business once in list order", f.calls)
 	}
-	if count[a] != 3 || count[b] != 1 || count[c] != 1 {
-		t.Errorf("batches per business: a %d (want 3), b %d (want 1, then stop on the error), c %d (want 1)", count[a], count[b], count[c])
-	}
-	for _, d := range f.days {
-		if d != 30 {
-			t.Errorf("a batch was asked for a period of %d days, want 30", d)
+	for i, s := range f.seen {
+		if want := fmt.Sprintf("days=30 entry=%d max=%d", i+1, tenant.RetentionJobMaxBatches); s != want {
+			t.Errorf("call %d was %q, want %q", i+1, s, want)
 		}
 	}
 	out := buf.String()
-	for _, id := range []uuid.UUID{a, b, c} {
+	for _, id := range []uuid.UUID{a, b, c, d} {
 		if strings.Contains(out, id.String()) {
 			t.Errorf("the log names a business id: %s", out)
 		}
 	}
-	if !strings.Contains(out, `"entry":2`) || !strings.Contains(out, "a batch failed") {
-		t.Errorf("the failed batch is not logged by its position: %s", out)
+	for _, leak := range []string{"poison-value", "Failing row", "check failed"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("the log carries the error's text (%q): %s", leak, out)
+		}
 	}
-	// Three anonymising batches for a, none logged for c (it took nobody).
-	if n := strings.Count(out, "batch anonymised"); n != 3 {
-		t.Errorf("%d batch lines, want 3: %s", n, out)
+	for _, want := range []string{`"entry":2`, `"class":"sqlstate_23514"`, "business suspended, skipped", `"entry":3`,
+		`"businesses":4`, `"anonymised":330`, `"suspended_skipped":1`, `"failed":1`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log does not carry %s: %s", want, out)
+		}
 	}
 }
 
-// TestRunRetentionJob_BoundsOneBusinessesRun: a business whose batches always come back full stops at the run's bound.
-func TestRunRetentionJob_BoundsOneBusinessesRun(t *testing.T) {
-	a := uuid.New()
-	full := tenant.RetentionJobDone{Anonymised: tenant.RetentionBatch}
-	script := make([]fakeBatch, retentionJobMaxBatches+5)
-	for i := range script {
-		script[i] = fakeBatch{done: full}
-	}
-	f := &fakeJobber{script: map[uuid.UUID][]fakeBatch{a: script}}
-	var buf bytes.Buffer
-	runRetentionJob(context.Background(), f, []uuid.UUID{a}, 30, "Anonymised person", slog.New(slog.NewJSONHandler(&buf, nil)))
-	if len(f.calls) != retentionJobMaxBatches {
-		t.Errorf("%d batches, want the bound %d", len(f.calls), retentionJobMaxBatches)
+// TestRetentionFailureClass: the closed classes.
+func TestRetentionFailureClass(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("x: %w", tenant.ErrRetentionZone), "zone"},
+		{tenant.ErrRetentionPeriod, "period"},
+		{tenant.ErrAnonymisePlaceholder, "placeholder"},
+		{context.Canceled, "cancelled"},
+		{fmt.Errorf("x: %w", &pgconn.PgError{Code: "40P01"}), "sqlstate_40P01"},
+		{errors.New("anything else"), "other"},
+	} {
+		if got := retentionFailureClass(tc.err); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.err, got, tc.want)
+		}
 	}
 }

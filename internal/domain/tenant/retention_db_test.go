@@ -28,10 +28,17 @@ const rtAfterDays = 30
 func (f *staffFixture) rtPerson(t *testing.T, tenantID, venue uuid.UUID, ago int) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
-	var term any
-	if ago >= 0 {
-		term = time.Now().UTC().AddDate(0, 0, -ago).Format("2006-01-02")
+	if ago < 0 {
+		// An undated archive, archived long ago: 400 days before today, so a date guessed from deactivated_at (a
+		// coalesce(termination_date, deactivated_at) mutant) would put it past the period -- lens, 2026-12-27.
+		f.exec(t, tenantID, `INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at, activated_at,
+		                                            deactivated_at, termination_date)
+		                     VALUES ($1, $2, $3, 'S7 Gone Person', 'deactivated', now() - interval '500 days',
+		                             now() - interval '450 days', now() - interval '400 days', NULL)`,
+			id, tenantID, venue)
+		return id
 	}
+	term := time.Now().UTC().AddDate(0, 0, -ago).Format("2006-01-02")
 	f.exec(t, tenantID, `INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at, activated_at,
 	                                            deactivated_at, termination_date)
 	                     VALUES ($1, $2, $3, 'S7 Gone Person', 'deactivated', now(), now(), now(), $4::date)`,
@@ -260,7 +267,7 @@ func TestRetentionDB_TheJobLeavesLinkedAndUndatedRows(t *testing.T) {
 	w := f.rtSeed(t)
 	ctx := context.Background()
 	for _, d := range []int{0, -1, 36501} {
-		if _, err := f.staff.RetentionJobBatch(ctx, f.tenantID, d, anPlaceholder); !errors.Is(err, ErrRetentionPeriod) {
+		if _, err := f.staff.RetentionJobBatch(ctx, f.tenantID, d, anPlaceholder, 1); !errors.Is(err, ErrRetentionPeriod) {
 			t.Errorf("a period of %d days answered %v, want ErrRetentionPeriod", d, err)
 		}
 	}
@@ -274,7 +281,7 @@ func TestRetentionDB_TheJobLeavesLinkedAndUndatedRows(t *testing.T) {
 		f.tenantID, w.past[0], fixtures.UnusablePasswordHash, address)
 	f.exec(t, f.tenantID, `INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
 	                       VALUES ($1, $2, $3, $4, now() + interval '30 minutes')`, f.tenantID, w.past[0], summaryHex(t), address)
-	done, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder)
+	done, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder, 1)
 	if err != nil {
 		t.Fatalf("RetentionJobBatch: %v", err)
 	}
@@ -340,7 +347,7 @@ func TestRetentionDB_TheJobLeavesLinkedAndUndatedRows(t *testing.T) {
 	}
 	// A second batch: only the linked row is left; nothing is taken and nothing is written.
 	before := f.countRows(t, f.tenantID, `SELECT count(*) FROM audit_log WHERE tenant_id = $1`, f.tenantID)
-	again, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder)
+	again, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder, 1)
 	if err != nil {
 		t.Fatalf("the second batch: %v", err)
 	}
@@ -380,7 +387,7 @@ func TestRetentionDB_TwoReplicasNeverTakeOnePersonTwice(t *testing.T) {
 			defer wg.Done()
 			<-start
 			for {
-				done, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder)
+				done, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder, 1)
 				mu.Lock()
 				if err != nil {
 					errs = append(errs, err)
@@ -418,5 +425,217 @@ func TestRetentionDB_TwoReplicasNeverTakeOnePersonTwice(t *testing.T) {
 	if n := f.countRows(t, f.tenantID, `SELECT coalesce(sum((detail->>'anonymised')::int), 0)::int FROM audit_log
 	                                     WHERE tenant_id = $1 AND action = $2`, f.tenantID, ActionRetentionAnonymised); n != people {
 		t.Errorf("the summaries add up to %d, want %d", n, people)
+	}
+}
+
+// rtAudit is the business's trail row count.
+func (f *staffFixture) rtAudit(t *testing.T) int {
+	t.Helper()
+	return f.countRows(t, f.tenantID, `SELECT count(*) FROM audit_log WHERE tenant_id = $1`, f.tenantID)
+}
+
+// rtAnonymisedCount is how many of the business's rows carry the marker.
+func (f *staffFixture) rtAnonymisedCount(t *testing.T) int {
+	t.Helper()
+	return f.countRows(t, f.tenantID, `SELECT count(*) FROM employees WHERE tenant_id = $1 AND anonymised_at IS NOT NULL`, f.tenantID)
+}
+
+// TestRetentionDB_AnArchiveAfterThePagesCountIsRefused (security review, 2026-12-27): a person archived with a
+// backdated last working day after the page counted -- whether before the press began, or inside the press, between
+// its lock and its count (afterRetentionLock) -- was never in the owner's number. The press refuses and changes nothing.
+func TestRetentionDB_AnArchiveAfterThePagesCountIsRefused(t *testing.T) {
+	for _, inside := range []bool{false, true} {
+		name := "before the press"
+		if inside {
+			name = "between the press's lock and its count"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newStaffFixture(t)
+			w := f.rtSeed(t)
+			reach, err := f.staff.RetentionReach(context.Background(), f.tenantID, rtAfterDays)
+			if err != nil || reach.Eligible != 3 {
+				t.Fatalf("PREMISE: the page counts %+v (%v), want 3", reach, err)
+			}
+			var late uuid.UUID
+			if inside {
+				var once sync.Once
+				f.staff.afterRetentionLock = func(context.Context) {
+					once.Do(func() { late = f.rtPerson(t, f.tenantID, f.locationID, 400) })
+				}
+			} else {
+				late = f.rtPerson(t, f.tenantID, f.locationID, 400)
+			}
+			before := f.rtAudit(t)
+			if _, err := f.rtPress(f.actorID, "3"); !errors.Is(err, ErrRetentionCountMismatch) {
+				t.Fatalf("the press answered %v, want ErrRetentionCountMismatch", err)
+			}
+			if late == uuid.Nil {
+				t.Fatal("PREMISE: the late archive was not written")
+			}
+			for _, p := range append(w.past[:], late) {
+				if r := f.anRowOf(t, f.tenantID, p); r.anonymised || r.name == anPlaceholder {
+					t.Errorf("the refused press anonymised %s: %+v", p, r)
+				}
+			}
+			if n := f.rtAudit(t); n != before {
+				t.Errorf("the refused press wrote %d trail row(s)", n-before)
+			}
+		})
+	}
+}
+
+// TestRetentionDB_APressStopsAtOneBatch: one press takes RetentionBatch people and says how many remain; the next
+// press, with the new number, takes the rest.
+func TestRetentionDB_APressStopsAtOneBatch(t *testing.T) {
+	f := newStaffFixture(t)
+	const people = RetentionBatch + 5
+	for range people {
+		f.rtPerson(t, f.tenantID, f.locationID, rtAfterDays+5)
+	}
+	done, err := f.rtPress(f.actorID, strconv.Itoa(people))
+	if err != nil {
+		t.Fatalf("the first press: %v", err)
+	}
+	if done != (RetentionDone{Anonymised: RetentionBatch, Remaining: 5}) {
+		t.Errorf("the first press did %+v, want %d anonymised and 5 remaining", done, RetentionBatch)
+	}
+	if n := f.rtAnonymisedCount(t); n != RetentionBatch {
+		t.Errorf("%d rows are anonymised after one press, want %d", n, RetentionBatch)
+	}
+	if done, err := f.rtPress(f.actorID, "5"); err != nil || done != (RetentionDone{Anonymised: 5}) {
+		t.Errorf("the second press: %+v, %v; want the last 5", done, err)
+	}
+}
+
+// TestRetentionDB_ASecondPressWhileTheFirstHoldsItsRowsIsBusy: a second press that reaches the lock while the first
+// holds every row it may take finds none (SKIP LOCKED), answers ErrRetentionBusy and writes nothing; the first goes on
+// and anonymises them all, with one summary row.
+func TestRetentionDB_ASecondPressWhileTheFirstHoldsItsRowsIsBusy(t *testing.T) {
+	f := newStaffFixture(t)
+	w := f.rtSeed(t)
+	var (
+		once      sync.Once
+		secondErr error
+		during    int
+		after     int
+	)
+	f.staff.afterRetentionLock = func(context.Context) {
+		once.Do(func() {
+			during = f.rtAudit(t)
+			_, secondErr = f.rtPress(f.actorID, "3")
+			after = f.rtAudit(t)
+		})
+	}
+	done, err := f.rtPress(f.actorID, "3")
+	if err != nil || done.Anonymised != 3 {
+		t.Fatalf("the first press: %+v, %v", done, err)
+	}
+	if !errors.Is(secondErr, ErrRetentionBusy) {
+		t.Errorf("the second press answered %v, want ErrRetentionBusy", secondErr)
+	}
+	if after != during {
+		t.Errorf("the second press wrote %d trail row(s)", after-during)
+	}
+	for _, p := range w.past {
+		if n := f.auditRows(t, f.tenantID, ActionEmployeeAnonymised, p); n != 1 {
+			t.Errorf("%s has %d employee.anonymised rows, want 1", p, n)
+		}
+	}
+	if n := f.countRows(t, f.tenantID, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = $2`,
+		f.tenantID, ActionRetentionAnonymised); n != 1 {
+		t.Errorf("%d summary rows, want the first press's one", n)
+	}
+}
+
+// rtSuspend sets or lifts the business's suspension as the operator would, through the owner's connection (tappa_app
+// cannot write suspended_at); the lift is also left for the cleanup, so no suspension outlives the test.
+func (f *staffFixture) rtSuspend(t *testing.T, c *pgx.Conn, on bool) {
+	t.Helper()
+	q := `UPDATE tenants SET suspended_at = NULL, suspension_reason = NULL WHERE id = $1`
+	if on {
+		q = `UPDATE tenants SET suspended_at = now(), suspension_reason = 'non_payment' WHERE id = $1`
+	}
+	if _, err := c.Exec(context.Background(), q, f.tenantID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRetentionJobDB_ASuspendedBusinessIsSkippedAndCaughtUpOnceResumed (coordinator, 2026-12-27): a listed business
+// that is suspended gains people past the period over several runs, and every run takes nobody and writes nothing.
+// The first run after the suspension is lifted takes all of them, in full batches of RetentionBatch and a last short
+// one, within the run's bound.
+func TestRetentionJobDB_ASuspendedBusinessIsSkippedAndCaughtUpOnceResumed(t *testing.T) {
+	f := newStaffFixture(t)
+	c := bdOwnerConn(t)
+	t.Cleanup(func() {
+		_, _ = c.Exec(context.Background(), `UPDATE tenants SET suspended_at = NULL, suspension_reason = NULL WHERE id = $1`, f.tenantID)
+	})
+	ctx := context.Background()
+	add := func(n int) {
+		for range n {
+			f.rtPerson(t, f.tenantID, f.locationID, rtAfterDays+5)
+		}
+	}
+	add(120)
+	f.rtSuspend(t, c, true)
+	before := f.rtAudit(t)
+	for i, more := range []int{60, 60, 0} {
+		run, err := f.staff.RetentionJobBusiness(ctx, f.tenantID, rtAfterDays, anPlaceholder, 1, RetentionJobMaxBatches)
+		if err != nil {
+			t.Fatalf("suspended run %d: %v", i+1, err)
+		}
+		if !run.Suspended || run.Anonymised != 0 || run.Batches != 0 {
+			t.Errorf("suspended run %d did %+v, want it skipped", i+1, run)
+		}
+		add(more)
+	}
+	if n := f.rtAnonymisedCount(t); n != 0 {
+		t.Errorf("%d rows were anonymised while the business was suspended", n)
+	}
+	if n := f.rtAudit(t); n != before {
+		t.Errorf("the suspended runs wrote %d trail row(s)", n-before)
+	}
+	reach, err := f.staff.RetentionReach(ctx, f.tenantID, rtAfterDays)
+	if err != nil || reach.Eligible != 240 {
+		t.Fatalf("PREMISE: %+v (%v) past the period after the suspended runs, want 240", reach, err)
+	}
+	f.rtSuspend(t, c, false)
+	run, err := f.staff.RetentionJobBusiness(ctx, f.tenantID, rtAfterDays, anPlaceholder, 1, RetentionJobMaxBatches)
+	if err != nil {
+		t.Fatalf("the run after the lift: %v", err)
+	}
+	if run != (RetentionJobRun{Batches: 3, Anonymised: 240}) {
+		t.Errorf("the run after the lift did %+v, want 3 batches (100, 100, 40) and 240 anonymised", run)
+	}
+	if n := f.rtAnonymisedCount(t); n != 240 {
+		t.Errorf("%d rows are anonymised after the lift, want 240", n)
+	}
+	sums := f.rtJobSummaries(t)
+	if len(sums) != 3 {
+		t.Fatalf("%d job summary rows, want one per batch (3)", len(sums))
+	}
+	for i, want := range []string{`"anonymised": 100`, `"anonymised": 100`, `"anonymised": 40`} {
+		if !strings.Contains(sums[i], want) {
+			t.Errorf("summary %d is %s, want %s", i+1, sums[i], want)
+		}
+	}
+}
+
+// TestRetentionJobDB_ARunStopsAtItsBatchBound: a run does at most maxBatches batches; the rest wait for the next run.
+func TestRetentionJobDB_ARunStopsAtItsBatchBound(t *testing.T) {
+	f := newStaffFixture(t)
+	for range 2*RetentionBatch + 50 {
+		f.rtPerson(t, f.tenantID, f.locationID, rtAfterDays+5)
+	}
+	ctx := context.Background()
+	run, err := f.staff.RetentionJobBusiness(ctx, f.tenantID, rtAfterDays, anPlaceholder, 1, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run != (RetentionJobRun{Batches: 2, Anonymised: 2 * RetentionBatch, Remaining: 50}) {
+		t.Errorf("a two-batch run did %+v, want 2 batches, %d anonymised, 50 remaining", run, 2*RetentionBatch)
+	}
+	if _, err := f.staff.RetentionJobBusiness(ctx, f.tenantID, rtAfterDays, anPlaceholder, 1, 0); err == nil {
+		t.Error("a bound of no batches was accepted")
 	}
 }
