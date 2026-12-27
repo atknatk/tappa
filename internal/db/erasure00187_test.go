@@ -32,6 +32,16 @@ const (
 	erNoNewRow            = "the erasure source writes no new employee row"
 )
 
+// erChanged sets each of the four protected card fields the archive does not carry to a value its row cannot already
+// hold, whatever the fixture wrote, and inside the columns' CHECKs (00124): employment_type never becomes 'probation', so
+// registration_status may be set beside it.
+var erChanged = map[string]string{
+	"fixed_hours":            `fixed_hours = fixed_hours + 1`,
+	"standard_hours_per_day": `standard_hours_per_day = CASE WHEN standard_hours_per_day = 7 THEN 6 ELSE 7 END`,
+	"employment_type":        `employment_type = CASE WHEN employment_type IS DISTINCT FROM 'part_time' THEN 'part_time' ELSE 'full_time' END`,
+	"registration_status":    `registration_status = CASE WHEN registration_status IS DISTINCT FROM 'registered' THEN 'registered' ELSE 'unregistered' END`,
+}
+
 // erSource is the eraser's marker as the belts read it; erRequest's states.
 var erSource = mlMark{source: "erasure"}
 
@@ -179,6 +189,10 @@ func TestErasure00187_TheSourceOpensNothingButTheArchive(t *testing.T) {
 		for _, c := range []struct{ what, sql string }{
 			{"a protected card field alone", `UPDATE employees SET fixed_hours = 40 WHERE id = $1`},
 			{"a protected card field beside the archive", `UPDATE employees SET status = 'deactivated', hire_date = '2026-01-05' WHERE id = $1`},
+			{"fixed hours beside the archive", `UPDATE employees SET status = 'deactivated', ` + erChanged["fixed_hours"] + ` WHERE id = $1`},
+			{"standard hours per day beside the archive", `UPDATE employees SET status = 'deactivated', ` + erChanged["standard_hours_per_day"] + ` WHERE id = $1`},
+			{"an employment type beside the archive", `UPDATE employees SET status = 'deactivated', ` + erChanged["employment_type"] + ` WHERE id = $1`},
+			{"a registration status beside the archive", `UPDATE employees SET status = 'deactivated', ` + erChanged["registration_status"] + ` WHERE id = $1`},
 			{"the archive with a termination date and a day cutoff", `UPDATE employees SET status = 'deactivated', termination_date = '2026-12-31', day_cutoff = '06:00' WHERE id = $1`},
 			{"a termination date without the archive", `UPDATE employees SET termination_date = '2026-12-31' WHERE id = $1`},
 		} {
@@ -242,6 +256,18 @@ func TestErasure00187_TheOtherMarkersStayFailClosed(t *testing.T) {
 	})
 }
 
+// erFieldCut is the mutant that takes field's line out of the card belt's archive check (00187's erasure arm).
+func erFieldCut(t *testing.T, cardFn, field string) []string {
+	t.Helper()
+	return []string{mlMutate(t, cardFn, "           OR NEW."+field+" IS DISTINCT FROM OLD."+field+"\n", "")}
+}
+
+// erFieldProbe archives eHead (linked) under the eraser's source and changes field beside it.
+func erFieldProbe(t *testing.T, ctx context.Context, sp pgx.Tx, w mlWorld, field string) error {
+	t.Helper()
+	return mlExec(t, ctx, sp, w.km, erSource, `UPDATE employees SET status = 'deactivated', `+erChanged[field]+` WHERE id = $1`, w.eHead)
+}
+
 // TestErasure00187_EveryArmHasAProbeThatBites is the mutation set, run in the test: each mutant -- a condition of the
 // two new arms taken out -- is applied in a savepoint (CREATE OR REPLACE: no table lock) and the probe its test above
 // refuses passes under it. The card belt's request check is reached only past the net's, so its mutant is measured
@@ -297,6 +323,14 @@ func TestErasure00187_EveryArmHasAProbeThatBites(t *testing.T) {
 			func(sp pgx.Tx) error {
 				return mlExec(t, ctx, sp, w.km, erSource, `UPDATE employees SET status = 'deactivated', hire_date = '2026-01-05' WHERE id = $1`, w.eHead)
 			}, erCardOnlyTheArchive},
+		{"the card belt's fixed hours check cut", erFieldCut(t, cardFn, "fixed_hours"), "approved",
+			func(sp pgx.Tx) error { return erFieldProbe(t, ctx, sp, w, "fixed_hours") }, erCardOnlyTheArchive},
+		{"the card belt's standard hours per day check cut", erFieldCut(t, cardFn, "standard_hours_per_day"), "approved",
+			func(sp pgx.Tx) error { return erFieldProbe(t, ctx, sp, w, "standard_hours_per_day") }, erCardOnlyTheArchive},
+		{"the card belt's employment type check cut", erFieldCut(t, cardFn, "employment_type"), "approved",
+			func(sp pgx.Tx) error { return erFieldProbe(t, ctx, sp, w, "employment_type") }, erCardOnlyTheArchive},
+		{"the card belt's registration status check cut", erFieldCut(t, cardFn, "registration_status"), "approved",
+			func(sp pgx.Tx) error { return erFieldProbe(t, ctx, sp, w, "registration_status") }, erCardOnlyTheArchive},
 		{"the card belt's archive check cut",
 			[]string{mlMutate(t, cardFn, "        IF NEW.status IS DISTINCT FROM 'deactivated' OR OLD.status IS NOT DISTINCT FROM 'deactivated'\n           OR",
 				"        IF false\n           OR")}, "approved",

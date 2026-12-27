@@ -437,4 +437,5 @@ olmadan hiçbir şey açmaz; kurulan işaret de yalnız arşivi açar.
 Testler: `TestErasure00187_AnApprovedOpenRequestLetsTheArchivePass`, `TestErasure00187_OnlyAnApprovedOpenRequestOfTheRowsBusinessCounts`,
 `TestErasure00187_TheSourceOpensNothingButTheArchive`, `TestErasure00187_TheOtherMarkersStayFailClosed`,
 `TestErasure00187_EveryArmHasAProbeThatBites`, `TestErasure00187_TheUpGuardsAndTheDownGivesBack`,
-`TestMarkErasureSourceDB_OnlyAnApprovedOpenRequestOfThisBusinessSetsIt`, `TestRedline_R5d_TheActorMarkerIsTheOneHelpers`.
+`TestMarkErasureSourceDB_OnlyAnApprovedOpenRequestOfThisBusinessSetsIt`, `TestMarkErasureSourceDB_TheLockOrdersItWithACancellation`,
+`TestRedline_R5d_TheActorMarkerIsTheOneHelpers`.
