@@ -165,9 +165,11 @@ var r4Token = regexp.MustCompile(`(name="csrf" value=")[^"]*(")|(nonce=")[^"]*("
 // now and then (CI 52127499990: 16:31 against 16:32) -- and the ledger's clock is not injectable from
 // this package (ledger.Reader.now is set by NewReader alone). Anchored to that element, the date, the
 // HH:MM and the zone, so nothing else on the page is masked with it.
-var r4Clock = regexp.MustCompile(`(<p class="lbl">)[A-Z][a-z]{2} [0-9]{1,2} [A-Z][a-z]{2} · [0-2][0-9]:[0-5][0-9] · [A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*(</p>)`)
+// The zone is matched but kept: only the date and the HH:MM are masked, so two shells in different
+// zones still differ.
+var r4Clock = regexp.MustCompile(`(<p class="lbl">)[A-Z][a-z]{2} [0-9]{1,2} [A-Z][a-z]{2} · [0-2][0-9]:[0-5][0-9]( · [A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*</p>)`)
 
-// r4WithoutClock is body with the header clock replaced (r4Clock).
+// r4WithoutClock is body with the header clock's date and minute replaced (r4Clock).
 func r4WithoutClock(body string) string { return r4Clock.ReplaceAllString(body, "${1}CLOCK${2}") }
 
 // r4Normal is one response with what belongs to ITS harness replaced: the business's and the
@@ -216,8 +218,12 @@ func r4SamePanels(t *testing.T, unlinked, linked *panelHarness) {
 		if path == "/admin" && (!strings.Contains(ub, "E2E Owner") || !strings.Contains(lb, "E2E Owner")) {
 			t.Fatalf("CONTROL: a shell does not name the signed-in operator (statuses %d / %d)", ur.StatusCode, lr.StatusCode)
 		}
-		if path == "/admin" && (!r4Clock.MatchString(ub) || !r4Clock.MatchString(lb)) {
-			t.Errorf("CONTROL: a shell carries no header clock r4Clock knows -- the mask would hide nothing and a minute boundary would turn this red again")
+		// EXACTLY ONE: none would leave the minute boundary unmasked, a second would mask some other
+		// clock-shaped paragraph silently.
+		if path == "/admin" {
+			if nu, nl := len(r4Clock.FindAllStringIndex(ub, -1)), len(r4Clock.FindAllStringIndex(lb, -1)); nu != 1 || nl != 1 {
+				t.Errorf("CONTROL: the shells carry %d and %d header clock(s) r4Clock knows, want exactly one each", nu, nl)
+			}
 		}
 		t.Logf("%s: %d bytes, raw bodies identical before normalisation: %v (with only the header clock masked: %v)",
 			path, len(lb), ub == lb, r4WithoutClock(ub) == r4WithoutClock(lb))
