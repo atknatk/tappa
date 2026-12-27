@@ -58,13 +58,16 @@ const (
 - APPROVED (USER, 2026-12-26, "tappa metinleri evet"): every S6 string above, as written.
 - APPROVED (USER, 2026-12-26, "role evet"): the word "role" in the explanation ("staff code, role, integration reference"), added after the first list (lens B8).
 - AWAITING USER APPROVAL: none.
+- APPROVED (USER, 2026-12-27, "metinler" EVET): AnonymiseConnectedNote is replaced by option A of the S6 replacement
+  section (output mask decision A: no mask). The code carries option A since batch 27; the sentence in the block above
+  is the earlier approved text, kept as the record of that blob.
 - Text approval is not main or live approval: those wait for the lawyer answer and a separate USER word.
 - Rule: any word that enters these texts later is listed here the same way, awaiting approval, until the USER answers.
 
 ## S2 — operator cancel confirm label (not yet pushed; sha follows)
 - APPROVED (USER, 2026-12-26): "Cancel this deletion request" (internal/handler/operator / web/templates/operatorpages/deletions.templ)
 
-## S7 — source (AWAITING USER APPROVAL)
+## S7 — source (APPROVED (USER, 2026-12-27))
 - file: web/templates/pages/retention.go (the markup: retention.templ)
 - branch: q13-s7-retention (base q13-s6-anonymise 82271ab6); the shared branch merged in three times, each a real
   merge: 01a4c9e7 (batch 24 + S6b) at 6c7de450, d9764241 (batch 25: S3 + S4) at 8c68db80, cf3ba06a (reset lock
@@ -74,7 +77,7 @@ const (
   the own-row refusal (AnonymiseOwnRowTitle, AnonymiseOwnRow)
 - the automatic job (U6 (b), option A) adds NO user-visible text: it writes trail rows and log lines only
 
-## S7 — new strings (AWAITING USER APPROVAL)
+## S7 — new strings (APPROVED (USER, 2026-12-27))
 ```
 	RetentionLink         = "Anonymise people past retention"
 	RetentionKicker       = "People"
@@ -107,13 +110,14 @@ const (
 ```
 
 ## S7 — marks
-- AWAITING USER APPROVAL: every S7 string above (drafted 2026-12-27; built with the draft meanwhile).
+- APPROVED (USER, 2026-12-27, "metinler" EVET): every S7 string above, as written (drafted 2026-12-27; was AWAITING
+  USER APPROVAL until then).
 - The singular RetentionRemaining(1) -- "1 more person is past retention. Type the new number below to continue." --
-  was missing from the coordinator's first list; sent separately on 2026-12-27. AWAITING USER APPROVAL like the rest.
+  was missing from the coordinator's first list; sent separately on 2026-12-27. APPROVED (USER, 2026-12-27) like the rest.
 
 ## S5 — the business eraser (branch q13-s5-business-eraser; not yet in the shared branch)
 - file: internal/domain/tenant/businesserase.go (`ErasedName`)
-- AWAITING USER APPROVAL: "Deleted person" -- the name every erased row takes: the deleted business's employee rows and
+- APPROVED (USER, 2026-12-27, "metinler" EVET; was AWAITING USER APPROVAL): "Deleted person" -- the name every erased row takes: the deleted business's employee rows and
   its membership rows (the eraser writes it), and its panel invitations (00186's identity_erase_tenant_invites already
   writes the same literal; ADR 0051 §2.9.9's inventory names it). It is shown wherever a kept time record of the
   deleted business is read (the business is suspended; the operator's surfaces show ids, not names).

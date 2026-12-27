@@ -46,7 +46,8 @@ var AnonymiseExplanation = []string{
 //     still page out, stays there.
 const (
 	AnonymiseGroupNote     = "A business in your group keeps the name on the records of shifts this person worked at its sites."
-	AnonymiseConnectedNote = "Anything already sent to a connected system stays there."
+	AnonymiseConnectedNote = "Their time records keep their staff code and integration reference for connected systems, and a " +
+		"connected system can still read them there, now or later. Anything already sent to one stays there."
 )
 
 // The refusals, each a sentence that says what to do.

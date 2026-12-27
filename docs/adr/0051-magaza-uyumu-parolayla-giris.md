@@ -589,8 +589,8 @@ yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı y
   (`TestBusinessEraser_TheDefaultWaitIsTheBackoff`: sıfır bekleyen bir mutant düşer).
 - **Faturalama (ölçüldü, değişmedi):** silici her çalışan satırını arşivler (`deactivated_at = now()`); `tappa_employee_is_billable` (00138)
   satırı [`activated_at`, `deactivated_at`) üzerinden faturalar. Silmenin ayında faturalanan sayı silmeden önceki ile aynıdır, sonraki ay 0
-  (`TestBusinessEraserDB_BillingCountsTheArchivedStaffInTheErasureMonthAndNoneAfter`). Koordinatörün önerisi: normal faturala, kod değişmez;
-  karar kullanıcıda.
+  (`TestBusinessEraserDB_BillingCountsTheArchivedStaffInTheErasureMonthAndNoneAfter`). **KULLANICI karar verdi (2026-12-27): normal
+  faturala; kod değişmez.**
 - **[H61-n] kararı (ölçüldü):** eşzamanlı davet kabulü iki varyantta ölçülür — kimliğin başka işletmedeki canlı üyeliğiyle kabul
   (`TestBusinessEraserDB_AnAcceptanceAndTheEraserInEitherOrder`) ve **reddedilmiş üyelik satırı + yeniden davet** (askıdaki onaylı işletme, kimliksiz
   ve `unlinked_at` dolu satır, aynı adrese bekleyen davet; `TestBusinessEraserDB_ARefusedRowAndARenewedInvitationInEitherOrder`). İki sırada da

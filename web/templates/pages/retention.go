@@ -6,7 +6,7 @@ package pages
 // connected-system sentence, the owner-only refusal, "Nothing was changed"). The markup is retention.templ's;
 // internal/handler reads the words from here and writes no sentence of its own for this step.
 //
-// ⚠️ AWAITING USER APPROVAL: every string below is a draft (docs/plan/q13-approved-texts.md, "S7").
+// APPROVED (USER, 2026-12-27): every string below, as written (docs/plan/q13-approved-texts.md, "S7").
 
 import (
 	"strconv"

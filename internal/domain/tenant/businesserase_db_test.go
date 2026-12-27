@@ -736,7 +736,7 @@ func TestBusinessEraserDB_TheRenameTouchesOnlyAnErasedRow(t *testing.T) {
 }
 
 // TestBusinessEraserDB_BillingCountsTheArchivedStaffInTheErasureMonthAndNoneAfter (M2, measured; billing is not changed
-// -- coordinator recommendation: bill normally; the USER decides): the erasure archives every employee row (DeactivateEmployee stamps
+// -- USER decided 2026-12-27: bill normally; code unchanged): the erasure archives every employee row (DeactivateEmployee stamps
 // deactivated_at = now()), and tappa_employee_is_billable (00138) bills a row over [activated_at, deactivated_at). So
 // in the month of the erasure the billable count is the same before and after it -- the archived staff who were
 // activated stay billable for the partial month -- and in the next month it is 0. The invited row never activated is
