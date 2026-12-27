@@ -392,7 +392,8 @@ func TestBusinessEraserDB_ARequestNotApprovedAndOpenErasesNothing(t *testing.T) 
 	w := beSeed(t, ctx, tx, "")
 	otherApproved := esRequest(t, ctx, tx, w.other, w.otherRow, "approved")
 	ids := map[string]uuid.UUID{"another business's approved request": otherApproved, "an unknown id": uuid.New()}
-	for _, state := range []string{"requested", "cancelled", "completed"} {
+	// One OPEN request per business (00185's partial unique index): the open one ("requested") is written last.
+	for _, state := range []string{"cancelled", "completed", "requested"} {
 		ids["a request "+state] = esRequest(t, ctx, tx, w.tenant, w.ownerRow, state)
 	}
 	esAsApp(t, ctx, tx, w.tenant)
