@@ -1006,7 +1006,7 @@ var storeSurface = map[string]string{
 	// Q13 S7 (2026-12-27): the owner's retention action -- the page's counts and two cost facts over the people past
 	// the cutoff (numbers and bools, never a person), and one batch of their ids locked in id order. The caller's own
 	// tenant; none calls a definer.
-	"CountRetentionEligible": "(context.Context, CountRetentionEligibleParams{TenantID uuid.UUID; Cutoff pgtype.Date}) (CountRetentionEligibleRow{Eligible int64; Undated int64; AtPartnerSites bool; InFeed bool}, error)",
+	"CountRetentionEligible": "(context.Context, CountRetentionEligibleParams{TenantID uuid.UUID; Cutoff pgtype.Date}) (CountRetentionEligibleRow{Eligible int64; Undated int64; Linked int64; AtPartnerSites bool; InFeed bool}, error)",
 	"LockRetentionBatch":     "(context.Context, LockRetentionBatchParams{TenantID uuid.UUID; Cutoff pgtype.Date; IncludeLinked bool; BatchSize int32}) ([]uuid.UUID, error)",
 }
 

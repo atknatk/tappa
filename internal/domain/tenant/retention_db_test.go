@@ -11,6 +11,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -216,5 +217,186 @@ func TestRetentionDB_ThePressAnonymisesThePastAlone(t *testing.T) {
 	if n := f.countRows(t, f.tenantID, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = $2`,
 		f.tenantID, ActionRetentionAnonymised); n != 1 {
 		t.Errorf("%d summary rows after the second press, want 1", n)
+	}
+}
+
+// rtJobSummaries reads the job's summary rows' details, in the order they were written.
+func (f *staffFixture) rtJobSummaries(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	if err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT detail::text, actor_id IS NULL FROM audit_log
+		                            WHERE tenant_id = $1 AND action = $2 AND detail->>'trigger' = $3 ORDER BY at, id`,
+			f.tenantID, ActionRetentionAnonymised, RetentionTriggerJob)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d string
+			var noActor bool
+			if err := rows.Scan(&d, &noActor); err != nil {
+				return err
+			}
+			if !noActor {
+				t.Errorf("a job summary carries an actor: %s", d)
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestRetentionDB_TheJobLeavesLinkedAndUndatedRows (U6 (b), option A): one batch anonymises the unlinked people past
+// the period with no actor, never the one linked to a panel sign-in (its link and name stay; it waits for the owner's
+// press) and never an undated archive; the summary holds counts only; a batch with nothing it may take writes nothing.
+func TestRetentionDB_TheJobLeavesLinkedAndUndatedRows(t *testing.T) {
+	f := newStaffFixture(t)
+	w := f.rtSeed(t)
+	ctx := context.Background()
+	for _, d := range []int{0, -1, 36501} {
+		if _, err := f.staff.RetentionJobBatch(ctx, f.tenantID, d, anPlaceholder); !errors.Is(err, ErrRetentionPeriod) {
+			t.Errorf("a period of %d days answered %v, want ErrRetentionPeriod", d, err)
+		}
+	}
+	linkedBefore := f.anRowOf(t, f.tenantID, w.past[2])
+	if linkedBefore.link == nil {
+		t.Fatal("PREMISE: the linked person has no link")
+	}
+	done, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder)
+	if err != nil {
+		t.Fatalf("RetentionJobBatch: %v", err)
+	}
+	if done != (RetentionJobDone{Anonymised: 2, Remaining: 1, LinkedLeftOut: 1, Undated: 1}) {
+		t.Errorf("the batch did %+v, want 2 anonymised, 1 remaining (the linked one), 1 undated", done)
+	}
+	for _, p := range w.past[:2] {
+		r := f.anRowOf(t, f.tenantID, p)
+		if r.name != anPlaceholder || !r.anonymised || r.status != statusDeactivated {
+			t.Errorf("%s after the batch: %+v", p, r)
+		}
+		detail, actor := f.auditDetail(t, f.tenantID, ActionEmployeeAnonymised, p)
+		if actor != nil || !strings.Contains(detail, `"trigger": "`+RetentionTriggerJob+`"`) {
+			t.Errorf("%s's trail row is %s by %v, want the job's trigger and no actor", p, detail, actor)
+		}
+	}
+	// THE LINKED ROW IS NEVER TOUCHED: name, link and marker as before, and no trail row of its own.
+	if r := f.anRowOf(t, f.tenantID, w.past[2]); r.anonymised || r.name == anPlaceholder || r.link == nil ||
+		*r.link != *linkedBefore.link {
+		t.Errorf("the job touched the linked person: %+v", r)
+	}
+	if n := f.auditRows(t, f.tenantID, ActionEmployeeAnonymised, w.past[2]); n != 0 {
+		t.Errorf("the linked person has %d employee.anonymised rows", n)
+	}
+	for name, p := range map[string]uuid.UUID{"inside the period": w.inside, "undated": w.undated, "active": w.active} {
+		if r := f.anRowOf(t, f.tenantID, p); r.anonymised || r.name == anPlaceholder {
+			t.Errorf("the job anonymised the person %s: %+v", name, r)
+		}
+	}
+	if r := f.anRowOf(t, f.foreignTenant, w.foreign); r.anonymised {
+		t.Errorf("the job anonymised the other business's person: %+v", r)
+	}
+	// THE SUMMARY: one row, no actor, counts only.
+	sums := f.rtJobSummaries(t)
+	if len(sums) != 1 {
+		t.Fatalf("%d job summary rows, want 1", len(sums))
+	}
+	for _, want := range []string{`"anonymised": 2`, `"remaining": 1`, `"linked_left_out": 1`, `"undated_left_out": 1`,
+		`"trigger": "` + RetentionTriggerJob + `"`} {
+		if !strings.Contains(sums[0], want) {
+			t.Errorf("the summary %s does not carry %s", sums[0], want)
+		}
+	}
+	for _, p := range append(w.past[:], w.mgr, w.undated, w.inside) {
+		if strings.Contains(sums[0], p.String()) {
+			t.Errorf("the summary names a person or a login: %s", sums[0])
+		}
+	}
+	if strings.Contains(sums[0], "S7 Gone Person") || strings.Contains(sums[0], strconv.Itoa(rtAfterDays)) {
+		t.Errorf("the summary carries a name or the period: %s", sums[0])
+	}
+	// A second batch: only the linked row is left; nothing is taken and nothing is written.
+	before := f.countRows(t, f.tenantID, `SELECT count(*) FROM audit_log WHERE tenant_id = $1`, f.tenantID)
+	again, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder)
+	if err != nil {
+		t.Fatalf("the second batch: %v", err)
+	}
+	if again != (RetentionJobDone{Remaining: 1, LinkedLeftOut: 1, Undated: 1}) {
+		t.Errorf("the second batch did %+v, want nothing taken, the linked one and the undated one left", again)
+	}
+	if n := f.countRows(t, f.tenantID, `SELECT count(*) FROM audit_log WHERE tenant_id = $1`, f.tenantID); n != before {
+		t.Errorf("a batch that took nobody wrote %d trail row(s)", n-before)
+	}
+	// The owner's press still reaches the linked one afterwards.
+	if done, err := f.rtPress(f.actorID, "1"); err != nil || done.Anonymised != 1 {
+		t.Errorf("the owner's press after the job: %+v, %v", done, err)
+	}
+}
+
+// TestRetentionDB_TwoReplicasNeverTakeOnePersonTwice: two runners at once over more than one batch of people, each
+// looping as cmd/tappa's run does (until a batch comes back short). Every person is anonymised exactly once -- one
+// trail row each -- and the summaries add up to the people.
+func TestRetentionDB_TwoReplicasNeverTakeOnePersonTwice(t *testing.T) {
+	f := newStaffFixture(t)
+	const people = RetentionBatch + RetentionBatch/2
+	ids := make([]uuid.UUID, 0, people)
+	for range people {
+		ids = append(ids, f.rtPerson(t, f.tenantID, f.locationID, rtAfterDays+5))
+	}
+	ctx := context.Background()
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		total int
+		errs  []error
+	)
+	start := make(chan struct{})
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for {
+				done, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder)
+				mu.Lock()
+				if err != nil {
+					errs = append(errs, err)
+				}
+				total += done.Anonymised
+				mu.Unlock()
+				if err != nil || done.Anonymised < RetentionBatch {
+					return
+				}
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if len(errs) > 0 {
+		t.Fatalf("the runners failed: %v", errs)
+	}
+	if total != people {
+		t.Errorf("the runners anonymised %d people in all, want %d", total, people)
+	}
+	if n := f.countRows(t, f.tenantID, `SELECT count(*) FROM employees WHERE tenant_id = $1 AND anonymised_at IS NOT NULL`,
+		f.tenantID); n != people {
+		t.Errorf("%d rows are anonymised, want %d", n, people)
+	}
+	if n := f.countRows(t, f.tenantID, `SELECT count(*) FROM (SELECT target FROM audit_log
+	                                     WHERE tenant_id = $1 AND action = $2 GROUP BY target HAVING count(*) > 1) d`,
+		f.tenantID, ActionEmployeeAnonymised); n != 0 {
+		t.Errorf("%d people have more than one employee.anonymised row", n)
+	}
+	for _, p := range ids {
+		if n := f.auditRows(t, f.tenantID, ActionEmployeeAnonymised, p); n != 1 {
+			t.Errorf("%s has %d employee.anonymised rows, want 1", p, n)
+		}
+	}
+	if n := f.countRows(t, f.tenantID, `SELECT coalesce(sum((detail->>'anonymised')::int), 0)::int FROM audit_log
+	                                     WHERE tenant_id = $1 AND action = $2`, f.tenantID, ActionRetentionAnonymised); n != people {
+		t.Errorf("the summaries add up to %d, want %d", n, people)
 	}
 }

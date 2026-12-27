@@ -160,8 +160,9 @@ SELECT EXISTS (SELECT 1 FROM transactions x
 
 -- name: CountRetentionEligible :one
 -- The retention page's figures, in the business's own context: how many people the period has reached (eligible),
--- how many archived people have no last working day and are left out (undated), and the two set-wide facts behind the
--- page's conditional costs -- GetPersonAnonymiseCosts' two arms over the eligible people (at_partner_sites: a record
+-- how many archived people have no last working day and are left out (undated), how many of the eligible are linked to
+-- a panel sign-in (linked: the automatic job leaves them for the owner's press, LockRetentionBatch's include_linked),
+-- and the two set-wide facts behind the page's conditional costs -- GetPersonAnonymiseCosts' two arms over the eligible people (at_partner_sites: a record
 -- of one of them is a holding tap at a partner's site; in_feed: an event of one of them in the business's own punch
 -- feed carries a reference or a staff code). Reads only.
 SELECT
@@ -171,6 +172,10 @@ SELECT
     (SELECT count(*) FROM employees e
       WHERE e.tenant_id = @tenant_id AND e.status = 'deactivated' AND e.anonymised_at IS NULL
         AND e.termination_date IS NULL)::bigint AS undated,
+    (SELECT count(*) FROM employees e
+      WHERE e.tenant_id = @tenant_id AND e.status = 'deactivated' AND e.anonymised_at IS NULL
+        AND e.termination_date IS NOT NULL AND e.termination_date < @cutoff::date
+        AND e.admin_user_id IS NOT NULL)::bigint AS linked,
     EXISTS (SELECT 1 FROM transactions x
               JOIN employees e ON e.tenant_id = x.tenant_id AND e.id = x.employee_id
              WHERE x.tenant_id = @tenant_id AND x.site_tenant_id IS NOT NULL

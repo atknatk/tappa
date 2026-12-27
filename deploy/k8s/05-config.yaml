@@ -143,6 +143,15 @@ data:
   # (docs/plan/open-questions.md Q13; deploy/README.md, "Q13 hukuk kapısı"). ASCII digits,
   # 1-36500; a malformed value stops the boot. The start-up line says "retention":"off"|"set",
   # never the number (config.AnnounceRetention).
+  #
+  # 🔴 TAPPA_RETENTION_AUTO_TENANTS — Q13 S7'S AUTOMATIC JOB (U6 (b)), DELIBERATELY ABSENT: OFF.
+  #
+  # The businesses whose archived people past the period a daily job anonymises without an
+  # owner's press: lower-case tenant UUIDs joined by commas; no `*`. The job runs only while
+  # BOTH this list and TAPPA_RETENTION_DAYS are set, and never takes a person linked to a panel
+  # sign-in. Named here only as a comment, with no key and no value; filling it is a separate
+  # USER word. The start-up line says "retention_job":"on"|"off", never the list
+  # (config.AnnounceRetentionJob).
 
   # 🔴 TRANSACTIONAL E-MAIL (ADR 0022; M10 EM-3) — BOTH FLOWS ON SINCE 2026-10-09, BY
   # THE USER'S DECISION (M10 EM-5B; ADR 0022's EM-5B note). Each mode is a closed set

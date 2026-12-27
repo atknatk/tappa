@@ -1320,8 +1320,9 @@ type Querier interface {
 	// and is anonymised one by one from its card. Neither statement reads or writes a value of a person.
 	// TENANT SCOPE (section 4.5): every arm carries the explicit tenant predicate beside RLS.
 	// The retention page's figures, in the business's own context: how many people the period has reached (eligible),
-	// how many archived people have no last working day and are left out (undated), and the two set-wide facts behind the
-	// page's conditional costs -- GetPersonAnonymiseCosts' two arms over the eligible people (at_partner_sites: a record
+	// how many archived people have no last working day and are left out (undated), how many of the eligible are linked to
+	// a panel sign-in (linked: the automatic job leaves them for the owner's press, LockRetentionBatch's include_linked),
+	// and the two set-wide facts behind the page's conditional costs -- GetPersonAnonymiseCosts' two arms over the eligible people (at_partner_sites: a record
 	// of one of them is a holding tap at a partner's site; in_feed: an event of one of them in the business's own punch
 	// feed carries a reference or a staff code). Reads only.
 	CountRetentionEligible(ctx context.Context, arg CountRetentionEligibleParams) (CountRetentionEligibleRow, error)

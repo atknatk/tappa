@@ -7,10 +7,17 @@ package tenant
 // (CLAUDE.md section 4.3, U4, U5): transactions, punch_events, site_punches, the leave records and their steps are not
 // read for a value and never written; admin_users is not touched; no record is deleted.
 //
-// 🔴 THE EMPLOYER DECIDES (U6 (a)): this is a button an owner presses, never a schedule. The period is the deployment's
+// 🔴 THE EMPLOYER DECIDES (U6 (a)): the owner's press (AnonymisePastRetention). The period is the deployment's
 // (config.Retention, TAPPA_RETENTION_DAYS) and arrives as the caller's afterDays; nothing here names one. A day count
 // below one is refused: "off" read as zero days would reach everyone already archived (retentionread_scan_test's
 // reason, and its belt here).
+//
+// 🔴 THE AUTOMATIC JOB (U6 (b), option A, coordinator 2026-12-27): RetentionJobBatch, run by cmd/tappa only for the
+// businesses an operator named in TAPPA_RETENTION_AUTO_TENANTS and only while the period is set
+// (config.RetentionJob). It writes WITHOUT an actor: no mark, no new actor source, no migration. That is why it never
+// picks a row linked to a panel sign-in (LockRetentionBatch, include_linked false): clearing a link needs an owner's
+// mark (00135) and refuses any source marker, so those rows wait for the owner's press and the job's summary counts
+// them. Everything else is the press's path: the same eligibility, the same per-person write, the same batches.
 //
 // 🔴 UNDATED ARCHIVES ARE NEVER REACHED (U7): a person with no termination_date (archived before 00137) is counted apart
 // for the page's sentence and is anonymised one by one from the card (Staff.Anonymise) -- no date is inferred.
@@ -62,6 +69,10 @@ const ActionRetentionAnonymised = "employees.retention_anonymised"
 
 // RetentionTriggerOwner names the owner's press on each person's trail row (anonymiseDetail.Trigger) and on the summary.
 const RetentionTriggerOwner = "retention_owner"
+
+// RetentionTriggerJob names the automatic job's batch on each person's trail row and on the summary; both rows carry no
+// actor.
+const RetentionTriggerJob = "retention_job"
 
 // retentionAttempts bounds the 40P01 retry, as the card's step does.
 const retentionAttempts = anonymiseAttempts
@@ -121,6 +132,26 @@ type retentionDetail struct {
 	Trigger    string `json:"trigger"`
 	Anonymised int    `json:"anonymised"`
 	Remaining  int64  `json:"remaining"`
+	Undated    int64  `json:"undated_left_out"`
+}
+
+// RetentionJobDone is what one batch of the automatic job did: how many people it anonymised, how many past the period
+// remain (the linked ones among them, left for the owner's press), and how many undated archives it left out. A batch
+// that found no row it could take (nobody, only linked rows, or every row held by another replica) is the zero value
+// with Remaining, LinkedLeftOut and Undated as read, and it wrote nothing.
+type RetentionJobDone struct {
+	Anonymised    int
+	Remaining     int64
+	LinkedLeftOut int64
+	Undated       int64
+}
+
+// retentionJobDetail is the job's summary row: counts and the fixed trigger word, never a person.
+type retentionJobDetail struct {
+	Trigger    string `json:"trigger"`
+	Anonymised int    `json:"anonymised"`
+	Remaining  int64  `json:"remaining"`
+	Linked     int64  `json:"linked_left_out"`
 	Undated    int64  `json:"undated_left_out"`
 }
 
@@ -262,6 +293,85 @@ func (s *Staff) retentionOnce(ctx context.Context, c RetentionCommand, typed int
 		return err
 	})
 	return out, err
+}
+
+// RetentionJobBatch is one batch of the automatic job for one business: one transaction of at most RetentionBatch
+// unlinked people past the period, each anonymised by the card's own write (trigger RetentionTriggerJob, no actor), and
+// one summary row of counts. It takes no mark: the caller is the deployment, not a person. Rows another transaction
+// holds are skipped (SKIP LOCKED), and a row another replica anonymised meanwhile no longer matches the predicate, so
+// two replicas running at once never take one person twice. A deadlock is retried as the press retries it.
+func (s *Staff) RetentionJobBatch(ctx context.Context, tenantID uuid.UUID, afterDays int, placeholder string) (RetentionJobDone, error) {
+	if tenantID == uuid.Nil {
+		return RetentionJobDone{}, errors.New("tenant: tenant id is required")
+	}
+	if !validRetentionDays(afterDays) {
+		return RetentionJobDone{}, ErrRetentionPeriod
+	}
+	if !validPlaceholder(placeholder) {
+		return RetentionJobDone{}, ErrAnonymisePlaceholder
+	}
+	var (
+		out RetentionJobDone
+		err error
+	)
+	for attempt := 1; ; attempt++ {
+		out, err = s.retentionJobOnce(ctx, tenantID, afterDays, placeholder)
+		if !isDeadlock(err) || attempt == retentionAttempts {
+			break
+		}
+		s.log.Warn("retention job deadlocked; retrying", "tenant_id", tenantID, "attempt", attempt)
+	}
+	if err != nil {
+		return RetentionJobDone{}, wrap("retention job", err)
+	}
+	return out, nil
+}
+
+func (s *Staff) retentionJobOnce(ctx context.Context, tenantID uuid.UUID, afterDays int, placeholder string) (RetentionJobDone, error) {
+	var out RetentionJobDone
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		q := store.New(tx)
+		cutoff, err := s.retentionCutoff(ctx, q, tenantID, afterDays)
+		if err != nil {
+			return err
+		}
+		n, err := q.CountRetentionEligible(ctx, store.CountRetentionEligibleParams{TenantID: tenantID, Cutoff: cutoff})
+		if err != nil {
+			return fmt.Errorf("count the people past retention: %w", err)
+		}
+		out = RetentionJobDone{Remaining: n.Eligible, LinkedLeftOut: n.Linked, Undated: n.Undated}
+		if n.Eligible == n.Linked {
+			return nil
+		}
+		// Never a linked row: the job has no owner's mark for 00135.
+		ids, err := q.LockRetentionBatch(ctx, store.LockRetentionBatchParams{
+			TenantID: tenantID, Cutoff: cutoff, IncludeLinked: false, BatchSize: RetentionBatch,
+		})
+		if err != nil {
+			return fmt.Errorf("lock the people past retention: %w", err)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		for _, id := range ids {
+			if _, err := s.anonymisePerson(ctx, tx, q, tenantID, id, nil, placeholder, RetentionTriggerJob); err != nil {
+				return err
+			}
+		}
+		out.Anonymised = len(ids)
+		out.Remaining = n.Eligible - int64(len(ids))
+		_, err = s.trail.RecordTx(ctx, tx, audit.Event{
+			TenantID: tenantID,
+			Action:   ActionRetentionAnonymised,
+			Detail: retentionJobDetail{Trigger: RetentionTriggerJob, Anonymised: out.Anonymised, Remaining: out.Remaining,
+				Linked: out.LinkedLeftOut, Undated: out.Undated},
+		})
+		return err
+	})
+	if err != nil {
+		return RetentionJobDone{}, err
+	}
+	return out, nil
 }
 
 // retentionCutoff is the business's own date today minus afterDays, as the driver carries a DATE.

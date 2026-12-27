@@ -75,6 +75,7 @@ import (
 	"github.com/atknatk/tappa/internal/webhook/delivery"
 	"github.com/atknatk/tappa/internal/webhook/endpoints"
 	"github.com/atknatk/tappa/web"
+	"github.com/atknatk/tappa/web/templates/pages"
 )
 
 // httpShutdownGrace is how long the server drains in-flight requests after a signal.
@@ -171,6 +172,8 @@ func run() error {
 	config.AnnounceParity(slog.Default(), cfg.Parity)
 	// The retention switch's state (Q13 S1): "off" or "set", never the number. Nothing reads the period yet.
 	config.AnnounceRetention(slog.Default(), cfg.Retention)
+	// Q13 S7's automatic job (U6 (b)): "on" or "off", never the businesses or the period.
+	config.AnnounceRetentionJob(slog.Default(), cfg.Retention, cfg.RetentionAuto)
 
 	// 🔴 A DELIVERY MODE THE CONFIGURATION ACCEPTS AND THIS BUILD DOES NOT IMPLEMENT
 	// STOPS THE BOOT HERE, before the database is dialled (M10 EM-3). Since M10 EM-7B
@@ -1147,6 +1150,9 @@ func run() error {
 	// The identity event log's 90 days (R17) and, since 00103, the address change links a day after they
 	// were spent, cancelled or expired (T294, ADR 0044 §5.9): identity_sweep_events, beside the drafts'.
 	go sweepIdentityEventsEvery(ctx, data, identityEventSweepPeriod, slog.Default())
+	// Q13 S7's automatic job (U6 (b), option A): only when BOTH TAPPA_RETENTION_DAYS and TAPPA_RETENTION_AUTO_TENANTS
+	// are set; it never takes a row linked to a panel sign-in (retentionjob.go).
+	startRetentionJob(ctx, cfg, staff, pages.AnonymisedName, slog.Default())
 
 	// READINESS (M8-01). /healthz is registered by the router itself and is given
 	// nothing; this is the endpoint that IS given the pool, because "can this process

@@ -70,6 +70,7 @@ const (
 - reused from S6 as approved, unchanged: AnonymisedName ("Anonymised person", inside the second explanation sentence),
   AnonymiseConnectedNote, AnonymiseNothingChanged, the owner-only refusal (AnonymiseOwnerTitle, AnonymiseOwnerOnly) and
   the own-row refusal (AnonymiseOwnRowTitle, AnonymiseOwnRow)
+- the automatic job (U6 (b), option A) adds NO user-visible text: it writes trail rows and log lines only
 
 ## S7 — new strings (AWAITING USER APPROVAL)
 ```

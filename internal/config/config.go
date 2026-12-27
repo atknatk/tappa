@@ -315,9 +315,14 @@ type Config struct {
 
 	// Retention is Q13's retention switch (TAPPA_RETENTION_DAYS, step S1; retention.go): the days after a person's
 	// termination_date before their personal data may be anonymised. OPTIONAL, NO DEFAULT: unset, empty or blanks is
-	// off, and while it is off nothing is erased or anonymised. Nothing reads it yet (Q13 S6/S7 will). A malformed or
+	// off, and while it is off nothing is erased or anonymised. Q13 S6's card step and S7's retention action and job read it. A malformed or
 	// out-of-range value is a start-up failure.
 	Retention Retention
+
+	// RetentionAuto is Q13 S7's automatic job's opt-in list (TAPPA_RETENTION_AUTO_TENANTS; retention.go): the
+	// businesses whose archived people past the period a daily job anonymises. OPTIONAL: empty is off, and the job runs
+	// only while Retention is set too (RetentionJob). A malformed value is a start-up failure.
+	RetentionAuto RetentionAuto
 
 	// AdminIdentity is the panel identity flag (TAPPA_ADMIN_IDENTITY, ADR 0031 §8): true when every
 	// surface where a session linked to a person's identity could look different from an unlinked
@@ -553,6 +558,9 @@ func Load() (*Config, error) {
 		push(err)
 	}
 	if c.Retention, err = retentionFromEnv(); err != nil {
+		push(err)
+	}
+	if c.RetentionAuto, err = retentionAutoFromEnv(); err != nil {
 		push(err)
 	}
 	if c.AdminIdentity, err = adminIdentityFlag(os.Getenv(EnvAdminIdentity)); err != nil {
