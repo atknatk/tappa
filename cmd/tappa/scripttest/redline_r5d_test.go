@@ -10,6 +10,9 @@ import (
 const (
 	r5dHelperLine = "const markActorSQL = `SELECT set_config('tappa.admin_actor', $2::text, true)`\n"
 	r5dRunnerLine = "const markAPISourceSQL = `SELECT set_config('tappa.admin_actor_source', 'api', true)`\n"
+	// Q13-S4 (00187): the business eraser's one writer of the source, internal/domain/tenant/erasuresource.go's
+	// markErasureSourceSQL -- its marker line as the product writes it.
+	r5dErasureLine = "SELECT set_config('tappa.admin_actor_source', 'erasure', true) FROM open_request`\n"
 )
 
 // r5dClean is a tree whose every mention of the two names is allowed: the one helper, the runner, a
@@ -21,6 +24,8 @@ func r5dClean() map[string]string {
 	return map[string]string{
 		"internal/adminauth/actor.go": "package adminauth\n" + r5dHelperLine,
 		"internal/apikey/writes.go":   "package apikey\n" + r5dRunnerLine,
+		"internal/domain/tenant/erasuresource.go": "package tenant\nconst markErasureSourceSQL = `WITH open_request AS MATERIALIZED (SELECT 1)\n" +
+			r5dErasureLine,
 		"db/migrations/00099_x.sql": "-- the trigger reads current_setting('tappa.admin_actor', true) (a comment names it in the read form)\n" +
 			"SELECT NULLIF(pg_catalog.current_setting('tappa.admin_actor', true), '')::uuid;\n" +
 			"SELECT pg_catalog.set_config('tappa.admin_actor_source', 'migration', true);\n" +
@@ -33,7 +38,8 @@ func r5dClean() map[string]string {
 // TestRedline_R5d_TheActorMarkerIsTheOneHelpers pins redline-check.sh's R5d (M17-05): the actor marker
 // appears in the product only in internal/adminauth/actor.go, once, as set_config(..., $n, true) -- the
 // third argument the literal true; the source marker only in the /v1 write runner, as set_config(...,
-// 'api', true), and in the migrations; a migration only READS the actor; a test file may set either (the
+// 'api', true), in the business eraser's setter (Q13-S4, internal/domain/tenant/erasuresource.go), once, as
+// set_config(..., 'erasure', true), and in the migrations; a migration only READS the actor; a test file may set either (the
 // two exceptions). CONTROL: the clean tree exits 0 and names no R5d. Every violation below -- the name
 // elsewhere in Go (four spellings PostgreSQL accepts), in a sqlc file, a script, a deploy file and the root
 // Makefile; the helper's third argument a parameter; a second write in the helper; the source outside the
@@ -83,6 +89,17 @@ func TestRedline_R5d_TheActorMarkerIsTheOneHelpers(t *testing.T) {
 		{"a '--' inside a string before a SET LOCAL", map[string]string{"db/migrations/00092_s.sql": "SELECT '--'; SET LOCAL tappa.admin_actor = '11111111-1111-1111-1111-111111111111';\n"}, "db/migrations/00092_s.sql"},
 		{"a string's second line starting with '--'", map[string]string{"db/migrations/00091_r.sql": "SELECT 'a\n-- '; SET LOCAL tappa.admin_actor = 'x';\n"}, "db/migrations/00091_r.sql"},
 		{"a comment naming the actor outside the read form", map[string]string{"db/migrations/00090_q.sql": "-- SET LOCAL tappa.admin_actor here\nSELECT 1;\n"}, "db/migrations/00090_q.sql"},
+		// Q13-S4 (00187): the eraser's source is the second writer, in its one file, in its one form, once.
+		{"the erasure source outside its setter", map[string]string{"internal/domain/tenant/x.go": "package tenant\nconst q = `" + r5dErasureLine}, "internal/domain/tenant/x.go"},
+		{"the erasure source in the /v1 runner", map[string]string{"internal/apikey/writes.go": "package apikey\n" + r5dRunnerLine +
+			"const e = `" + r5dErasureLine}, "internal/apikey/writes.go"},
+		{"the api source in the eraser's setter", map[string]string{"internal/domain/tenant/erasuresource.go": "package tenant\n" + r5dRunnerLine}, "internal/domain/tenant/erasuresource.go"},
+		{"a second erasure write in the setter", map[string]string{"internal/domain/tenant/erasuresource.go": "package tenant\nconst a = `" + r5dErasureLine +
+			"const b = `" + r5dErasureLine}, "internal/domain/tenant/erasuresource.go"},
+		{"the setter's value a parameter", map[string]string{"internal/domain/tenant/erasuresource.go": "package tenant\nconst q = `SELECT set_config('tappa.admin_actor_source', $1, true)`\n"}, "internal/domain/tenant/erasuresource.go"},
+		{"the setter's third argument a parameter", map[string]string{"internal/domain/tenant/erasuresource.go": "package tenant\nconst q = `SELECT set_config('tappa.admin_actor_source', 'erasure', $2)`\n"}, "internal/domain/tenant/erasuresource.go"},
+		{"the actor set in the eraser's setter", map[string]string{"internal/domain/tenant/erasuresource.go": "package tenant\nconst a = `" + r5dErasureLine +
+			"const q = `" + set("tappa.admin_actor") + "`\n"}, "internal/domain/tenant/erasuresource.go"},
 		{"two allowed writes on one helper line", map[string]string{"internal/adminauth/actor.go": "package adminauth\n" +
 			"const q = `SELECT set_config('tappa.admin_actor', $2::text, true), set_config('tappa.admin_actor', $3::text, true)`\n"}, "internal/adminauth/actor.go"},
 	} {

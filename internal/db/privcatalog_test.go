@@ -363,7 +363,10 @@ SELECT line FROM (
 // added identity_erase_member and identity_erase_tenant_invites (tappa_identitydefiner's, EXECUTE tappa_app
 // and the owner), tappa_identitydefiner's SELECT (id, tenant_id, approved_at, completed_at, cancelled_at) on
 // business_deletion_requests (a new line) and email, full_name and cancelled_at on its admin_invites UPDATE
-// line (00077's used_at widens in place); no other role -- and READ line by line before
+// line (00077's used_at widens in place); no other role; 00187 -- Q13-S4, the user's decision U3 -- redefines
+// employees_belt_the_own_card and employees_archive_safety_net with CREATE OR REPLACE (the eraser's 'erasure'
+// source, bound to an approved, open business_deletion_requests row it reads with tappa_app's existing SELECT)
+// and REVOKEs them again: their lines do not move, no line is added, no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
