@@ -359,7 +359,11 @@ SELECT line FROM (
 // tappa_opdefiner SELECT and UPDATE approved_at, cancelled_at -- that definer's only grant on the table, ADR
 // 0021 §1 "Tutar"), its INVOKER one-way trigger function (execute=-) and the four op_* of the requests
 // (EXECUTE tappa_operator); CREATE OR REPLACE of op_begin_read, op_read_audit and op_reinstate_tenant keeps
-// their owners and ACLs -- and READ line by line before
+// their owners and ACLs; 00186 -- Q13-S3 / M16-61, ADR 0051 §2.9.8, CLAUDE.md §4.5 (3)'s fifth named exception --
+// added identity_erase_member and identity_erase_tenant_invites (tappa_identitydefiner's, EXECUTE tappa_app
+// and the owner), tappa_identitydefiner's SELECT (id, tenant_id, approved_at, completed_at, cancelled_at) on
+// business_deletion_requests (a new line) and email, full_name and cancelled_at on its admin_invites UPDATE
+// line (00077's used_at widens in place); no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -409,7 +413,7 @@ column admin_invites tappa_app INSERT tenant_id,email,full_name,role,token_hash,
 column admin_invites tappa_app SELECT id,tenant_id,email,full_name,role,invited_by,created_at,expires_at,used_at,cancelled_at
 column admin_invites tappa_app UPDATE cancelled_at
 column admin_invites tappa_identitydefiner SELECT id,tenant_id,email,full_name,role,token_hash,expires_at,used_at,cancelled_at
-column admin_invites tappa_identitydefiner UPDATE used_at
+column admin_invites tappa_identitydefiner UPDATE email,full_name,used_at,cancelled_at
 column admin_invites tappa_resolver SELECT id,tenant_id,role,token_hash,expires_at,used_at,cancelled_at
 column admin_preferences tappa_app INSERT tenant_id,admin_user_id,key,value
 column admin_preferences tappa_app SELECT tenant_id,admin_user_id,key,value,updated_at
@@ -456,6 +460,7 @@ column audit_log tappa_opdefiner INSERT tenant_id,actor_id,action,target,detail,
 column billing_periods tappa_opdefiner SELECT tenant_id,period_month,period_from,period_to,timezone,plan,free_period,employee_count,unstamped_employees,unit_price,currency,amount_due,closed_at
 column business_deletion_requests tappa_app INSERT id,tenant_id,requested_by,requested_at,confirm_to
 column business_deletion_requests tappa_app UPDATE completed_at,confirm_to,confirm_attempts
+column business_deletion_requests tappa_identitydefiner SELECT id,tenant_id,approved_at,completed_at,cancelled_at
 column business_deletion_requests tappa_opdefiner UPDATE approved_at,cancelled_at
 column company_labels tappa_app INSERT tenant_id,code,name,is_active
 column company_labels tappa_app SELECT id,tenant_id,code,name,is_active,created_at
@@ -688,6 +693,8 @@ function identity_confirm_window(text) owner=tappa_identitydefiner definer=true 
 function identity_consume_reset(text,text) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
 function identity_consume_row_reset(text,text) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
 function identity_create_for_signup(uuid,uuid) owner=tappa_identitydefiner definer=true execute=tappa_identitydefiner
+function identity_erase_member(uuid,uuid) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
+function identity_erase_tenant_invites(uuid) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
 function identity_keep_all(text) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
 function identity_link_by_email(text,text) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
 function identity_link_legacy(text,text) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
