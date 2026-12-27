@@ -66,7 +66,8 @@ const (
 
 ## S7 — source (AWAITING USER APPROVAL)
 - file: web/templates/pages/retention.go (the markup: retention.templ)
-- branch: q13-s7-retention (base q13-s6-anonymise 82271ab6); sha follows the push
+- branch: q13-s7-retention (base q13-s6-anonymise 82271ab6; the shared branch 01a4c9e7 merged in at 6c7de450); the strings
+  file has not changed since its first commit 2f939b5b
 - reused from S6 as approved, unchanged: AnonymisedName ("Anonymised person", inside the second explanation sentence),
   AnonymiseConnectedNote, AnonymiseNothingChanged, the owner-only refusal (AnonymiseOwnerTitle, AnonymiseOwnerOnly) and
   the own-row refusal (AnonymiseOwnRowTitle, AnonymiseOwnRow)
@@ -106,3 +107,5 @@ const (
 
 ## S7 — marks
 - AWAITING USER APPROVAL: every S7 string above (drafted 2026-12-27; built with the draft meanwhile).
+- The singular RetentionRemaining(1) -- "1 more person is past retention. Type the new number below to continue." --
+  was missing from the coordinator's first list; sent separately on 2026-12-27. AWAITING USER APPROVAL like the rest.

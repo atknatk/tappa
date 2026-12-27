@@ -129,9 +129,11 @@ data:
   # 🔴 TAPPA_RETENTION_DAYS — Q13'S RETENTION SWITCH (Q13 S1), DELIBERATELY ABSENT: OFF.
   #
   # The days after a person's termination_date before their personal data may be anonymised.
-  # No default: unset is OFF, and while it is off nothing is erased or anonymised. Nothing reads
-  # it yet. It is named here only as a comment, with no key and no value, so production stays
-  # off. It is set only after the USER's dated word AND Q13's legal answer
+  # No default: unset is OFF, and while it is off nothing is erased or anonymised. SET, it turns
+  # on the owner's "Anonymise" on an archived person's card (Q13 S6) and the "Anonymise people
+  # past retention" page (Q13 S7); with TAPPA_RETENTION_AUTO_TENANTS also set, the daily job too.
+  # Anonymisation is IRREVERSIBLE, and filling the key is the USER's decision. It is named here
+  # only as a comment, with no key and no value, so production stays off. It is set only after the USER's dated word AND Q13's legal answer
   # (docs/plan/open-questions.md Q13; deploy/README.md, "Q13 hukuk kapısı"). ASCII digits,
   # 1-36500; a malformed value stops the boot. The start-up line says "retention":"off"|"set",
   # never the number (config.AnnounceRetention).

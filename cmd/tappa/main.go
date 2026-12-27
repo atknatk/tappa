@@ -171,7 +171,8 @@ func run() error {
 	config.AnnounceAdminIdentity(slog.Default(), cfg.AdminIdentity)
 	// The parity switch's size (FD-1, M17-37): the count only, never the ids.
 	config.AnnounceParity(slog.Default(), cfg.Parity)
-	// The retention switch's state (Q13 S1): "off" or "set", never the number. Nothing reads the period yet.
+	// The retention switch's state (Q13 S1): "off" or "set", never the number. Set, it turns on the card's anonymise
+	// step (S6) and the retention page (S7) -- and, with the auto list, the daily job; anonymisation is irreversible.
 	config.AnnounceRetention(slog.Default(), cfg.Retention)
 	// Q13 S7's automatic job (U6 (b)): "on" or "off", never the businesses or the period.
 	config.AnnounceRetentionJob(slog.Default(), cfg.Retention, cfg.RetentionAuto)
