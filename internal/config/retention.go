@@ -20,8 +20,8 @@ import (
 // would be this repository inventing a legal claim on a customer's behalf (the user's decision of 2026-07-31), so the
 // period is only ever the operator's value.
 //
-// It is not TAPPA_RETENTION_YEARS: that key is required, read by nothing and carries a placeholder (config.go's field
-// comment). This one is the switch.
+// It is not TAPPA_RETENTION_YEARS: that key is neither required nor read since Q13 S7 (production's manifest keeps it one
+// more release for the rollback target). This one is the switch.
 //
 // Not a secret, so not in namedKeys(). It lives in this file, not config.go, on purpose: production does not receive it
 // (deploy/k8s/05-config.yaml names it only in a comment), and the packaging test that requires every variable config.go

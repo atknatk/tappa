@@ -360,7 +360,6 @@ func requiredEnvForLoad() []envPair {
 	return []envPair{
 		{"TAPPA_ENV", "dev"},
 		{"DATABASE_URL", "postgres://probe@127.0.0.1:1/probe"},
-		{"TAPPA_RETENTION_YEARS", "2"},
 	}
 }
 

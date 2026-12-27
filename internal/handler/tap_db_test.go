@@ -125,7 +125,6 @@ func newTapHarness(t *testing.T) *tapHarness {
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")),
 		InviteHMACKey:  config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
 		TagKEK:         config.NewKey(kek),
-		RetentionYears: 2,
 		// The decision engine's two configured thresholds, set explicitly because a
 		// zero radius would silently make every GPS fix a miss and a zero debounce
 		// would disable §5 row 5.

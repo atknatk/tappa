@@ -43,7 +43,6 @@ var loadErrorVariables = map[string]bool{
 	"TAPPA_OPERATOR_TOKEN_HMAC_KEY":   true,
 	"TAPPA_OPERATOR_HOST":             true,
 	"TAPPA_API_HOST":                  true,
-	"TAPPA_RETENTION_YEARS":           true,
 	"TAPPA_TRUSTED_PROXIES":           true,
 	"TAPPA_RESET_DELIVERY":            true,
 	"TAPPA_INVITE_DELIVERY":           true,

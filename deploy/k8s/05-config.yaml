@@ -113,25 +113,17 @@ data:
   # load balancer is added here in the same edit that adds it to the cluster.
   TAPPA_WEBHOOK_BLOCKED_ADDRESSES: "144.76.158.60,2a01:4f8:200:3164::/64"
 
-  # 🟡 TAPPA_RETENTION_YEARS — REQUIRED AT BOOT, READ BY NOTHING, AND UNRESOLVED
-  # (backlog B3 / open question Q13).
+  # 🟡 TAPPA_RETENTION_YEARS — READ BY NOTHING SINCE THIS RELEASE (Q13 S7, 2026-12-27).
   #
-  # internal/config requires it and checks its range when the process starts, with no
-  # default on purpose: a figure out of a Go constant would be this repository inventing
-  # a legal claim on a customer's behalf (user decision, 2026-07-31). But no screen or
-  # flow has read it since the user's decision of 2026-11-03 took the period off the
-  # activation screen, and no code deletes records by it. The value below is the same
-  # DEVELOPMENT PLACEHOLDER .env.example carries and it has NOT been through a lawyer.
-  # It is written here because the process will not boot without one, not because two
-  # years is the answer. The variable stays until the user decides.
+  # internal/config neither requires nor reads it any more; nothing ever read the value. It
+  # stays in this manifest for ONE release only because the rollback target -- the previous
+  # release -- still requires it at boot: without it, rolling back would not start. It is
+  # removed in the release after, once the rollback target no longer requires it. The value
+  # is the old development placeholder, not a legal figure. Changing it changes nothing.
   #
   # 🔴 THE PILOT GATE STILL HOLDS. M8-06's gate lists "saklama süresi ve silme/
   # anonimleştirme akışı karara bağlı (Q13)" among the boxes that must be ticked BEFORE
-  # real employees tap, and the privacy policy must now carry the period (ADR 0026's
-  # note of 2026-11-03). Changing this number changes nothing an employee sees.
-  #
-  # IT IS NOT Q13'S SWITCH: nothing reads it, and removing it is a separate decision. The switch
-  # is TAPPA_RETENTION_DAYS, below.
+  # real employees tap. Q13's switch is TAPPA_RETENTION_DAYS, below.
   TAPPA_RETENTION_YEARS: "2"
 
   # 🔴 TAPPA_RETENTION_DAYS — Q13'S RETENTION SWITCH (Q13 S1), DELIBERATELY ABSENT: OFF.

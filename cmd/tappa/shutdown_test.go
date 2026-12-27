@@ -383,7 +383,6 @@ func TestArtifact_BootsAndStopsWithTheResetEmailChannel(t *testing.T) {
 		"TAPPA_INVITE_HMAC_KEY=" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("I"), 32)),
 		"TAPPA_API_KEY_HMAC_KEY=" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("A"), 32)),
 		"TAPPA_OAUTH_HMAC_KEY=" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("O"), 32)),
-		"TAPPA_RETENTION_YEARS=2",
 		"TAPPA_RESET_DELIVERY=" + config.ResetDeliveryEmail,
 		"TAPPA_INVITE_DELIVERY=" + config.InviteDeliveryPanel,
 		"TAPPA_SMTP_HOST=" + relayHost,

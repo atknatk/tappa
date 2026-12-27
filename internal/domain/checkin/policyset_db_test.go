@@ -57,7 +57,6 @@ func openPolicyDB(t *testing.T) *db.DB {
 		SessionHMACKey:  config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")),
 		InviteHMACKey:   config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
 		TagKEK:          config.NewKey(make([]byte, 32)),
-		RetentionYears:  2,
 		GPSRadiusMeters: 150,
 		Debounce:        60 * time.Second,
 	}

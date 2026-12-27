@@ -255,7 +255,7 @@ func walkConfig(t *testing.T, on bool) *config.Config {
 		Env: config.EnvDev, BaseURL: "https://taptime.mt",
 		SessionHMACKey: config.NewKey(randBytes(t, 32)), InviteHMACKey: config.NewKey(randBytes(t, 32)), TagKEK: config.NewKey(randBytes(t, 32)),
 		APIKeyHMACKey: config.NewKey(randBytes(t, 32)), OAuthHMACKey: config.NewKey(randBytes(t, 32)),
-		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second, RetentionYears: 2,
+		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
 	}
 	if on {
 		cfg.OperatorTOTPKEK, cfg.OperatorTokenHMACKey, cfg.OperatorHost = config.NewKey(randBytes(t, 32)), config.NewKey(randBytes(t, 32)), "ops.taptime.mt"

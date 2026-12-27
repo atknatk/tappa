@@ -59,7 +59,6 @@ func TestActivationLogoDB_OnlyAVerifiedBusinessesOwnLogoIsServed(t *testing.T) {
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")),
 		InviteHMACKey:  config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
 		TagKEK:         config.NewKey(kek),
-		RetentionYears: 2,
 	}
 	ctx := context.Background()
 	data, err := db.New(ctx, cfg)

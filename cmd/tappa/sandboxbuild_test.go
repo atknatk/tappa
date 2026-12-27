@@ -173,7 +173,7 @@ func bootEnv(env string) []string {
 		"TAPPA_BASE_URL=https://boot.test",
 		"TAPPA_SESSION_HMAC_KEY=" + key('S'), "TAPPA_TAG_KEK=" + key('K'), "TAPPA_INVITE_HMAC_KEY=" + key('I'),
 		"TAPPA_API_KEY_HMAC_KEY=" + key('A'), "TAPPA_OAUTH_HMAC_KEY=" + key('H'), "TAPPA_WEBHOOK_KEK=" + key('W'),
-		"TAPPA_WEBHOOK_BLOCKED_ADDRESSES=203.0.113.10", "TAPPA_RETENTION_YEARS=2",
+		"TAPPA_WEBHOOK_BLOCKED_ADDRESSES=203.0.113.10",
 	}
 	if env != "" {
 		out = append(out, "TAPPA_ENV="+env)
