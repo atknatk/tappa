@@ -547,6 +547,32 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Update: "value",
 		},
 	},
+	// 00182 (M16-51, ADR 0051 §2.2): an employee's app password. tappa_app reads every column but the
+	// digest (only the sign-in resolver compares it), inserts a row by naming its tenant, employee, digest
+	// and address (set_at is the database's), updates the three together and deletes a row (M16-52's
+	// deletion request). tappa_resolver reads the four columns the sign-in candidates join on and return.
+	"employee_passwords": {
+		"tappa_app": {
+			Select: "tenant_id,employee_id,set_email,set_at",
+			Insert: "tenant_id,employee_id,digest,set_email",
+			Update: "digest,set_email,set_at",
+			Delete: true,
+		},
+		"tappa_resolver": {Select: "tenant_id,employee_id,digest,set_email"},
+	},
+	// 00182 (M16-51, ADR 0051 §2.3): the e-mailed links. tappa_app reads every column (token_hash because
+	// the page's WHERE names it -- no query returns it), inserts a link by naming its tenant, employee,
+	// digest, address and expiry (id and created_at are the database's), stamps used_at and revoked_at
+	// alone and deletes a link (M16-52). No resolver reads it: the page reaches it from the tenant its
+	// token names.
+	"employee_password_links": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,token_hash,link_email,created_at,expires_at,used_at,revoked_at",
+			Insert: "tenant_id,employee_id,token_hash,link_email,expires_at",
+			Update: "used_at,revoked_at",
+			Delete: true,
+		},
+	},
 	// 00052 (M11 API-4, ADR 0028 §1, §8): the Idempotency-Key ledger. tappa_app reads it, claims a
 	// key by naming the tenant, the API key, the idempotency key and the request hash, writes the
 	// result into status and result_ref alone, and deletes the expired rows (the lazy delete).
@@ -602,6 +628,22 @@ var m11Tables = map[string]map[string]m11TableACL{
 	// returned); the operator's definer reads every column but secret_hash, registers an app and
 	// edits the secret, the redirect list and disabled_at -- never name or created_*; since 00167 (M17-43 S4) it
 	// replaces allowed_scopes too (op_set_oauth_client_scopes).
+	// 00185 (M16-55, ADR 0051 §2.9.4): an owner's request to delete the business. tappa_app reads every
+	// column, inserts a request by naming its tenant, owner and confirmation address (id and requested_at
+	// may be named -- §2.9.4's list -- but requested_at is the trigger's now()), and writes the completion,
+	// the address's clearing and the send count alone; tappa_opdefiner reads it and writes the two operator
+	// stamps. Nobody deletes.
+	"business_deletion_requests": {
+		"tappa_app": {
+			Select: "id,tenant_id,requested_by,requested_at,approved_at,completed_at,cancelled_at,confirm_to,confirm_attempts",
+			Insert: "id,tenant_id,requested_by,requested_at,confirm_to",
+			Update: "completed_at,confirm_to,confirm_attempts",
+		},
+		"tappa_opdefiner": {
+			Select: "id,tenant_id,requested_by,requested_at,approved_at,completed_at,cancelled_at,confirm_to,confirm_attempts",
+			Update: "approved_at,cancelled_at",
+		},
+	},
 	"oauth_clients": {
 		"tappa_resolver": {Select: "id,name,redirect_uris,allowed_scopes,secret_hash,disabled_at"},
 		"tappa_opdefiner": {
@@ -717,7 +759,9 @@ var m11Columns = []m11Column{
 	// (00063's precondition refuses a table-level UPDATE or INSERT reaching it); the one writer is
 	// the operator's definer, op_suspend_tenant / op_reinstate_tenant.
 	// 00071 (M14-04): identity_memberships marks a suspended business in the switcher (K-10).
-	{"tenants", "suspended_at", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU", "tappa_identitydefiner": "S"}},
+	// 00182 (M16-51, ADR 0051 §2.3.3, §2.4.2): and tappa_resolver -- the two staff resolvers' filter (a
+	// suspended business sends no password link and takes no sign-in).
+	{"tenants", "suspended_at", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU", "tappa_identitydefiner": "S", "tappa_resolver": "S"}},
 	{"tenants", "suspension_reason", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU"}},
 	// 00043 (M11 API-1b, ADR 0027 §4): the site of a tap on a peer's plaque. transactions hands
 	// tappa_app table-level SELECT and INSERT (00005) and nothing else, which the new columns
@@ -774,6 +818,15 @@ var m11Columns = []m11Column{
 	// 00139/00140 (M17-07, user decision 2026-12-19): the returned mark. The same table-wide grant covers it -- the
 	// guard is 00139's trigger, not a column list -- and the operator's billing read is the one other reader (00140).
 	{"employees", "returned_at", map[string]string{"tappa_app": "SIU", "tappa_opdefiner": "S"}},
+	// 00182 (M16-51, ADR 0051 §2.8): the owner's app sign-in switch -- the same column-by-column UPDATE
+	// (the registration switches a new business on with it) -- and tappa_resolver reads it, the two staff
+	// resolvers' filter. employees and employee_invites hand tappa_app table-level SELECT/INSERT(/UPDATE)
+	// (00003, 00009), which the other two new columns fall under: M16-52's deletion request writes
+	// app_signin_revoked_at, its password invitation names origin. tappa_resolver reads both (the
+	// resolvers' filters).
+	{"tenants", "staff_password_signin", map[string]string{"tappa_app": "SU", "tappa_resolver": "S"}},
+	{"employees", "app_signin_revoked_at", map[string]string{"tappa_app": "SIU", "tappa_resolver": "S"}},
+	{"employee_invites", "origin", map[string]string{"tappa_app": "SI", "tappa_resolver": "S"}},
 	// 00064 (M15-02, ADR 0032 §A.5): the frozen business day of a tap. transactions' table-level
 	// SELECT and INSERT (00005), nothing else: written once by the tap's INSERT, never updated (§4.3).
 	// Neither feed writer reads it -- the punch event and the site projection carry no business day.
@@ -1031,6 +1084,13 @@ var m11Functions = map[string]m11FunctionACL{
 	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
 	// owner alone, body asserting TG_RELID and the channel.
 	"tappa_check_manual_transaction()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00185 (M16-55, ADR 0051 §2.9.4, §2.9.6): the business deletion request's one-way trigger function
+	// (EXECUTE in its owner alone) and the four operator functions (EXECUTE to tappa_operator).
+	"business_deletion_requests_state_is_one_way()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"op_read_deletion_requests(text,text)":          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_approve_business_deletion(text,uuid,uuid)":  {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_cancel_business_deletion(text,uuid,uuid)":   {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_renotify_business_deletion(text,uuid,uuid)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	// 00071 (M14-04, ADR 0031 §5.2): the identity resolver (md.7's shape, tappa_resolver's) and the
 	// first four of the closed identity_* list -- EXECUTE to tappa_app alone
 	// (identitycatalog_test.go pins the signatures; identity_reconcile, M14-06b, is the one whose
@@ -1120,6 +1180,10 @@ var m11Functions = map[string]m11FunctionACL{
 	// 00166 (M17-42): the connected business's two op_* of ADR 0021's class.
 	"op_set_rms_connected(text,uuid,boolean)":    {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_set_feed_corrections(text,uuid,boolean)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	// 00182 (M16-51, ADR 0051 §2.3.3, §2.4.2, ADR 0002 md.7): the two staff resolvers -- tappa_resolver's,
+	// EXECUTE to tappa_app alone.
+	"resolve_staff_password_targets(citext,uuid[],boolean)":  {owner: "tappa_resolver", definer: true, execute: "tappa_app,tappa_resolver"},
+	"resolve_staff_signin_candidates(citext,uuid[],boolean)": {owner: "tappa_resolver", definer: true, execute: "tappa_app,tappa_resolver"},
 }
 
 // m11DefaultACLStatement is production's pg_default_acl, which m11DefaultACLInit gives every

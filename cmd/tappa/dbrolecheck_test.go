@@ -312,7 +312,8 @@ func TestPackaging_TheDBRoleCheckJobRunsTheGatesSQL(t *testing.T) {
 	body := k8sBlockScalar(t, src, "command:")
 	sql := []string{
 		"SELECT usename || ' from ' || host(client_addr) FROM pg_stat_activity WHERE datname = current_database() AND " +
-			"client_addr IS NOT NULL AND pid <> pg_backend_pid() AND usename NOT IN ('tappa_app', 'tappa_operator');",
+			"client_addr IS NOT NULL AND pid <> pg_backend_pid() AND usename NOT IN ('tappa_app', 'tappa_operator') " +
+			"AND NOT (usename IN ('tappa_readonly', 'tappa_readwrite') AND client_addr IN ('127.0.0.1'::inet, '::1'::inet));",
 		"SELECT '" + dbRoleMarkOne + "';",
 		"SELECT usename, count(*) FROM pg_stat_activity WHERE datname = current_database() AND client_addr IS NOT NULL " +
 			"AND pid <> pg_backend_pid() GROUP BY 1;",

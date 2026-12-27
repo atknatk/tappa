@@ -106,7 +106,13 @@ var opAuditKindsAddedBy = map[int][]string{
 	107: {"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled"},
 	166: {"rms_connected_set", "rms_connected_cleared", "feed_corrections_opened", "feed_corrections_closed"},
 	167: {"oauth_client_scopes_changed"},
+	185: {"business_deletion_read", "business_deletion_approved", "business_deletion_cancelled", "business_deletion_renotified"},
 }
+
+// opBusinessDeletionMigration is 00185's number (M16-55): its Down REFUSES while a business deletion request
+// is open or completed (a request rows another package's test commits), so opAtVersion sets every request
+// aside inside the test's transaction before it runs that Down -- back with the rollback.
+const opBusinessDeletionMigration = 185
 
 // opSuspensionMigration is 00063's number (M10 OP-15): its Down REFUSES while a tenant is
 // suspended (ADR 0025 §2, K15-6), so opAtVersion lifts every suspension inside the test's
@@ -304,6 +310,13 @@ var opAtVersionSkips = map[int]string{
 	180: "the employee's own leave request: leave_records' requester column and CHECKs, and 00144's three belts (M17-56) " +
 		"-- no operator object; its Down takes ACCESS EXCLUSIVE on admin_users, leave_records and leave_steps and " +
 		"refuses while an employee's request exists -- rows the leave domain's request tests commit",
+	182: "employee_passwords, employee_password_links, their resolvers and three columns (M16-51) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on both tables, employee_invites, employees and tenants and refuses " +
+		"while it holds a credential, a link, a password sign-in's invitation or a revoked app sign-in",
+	183: "the validation of employee_invites_origin_known (M16-51) -- no operator object; its Down drops and adds it " +
+		"again NOT VALID under ACCESS EXCLUSIVE on employee_invites",
+	184: "employees_email_idx (M16-51) -- no operator object; a NO TRANSACTION file whose Up and Down are " +
+		"CONCURRENTLY (they cannot run inside a test's transaction)",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file
@@ -439,6 +452,13 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 	// HERE, inside the transaction, and comes back with the rollback. One statement, no row
 	// locked unless such a row exists (tenants is already held: downTables names it).
 	for _, f := range later {
+		if f.n == opBusinessDeletionMigration {
+			// The table is held (downTables names it: 00185's Down locks it first). The owner deletes; the
+			// rollback gives every row back.
+			if _, err := tx.Exec(ctx, `DELETE FROM public.business_deletion_requests`); err != nil {
+				t.Fatalf("set the business deletion requests 00185's Down refuses over aside, inside the transaction: %v", err)
+			}
+		}
 		if f.n == ecFirstMigration {
 			// T173: 00101-00103's Downs refuse while an undo link lives or an address event exists; both are
 			// set aside inside the transaction (their tables are held -- downTables names them).

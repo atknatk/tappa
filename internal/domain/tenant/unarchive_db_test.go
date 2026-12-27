@@ -140,11 +140,71 @@ func TestUnarchiveDB_BringsBackAsInvitedAndCancelsEveryBond(t *testing.T) {
 	if actor == nil || *actor != f.actorID {
 		t.Errorf("the trail's actor is %v, want %s", actor, f.actorID)
 	}
-	want := `{"sessions_revoked": 2, "invites_cancelled": 2, "app_devices_revoked": 1, "invite_requests_removed": 1, "activation_requests_withdrawn": 1}`
+	want := `{"sessions_revoked": 2, "invites_cancelled": 2, "app_devices_revoked": 1, "invite_requests_removed": 1, "staff_passwords_removed": 0, "staff_password_links_revoked": 0, "activation_requests_withdrawn": 1}`
 	if detail != want {
 		t.Errorf("the trail's detail is %s, want %s", detail, want)
 	}
 	for _, never := range []string{"Maria", "Borg", "@", "unarchive-", "token", "code"} {
+		if strings.Contains(detail, never) {
+			t.Errorf("the trail's detail carries %q: %s", never, detail)
+		}
+	}
+}
+
+// TestUnarchiveDB_CutsTheAppPasswordAndItsLiveLinks (M16-51's card, "M17-07'den devir"; Q13-S2's security lens): a
+// person with an app password, a live password link and a spent one is archived and brought back. The unarchive
+// deletes the password row and revokes the live link in its own transaction -- neither the old password nor the old
+// link opens anything -- and leaves the spent link as its history; the trail carries the two counts only.
+func TestUnarchiveDB_CutsTheAppPasswordAndItsLiveLinks(t *testing.T) {
+	f := newStaffFixture(t)
+	email := "unarchive-pw-" + f.employeeID.String() + "@iso.example"
+	f.exec(t, f.tenantID, `UPDATE employees SET email = $3, activated_at = now() WHERE tenant_id = $1 AND id = $2`,
+		f.tenantID, f.employeeID, email)
+	f.exec(t, f.tenantID, `INSERT INTO employee_passwords (tenant_id, employee_id, digest, set_email) VALUES ($1, $2, $3, $4)`,
+		f.tenantID, f.employeeID, fixtures.UnusablePasswordHash, email)
+	// The first link is spent (the password above was set through it): it is history, not a live link. It is spent
+	// before the second is minted -- 00182's employee_password_links_one_live_key allows one live link per person.
+	link := func() {
+		f.exec(t, f.tenantID, `INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
+		                       VALUES ($1, $2, $3, $4, now() + interval '30 minutes')`, f.tenantID, f.employeeID, summaryHex(t), email)
+	}
+	link()
+	f.exec(t, f.tenantID, `UPDATE employee_password_links SET used_at = now()
+	                       WHERE tenant_id = $1 AND employee_id = $2 AND used_at IS NULL AND revoked_at IS NULL`,
+		f.tenantID, f.employeeID)
+	link()
+	passwords := func() int {
+		return f.countRows(t, f.tenantID, `SELECT count(*) FROM employee_passwords WHERE tenant_id = $1 AND employee_id = $2`,
+			f.tenantID, f.employeeID)
+	}
+	liveLinks := func() int {
+		return f.countRows(t, f.tenantID, `SELECT count(*) FROM employee_password_links WHERE tenant_id = $1 AND employee_id = $2
+		                                   AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()`, f.tenantID, f.employeeID)
+	}
+	spent := func() int {
+		return f.countRows(t, f.tenantID, `SELECT count(*) FROM employee_password_links WHERE tenant_id = $1 AND employee_id = $2
+		                                   AND used_at IS NOT NULL AND revoked_at IS NULL`, f.tenantID, f.employeeID)
+	}
+	f.archive(t)
+	if p, l := passwords(), liveLinks(); p != 1 || l != 1 {
+		t.Fatalf("PREMISE: the archived person holds %d password(s) and %d live link(s), want 1 and 1 (the archive revokes nothing)", p, l)
+	}
+
+	out, err := f.staff.Unarchive(context.Background(), f.unarchive())
+	if err != nil {
+		t.Fatalf("Unarchive: %v", err)
+	}
+	if out.StaffAppSignIns != 1 || out.StaffAppLinks != 1 {
+		t.Errorf("Unarchive answered %+v, want one password removed and one live link revoked", out)
+	}
+	if p, l, s := passwords(), liveLinks(), spent(); p != 0 || l != 0 || s != 1 {
+		t.Errorf("after the unarchive: %d password(s), %d live link(s), %d spent link(s); want 0, 0 and the spent one kept", p, l, s)
+	}
+	detail, _ := f.auditDetail(t, f.tenantID, ActionEmployeeUnarchived, f.employeeID)
+	if !strings.Contains(detail, `"staff_passwords_removed": 1`) || !strings.Contains(detail, `"staff_password_links_revoked": 1`) {
+		t.Errorf("the trail's detail is %s, want the two counts", detail)
+	}
+	for _, never := range []string{"@", "unarchive-", "digest", "token", "$2"} {
 		if strings.Contains(detail, never) {
 			t.Errorf("the trail's detail carries %q: %s", never, detail)
 		}

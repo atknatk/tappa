@@ -270,7 +270,9 @@ func TestEmployment00167_OpensWithASecondsLockTimeout(t *testing.T) {
 // 00167's, 00167's Up and then 00173's after -- and HEAD is compared only once 00173's Up has run. The refusals are
 // read at HEAD: 00167's refusal block reads only its own three scopes and stops before anything is changed. Since 00175
 // (M17-45) rewrote the same six places on top of 00173's, its Down runs before 00173's and its Up after; since 00176
-// (M17-47) did on top of 00175's, its Down runs first and its Up last.
+// (M17-47) did on top of 00175's, its Down runs first and its Up last. Since Q13-S2, 00185 (M16-55, written as 00121)
+// replaces op_begin_read, op_read_audit and the kind CHECK on top of 00167's: its Down runs before all of them and its Up
+// after.
 func TestEmployment00167_TheDown(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, employmentFile)
@@ -278,7 +280,9 @@ func TestEmployment00167_TheDown(t *testing.T) {
 	up175, down175 := opMigrationSections(t, leaveReadFile)
 	up176, down176 := opMigrationSections(t, weekLockAPIFile)
 	up177, down177 := opMigrationSections(t, shiftsWriteScopeFile)
-	tables := slices.Concat(downTables(down), downTables(down173), downTables(down175), downTables(down176), downTables(down177))
+	up185, down185 := opMigrationSections(t, businessDeletionFile)
+	tables := slices.Concat(downTables(down), downTables(down173), downTables(down175), downTables(down176), downTables(down177),
+		downTables(down185))
 	slices.Sort(tables)
 	lockForDowns(t, ctx, tx, slices.Compact(tables))
 	aiExec(t, ctx, tx, employmentSetAsideSQL)
@@ -286,6 +290,7 @@ func TestEmployment00167_TheDown(t *testing.T) {
 	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
 	aiExec(t, ctx, tx, weekLockAPISetAsideSQL)
 	aiExec(t, ctx, tx, shiftsWriteScopeSetAsideSQL)
+	aiExec(t, ctx, tx, businessDeletionSetAsideSQL)
 	state := func() (source, def string) {
 		t.Helper()
 		source, _ = opConstraint(t, ctx, tx, "employee_unit_assignments", "employee_unit_assignments_source_known")
@@ -357,8 +362,10 @@ func TestEmployment00167_TheDown(t *testing.T) {
 
 	opMustHoldTheTablesLockExclusive(t, ctx, tx)
 	aiExec(t, ctx, tx, `ALTER TABLE public.operator_audit_log DISABLE TRIGGER operator_audit_log_append_only;
-DELETE FROM public.operator_audit_log WHERE kind = 'oauth_client_scopes_changed';
+DELETE FROM public.operator_audit_log WHERE kind IN ('oauth_client_scopes_changed', 'business_deletion_read',
+    'business_deletion_approved', 'business_deletion_cancelled', 'business_deletion_renotified');
 ALTER TABLE public.operator_audit_log ENABLE TRIGGER operator_audit_log_append_only`)
+	opRunSection(t, ctx, tx, down185, "00185's Down")
 	opRunSection(t, ctx, tx, down177, "00177's Down")
 	opRunSection(t, ctx, tx, down176, "00176's Down")
 	opRunSection(t, ctx, tx, down175, "00175's Down")
@@ -440,6 +447,7 @@ ALTER TABLE public.operator_audit_log ADD CONSTRAINT operator_audit_log_kind_che
 	opRunSection(t, ctx, tx, up175, "00175's Up again")
 	opRunSection(t, ctx, tx, up176, "00176's Up again")
 	opRunSection(t, ctx, tx, up177, "00177's Up again")
+	opRunSection(t, ctx, tx, up185, "00185's Up again")
 	if got := scopes(); !maps.Equal(got, headScopes) {
 		t.Errorf("after the Ups the scope CHECKs are %v, want HEAD's %v", got, headScopes)
 	}
@@ -661,7 +669,9 @@ func TestEmployment00167_TheScopeWriterRefusesOutsideTheSetAndOtherCallers(t *te
 // op_register_oauth_client 00107's and resolve_oauth_token_by_hash 00105's, with exactly 00167's edits; 00167's Down gives each
 // base body back verbatim; the live bodies are the newest migration's. Since 00173 (M17-44) op_register_oauth_client's
 // newest was 00173's, and since 00175 (M17-45) it is 00175's, which TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit
-// holds to 00173's plus its one edit; the other three are still 00167's.
+// holds to 00173's plus its one edit; resolve_oauth_token_by_hash is still 00167's, and since Q13-S2 op_begin_read's and
+// op_read_audit's newest is 00185's (M16-55), which TestBusinessDeletion_TheOperatorBodiesAre00167sWithTheirEdits holds to
+// 00167's plus its edits.
 func TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, employmentFile)

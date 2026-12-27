@@ -1438,7 +1438,7 @@ func asDownBlock(t *testing.T, down string) string {
 
 // TestAdminScope00122_TheUpRunsBesideTheOpsRoles: production's two BYPASSRLS human ops roles (ADR 0048:
 // tappa_readonly, tappa_readwrite -- table-level SELECT on admin_users and a default ACL that hands them
-// SELECT on every new table, ADR 0051 §1 item 15) are created in the test's transaction, at 00121; the Up
+// SELECT on every new table, ADR 0051 §1 item 15) are created in the test's transaction, at 00185; the Up
 // of 00122 then runs (its assertion names the product's roles and PUBLIC, not "every role but tappa_app"),
 // and the two roles read the new table and the new columns, as intended -- neither carries personal
 // data. MUTATION (measured): the assertion's "every role but tappa_app and the runner" form restored ->
