@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -514,17 +515,20 @@ func TestRetentionDB_ASecondPressWhileTheFirstHoldsItsRowsIsBusy(t *testing.T) {
 	f := newStaffFixture(t)
 	w := f.rtSeed(t)
 	var (
-		once      sync.Once
+		// A flag, not a sync.Once: the second press runs the same hook from inside the first's, and a Once would
+		// wait on itself there.
+		fired     atomic.Bool
 		secondErr error
 		during    int
 		after     int
 	)
 	f.staff.afterRetentionLock = func(context.Context) {
-		once.Do(func() {
-			during = f.rtAudit(t)
-			_, secondErr = f.rtPress(f.actorID, "3")
-			after = f.rtAudit(t)
-		})
+		if fired.Swap(true) {
+			return
+		}
+		during = f.rtAudit(t)
+		_, secondErr = f.rtPress(f.actorID, "3")
+		after = f.rtAudit(t)
 	}
 	done, err := f.rtPress(f.actorID, "3")
 	if err != nil || done.Anonymised != 3 {
