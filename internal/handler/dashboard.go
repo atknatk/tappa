@@ -75,6 +75,8 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 			r.Get(employeeCardWorkHoursXLSXHref, a.employeeCardWorkHoursXLSX)
 			r.Get(employeeCardWorkHoursPDFHref, a.employeeCardWorkHoursPDF)
 			r.Get(employeeCardEditHref, a.employeeCardEdit)
+			// Q13 S6: the anonymisation's confirmation page -- 404 while the retention switch is off (anonymise.go).
+			r.Get(employeeCardAnonymiseHref, a.employeeAnonymisePage)
 			r.Get(employeeListsHref, a.employeeLists)
 		case pages.TabLocations:
 			r.With(a.mintGate(armsLocationsConfirmation)).Get(s.Href, a.locationsSection)
@@ -259,6 +261,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		r.Post(employeeCardEmploymentHref, a.employeeCardEmployment)
 		r.Post(employeeCardPersonalHref, a.employeeCardPersonal)
 		r.Post(employeeCardPayHref, a.employeeCardPay)
+		// Q13 S6: anonymising an archived person -- the owner's, irreversible and not a defence, so a suspension stops
+		// it (ADR 0025 §3's exception list is not widened); 404 while the retention switch is off (anonymise.go).
+		r.Post(employeeCardAnonymiseHref, a.employeeAnonymise)
 		r.Post(employeeListsHref, a.employeeListsSave)
 		// M17-14: the shift plan's one write (a replace of a person's days at one unit) -- scoped, checked inside the
 		// write's transaction, and stopped by a suspension (ADR 0025 §3's exception list is not widened).

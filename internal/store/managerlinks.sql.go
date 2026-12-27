@@ -273,9 +273,10 @@ type LockEmployeeForLinkRow struct {
 // same person (employees.admin_user_id, 00129) -- the owner's link screen, its reads and its one writer.
 //
 // 🔴 THE LINK HAS EXACTLY TWO WRITERS (ADR 0037 §4): SetEmployeeManagerLink below (the owner's screen) and the carry in
-// employees.sql's CreateEmployee. internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes refuses a third statement in
-// db/queries and any Go string that writes the column; 00135 refuses a change whose transaction names no owner who can
-// sign in; 00132 trails every change.
+// employees.sql's CreateEmployee. A third statement only CLEARS it: anonymise.sql's AnonymiseEmployee (Q13 S6), on an
+// archived row, under the owner's mark. internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes refuses a fourth
+// statement in db/queries and any Go string that writes the column; 00135 refuses a change whose transaction names no
+// owner who can sign in; 00132 trails every change.
 //
 // TENANT SCOPE (§4.5, belt + braces on RLS): every table reference below binds its tenant_id to @tenant_id.
 // The employee row the owner links or unlinks, locked FOR NO KEY UPDATE -- the lock the UPDATE below takes anyway,

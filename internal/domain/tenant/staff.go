@@ -213,6 +213,8 @@ type Person struct {
 	DepartmentName string
 	// ExternalRef is the integration identity (migration 00037), "" when unbound.
 	ExternalRef string
+	// Anonymised is 00181's marker (Q13 S6): the person was anonymised and does not come back from the archive.
+	Anonymised bool
 }
 
 // Deactivated reports whether this person's taps are already being refused.
@@ -1441,6 +1443,12 @@ func wrap(op string, err error) error {
 		errors.Is(err, ErrUnarchiveExternalRef),
 		errors.Is(err, ErrUnarchiveEmailTaken),
 		errors.Is(err, ErrUnarchiveExternalRefTaken),
+		// Q13 S6's anonymisation (anonymise.go) and its refusal of an unarchive.
+		errors.Is(err, ErrUnarchiveAnonymised),
+		errors.Is(err, ErrAnonymiseActive),
+		errors.Is(err, ErrAlreadyAnonymised),
+		errors.Is(err, ErrAnonymiseNameMismatch),
+		errors.Is(err, ErrAnonymiseNotPermitted),
 		// M17-54: the connected system's field (rmsowned.go).
 		errors.Is(err, ErrRMSOwned):
 		return err
@@ -1459,6 +1467,7 @@ func person(row store.GetPanelEmployeeForActionRow) Person {
 		LocationName:   deref(row.LocationName),
 		DepartmentName: deref(row.DepartmentName),
 		ExternalRef:    deref(row.ExternalRef),
+		Anonymised:     row.Anonymised,
 	}
 }
 

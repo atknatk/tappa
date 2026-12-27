@@ -47,6 +47,22 @@ type Querier interface {
 	// prev's outputs (old_uid/old_ctr) removes any bare `uid` and satisfies both
 	// sqlc and Postgres.
 	AdvanceTagCounter(ctx context.Context, arg AdvanceTagCounterParams) (AdvanceTagCounterRow, error)
+	// The employee row's direct identifiers, the link and the marker, on an archived row that is not anonymised yet: a
+	// second run finds no row (the caller reads ErrAlreadyAnonymised from LockEmployeeForAnonymise before it gets here).
+	// full_name takes the caller's fixed placeholder (NOT NULL, 00003). first_name, last_name, email, employee_code and role
+	// are cleared (each CHECK holds only on a value, 00037). external_ref is cleared, or on a row with no home venue becomes
+	// 'deleted-<id>' (00037's employees_home_or_external_ref; the shape regex holds; a deactivated row is outside
+	// employees_tenant_external_ref_key). admin_user_id, the ADR 0037 link, is cleared: 00135's arm admits the change only
+	// under an owner's mark, which the domain writes first, and 00132's trigger writes the link's own trail row; admin_users
+	// is not touched (U2). anonymised_at is the transaction's now() (00181), and employees_anonymised_stays_archived keeps
+	// the row deactivated. The booleans say which field held something before (the trail names them; it never carries a
+	// value).
+	AnonymiseEmployee(ctx context.Context, arg AnonymiseEmployeeParams) (AnonymiseEmployeeRow, error)
+	// The person's K6 row (00123): every personal field NULL and the greeting flag back to its default (true). The row is
+	// kept -- tappa_app has no DELETE on the table, and its column-listed UPDATE (privcatalog) is all this needs. No row:
+	// the person never had personal details (pgx.ErrNoRows -- nothing to clear). The booleans say which field held
+	// something before.
+	AnonymiseEmployeePersonalDetails(ctx context.Context, arg AnonymiseEmployeePersonalDetailsParams) (AnonymiseEmployeePersonalDetailsRow, error)
 	// DID A DIRECTED RECORD OF THIS PERSON'S COMMIT AFTER THIS TRANSACTION BEGAN? (M15-05; ADR 0032
 	// §A.6 "Eşzamanlı yazım"). internal/domain/manual asks it right after taking the person's tap
 	// lock (LockEmployeeForTap), and starts its transaction again when the answer is yes.
@@ -2791,6 +2807,7 @@ type Querier interface {
 	// ---------------------------------------------------------------- the employment fields --
 	// The card's employment fields of one employee. The hours come as text: numeric is never a float here
 	// (CLAUDE.md §6), and the domain reads the decimal as written.
+	// Q13 S6: the marker rides along so LockEmployeeEmployment's row converts to this one (employmentOf); unread here.
 	GetEmployeeEmployment(ctx context.Context, arg GetEmployeeEmploymentParams) (GetEmployeeEmploymentRow, error)
 	// --------------------------------------------------------- the /v1 employment (M17-43) --
 	// What GET and PUT /v1/employees/{ref}/employment answer, for one employee: the employment fields, the home venue and
@@ -3339,6 +3356,8 @@ type Querier interface {
 	// required even though RLS is on, and both LEFT JOINs restate it in their own ON
 	// clause. A foreign id returns no row, which the caller reads as "not on this
 	// roster" -- never as another tenant's person.
+	// Q13 S6: the 00181 marker -- the action card draws no way back for an anonymised person, and the unarchive
+	// reads it before the integration's rule (an anonymised row with no home venue carries 'deleted-<id>').
 	GetPanelEmployeeForAction(ctx context.Context, arg GetPanelEmployeeForActionParams) (GetPanelEmployeeForActionRow, error)
 	// One venue, for the edit form and for the BEFORE half of the audit row.
 	//
@@ -3397,6 +3416,16 @@ type Querier interface {
 	// Seq Scan a 23-row sessions table (on a large one they probe sessions_tenant_idx
 	// (tenant_id, employee_id), as ListPanelEmployees measures), 1.3 ms.
 	GetPanelPersonSummary(ctx context.Context, arg GetPanelPersonSummaryParams) (GetPanelPersonSummaryRow, error)
+	// The two per-person facts behind the confirmation page's conditional sentences (security delta MEDIUM-1, MEDIUM-2),
+	// read in the business's own context:
+	//   at_partner_sites  some record of this person is a holding tap at a partner's site (site_tenant_id set, 00043):
+	//                     the partner's site_punches projection (00046) keeps the name, and it stays after the membership
+	//                     ends -- so the measure is the person's own records, not today's membership;
+	//   in_feed           some event of this person's in the business's own punch feed carries their reference or staff
+	//                     code (punch_feed writes both on every ok tap, connected or not -- 00049); a key made later can
+	//                     page them out.
+	// §4.5: both arms carry the explicit tenant predicate beside RLS. Neither reads an evidence or decision column.
+	GetPersonAnonymiseCosts(ctx context.Context, arg GetPersonAnonymiseCostsParams) (GetPersonAnonymiseCostsRow, error)
 	// ============================================================================
 	// M6-09 PHASE B — THE WRITE SIDE. Everything above this line is a SELECT or an
 	// idempotent provisioning INSERT the TAP path owns; everything below is the
@@ -3771,6 +3800,20 @@ type Querier interface {
 	// if the stored name is one the Go runtime cannot load, because an unparseable
 	// zone must not cost the manager their page.
 	GetTenantClock(ctx context.Context, tenantID uuid.UUID) (GetTenantClockRow, error)
+	// Whether this business has EVER had a connected system -- one half of the confirmation page's second conditional
+	// sentence (GetPersonAnonymiseCosts below is the other). The set is closed and read in this one statement:
+	//   api_keys           any key ever created, revoked included (revocation is an UPDATE; tappa_app has no DELETE, 00051)
+	//   oauth_grants       any grant ever made, revoked included (the same; 00104)
+	//   webhook_endpoints  any endpoint ever set, active or not (00048; tappa_app has no DELETE)
+	//   tenants.rms_connected_at  the operator's connected-system mark (00166) as it is now -- op_set_rms_connected(off)
+	//                      NULLs it, so it alone does not say "ever";
+	//   audit_log 'tenant.rms_connected_set'  the business's own trail row of every mark the operator ever set (00166
+	//                      writes it with each accepted "on" that changed the row; tappa_app SELECTs audit_log and has no
+	//                      UPDATE or DELETE on it) -- the "ever" of the RMS mark after it was cleared.
+	// Each is a way a person's external_ref, employee_code or name can have left the panel (/v1 reads, webhook bodies, the
+	// RMS). "Ever" is the measure because what was sent stays sent. A business that does not exist (or RLS hides) answers
+	// false: every arm is an EXISTS. §4.5: every arm carries the explicit tenant predicate beside RLS.
+	GetTenantEverConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// When the operator opened this business's corrections (M17-46's switch, 00166's feed_corrections_from), NULL while
 	// closed -- the ONE read of GET /v1/manual-records' switch (M17-53; tenant.FeedCorrections, behind ledger's
 	// CorrectionsSwitch). It runs in the manual records read's own transaction, under that read's statement bound
@@ -7222,6 +7265,7 @@ type Querier interface {
 	// The same row, FOR NO KEY UPDATE until the card write's transaction ends: the change is decided
 	// against the values it locked (the trail names what changed), and two saves of one card serialise.
 	// NO KEY: a tap's foreign-key check (FOR KEY SHARE) does not wait on it.
+	// Q13 S6: an anonymised person's card takes no write (tenant.ErrAlreadyAnonymised), read under the lock.
 	LockEmployeeEmployment(ctx context.Context, arg LockEmployeeEmploymentParams) (LockEmployeeEmploymentRow, error)
 	// One employee, row-locked FOR UPDATE until the API write's transaction ends -- the mode
 	// LockEmployeeForEmailChange takes and for its reason: it conflicts with the FOR KEY SHARE a
@@ -7230,6 +7274,25 @@ type Querier interface {
 	// retirement (staffapi.go) then sees it. activated_at says whether the person has ever
 	// activated (K-15: an activated person's new address gets no invitation).
 	LockEmployeeForAPI(ctx context.Context, arg LockEmployeeForAPIParams) (LockEmployeeForAPIRow, error)
+	// anonymise.sql -- Q13 step S6: the owner's "anonymise this person" (internal/domain/tenant/anonymise.go). The step's
+	// three statements run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row
+	// locked (refuseOwnLinkedRow's FOR NO KEY UPDATE). None of them reads or writes transactions, punch_events,
+	// site_punches, leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id. The file's two
+	// other statements are the confirmation page's reads (GetTenantEverConnected, GetPersonAnonymiseCosts): EXISTS tests
+	// only, writing nothing. The name is anonymised on the
+	// employee row, which every screen of this business reads it from; it is NOT the only copy -- a holding peer's
+	// site_punches keeps a snapshot (name, external_ref, employee_code; 00046) and punch_events keeps external_ref and
+	// employee_code (00048), both append-only, and the confirmation page names them where they hold for the person.
+	//
+	// 🔴 NO VALUE COMES BACK. The before-image each write needs (which fields held something, for the trail's list of
+	// changed field NAMES -- ADR 0052 K6, CLAUDE.md section 7) is returned as booleans, computed in the statement. Go
+	// never holds a personal value of the person it anonymises.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every statement carries the explicit tenant_id predicate beside RLS.
+	// The person as the step judges them, under the transaction's row lock: the status (an archived person only), the
+	// marker (a second press), and the name the owner typed to confirm -- compared in the statement, so the name does not
+	// come back to Go either. The confirmation compares the trimmed text case-insensitively (lower() on both sides).
+	LockEmployeeForAnonymise(ctx context.Context, arg LockEmployeeForAnonymiseParams) (LockEmployeeForAnonymiseRow, error)
 	// The person a history or exception write is for, held FOR NO KEY UPDATE until the write commits: two writes of one
 	// person's business day queue here, so the second reads the first's row before it judges "the value is already this"
 	// (SDH-06). NO KEY: a tap's foreign-key check (FOR KEY SHARE) does not wait on it.
@@ -7271,6 +7334,7 @@ type Querier interface {
 	// produce one write.
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
+	// Q13 S6: the 00181 marker -- no address is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
 	LockEmployeeForEmailChange(ctx context.Context, arg LockEmployeeForEmailChangeParams) (LockEmployeeForEmailChangeRow, error)
 	// The integration identity on file for ONE person, row-locked until the transaction ends
 	// (M11 API-1, internal/domain/tenant.Staff.ChangeExternalRef).
@@ -7282,14 +7346,16 @@ type Querier interface {
 	// a tap that names this employee is not held up by it.
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
+	// Q13 S6: the 00181 marker -- the panel's reference change refuses an anonymised person (tenant.ErrAlreadyAnonymised).
 	LockEmployeeForExternalRefChange(ctx context.Context, arg LockEmployeeForExternalRefChangeParams) (LockEmployeeForExternalRefChangeRow, error)
 	// M17-51 (ADR 0037 §4, §6, §9 question 3 (a), §10 T148-4): the link between a panel login and the employee row of the
 	// same person (employees.admin_user_id, 00129) -- the owner's link screen, its reads and its one writer.
 	//
 	// 🔴 THE LINK HAS EXACTLY TWO WRITERS (ADR 0037 §4): SetEmployeeManagerLink below (the owner's screen) and the carry in
-	// employees.sql's CreateEmployee. internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes refuses a third statement in
-	// db/queries and any Go string that writes the column; 00135 refuses a change whose transaction names no owner who can
-	// sign in; 00132 trails every change.
+	// employees.sql's CreateEmployee. A third statement only CLEARS it: anonymise.sql's AnonymiseEmployee (Q13 S6), on an
+	// archived row, under the owner's mark. internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes refuses a fourth
+	// statement in db/queries and any Go string that writes the column; 00135 refuses a change whose transaction names no
+	// owner who can sign in; 00132 trails every change.
 	//
 	// TENANT SCOPE (§4.5, belt + braces on RLS): every table reference below binds its tenant_id to @tenant_id.
 	// The employee row the owner links or unlinks, locked FOR NO KEY UPDATE -- the lock the UPDATE below takes anyway,
@@ -7350,7 +7416,8 @@ type Querier interface {
 	LockEmployeeForTap(ctx context.Context, arg LockEmployeeForTapParams) error
 	// The person's name, FOR NO KEY UPDATE until the rename's transaction ends: the change is decided against the name
 	// it locked, and two renames of one person serialise. A tap's FOR KEY SHARE does not wait on it.
-	LockEmployeeName(ctx context.Context, arg LockEmployeeNameParams) (string, error)
+	// Q13 S6: an anonymised person keeps the placeholder (tenant.ErrAlreadyAnonymised).
+	LockEmployeeName(ctx context.Context, arg LockEmployeeNameParams) (LockEmployeeNameRow, error)
 	// -------------------------------------------------------------------------- the pay type --
 	// SERIALISE ONE PERSON'S PAY TYPE WRITES (M17-05): the write reads the periods, decides which to close
 	// and where the new one ends, and writes -- a read-then-decide. The EXCLUDE constraint
@@ -7362,10 +7429,12 @@ type Querier interface {
 	// "<tenant>:<employee>" -- a pay type write never waits behind a tap) and taken by this statement alone.
 	// IT READS THE PERSON'S ROW (LockEmployeeForDeletionRequest's shape): a person not on this business's
 	// roster returns NO ROW and takes no lock.
+	// Q13 S6: the panel's pay type write refuses an anonymised person (tenant.ErrAlreadyAnonymised).
 	LockEmployeePayPeriods(ctx context.Context, arg LockEmployeePayPeriodsParams) (LockEmployeePayPeriodsRow, error)
 	// ------------------------------------------------------------------- the personal details --
 	// SERIALISE ONE PERSON'S PERSONAL DETAILS WRITES: read-then-insert-or-update under a namespaced key
 	// ('personal-details:'), the person's row read in the same statement (no row, no lock).
+	// Q13 S6: no personal value is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
 	LockEmployeePersonalDetails(ctx context.Context, arg LockEmployeePersonalDetailsParams) (LockEmployeePersonalDetailsRow, error)
 	// The business's HR parameters, locked for their change (the materialiser has written the row in the same transaction).
 	LockHRSettings(ctx context.Context, tenantID uuid.UUID) (LockHRSettingsRow, error)

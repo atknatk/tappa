@@ -133,8 +133,13 @@ func (s *Staff) SetPayType(ctx context.Context, a CardActor, employeeID uuid.UUI
 	var out []PayPeriod
 	err := s.withCard(ctx, a, func(ctx context.Context, tx pgx.Tx, q *store.Queries) error {
 		tenantID := a.TenantID()
-		if _, err := q.LockEmployeePayPeriods(ctx, store.LockEmployeePayPeriodsParams{TenantID: tenantID, EmployeeID: employeeID}); err != nil {
+		locked, err := q.LockEmployeePayPeriods(ctx, store.LockEmployeePayPeriodsParams{TenantID: tenantID, EmployeeID: employeeID})
+		if err != nil {
 			return err
+		}
+		// Q13 S6: an anonymised person's card takes no write.
+		if locked.Anonymised {
+			return ErrAlreadyAnonymised
 		}
 		// THE CONNECTED SYSTEM'S PAY TYPE (M17-54): on a connected business a row with a ref takes its pay type from
 		// /v1 (putPayType); the panel writes none. Before the own-card rule (choice 8). The ref is a PLAIN read after

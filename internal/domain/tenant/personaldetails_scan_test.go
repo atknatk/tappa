@@ -35,6 +35,9 @@ var personalStatements = map[string]string{
 	"CountUpcomingBirthdays":        "the directory's birthday counter (M17-06): a count, never a value",
 	// M16-63 (Q13's preparation): how many left people's rows hold a value -- the count alone.
 	"CountRetentionReach": "the retention dry run: a count, never a value",
+	// Q13 S6: the owner's anonymisation of one archived person -- every field NULL, the flag to its default; it hands
+	// back which fields held something (booleans), never a value.
+	"AnonymiseEmployeePersonalDetails": "the person's anonymisation (Staff.Anonymise): clears the row, returns no value",
 }
 
 // personalPlace is one Go place on the list: a function of a file (Recv.Name for a method, Name for a
@@ -63,11 +66,13 @@ var personalPlaces = []personalPlace{
 	{"internal/handler/employeecardpersonal.go", "AdminAuth.employeeCardPersonal", "the personal form's save"},
 	// The deletion paths (the card: "Pozitif izin listesi silme yollarını da adlandırır").
 	{"", "the business deletion's erasure (M16-61)", "reserved: erasing a deleted business's personal rows"},
-	{"", "the person's anonymisation (Q13)", "reserved: anonymising one person's personal row"},
+	// Q13 S6 filled the anonymisation's reserved place: one person's row cleared inside Staff.Anonymise's transaction.
+	{"internal/domain/tenant/anonymise.go", "Staff.anonymiseOnce", "the person's anonymisation (Q13 S6)"},
+	{"internal/domain/tenant/anonymise.go", "personalFieldsChanged", "the anonymisation's changed field names"},
 	// The directory's birthday counter (M17-06): counts upcoming birthdays, never a value.
 	{"internal/domain/tenant/employeepersonal.go", "Staff.upcomingBirthdayCount", "the directory's birthday count"},
 	// M16-63: the retention dry run's one caller of CountRetentionReach (readOnlyTenant names neither the table nor the
-	// statement). A count, never a value; it is not the reserved anonymisation above, which stays empty.
+	// statement). A count, never a value; it is not the anonymisation above (Q13 S6).
 	{"internal/domain/retention/count.go", "Counter.Count", "the retention dry run's count"},
 }
 
@@ -279,9 +284,10 @@ func TestPersonalDetails_EveryNamingIsOnTheClosedList(t *testing.T) {
 			reserved++
 		}
 	}
-	// M17-06 filled two of the card's four reserved places (the card's handler, the birthday counter).
-	if reserved != 2 {
-		t.Errorf("%d reserved places on the list, want the two still reserved (M16-61, Q13)", reserved)
+	// M17-06 filled two of the card's four reserved places (the card's handler, the birthday counter); Q13 S6 filled the
+	// anonymisation's.
+	if reserved != 1 {
+		t.Errorf("%d reserved places on the list, want the one still reserved (M16-61)", reserved)
 	}
 	// Each statement is named in a listed place's file (M16-63: the retention count is named in its own package, not in
 	// employeepersonal.go).

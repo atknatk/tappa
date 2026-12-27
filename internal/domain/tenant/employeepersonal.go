@@ -296,8 +296,13 @@ func (s *Staff) writePersonal(ctx context.Context, a CardActor, employeeID uuid.
 	var p PersonalDetails
 	err := s.withCard(ctx, a, func(ctx context.Context, tx pgx.Tx, q *store.Queries) error {
 		tenantID := a.TenantID()
-		if _, err := q.LockEmployeePersonalDetails(ctx, store.LockEmployeePersonalDetailsParams{TenantID: tenantID, EmployeeID: employeeID}); err != nil {
+		locked, err := q.LockEmployeePersonalDetails(ctx, store.LockEmployeePersonalDetailsParams{TenantID: tenantID, EmployeeID: employeeID})
+		if err != nil {
 			return err
+		}
+		// Q13 S6: no personal value is written back onto an anonymised person, by insert or by update.
+		if locked.Anonymised {
+			return ErrAlreadyAnonymised
 		}
 		before := noPersonalDetails
 		r, err := q.GetEmployeePersonalDetails(ctx, store.GetEmployeePersonalDetailsParams{TenantID: tenantID, EmployeeID: employeeID})

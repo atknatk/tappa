@@ -310,6 +310,9 @@ var opAtVersionSkips = map[int]string{
 	180: "the employee's own leave request: leave_records' requester column and CHECKs, and 00144's three belts (M17-56) " +
 		"-- no operator object; its Down takes ACCESS EXCLUSIVE on admin_users, leave_records and leave_steps and " +
 		"refuses while an employee's request exists -- rows the leave domain's request tests commit",
+	181: "the anonymisation marker on employees and its CHECK (Q13 S6) -- no operator object; its Down takes ACCESS " +
+		"EXCLUSIVE on employees and refuses while a person carries the marker -- rows the anonymisation's domain tests " +
+		"commit",
 	182: "employee_passwords, employee_password_links, their resolvers and three columns (M16-51) -- no operator " +
 		"object; its Down takes ACCESS EXCLUSIVE on both tables, employee_invites, employees and tenants and refuses " +
 		"while it holds a credential, a link, a password sign-in's invitation or a revoked app sign-in",

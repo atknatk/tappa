@@ -446,7 +446,11 @@ templ RosterActions(v RosterActionsView) {
 							Their taps are already being refused. Deactivating again would change nothing.
 						</p>
 						// M17-07 (ADR 0052 K3): the way back -- two steps, like deactivation's.
-						if v.CanUnarchive {
+						if v.Anonymised {
+							if v.AnonymisedMarker != "" {
+								<span class="inline-flex items-center self-start rounded-full border border-ink/50 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wide text-ink/70">{ v.AnonymisedMarker }</span>
+							}
+						} else if v.CanUnarchive {
 							if v.Unarchiving {
 								<p class="text-sm text-ink">
 									Bringing { v.Name } back signs their phones out and cancels every activation

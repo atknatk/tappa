@@ -442,6 +442,10 @@ type AdminAuth struct {
 	// links is the owner's link between a panel login and its person's employee row (M17-51, ADR 0037 §4); nil:
 	// the link routes answer 503 and the Managers page draws no link column.
 	links panelLinks
+	// anonymiser is the owner's "anonymise this person" (Q13 S6, anonymise.go); anonymiseOn is its switch, true only
+	// while the retention period is configured. Off: the routes answer 404 and the card draws nothing of the step.
+	anonymiser  panelAnonymiser
+	anonymiseOn bool
 
 	// See adminratelimit.go for why there are three and what each may refuse.
 	floodLimiter   *limiter

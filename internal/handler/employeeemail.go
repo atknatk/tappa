@@ -129,6 +129,9 @@ func (a *AdminAuth) employeeEmail(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("panel employee email: the address was already the requested one",
 			"employee_id", employeeID)
 		a.redirect(w, rosterReturn(f, employeeID, "", "same-email"))
+	case errors.Is(err, tenant.ErrAlreadyAnonymised):
+		a.log.Info("panel employee email refused: the person was anonymised", "employee_id", employeeID)
+		a.renderProblem(w, r, http.StatusConflict, problemAnonymiseAlready)
 	case errors.Is(err, tenant.ErrUnknownEmployee):
 		a.log.Warn("panel employee email refused: no such employee in this tenant")
 		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))

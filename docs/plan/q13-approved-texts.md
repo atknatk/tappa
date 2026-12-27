@@ -1,0 +1,65 @@
+# Q13 S6 + S2 approved screen texts (USER "tappa metinleri evet", 2026-12-26)
+
+Scope: shared branch only; NOT main, NOT live (lawyer answer + separate USER word).
+
+## S6 — source
+- file: web/templates/pages/anonymise.go
+- branch: q13-s6-anonymise, commit fde1d02ba3399e7e684cae4e0f4a31b003f09bbc (the file's last change; unchanged in
+  every later commit of the push that carries this line)
+- blob: 06c3a5603632f57adc41c6e3f5af6ab26f3028ab
+- since the approved blob (e2f7f302, 50d4e5be3f7d49c8851aaecfce9923bb841e7f59) only comment lines changed (the two
+  conditional sentences' explanation, security delta MEDIUM-1/2); every string below is byte for byte the same
+
+## S6 — strings as in that blob
+```
+	AnonymisedName        = "Anonymised person"
+	AnonymisedMarker      = "Anonymised"
+	AnonymiseButton       = "Anonymise"
+	AnonymiseKicker       = "Person card"
+	AnonymiseTitle        = "Anonymise this person"
+	AnonymiseSubmit       = "Anonymise this person"
+	AnonymiseBack         = "Back to the card"
+	AnonymiseConfirmLabel = "Type their name to confirm"
+	AnonymiseDoneHeading  = "Person anonymised"
+	AnonymiseNothingChanged = "Nothing was changed"
+)
+
+var AnonymiseExplanation = []string{
+	"This removes the person's name, email, staff code, role, integration reference and every personal detail on the card " +
+		"(nickname, gender, date of birth, nationality, ID card and passport numbers, address, phone numbers and greeting " +
+		"settings). Their phone sign-ins, open invitations and approval requests end, and the card stops being linked to " +
+		"a panel sign-in.",
+	"Their time records and leave records stay, as the record of the hours worked and the leave taken. They will " +
+		"show as \"" + AnonymisedName + "\".",
+	"This cannot be undone. The person cannot be brought back from the archive afterwards; if they return, add them " +
+		"again as a new person.",
+}
+
+const (
+	AnonymiseGroupNote     = "A business in your group keeps the name on the records of shifts this person worked at its sites."
+	AnonymiseConnectedNote = "Anything already sent to a connected system stays there."
+)
+
+const (
+	AnonymiseNameMismatch = "That is not the name on the card. Type it exactly as it is shown above. Nothing was changed."
+	AnonymiseActiveTitle  = "Archive them first"
+	AnonymiseActive       = "Only an archived person can be anonymised. Archive them from their card, then come back. Nothing was changed."
+	AnonymiseAlreadyTitle = "Already anonymised"
+	AnonymiseAlready      = "This person has already been anonymised. Nothing was changed."
+	AnonymiseOwnerTitle   = "Only an owner can do this"
+	AnonymiseOwnerOnly    = "Anonymising a person is an owner's decision. Ask an owner of the business. Nothing was changed."
+	AnonymiseOwnRowTitle  = "Not your own card"
+	AnonymiseOwnRow       = "This card is linked to your own sign-in. Ask an owner of the business. Nothing was changed."
+	UnarchiveAnonTitle    = "This person was anonymised"
+	UnarchiveAnonymised   = "An anonymised person cannot be brought back from the archive. If they return, add them again as a new person. Nothing was changed."
+```
+
+## Marks
+- APPROVED (USER, 2026-12-26, "tappa metinleri evet"): every S6 string above, as written.
+- APPROVED (USER, 2026-12-26, "role evet"): the word "role" in the explanation ("staff code, role, integration reference"), added after the first list (lens B8).
+- AWAITING USER APPROVAL: none.
+- Text approval is not main or live approval: those wait for the lawyer answer and a separate USER word.
+- Rule: any word that enters these texts later is listed here the same way, awaiting approval, until the USER answers.
+
+## S2 — operator cancel confirm label (not yet pushed; sha follows)
+- APPROVED (USER, 2026-12-26): "Cancel this deletion request" (internal/handler/operator / web/templates/operatorpages/deletions.templ)

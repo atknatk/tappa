@@ -4,8 +4,9 @@ package tenant
 // same person (employees.admin_user_id, 00129), as the owner's link screen reads and writes it.
 //
 // 🔴 THE LINK HAS TWO WRITERS AND THIS FILE CALLS ONE OF THEM. SetEmployeeManagerLink (db/queries/managerlinks.sql) is
-// the owner's statement; the other is the carry inside CreateEmployee (Staff.Add, ADR 0037 §6). internal/db
-// TestManagerLink_TheTwoWritersAreTheOnlyOnes pins them; 00135 refuses a change of the value whose transaction names
+// the owner's statement; the other is the carry inside CreateEmployee (Staff.Add, ADR 0037 §6). A third statement only
+// clears it, on an archived row: AnonymiseEmployee (anonymise.go, Q13 S6). internal/db
+// TestManagerLink_TheTwoWritersAreTheOnlyOnes pins the three; 00135 refuses a change of the value whose transaction names
 // no owner who can sign in; 00132 writes the database's trail row (actor_id NULL) for every change, and Link and Unlink below
 // writes the actor's row beside it ("Aktörlü satırı uygulama ayrıca yazar", ADR 0037 §4).
 //

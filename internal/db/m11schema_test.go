@@ -818,6 +818,9 @@ var m11Columns = []m11Column{
 	// 00139/00140 (M17-07, user decision 2026-12-19): the returned mark. The same table-wide grant covers it -- the
 	// guard is 00139's trigger, not a column list -- and the operator's billing read is the one other reader (00140).
 	{"employees", "returned_at", map[string]string{"tappa_app": "SIU", "tappa_opdefiner": "S"}},
+	// 00181 (Q13 S6): the anonymisation marker. The same table-wide grant covers it (no column list -- 00181's head);
+	// its one writer is AnonymiseEmployee, and no other role reads it.
+	{"employees", "anonymised_at", map[string]string{"tappa_app": "SIU"}},
 	// 00182 (M16-51, ADR 0051 §2.8): the owner's app sign-in switch -- the same column-by-column UPDATE
 	// (the registration switches a new business on with it) -- and tappa_resolver reads it, the two staff
 	// resolvers' filter. employees and employee_invites hand tappa_app table-level SELECT/INSERT(/UPDATE)
@@ -1022,6 +1025,8 @@ var m11Functions = map[string]m11FunctionACL{
 	"employees_keep_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00141 (M17-07, security round 3): the mark's other direction -- leaving 'deactivated' needs it. The same shape.
 	"employees_require_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00181 (Q13 S6, security delta LOW-1): the anonymisation's mark is never cleared or changed -- 00139's shape.
+	"employees_keep_the_anonymised_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00142 (M17-12): the shift plan's belts -- SECURITY INVOKER trigger functions (the actor reads the marker; the
 	// lock reads the row, the business's zone and calls tappa_local_day_start as the writer; the child's fit and the
 	// created entry read the log and the plan as the writer), EXECUTE in their owner alone, bodies asserting TG_RELID.
@@ -1950,6 +1955,10 @@ var employeeLocationReaders = []string{
 	// person with no home venue is head office's alone. The unit the badge reads is the dated one (M17-08), never the
 	// profile venue.
 	"ListLockedRecordsOfPage",
+	// Q13 S6: the anonymisation's write reads the home venue for one thing -- an employee with no home venue keeps a
+	// placeholder integration reference ('deleted-<id>'), because 00037's employees_home_or_external_ref needs one of
+	// the two; a person with a home venue has the reference cleared. No venue is guessed or written (K-14).
+	"AnonymiseEmployee",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees

@@ -343,7 +343,9 @@ SELECT line FROM (
 // locations_follow_the_connected_system); no grant moves; no other role -- 00180 -- M17-56 -- adds requester_link to
 // leave_records (tappa_app SELECT and INSERT by column: the two column lines widen at their ends, no line is added)
 // and replaces 00144's three belt bodies (leave_names_the_actor, leave_records_writer_may_decide,
-// leave_steps_writer_may_decide; their lines do not move); no other role --
+// leave_steps_writer_may_decide; their lines do not move); no other role -- 00181 -- Q13 S6 -- adds
+// employees.anonymised_at (tappa_app's table-level grant covers it), its CHECK and the mark's INVOKER guard
+// (employees_keep_the_anonymised_mark, execute=-); no grant moves; no other role --
 // 00182 -- M16-51 (written 2026-11-28 as 00118; Q13-S2 renumbered it), ADR 0051 §2.2, §2.3 -- added
 // employee_passwords (the RLS five; tappa_app SELECT every column but the digest, INSERT four, UPDATE
 // digest, set_email, set_at, DELETE) and employee_password_links (the RLS five; tappa_app SELECT every
@@ -660,6 +662,7 @@ function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=fa
 function employees_archive_safety_net() owner=tappa_owner definer=false execute=-
 function employees_belt_the_own_card() owner=tappa_owner definer=false execute=-
 function employees_follow_the_connected_system() owner=tappa_owner definer=false execute=-
+function employees_keep_the_anonymised_mark() owner=tappa_owner definer=false execute=-
 function employees_keep_the_returned_mark() owner=tappa_owner definer=false execute=-
 function employees_record_the_manager_link() owner=tappa_owner definer=false execute=-
 function employees_require_the_returned_mark() owner=tappa_owner definer=false execute=-
