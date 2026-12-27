@@ -1545,9 +1545,10 @@ say "write 3: the clock-out recorded -- the employee's rows are 'in out' (the fi
 # parts and fails only where every other write fails (a 5xx, an ERROR line: blocked()):
 #   1. the inventory -- every UPDATE employees statement of the old tree's queries, the columns it sets, and whether it
 #      tests status (read from the old checkout, not from this comment);
-#   2. the old /v1's only writer of names and the staff code (UpdateEmployeeNamesFromAPI) is reached through three
-#      lookups; each must carry status <> 'deactivated' in the old tree, or the drill says it cannot call that writer
-#      unreachable;
+#   2. the old /v1's only writer of names and the staff code (UpdateEmployeeNamesFromAPI) is reached through two
+#      lookups and one lock; each lookup must carry status <> 'deactivated' in the old tree and the Go after the lock
+#      must refuse a deactivated row, or the drill says it cannot call that writer unreachable (run 52149782440 read
+#      the lock's SQL alone and called it reachable: the refusal is in changeAPIEmployee);
 #   3. the two writers the old panel offers on an archived person's card, run on the anonymised row as its owner: the
 #      address (POST /admin/employees/email) and the integration reference (POST /admin/employees/external-ref) --
 #      then every identifying column read back against its value before the writes, one count per column.
@@ -1567,7 +1568,7 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.sql"))):
 PY
 [ -s "$WORK/e5-inventory" ] || blocked "write 4 (the old tree's inventory)" "$mark" "no UPDATE employees statement found in the old tree"
 : >"$WORK/e5-lookups"
-for n in GetLiveEmployeeByExternalRef FindLinkableEmployeeByEmail LockEmployeeForAPI; do
+for n in GetLiveEmployeeByExternalRef FindLinkableEmployeeByEmail; do
 	# To a file first, then grep: no awk | grep -q pipeline for pipefail to break (field()'s note).
 	awk -v n="$n" '/^-- name:/ { p = ($3 == n) } p && !/^[[:space:]]*--/' "$OLD/db/queries/employees.sql" >"$WORK/e5-lookup.sql"
 	[ -s "$WORK/e5-lookup.sql" ] || blocked "write 4 (the old tree's inventory)" "$mark" "the old tree has no $n query"
@@ -1577,6 +1578,14 @@ for n in GetLiveEmployeeByExternalRef FindLinkableEmployeeByEmail LockEmployeeFo
 		printf '%s: NO status test\n' "$n" >>"$WORK/e5-lookups"
 	fi
 done
+# The lock the writer runs under reads status and does not filter on it: the Go after it refuses a deactivated row
+# (95392f9e internal/domain/tenant/staffapi.go, changeAPIEmployee). Read there, as the lookups are read above.
+awk '/case locked\.Status == statusDeactivated:$/ { getline; print; exit }' "$OLD/internal/domain/tenant/staffapi.go" >"$WORK/e5-lock.go"
+if grep -q 'return out, ErrEmployeeChangedConcurrently' "$WORK/e5-lock.go"; then
+	printf 'LockEmployeeForAPI: reads status; changeAPIEmployee refuses a deactivated row (ErrEmployeeChangedConcurrently)\n' >>"$WORK/e5-lookups"
+else
+	printf 'LockEmployeeForAPI: NO status test (changeAPIEmployee does not refuse a deactivated row)\n' >>"$WORK/e5-lookups"
+fi
 API_REACH=yes
 grep -q 'NO status test' "$WORK/e5-lookups" || API_REACH=no
 # grep finds nothing in the old tree by design: its exit 1 must not end the drill under pipefail.
@@ -1627,7 +1636,7 @@ for f in $E5_FIELDS; do
 	email) how="POST /admin/employees/email (owner; tenant.Staff.ChangeEmail -> SetEmployeeEmail, no status test)" ;;
 	external_ref) how="POST /admin/employees/external-ref (owner; tenant.Staff.ChangeExternalRef -> SetEmployeeExternalRef, no status test)" ;;
 	full_name | first_name | last_name | employee_code)
-		if [ "$API_REACH" = no ]; then how="only UpdateEmployeeNamesFromAPI (/v1), whose three lookups skip an archived row (part 2): unreachable"; else how="UpdateEmployeeNamesFromAPI (/v1): a lookup without a status test, REACHABLE -- not run"; fi ;;
+		if [ "$API_REACH" = no ]; then how="only UpdateEmployeeNamesFromAPI (/v1), whose two lookups skip an archived row and whose lock refuses one (part 2): unreachable"; else how="UpdateEmployeeNamesFromAPI (/v1): a lookup without a status test, REACHABLE -- not run"; fi ;;
 	role) how="no old UPDATE sets it (part 1)" ;;
 	admin_user_id) how="no old UPDATE sets it (part 1)" ;;
 	esac
@@ -1638,7 +1647,7 @@ echo "ROLLBACK COST (named, not a failure): app password and links -- $E5_PW row
 echo "ROLLBACK COST (named, not a failure): the anonymised mark and the archive -- '$E5_MARK' (00181's trigger keeps the mark; no old writer reactivates an archived row: invites.sql's activation tests status IN ('invited', 'active'))"
 [ "$E5_MARK" = "true deactivated" ] || blocked "write 4" "$mark" "the anonymised row lost its mark or its archive: '$E5_MARK'"
 [ "$E5_PW" -eq 0 ] || blocked "write 4" "$mark" "the anonymised row holds $E5_PW app password or link rows after the old binary's writes"
-say "write 4: the rollback cost over an anonymised row, measured -- $E5_WRITTEN of the $(echo $E5_FIELDS | wc -w | tr -d ' ') identifying columns written back by the old panel (email: POST /admin/employees/email $E5_EMAIL_ANSWER; external_ref: POST /admin/employees/external-ref $E5_REF_ANSWER), names and staff code unreachable ($API_REACH reachable via /v1), personal details $E5_PD, app credentials $E5_PW, the mark kept ('$E5_MARK'); a named cost, not a failure"
+say "write 4: the rollback cost over an anonymised row, measured -- $E5_WRITTEN of the $(echo $E5_FIELDS | wc -w | tr -d ' ') identifying columns written back by the old panel (email: POST /admin/employees/email $E5_EMAIL_ANSWER; external_ref: POST /admin/employees/external-ref $E5_REF_ANSWER), names and staff code reachable via /v1: $API_REACH, personal details $E5_PD, app credentials $E5_PW, the mark kept ('$E5_MARK'); a named cost, not a failure"
 
 sleep 5
 kill -0 "$SERVER_PID" 2>/dev/null || die "the old binary died"
