@@ -57,7 +57,7 @@ const (
 ## Marks
 - APPROVED (USER, 2026-12-26, "tappa metinleri evet"): every S6 string above, as written.
 - APPROVED (USER, 2026-12-26, "role evet"): the word "role" in the explanation ("staff code, role, integration reference"), added after the first list (lens B8).
-- AWAITING USER APPROVAL: none.
+- AWAITING USER APPROVAL: the proposed replacement of AnonymiseConnectedNote, options A and B (security delta MEDIUM-1; section below).
 - Text approval is not main or live approval: those wait for the lawyer answer and a separate USER word.
 - Rule: any word that enters these texts later is listed here the same way, awaiting approval, until the USER answers.
 
@@ -70,7 +70,7 @@ const (
 - option B (if the output mask is chosen): "Their staff code and integration reference stay on the stored time records but are no longer sent to your connected systems. Anything already sent to one stays there."
 - AWAITING USER APPROVAL: both options, as written.
 
-## S2 — operator cancel confirm label (not yet pushed; sha follows)
+## S2 — operator cancel confirm label
 - APPROVED (USER, 2026-12-26): "Cancel this deletion request" (internal/handler/operator / web/templates/operatorpages/deletions.templ)
 - AWAITING USER APPROVAL: problemDeletionCancelUnconfirmed.Message (internal/handler/operator/render.go:594), verbatim from
   the code: "Cancelling a deletion request can lift the business's suspension, so it needs the box beside the button ticked: a wrong click changes nothing. Nothing was changed."
