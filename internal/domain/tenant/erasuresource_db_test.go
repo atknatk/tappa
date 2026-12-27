@@ -2,9 +2,11 @@ package tenant
 
 // erasuresource_db_test.go -- Q13-S4 (U3; migration 00187) against real Postgres: MarkErasureSource sets the eraser's
 // source only for an approved, open request of the transaction's own business, and with it -- and only with it -- the
-// product's archive statement passes on a LINKED row. Every request is written inside one owner transaction that is
-// rolled back (the transaction becomes tappa_app in the business's context before the setter runs), so no request is
-// ever committed; the link itself is the fixture's (ownCardManager, committed on the fixture's own business).
+// product's archive statement passes on a LINKED row. The first test writes every request inside one owner transaction
+// that is rolled back (the transaction becomes tappa_app in the business's context before the setter runs); the link
+// itself is the fixture's (ownCardManager, committed on the fixture's own business). The race test needs two
+// connections to see a request, so it commits its requests -- on its own fresh fixture business (newStaffFixture, never
+// cleaned up), each ending cancelled.
 
 import (
 	"context"
@@ -216,7 +218,7 @@ func TestMarkErasureSourceDB_TheLockOrdersItWithACancellation(t *testing.T) {
 		source string
 	}
 
-	raceA := func(t *testing.T, statement string, wantWait bool) {
+	raceA := func(t *testing.T, set func(tx pgx.Tx, id uuid.UUID) error, wantWait bool) {
 		id := esCommittedRequest(t, ctx, f, setup)
 		txA, err := connA.Begin(ctx)
 		if err != nil {
@@ -235,7 +237,7 @@ func TestMarkErasureSourceDB_TheLockOrdersItWithACancellation(t *testing.T) {
 		esAsApp(t, ctx, txB, f.tenantID)
 		done := make(chan result, 1)
 		go func() {
-			err := markErasureSource(ctx, txB, statement, id)
+			err := set(txB, id)
 			var s string
 			if rerr := txB.QueryRow(ctx, `SELECT coalesce(current_setting('tappa.admin_actor_source', true), '')`).Scan(&s); rerr != nil {
 				s = "unread: " + rerr.Error()
@@ -279,14 +281,21 @@ func TestMarkErasureSourceDB_TheLockOrdersItWithACancellation(t *testing.T) {
 	}
 
 	t.Run("a cancellation committed while the setter waits leaves no source", func(t *testing.T) {
-		raceA(t, markErasureSourceSQL, true)
+		raceA(t, func(tx pgx.Tx, id uuid.UUID) error { return MarkErasureSource(ctx, tx, id) }, true)
 	})
 	t.Run("MUTANT: without FOR UPDATE the setter does not wait", func(t *testing.T) {
 		mutant := strings.Replace(markErasureSourceSQL, "\n       FOR UPDATE OF r)", ")", 1)
 		if mutant == markErasureSourceSQL {
 			t.Fatal("PREMISE: the mutation's text is not in the setter's statement")
 		}
-		raceA(t, mutant, false)
+		raceA(t, func(tx pgx.Tx, id uuid.UUID) error {
+			var s string
+			err := tx.QueryRow(ctx, mutant, id).Scan(&s)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNoOpenErasure
+			}
+			return err
+		}, false)
 	})
 	t.Run("a cancellation waits for the setter's commit", func(t *testing.T) {
 		id := esCommittedRequest(t, ctx, f, setup)

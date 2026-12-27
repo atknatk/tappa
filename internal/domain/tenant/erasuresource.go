@@ -47,17 +47,11 @@ SELECT set_config('tappa.admin_actor_source', 'erasure', true) FROM open_request
 // MarkErasureSource names the business eraser as the source of the rest of tx's writes, bound to the approved, open
 // deletion request requestID of tx's tenant. tx must already carry the tenant context (internal/db's WithTenant).
 func MarkErasureSource(ctx context.Context, tx pgx.Tx, requestID uuid.UUID) error {
-	return markErasureSource(ctx, tx, markErasureSourceSQL, requestID)
-}
-
-// markErasureSource runs statement; only the race test hands it another (its FOR UPDATE taken out) to show its probe
-// bites. Production has one caller and one statement.
-func markErasureSource(ctx context.Context, tx pgx.Tx, statement string, requestID uuid.UUID) error {
 	if requestID == uuid.Nil {
 		return ErrNoOpenErasure
 	}
 	var set string
-	err := tx.QueryRow(ctx, statement, requestID).Scan(&set)
+	err := tx.QueryRow(ctx, markErasureSourceSQL, requestID).Scan(&set)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoOpenErasure
 	}
