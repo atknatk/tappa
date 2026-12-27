@@ -100,7 +100,14 @@ func newOutcomeWorld(t *testing.T, o outcomeWorldOptions) *outcomeWorld {
 		w.emails = append(w.emails, "t197-"+uuid.NewString()+"@outcome.example")
 	}
 	w.email = w.emails[0]
-	release := holdPanelTablesLock(t)
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329's rule, as internal/adminauth's reset tests hold it):
+	// internal/db's Down walks run under opTx's session lock held EXCLUSIVE -- taken on the connection before BEGIN,
+	// so before any table lock -- and hold ACCESS EXCLUSIVE on tenants and admin_users; the timed phase below gives a
+	// request 1 s, each write 500 ms and the mint 150 ms. Released after the fixtures (as it was until here), a walk
+	// could start mid-request: its lockInTurn queues for those tables, and every read and write of them queues
+	// behind it. Held, a walk waits on the advisory lock instead, holding no table, so no lock queue forms while a
+	// request is timed. The lock recorder below prints what does if a run still goes red. Cleanup releases it.
+	holdPanelTablesLock(t)
 	for i := 0; i < o.n; i++ {
 		id := uuid.New()
 		w.tenants = append(w.tenants, id)
@@ -120,7 +127,6 @@ func newOutcomeWorld(t *testing.T, o outcomeWorldOptions) *outcomeWorld {
 			t.Fatalf("insert the business: %v", err)
 		}
 	}
-	release()
 	startLockRecorder(t, w, ownerDSN)
 	trail, err := audit.New(data)
 	if err != nil {
