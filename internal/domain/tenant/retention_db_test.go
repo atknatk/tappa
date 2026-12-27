@@ -583,9 +583,8 @@ func (f *staffFixture) rtSuspend(t *testing.T, c *pgx.Conn, on bool) {
 func TestRetentionJobDB_ASuspendedBusinessIsSkippedAndCaughtUpOnceResumed(t *testing.T) {
 	f := newStaffFixture(t)
 	c := bdOwnerConn(t)
-	t.Cleanup(func() {
-		_, _ = c.Exec(context.Background(), `UPDATE tenants SET suspended_at = NULL, suspension_reason = NULL WHERE id = $1`, f.tenantID)
-	})
+	// No committed suspension is left behind for another package's test to meet; a failed lift is a red test.
+	t.Cleanup(func() { f.rtSuspend(t, c, false) })
 	ctx := context.Background()
 	add := func(n int) {
 		for range n {

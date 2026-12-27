@@ -94,8 +94,9 @@ func TestRunRetentionJob_AFailureGoesOnAndTheLogNamesNoIdAndNoErrorText(t *testi
 		Detail: "Failing row contains (poison-value@iso.example)."})
 	f := &fakeJobber{runs: map[uuid.UUID]fakeRun{
 		a: {run: tenant.RetentionJobRun{Batches: 3, Anonymised: 230, Remaining: 1, LinkedLeftOut: 1}},
-		b: {run: tenant.RetentionJobRun{Batches: 1, Anonymised: 100}, err: poison},
-		c: {run: tenant.RetentionJobRun{Suspended: true}},
+		b: {run: tenant.RetentionJobRun{Batches: 2, Anonymised: 150}, err: poison},
+		// Suspended during its run, after one batch already committed.
+		c: {run: tenant.RetentionJobRun{Suspended: true, Batches: 1, Anonymised: 100}},
 	}}
 	var buf bytes.Buffer
 	runRetentionJob(context.Background(), f, []uuid.UUID{a, b, c, d}, 30, "Anonymised person", slog.New(slog.NewJSONHandler(&buf, nil)))
@@ -119,10 +120,18 @@ func TestRunRetentionJob_AFailureGoesOnAndTheLogNamesNoIdAndNoErrorText(t *testi
 		}
 	}
 	for _, want := range []string{`"entry":2`, `"class":"sqlstate_23514"`, "business suspended, skipped", `"entry":3`,
-		`"businesses":4`, `"anonymised":330`, `"suspended_skipped":1`, `"failed":1`} {
+		`"batches_done":1,"anonymised":100`, `"businesses":4`, `"anonymised":480`, `"suspended_skipped":1`, `"failed":1`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the log does not carry %s: %s", want, out)
 		}
+	}
+}
+
+// TestRetentionJob_TheRunBoundIsFiftyBatches pins the bound the coordinator's design named (2026-12-27): at most 50
+// batches of 100 people per business per run.
+func TestRetentionJob_TheRunBoundIsFiftyBatches(t *testing.T) {
+	if tenant.RetentionJobMaxBatches != 50 || tenant.RetentionBatch != 100 {
+		t.Fatalf("the run bound is %d batches of %d; want 50 of 100", tenant.RetentionJobMaxBatches, tenant.RetentionBatch)
 	}
 }
 

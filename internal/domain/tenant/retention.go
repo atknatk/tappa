@@ -163,7 +163,8 @@ type RetentionJobDone struct {
 }
 
 // RetentionJobRun is one run of the job for one business: its batches, how many people they took, and the last
-// batch's counts. Suspended: the first batch found the business suspended and the run took nobody.
+// batch's counts. Suspended: a batch found the business suspended and the run stopped there -- at the first batch it
+// took nobody; later (a suspension during the run) Batches and Anonymised are what the run took before it.
 type RetentionJobRun struct {
 	Batches       int
 	Anonymised    int

@@ -81,7 +81,9 @@ func runRetentionJob(ctx context.Context, s retentionJobber, tenants []uuid.UUID
 				"anonymised", run.Anonymised)
 		case run.Suspended:
 			suspended++
-			log.InfoContext(ctx, "retention job: business suspended, skipped", "entry", entry)
+			// A suspension during the run stops it after the batches already committed: their people are logged.
+			log.InfoContext(ctx, "retention job: business suspended, skipped", "entry", entry,
+				"batches_done", run.Batches, "anonymised", run.Anonymised)
 		case run.Anonymised > 0:
 			log.InfoContext(ctx, "retention job: business done", "entry", entry, "batches", run.Batches,
 				"anonymised", run.Anonymised, "remaining", run.Remaining, "linked_left_out", run.LinkedLeftOut,
