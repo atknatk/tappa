@@ -8121,6 +8121,96 @@ sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ö
   - Logunda `ERROR` satırı yoktur. Eski ağaç plan, izin ve kilit tablolarının hiçbirini adlandırmaz (`git grep` 0 dosya);
     aktörsüz satırlar onun hiçbir okumasına girmez.
 
+**Q13 satırları (00181–00187) — eski binary yeni şemada (E1–E6, `docs/legal/q13-gate-draft.md` §3).** Prova dalı Q13'ü taşıyan
+paylaşılan dalı birleştirir. Yeni binary çalışırken her türden bir satır konur, mümkün olan yerde ürünün kendi yoluyla:
+- **(a) anonimleştirilmiş kişi:** seed'in arşivli bir kişisine önce kişisel alanlar (00123), bir uygulama parolası ve iki
+  link (00182; biri harcanmış, biri canlı) yazılır. Sonra `tenant.Staff.Anonymise`'ın ifadeleri tek işlemde koşulur
+  (`db/queries/anonymise.sql`'in biçimi, sahip rolüyle): `AnonymiseEmployee`, kişisel alanların boşaltılması, parolanın ve
+  linklerin silinmesi, `employee.anonymised` audit satırı. Panelin adımı önce bir sahip aktörü işaretler; o yazma yalnız
+  panelin kendisinindir (redline R5d). Satır bağlı değildir, bu yüzden hiçbir kemer işareti okumaz. Geri okuma: işaret var,
+  satır arşivli, yer tutucu ad, tanımlayıcılar boş, parola ve link **0**.
+- **(b) uygulama parolası:** işletmenin `staff_password_signin` anahtarı açılır; aktif bir kişinin `employee_passwords` satırı
+  (atılan rastgele baytların bcrypt digest'i, pgcrypto maliyet 4) ve iki linki yazılır (biri harcanmış, biri canlı).
+- **(c) `'password'` daveti:** davetli bir kişiye `origin = 'password'` ile bir `employee_invites` satırı. Yazarı (M16-52)
+  henüz inmedi; satır `InsertInvite`'ın dört sütunu ve `origin`'le konur.
+- **(d) silme talepleri:** sahibin **gerçek** yolu, yeni binary'de `TAPPA_BUSINESS_DELETION=on` ile (yalnız yeni binary'ye
+  verilir): `GET`/`POST /account-deletion`, sahibin kanıtı (seed parolası), sonra işletme ve yazılan adı. Plaketin işletmesinde
+  talep **açık** kalır. Seed'in ikinci işletmesinde aynı talep yapılır, sonra **operatör** onaylar:
+  `op_approve_business_deletion`, `tappa_operator` olarak, operatör oturumuyla çağrılır. Oturum sahip rolüyle yazılmış aktif
+  bir `platform_admins` satırı ve MFA damgalı bir `platform_sessions` satırıdır; provada operatör girişi yoktur. Token
+  hash'i yalnız psql içinde dolaşır; `sql_quiet` yalnız SQLSTATE basar. Onay ikinci işletmeyi askıya alır (`customer_request`).
+- **(e) silinmiş üyelik:** ikinci işletmenin merkez yöneticisi (`scope_mode = 'all'`; Faz A'nın sayımı 0 kalır) ve ona bağlı bir
+  kimlik, testlerin biçimiyle konur. `identity_erase_member` onu `tappa_app` olarak ve o işletmenin bağlamında siler. Ardından
+  `tappa_app` `full_name`'i `'Deleted person'` yapar. Kimlik de yer tutucu adrese döner; `admin.erased` audit satırı yazılır.
+- **(f) `'erasure'` arşivi:** ikinci işletmenin bir çalışan satırı o yöneticiye **yeni binary'nin kendi paneliyle** bağlanır
+  (sahip, `POST /admin/account/managers/link`). Sonra satır `store`'un `DeactivateEmployee`'siyle arşivlenir. Bu, 00187'nin
+  kemerinden, onaylı talebe bağlanmış `tenant.MarkErasureSource`'la geçer. Bu yazar ürün kodunda tek kaynak yazarıdır ve
+  betiğin bir koşu için modüle yazıp sildiği küçük bir Go dosyasından çağrılır (kaynağın adı betikte geçemez, R5d). (e) ve
+  (f), S5 silicisinin sırasıyla tek işlemdir: önce arşiv, sonra üyelik.
+
+**Q13 sayımı 1 — anonimleştirilmiş kişiler (salt okuma).** Sıfırdan farklıysa eski binary bu kişilerin kartlarını servis
+eder ve aşağıdaki **adlandırılmış bedel** geçerlidir. `tappa_owner` ile koşulur:
+
+```sql
+BEGIN READ ONLY;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'Q13 count 1: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+END
+$$;
+SELECT count(*) AS anonymised FROM public.employees WHERE anonymised_at IS NOT NULL;
+ROLLBACK;
+```
+
+**Q13 sayımı 2 — onaylı ve açık işletme silme talepleri (salt okuma).** Sıfırdan farklıysa silme bekleyen ve askıdaki
+(`customer_request`) bir işletme vardır. Eski binary askıyı okur ve yazmaları durdurur. Silicinin işini ve operatörün
+iptalini ise bilmez (E6). `tappa_owner` ile koşulur:
+
+```sql
+BEGIN READ ONLY;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'Q13 count 2: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+END
+$$;
+SELECT count(*) AS approved_open FROM public.business_deletion_requests
+ WHERE approved_at IS NOT NULL AND completed_at IS NULL AND cancelled_at IS NULL;
+ROLLBACK;
+```
+
+İki sayım geri almayı **durdurmaz**: her biri bir bedeli adlandırır ve operatör onu okuyup kabul eder. Prova ikisini bu
+dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), satırlar konduktan sonra ve geri almadan önce
+**1 1** (pozitif kontrol).
+
+- **Eski binary'nin Q13 sayfaları (E4).** Eski sürümde Q13 rotası yoktur. Ölçülen, kendi sayfalarının Q13 satırlarını
+  servis etmesidir: 200, satır çizilir, logda `ERROR` yok. Plaketin işletmesinde anonim kişinin kartı (yer tutucu ad,
+  *"No address on file."*), parolalı kişinin ve `'password'` davetli kişinin kartları, personel listesi. Askıdaki işletmede
+  sahibin girişi, *"Changes are paused"* şeridiyle ana sayfa, silinmiş üyeliği yer tutucu adresiyle listeleyen Managers
+  sayfası, `'erasure'` ile arşivlenmiş satırın kartı. Arşivli satırda bir yazma (sahibin adres değişikliği) **403**
+  *"Changes are paused"* alır ve hiçbir şey yazmaz.
+- 🔴 **Adlandırılmış bedel — eski binary anonim bir satırın üstüne yazar (E5).** Eski sürüm `anonymised_at`'i bilmez. Yeni
+  şemanın hiçbir kemeri bu yazmayı durdurmaz: 00181 yalnız işareti korur. Prova bedeli ölçer; provayı yalnız her yazmanın
+  düştüğü yerde düşürür (5xx, `ERROR`). Ölçtüğü üç şey:
+  1. eski ağacın her `UPDATE employees` ifadesi, yazdığı sütunlar ve `status` sınayıp sınamadığı; eski checkout'tan okunur;
+  2. `/v1`'in ad ve personel kodu yazarı (`UpdateEmployeeNamesFromAPI`) üç aramadan geçer. Her birinin
+     `status <> 'deactivated'` taşıması gerekir; taşımıyorsa prova o yazarı erişilemez saymaz;
+  3. eski panelin arşivli kişinin kartında sunduğu iki yazar, anonim satırda sahip olarak koşulur: adres
+     (`POST /admin/employees/email`) ve entegrasyon referansı (`POST /admin/employees/external-ref`). Sonra her
+     tanımlayıcı sütun yazmadan önceki değeriyle karşılaştırılır, sütun başına bir sayı (`ROLLBACK COST` satırları).
+
+  **Ölçüm: koşu bekleniyor.**
+- **Adlandırılmış bedel — operatör yüzeyi (E6).** Eski binary'nin operatör yüzeyi silme taleplerini bilmez. Onay, iptal ve
+  silicinin işi geri alma süresince yapılamaz. Askı eski operatör ekranından kaldırılabilir; o zaman askıdaki işletmenin
+  yazmaları yeniden açılır. Prova bunu koşmaz; yalnız burada adlandırılır.
+
 **CI provasının kanıtlamadıkları.** Üretimin veri hacmi ve kilit süreleri (B13 ayrı); gerçek plaketler (seed anahtarları
 sahtedir); rollout penceresinde iki binary'nin aynı anda koşması; eski binary altında `/v1`, webhook ve operatör yüzeyi;
 `TAPPA_ENV=prod` (prova `dev`'de, loopback üzerinde düz http koşar); yukarıdaki 3. adım (anahtarlar açıkken geri) ve 5. adım

@@ -14,7 +14,10 @@
 #      the new writers' column shape (see write_actorless_rows): an 'api' week lock and its unlock (00176),
 #      an 'api' plan slice with its log entries (00178), an employee's own leave request (00180); and a
 #      connected app's grant carrying the scopes 00167/00173/00175/00176/00177 added, which the old
-#      release's Developers section reads;
+#      release's Developers section reads; and the Q13 rows (00181-00187), one of each kind: an anonymised person,
+#      an app password with its links, a 'password' invitation, an open and an approved business deletion request
+#      (the owner's /account-deletion path, the operator's op_approve_business_deletion), an erased membership and
+#      a linked row archived under the erasure source -- the README's two Q13 counts read 0 0 before and 1 1 after;
 #   5. the NEW binary stops; the README's binary-rollback preconditions are run, cut out of the README
 #      itself: Faz A steps 1 and 3 (00136's scope rows), Faz D's locked-week count per business (with a
 #      positive control: 1 while the 'api' lock stands, 0 after its unlock) and Faz F's switch count;
@@ -34,6 +37,10 @@
 #      (2) its real reset request, the link mailed to the drill's loopback relay, spent with another new password, and a
 #      sign-in with that password into the panel; (3) the same employee's second tap past the server-time debounce, so
 #      its pair is 'in out'. A write the new schema refuses stops the drill as a ROLLBACK BLOCKER naming the rule.
+#      Before the writes, its own pages over the Q13 rows (E4): each card 200, the suspended business's strip, its
+#      Managers page with the erased membership, its write answered 403. After them, write (4): the ROLLBACK COST over
+#      an anonymised row (E5) -- the old tree's employee writers inventoried, the two its panel offers run, and every
+#      identifying column counted -- printed as named cost lines; it fails the drill only on a 5xx or an ERROR line.
 #
 # CI ONLY: the database is the dev compose project ("tappa": the Makefile's fixed -p, docker-compose.yml's
 # container name tappa-db and host port 5432), so the drill refuses to run unless CI=true. A different
@@ -187,6 +194,8 @@ cut_sql FAZ_A_COUNT '1. **Say — her satır'
 cut_sql FAZ_A_VERIFY "3. **Doğrula (salt okuma), sonra binary'yi geri al.**"
 cut_sql FAZ_D_COUNT '- [ ] Ölçüm sorgusu **0** okur.'
 cut_sql FAZ_F_SWITCHES '**Anahtarların durumu — salt okuma sayımı.**'
+cut_sql Q13_ANONYMISED '**Q13 sayımı 1 — anonimleştirilmiş kişiler (salt okuma).**'
+cut_sql Q13_DELETIONS '**Q13 sayımı 2 — onaylı ve açık işletme silme talepleri (salt okuma).**'
 
 # The SUN recipe of test/fixtures/sun_vectors.json ("_regenerate"): SV2 = 3CC300010080 || UID || reverse(ctr);
 # K_ses = AES-CMAC(key, SV2); MAC = odd bytes of AES-CMAC(K_ses, empty). 🔴 FAKE KEYS ONLY: the key goes on
@@ -220,7 +229,7 @@ PY
 [ "$(sdmmac "$V_KEY" "$V_UID" "$V_CTR")" = "$V_MAC" ] || die "openssl's SUN recipe does not reproduce sun_vectors.json's valid_consecutive"
 SEED_LABEL=$(sed -n 's/^const SeedTagKeyLabel = "\(.*\)"$/\1/p' "$NEW/test/fixtures/tagkeys.go")
 [ -n "$SEED_LABEL" ] || die "test/fixtures/tagkeys.go: SeedTagKeyLabel not found"
-say "four runbook blocks cut out; the SUN recipe reproduces the known vector"
+say "six runbook blocks cut out; the SUN recipe reproduces the known vector"
 
 # ==================================================================================================
 lap "1. the old release's tree ($OLD_SHA) and per-run keys"
@@ -349,11 +358,12 @@ say "applied $N_FAZ migrations above $OLD_LAST ($(head -1 "$WORK/files.txt")..$N
 # ==================================================================================================
 # the servers and the tap
 # ==================================================================================================
-start_server() { # binary port label
+start_server() { # binary port label [NAME=VALUE ...]: the extra settings go to this binary alone, not to the env file
 	local bin=$1 port=$2 label=$3 i
+	shift 3
 	SERVER_LOG=$WORK/server-$label.log
 	(
-		exec env -i PATH="$PATH" HOME="$HOME" TZ=UTC TAPPA_ADDR="127.0.0.1:$port" TAPPA_BASE_URL="http://localhost:$port" \
+		exec env -i PATH="$PATH" HOME="$HOME" TZ=UTC TAPPA_ADDR="127.0.0.1:$port" TAPPA_BASE_URL="http://localhost:$port" "$@" \
 			bash -c 'set -a; . "$1"; set +a; exec "$2"' _ "$ENVF" "$bin"
 	) >"$SERVER_LOG" 2>&1 &
 	SERVER_PID=$!
@@ -505,6 +515,46 @@ tap() {
 	say "$label tap recorded: transactions $before -> $after (verdict, direction: $verdict; counter $last -> $((last + 1)))"
 }
 
+# location HEADERS: the path of a response's Location (scheme and host dropped), no newline.
+location() { awk 'tolower($1) == "location:" { v = $2; sub(/\r$/, "", v); sub(/^https?:\/\/[^\/]*/, "", v); printf "%s", v; exit }' "$1"; }
+
+# panel_signin BASE JAR EMAIL_FILE PASSWORD_FILE TENANT TAG: the panel's sign-in as a browser makes it (the page's csrf
+# value, Origin, the cookie jar), through the business choice when it is drawn; prints the landing path. The landing is
+# read from the sign-in's own Location, never assumed: the first run (51983345290) asked for /admin/dashboard, which the
+# old release does not route. Call it as X=$(panel_signin ...): a refusal stops the drill.
+panel_signin() {
+	local base=$1 jar=$2 ef=$3 pf=$4 tid=$5 tag=$6 code landing
+	curl -sS -c "$jar" -b "$jar" -o "$WORK/$tag-login.html" "$base/admin/login"
+	field "$WORK/$tag-login.html" csrf >"$WORK/$tag-login.csrf"
+	[ -s "$WORK/$tag-login.csrf" ] || die "$tag: the sign-in page has no csrf field"
+	code=$(curl -sS -c "$jar" -b "$jar" -H "Origin: $base" -o /dev/null -D "$WORK/$tag-login.h" -w '%{http_code}' -X POST "$base/admin/login" \
+		--data-urlencode csrf@"$WORK/$tag-login.csrf" --data-urlencode email@"$ef" --data-urlencode password@"$pf")
+	[ "$code" = 303 ] || die "$tag: the panel's sign-in answered $code, want 303"
+	landing=$(location "$WORK/$tag-login.h")
+	if [ "${landing%%\?*}" = /admin/login/choose ]; then
+		curl -sS -c "$jar" -b "$jar" -o "$WORK/$tag-choose.html" "$base/admin/login/choose"
+		field "$WORK/$tag-choose.html" csrf >"$WORK/$tag-login.csrf"
+		code=$(curl -sS -c "$jar" -b "$jar" -H "Origin: $base" -o /dev/null -D "$WORK/$tag-choose.h" -w '%{http_code}' -X POST "$base/admin/login/choose" \
+			--data-urlencode csrf@"$WORK/$tag-login.csrf" --data-urlencode "tenant_id=$tid")
+		[ "$code" = 303 ] || die "$tag: the panel's business choice answered $code, want 303"
+		landing=$(location "$WORK/$tag-choose.h")
+	fi
+	case $landing in /admin/login*) die "$tag: the sign-in landed back on the sign-in ($landing)" ;; /admin*) ;; *) die "$tag: the sign-in did not land on a panel page (Location: ${landing:-none})" ;; esac
+	printf '%s' "$landing"
+}
+
+# form_action FILE PATH: the action of the first form posting to PATH in a panel page -- PATH and its query, which
+# carries the form binding (?tb=, ADR 0031 §5.5) -- with &amp; decoded, no newline; nothing when no such form is drawn.
+form_action() {
+	awk -v p="$2" '{
+		pat = "action=\"" p "\\?[^\"]*\""
+		if (match($0, pat)) { s = substr($0, RSTART + 8, RLENGTH - 9); gsub(/&amp;/, "\\&", s); printf "%s", s; exit }
+	}' "$1"
+}
+# binding FILE: the first form binding (tb=) in a panel page, no newline. A binding is useless without the session's raw
+# cookie (ADR 0031 §5.5 note 2); it is still never printed.
+binding() { awk '{ if (match($0, /[?;]tb=[A-Za-z0-9_-]+/)) { printf "%s", substr($0, RSTART + 4, RLENGTH - 4); exit } }' "$1"; }
+
 # Two people who have no record yet, so the person debounce (§5 row 5) cannot make either tap 'ignored'.
 mapfile -t PEOPLE < <(one -c "SELECT e.id FROM employees e
   WHERE e.tenant_id = '$TENANT' AND e.status = 'active' AND e.activated_at IS NOT NULL
@@ -515,9 +565,13 @@ E_NEW=${PEOPLE[0]}
 E_OLD=${PEOPLE[1]}
 
 # ==================================================================================================
-lap "5. the NEW binary: start, tap, the actorless rows, stop"
+lap "5. the NEW binary: start, tap, the actorless rows, the Q13 rows, stop"
 # ==================================================================================================
-start_server "$WORK/tappa-new" "$NEW_PORT" new
+# The relay first: the owner's deletion request below mails its receipt through it (the old binary's reset mails too).
+# TAPPA_BUSINESS_DELETION=on for the NEW binary alone (its shipped value is off; the old release has no such setting):
+# it opens /account-deletion's owner form, the path the two deletion requests below are made through.
+smtp_sink
+start_server "$WORK/tappa-new" "$NEW_PORT" new TAPPA_BUSINESS_DELETION=on
 tap "$NEW_PORT" new "$E_NEW"
 
 # THE ROWS THE NEW CODE WRITES WITHOUT AN ACTOR, one of each kind, in the new writers' column shape (the
@@ -598,6 +652,315 @@ ACTORLESS=$(one -c "SELECT (SELECT count(*) FROM work_week_locks WHERE actor_id 
   (SELECT count(*) FROM leave_records WHERE created_by IS NULL)")
 [ "$ACTORLESS" = "2 1 2 1" ] || die "the actorless rows are not what was written (week locks, plan slices, plan log, leave): $ACTORLESS"
 say "actorless rows in place -- work_week_locks 2 (lock + unlock), planned_shifts 1, shift_log 2, leave_records 1"
+
+# THE Q13 ROWS (00181-00187; docs/legal/q13-gate-draft.md §3, E2), one of each kind, while the new binary runs. The
+# README's two Q13 counts read 0 0 first (the negative control) and 1 1 once the rows stand (step 6, the positive one).
+# Each kind is made by the product's own path where the drill can drive one, otherwise in its writer's column shape as
+# the owner (the actorless rows' rule above):
+#   (a) anonymised person   an archived person of the plaque's business with personal details (00123), an app password
+#                           and two app links (00182, one spent, one live), then tenant.Staff.Anonymise's statements in
+#                           db/queries/anonymise.sql's shape -- AnonymiseEmployee, AnonymiseEmployeePersonalDetails,
+#                           DeleteEmployeePasswordForUnarchive, DeleteStaffPasswordLinksForAnonymise -- and its trail row.
+#                           Written as the owner: the panel's step marks an owner actor first, a write only the panel
+#                           itself may make (redline R5d), and the row is not linked, so no belt reads the marker.
+#   (b) app password        the business's staff_password_signin switch on (00182, off by DEFAULT), an active person's
+#                           employee_passwords row (a bcrypt digest of discarded random bytes, pgcrypto's cost 4 --
+#                           the CHECK's floor) and two employee_password_links rows (one spent, one live), in the
+#                           grant's column lists (INSERT, then used_at alone).
+#   (c) 'password' invite   an employee_invites row with origin 'password' (00182; its writer, M16-52, has not landed)
+#                           for an invited person, InsertInvite's four columns plus origin.
+#   (d) deletion requests   the REAL owner path: GET and POST /account-deletion on the new binary (the owner's proof
+#                           with the seed's password, then the business and its typed name) -- open in the plaque's
+#                           business, and in the seed's second business the same request then the OPERATOR's
+#                           approval, op_approve_business_deletion called as tappa_operator with an operator session
+#                           (an active platform_admins row and an MFA-stamped platform_sessions row, written as the owner
+#                           -- the drill has no operator sign-in; the existing operator row above is 'disabled'). The
+#                           approval suspends the second business (customer_request).
+#   (e) erased membership   a head-office manager of the second business with an identity linked to it (the owner's
+#                           test fixtures' shape, aiIdentity / aiLink), erased by identity_erase_member as tappa_app in
+#                           that business's context (S3's tests), the row's full_name then 'Deleted person' (ADR 0051
+#                           B6-M2: tappa_app writes it after the call).
+#   (f) 'erasure' archive   an employee row of the second business LINKED to that manager by the new binary's own
+#                           panel (POST /admin/account/managers/link as the owner), then archived by store's
+#                           DeactivateEmployee after tenant.MarkErasureSource bound the transaction to the approved
+#                           request (00187) -- the eraser's one source writer, called from a Go file the drill writes
+#                           into the checkout for this one run and removes (the source's name may not appear in this
+#                           script: redline R5d). (e) and (f) are one transaction, the S5 eraser's order: the archive,
+#                           then the membership.
+q13_counts() { # the README's two Q13 counts, "anonymised approved_open"
+	local a b
+	a=$(printf '%s\n' "$Q13_ANONYMISED" | sql) || die "Q13 count 1 (anonymised people) failed"
+	b=$(printf '%s\n' "$Q13_DELETIONS" | sql) || die "Q13 count 2 (approved, open deletion requests) failed"
+	printf '%s %s' "$a" "$b"
+}
+[ "$(q13_counts)" = "0 0" ] || die "the Q13 counts do not read 0 0 before the drill writes a Q13 row (negative control): $(q13_counts)"
+[ "$(one -c "SELECT count(*) FROM tenants")" -eq 2 ] || die "the old seed does not hold exactly two businesses"
+T2=$(one -c "SELECT id FROM tenants WHERE id <> '$TENANT'")
+T2_OWNER=$(one -c "SELECT id FROM admin_users WHERE tenant_id = '$T2' AND role = 'owner' AND status = 'active' ORDER BY created_at, id LIMIT 1")
+[ -n "$T2_OWNER" ] || die "the second business has no active owner"
+one -c "SELECT email FROM admin_users WHERE id = '$OWNER_ID'" >"$WORK/owner-email"
+one -c "SELECT email FROM admin_users WHERE id = '$T2_OWNER'" >"$WORK/t2-owner-email"
+[ -s "$WORK/owner-email" ] && [ -s "$WORK/t2-owner-email" ] || die "an owner's sign-in address could not be read"
+P_ANON=$(one -c "SELECT id FROM employees WHERE tenant_id = '$TENANT' AND status = 'deactivated' AND anonymised_at IS NULL AND admin_user_id IS NULL ORDER BY id LIMIT 1")
+P_PW=$(one -c "SELECT id FROM employees WHERE tenant_id = '$TENANT' AND status = 'active' AND id NOT IN ('$E_NEW', '$E_OLD') ORDER BY id LIMIT 1")
+P_INV=$(one -c "SELECT id FROM employees WHERE tenant_id = '$TENANT' AND status = 'invited' ORDER BY id LIMIT 1")
+P_LINK=$(one -c "SELECT id FROM employees WHERE tenant_id = '$T2' AND status = 'active' AND admin_user_id IS NULL ORDER BY id LIMIT 1")
+[ -n "$P_ANON" ] && [ -n "$P_PW" ] && [ -n "$P_INV" ] && [ -n "$P_LINK" ] ||
+	die "the old seed lacks a person the Q13 rows need (archived '$P_ANON', active '$P_PW', invited '$P_INV', second business '$P_LINK')"
+
+# (a) the anonymised person: first what the step finds (personal details, an app password, a spent and a live link) ...
+sql >/dev/null <<SQL || die "(a) the archived person's personal details, app password and links were refused"
+BEGIN;
+INSERT INTO employee_personal_details (tenant_id, employee_id, nickname, phone_primary)
+VALUES ('$TENANT', '$P_ANON', 'Drill', '+356 0000 0001');
+INSERT INTO employee_passwords (tenant_id, employee_id, digest, set_email)
+VALUES ('$TENANT', '$P_ANON', crypt(encode(gen_random_bytes(18), 'hex'), gen_salt('bf', 4)), 'rollback-drill-anon@example.invalid');
+INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
+VALUES ('$TENANT', '$P_ANON', encode(gen_random_bytes(32), 'hex'), 'rollback-drill-anon@example.invalid', now() + interval '1 hour')
+RETURNING id AS spent_link \gset
+UPDATE employee_password_links SET used_at = now() WHERE tenant_id = '$TENANT' AND id = :'spent_link';
+INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
+VALUES ('$TENANT', '$P_ANON', encode(gen_random_bytes(32), 'hex'), 'rollback-drill-anon@example.invalid', now() + interval '1 hour');
+COMMIT;
+SQL
+# ... then the step itself, in one transaction (db/queries/anonymise.sql, the statements tenant.Staff.anonymisePerson runs).
+sql >/dev/null <<SQL || die "(a) the anonymisation (anonymise.sql's statements) was refused"
+BEGIN;
+SELECT e.status FROM employees e WHERE e.tenant_id = '$TENANT' AND e.id = '$P_ANON' FOR NO KEY UPDATE;
+WITH old AS (
+    SELECT o.id FROM employees o
+    WHERE o.tenant_id = '$TENANT' AND o.id = '$P_ANON' AND o.status = 'deactivated' AND o.anonymised_at IS NULL
+    FOR NO KEY UPDATE
+)
+UPDATE employees AS e
+SET full_name     = 'Anonymised person',
+    first_name    = NULL,
+    last_name     = NULL,
+    email         = NULL,
+    employee_code = NULL,
+    role          = NULL,
+    external_ref  = CASE WHEN e.location_id IS NULL THEN 'deleted-' || e.id::text END,
+    admin_user_id = NULL,
+    anonymised_at = now()
+FROM old
+WHERE e.tenant_id = '$TENANT' AND e.id = old.id
+RETURNING e.id;
+UPDATE employee_personal_details AS p
+SET nickname = NULL, gender = NULL, birth_date = NULL, nationality = NULL, id_card_number = NULL, passport_number = NULL,
+    address = NULL, phone_primary = NULL, phone_secondary = NULL, greeting_language = NULL, greetings_enabled = DEFAULT
+WHERE p.tenant_id = '$TENANT' AND p.employee_id = '$P_ANON';
+DELETE FROM employee_passwords WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON';
+DELETE FROM employee_password_links WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON';
+INSERT INTO audit_log (tenant_id, actor_id, action, target, detail)
+VALUES ('$TENANT', '$OWNER_ID', 'employee.anonymised', '$P_ANON',
+        '{"fields": ["full_name", "nickname", "phone_primary"], "staff_passwords_removed": 1, "staff_password_links_removed": 2}');
+COMMIT;
+SQL
+A_STATE=$(one -c "SELECT (e.anonymised_at IS NOT NULL) || ' ' || e.status || ' ' || (e.full_name = 'Anonymised person') || ' ' ||
+    (e.email IS NULL AND e.employee_code IS NULL AND e.first_name IS NULL AND e.last_name IS NULL) || ' ' ||
+    (SELECT count(*) FROM employee_passwords x WHERE x.tenant_id = e.tenant_id AND x.employee_id = e.id) || ' ' ||
+    (SELECT count(*) FROM employee_password_links x WHERE x.tenant_id = e.tenant_id AND x.employee_id = e.id) || ' ' ||
+    (SELECT count(*) FROM employee_personal_details p WHERE p.tenant_id = e.tenant_id AND p.employee_id = e.id
+        AND p.nickname IS NULL AND p.phone_primary IS NULL)
+  FROM employees e WHERE e.tenant_id = '$TENANT' AND e.id = '$P_ANON'")
+[ "$A_STATE" = "true deactivated true true 0 0 1" ] || die "(a) the anonymised person reads back '$A_STATE', want 'true deactivated true true 0 0 1' (marked, archived, placeholder, identifiers cleared, no app password, no app link, personal details kept and cleared)"
+
+# (b) an app password and two links of an active person, the business's switch on.
+sql >/dev/null <<SQL || die "(b) the app password and its links (00182) were refused"
+BEGIN;
+UPDATE tenants SET staff_password_signin = true WHERE id = '$TENANT';
+INSERT INTO employee_passwords (tenant_id, employee_id, digest, set_email)
+VALUES ('$TENANT', '$P_PW', crypt(encode(gen_random_bytes(18), 'hex'), gen_salt('bf', 4)), 'rollback-drill-staff@example.invalid');
+INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
+VALUES ('$TENANT', '$P_PW', encode(gen_random_bytes(32), 'hex'), 'rollback-drill-staff@example.invalid', now() + interval '1 hour')
+RETURNING id AS spent_link \gset
+UPDATE employee_password_links SET used_at = now() WHERE tenant_id = '$TENANT' AND id = :'spent_link';
+INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
+VALUES ('$TENANT', '$P_PW', encode(gen_random_bytes(32), 'hex'), 'rollback-drill-staff@example.invalid', now() + interval '1 hour');
+COMMIT;
+SQL
+# (c) a 'password' invitation of an invited person.
+sql >/dev/null <<SQL || die "(c) the 'password' invitation (00182) was refused"
+INSERT INTO employee_invites (tenant_id, employee_id, code_hash, expires_at, origin)
+VALUES ('$TENANT', '$P_INV', encode(gen_random_bytes(32), 'hex'), now() + interval '1 day', 'password');
+SQL
+
+# (e)'s manager, before (f)'s link: a head-office manager (scope_mode 'all', so Faz A's 'locations' count stays 0) with an
+# identity linked to it. The two digests are bcrypt-SHAPED fillers no password hashes to (the tests' opFakeDigest).
+sql >/dev/null <<SQL || die "(e) the second business's manager and identity were refused"
+BEGIN;
+INSERT INTO admin_identities (email, password_hash)
+VALUES ('rollback-drill-erased@example.invalid', '\$2a\$12\$' || repeat('d', 53))
+RETURNING id AS identity_id \gset
+INSERT INTO admin_users (tenant_id, full_name, email, password_hash, role, status, scope_mode)
+VALUES ('$T2', 'Rollback drill manager', 'rollback-drill-erased@example.invalid', '\$2a\$12\$' || repeat('d', 53), 'manager', 'active', 'all')
+RETURNING id AS member_id \gset
+UPDATE admin_users SET identity_id = :'identity_id', linked_via = 'backfill', linked_at = now() WHERE tenant_id = '$T2' AND id = :'member_id';
+COMMIT;
+SQL
+T2_MEMBER=$(one -c "SELECT id FROM admin_users WHERE tenant_id = '$T2' AND email = 'rollback-drill-erased@example.invalid'")
+[ -n "$T2_MEMBER" ] || die "(e) the second business's manager is not there"
+
+# (f)'s link, by the new binary's own panel: the second business's owner signs in, reads the Managers page (its form
+# binding) and posts the link with the confirmation.
+NEWBASE=http://localhost:$NEW_PORT
+NJ=$WORK/new-t2.cookies
+landing=$(panel_signin "$NEWBASE" "$NJ" "$WORK/t2-owner-email" "$OLD_PW" "$T2" new-t2)
+code=$(curl -sS -c "$NJ" -b "$NJ" -o "$WORK/new-managers.html" -w '%{http_code}' "$NEWBASE/admin/account/managers") || code=000
+[ "$code" = 200 ] || die "(f) the new binary's Managers page answered $code to the second business's owner, want 200"
+binding "$WORK/new-managers.html" >"$WORK/new-managers.tb"
+[ -s "$WORK/new-managers.tb" ] || die "(f) the new binary's Managers page carries no form binding"
+code=$(curl -sS -c "$NJ" -b "$NJ" -H "Origin: $NEWBASE" -o /dev/null -D "$WORK/new-link.h" -w '%{http_code}' -X POST \
+	"$NEWBASE/admin/account/managers/link?tb=$(cat "$WORK/new-managers.tb")" \
+	--data-urlencode "employee_id=$P_LINK" --data-urlencode "member_id=$T2_MEMBER" --data-urlencode confirm=yes) || code=000
+[ "$code" = 303 ] || die "(f) the new binary's link answered $code, want 303"
+[ "$(one -c "SELECT count(*) FROM employees WHERE tenant_id = '$T2' AND id = '$P_LINK' AND admin_user_id = '$T2_MEMBER'")" -eq 1 ] ||
+	die "(f) the link did not land (303 to '$(location "$WORK/new-link.h")')"
+
+# (d) the deletion requests, the owner's real path: GET /account-deletion (the step cookie, its csrf), step 1 (the
+# owner's address and the seed's password), step 2 (the business and its name, typed as the page asks).
+ask_deletion() { # TAG EMAIL_FILE TENANT OWNER
+	local tag=$1 ef=$2 tid=$3 owner=$4 dj=$WORK/$1-deletion.jar code
+	code=$(curl -sS -c "$dj" -b "$dj" -o "$WORK/$tag-del1.html" -w '%{http_code}' "$NEWBASE/account-deletion") || code=000
+	[ "$code" = 200 ] || die "(d) $tag: GET /account-deletion answered $code, want 200"
+	field "$WORK/$tag-del1.html" csrf >"$WORK/$tag-del1.csrf"
+	[ -s "$WORK/$tag-del1.csrf" ] || die "(d) $tag: /account-deletion draws no owner form (TAPPA_BUSINESS_DELETION=on did not open it)"
+	code=$(curl -sS -c "$dj" -b "$dj" -H "Origin: $NEWBASE" -o "$WORK/$tag-del2.html" -w '%{http_code}' -X POST "$NEWBASE/account-deletion" \
+		--data-urlencode csrf@"$WORK/$tag-del1.csrf" --data-urlencode step=1 \
+		--data-urlencode email@"$ef" --data-urlencode password@"$OLD_PW") || code=000
+	[ "$code" = 200 ] || die "(d) $tag: the owner's proof (step 1) answered $code, want 200"
+	grep -qF "$tid" "$WORK/$tag-del2.html" || die "(d) $tag: step 1 does not offer the business"
+	field "$WORK/$tag-del2.html" csrf >"$WORK/$tag-del2.csrf"
+	[ -s "$WORK/$tag-del2.csrf" ] || die "(d) $tag: step 1's page carries no csrf value"
+	one -c "SELECT name FROM tenants WHERE id = '$tid'" >"$WORK/$tag-del.name"
+	code=$(curl -sS -c "$dj" -b "$dj" -H "Origin: $NEWBASE" -o "$WORK/$tag-del3.html" -w '%{http_code}' -X POST "$NEWBASE/account-deletion" \
+		--data-urlencode csrf@"$WORK/$tag-del2.csrf" --data-urlencode step=2 \
+		--data-urlencode "tenant=$tid" --data-urlencode name@"$WORK/$tag-del.name") || code=000
+	[ "$code" = 200 ] || die "(d) $tag: the request (step 2) answered $code, want 200"
+	[ "$(one -c "SELECT count(*) FROM business_deletion_requests WHERE tenant_id = '$tid' AND requested_by = '$owner'
+	    AND approved_at IS NULL AND completed_at IS NULL AND cancelled_at IS NULL")" -eq 1 ] ||
+		die "(d) $tag: the request answered 200 but no open request of the business is there"
+}
+ask_deletion kf "$WORK/owner-email" "$TENANT" "$OWNER_ID"
+ask_deletion t2 "$WORK/t2-owner-email" "$T2" "$T2_OWNER"
+T2_REQUEST=$(one -c "SELECT id FROM business_deletion_requests WHERE tenant_id = '$T2'")
+# The operator's approval. The session's token hash is what op_touch_session matches on, so it is the session's
+# credential here: it is made in SQL, travels only inside psql, and sql_quiet prints nothing but a refusal's SQLSTATE.
+sql_quiet "(d) the operator's approval of the second business's request" <<SQL
+BEGIN;
+INSERT INTO platform_admins (email, display_name, status, password_hash, totp_secret_sealed)
+VALUES ('rollback-drill-approver@example.invalid', 'Rollback drill approver', 'active', '\$2a\$12\$' || repeat('o', 53), decode(repeat('5a', 48), 'hex'))
+RETURNING id AS approver_id \gset
+SELECT encode(gen_random_bytes(32), 'hex') AS session_hash \gset
+INSERT INTO platform_sessions (admin_id, token_hash, mfa_verified_at) VALUES (:'approver_id', :'session_hash', clock_timestamp());
+SET LOCAL ROLE tappa_operator;
+SELECT public.op_approve_business_deletion(:'session_hash', '$T2'::uuid, '$T2_REQUEST'::uuid);
+COMMIT;
+SQL
+D_STATE=$(one -c "SELECT (SELECT count(*) FROM business_deletion_requests WHERE tenant_id = '$TENANT' AND approved_at IS NULL AND completed_at IS NULL AND cancelled_at IS NULL)
+    || ' ' || (SELECT count(*) FROM business_deletion_requests WHERE tenant_id = '$T2' AND approved_at IS NOT NULL AND completed_at IS NULL AND cancelled_at IS NULL)
+    || ' ' || (SELECT coalesce(suspension_reason, 'none') FROM tenants WHERE id = '$T2')
+    || ' ' || (SELECT (suspended_at IS NULL) FROM tenants WHERE id = '$TENANT')
+    || ' ' || (SELECT count(*) FROM operator_audit_log WHERE kind = 'business_deletion_approved' AND target_tenant_id = '$T2')")
+[ "$D_STATE" = "1 1 customer_request true 1" ] || die "(d) the requests read back '$D_STATE', want '1 1 customer_request true 1' (an open request, an approved one suspending its business for customer_request, the plaque's business not suspended, one operator row)"
+
+# (f) and (e) in one transaction, the S5 eraser's order: tenant.MarkErasureSource bound to the approved request, the
+# linked row archived by store's DeactivateEmployee, identity_erase_member for the manager, then its full_name. The Go
+# file goes into the checkout (internal/ is importable from inside the module only) under a name the go tool's ./...
+# never matches, runs once with the application DSN (tappa_app, as the eraser would) and is removed after it.
+ERASER=$NEW/_rollbackdrill
+mkdir -m 700 "$ERASER"
+cat >"$ERASER/erasure.go" <<'GO'
+// Rollback drill helper, written by scripts/rollback-drill.sh for one run and removed with it: the business eraser's
+// two writes on one approved, open deletion request -- the archive of a linked employee row (00187) and the erasure of
+// one membership (00186) -- in the eraser's own transaction, through the product's own setter and statements.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/store"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "rollback drill eraser:", err)
+		os.Exit(1)
+	}
+}
+
+func run() (err error) {
+	if len(os.Args) != 5 {
+		return errors.New("usage: erasure TENANT REQUEST EMPLOYEE MEMBER")
+	}
+	var ids [4]uuid.UUID
+	for i, a := range os.Args[1:] {
+		if ids[i], err = uuid.Parse(a); err != nil {
+			return fmt.Errorf("argument %d: %w", i+1, err)
+		}
+	}
+	business, request, employee, member := ids[0], ids[1], ids[2], ids[3]
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return errors.New("connect to the database (DATABASE_URL) failed")
+	}
+	defer func() {
+		if cerr := conn.Close(ctx); cerr != nil && err == nil {
+			err = fmt.Errorf("close: %w", cerr)
+		}
+	}()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() {
+		if rerr := tx.Rollback(ctx); rerr != nil && !errors.Is(rerr, pgx.ErrTxClosed) && err == nil {
+			err = fmt.Errorf("rollback: %w", rerr)
+		}
+	}()
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, business.String()); err != nil {
+		return fmt.Errorf("tenant context: %w", err)
+	}
+	if err := tenant.MarkErasureSource(ctx, tx, request); err != nil {
+		return fmt.Errorf("the erasure source: %w", err)
+	}
+	if _, err := store.New(tx).DeactivateEmployee(ctx, store.DeactivateEmployeeParams{TenantID: business, ID: employee}); err != nil {
+		return fmt.Errorf("archive the linked row: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT public.identity_erase_member($1, $2)`, business, member); err != nil {
+		return fmt.Errorf("erase the membership: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE admin_users SET full_name = 'Deleted person' WHERE tenant_id = $1 AND id = $2`, business, member); err != nil {
+		return fmt.Errorf("the membership's name: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+GO
+(cd "$NEW" && go run ./_rollbackdrill/erasure.go "$T2" "$T2_REQUEST" "$P_LINK" "$T2_MEMBER") ||
+	die "(e)/(f) the eraser's transaction was refused (the line above says which write)"
+rm -rf -- "$ERASER"
+E_STATE=$(one -c "SELECT (SELECT e.status || ' ' || (e.admin_user_id = '$T2_MEMBER') || ' ' || (e.termination_date IS NOT NULL)
+        FROM employees e WHERE e.tenant_id = '$T2' AND e.id = '$P_LINK')
+    || ' ' || (SELECT a.status || ' ' || (a.email = 'deleted-' || a.id::text || '@deleted.invalid') || ' ' || (a.full_name = 'Deleted person')
+               || ' ' || (a.unlinked_at IS NOT NULL) FROM admin_users a WHERE a.tenant_id = '$T2' AND a.id = '$T2_MEMBER')
+    || ' ' || (SELECT (i.email = 'deleted-' || i.id::text || '@deleted.invalid') FROM admin_identities i
+               JOIN admin_users a ON a.identity_id = i.id WHERE a.tenant_id = '$T2' AND a.id = '$T2_MEMBER')
+    || ' ' || (SELECT count(*) FROM audit_log WHERE tenant_id = '$T2' AND action = 'admin.erased' AND target = '$T2_MEMBER')")
+[ "$E_STATE" = "deactivated true true disabled true true true true 1" ] ||
+	die "(e)/(f) the eraser's rows read back '$E_STATE', want 'deactivated true true disabled true true true true 1'"
+[ "$(q13_counts)" = "1 1" ] || die "the Q13 counts do not read 1 1 once the rows stand (positive control): $(q13_counts)"
+say "Q13 rows in place -- (a) an anonymised person, its app password and both links removed, personal details cleared; (b) an app password with a spent and a live link, the switch on; (c) a 'password' invitation; (d) an open deletion request (owner path) and an approved one (owner path + op_approve_business_deletion), that business suspended for customer_request; (e) a membership erased by identity_erase_member, its identity too; (f) a linked row (linked by the new panel) archived under the erasure source; the README's Q13 counts 0 0 before, 1 1 after"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$NEW_PORT/readyz")" = 200 ] || die "the new binary stopped answering /readyz"
 NEW_ERRORS=$(grep -c 'level=ERROR' "$SERVER_LOG" || true)
 [ "$NEW_ERRORS" -eq 0 ] || {
@@ -619,13 +982,17 @@ for t in $(one -c "SELECT id FROM tenants ORDER BY id"); do
 done
 out=$(printf '%s\n' "$FAZ_F_SWITCHES" | sql) || die "Faz F's switch count failed"
 [ "$out" = "0|0" ] || die "Faz F's switch count does not read 0 / 0: $out"
-say "Faz A steps 1 and 3: no 'locations' manager, invite or session (0 0 0); Faz D: 0 locked unit-weeks in every business; Faz F switches 0 / 0"
+# Q13's two counts are not gates that must read 0: each one that is not 0 names a rollback cost the operator accepts
+# (deploy/README.md, the drill section). Here they must read what step 5 wrote: one anonymised person, one approved and
+# open deletion request.
+Q13_GATE=$(q13_counts)
+[ "$Q13_GATE" = "1 1" ] || die "the Q13 counts do not read 1 1 before the rollback: $Q13_GATE"
+say "Faz A steps 1 and 3: no 'locations' manager, invite or session (0 0 0); Faz D: 0 locked unit-weeks in every business; Faz F switches 0 / 0; Q13 counts: anonymised ${Q13_GATE% *}, approved and open deletion requests ${Q13_GATE#* } (each a named rollback cost)"
 
 # ==================================================================================================
 lap "7. the OLD binary on the migrated database: start, tap, panel, employee page, log"
 # ==================================================================================================
 [ "$(one -c "SELECT max(version_id) FROM goose_db_version WHERE is_applied")" -eq "$NEW_HEAD" ] || die "the database moved"
-smtp_sink
 start_server "$WORK/tappa-old" "$OLD_PORT" old
 say "the old binary (last migration $OLD_LAST) started against a database at $NEW_HEAD"
 tap "$OLD_PORT" old "$E_OLD"
@@ -635,31 +1002,10 @@ tap "$OLD_PORT" old "$E_OLD"
 # /me/hours is the router's 404 by design and measures nothing (the first two runs).
 sql -c "UPDATE tenants SET staff_hours_weeks = 4 WHERE id = '$TENANT'" >/dev/null || die "the My hours switch could not be set"
 
-# The panel, signed in as the business's owner (the seed's documented dev-only password). The landing page is read
-# from the sign-in's own Location, never assumed: the first run (51983345290) asked for /admin/dashboard, which the
-# old release does not route.
+# The panel, signed in as the business's owner (the seed's documented dev-only password; panel_signin).
 BASE=http://localhost:$OLD_PORT
 JAR=$WORK/panel.cookies
-one -c "SELECT email FROM admin_users WHERE id = '$OWNER_ID'" >"$WORK/owner-email"
-[ -s "$WORK/owner-email" ] || die "the owner's sign-in address could not be read"
-curl -sS -c "$JAR" -b "$JAR" -o "$WORK/login.html" "$BASE/admin/login"
-field "$WORK/login.html" csrf >"$WORK/csrf"
-[ -s "$WORK/csrf" ] || die "the old sign-in page has no csrf field"
-code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o "$WORK/login2.html" -D "$WORK/login2.h" -w '%{http_code}' -X POST "$BASE/admin/login" \
-	--data-urlencode csrf@"$WORK/csrf" --data-urlencode email@"$WORK/owner-email" --data-urlencode password@"$OLD_PW")
-[ "$code" = 303 ] || die "the old panel's sign-in answered $code, want 303"
-# location HEADERS: the path of a response's Location (scheme and host dropped), no newline.
-location() { awk 'tolower($1) == "location:" { v = $2; sub(/\r$/, "", v); sub(/^https?:\/\/[^\/]*/, "", v); printf "%s", v; exit }' "$1"; }
-LANDING=$(location "$WORK/login2.h")
-if [ "${LANDING%%\?*}" = /admin/login/choose ]; then
-	curl -sS -c "$JAR" -b "$JAR" -o "$WORK/choose.html" "$BASE/admin/login/choose"
-	field "$WORK/choose.html" csrf >"$WORK/csrf"
-	code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o /dev/null -D "$WORK/choose.h" -w '%{http_code}' -X POST "$BASE/admin/login/choose" \
-		--data-urlencode csrf@"$WORK/csrf" --data-urlencode "tenant_id=$TENANT")
-	[ "$code" = 303 ] || die "the old panel's business choice answered $code, want 303"
-	LANDING=$(location "$WORK/choose.h")
-fi
-case $LANDING in /admin*) ;; *) die "the old panel's sign-in did not land on a panel page (Location: ${LANDING:-none})" ;; esac
+LANDING=$(panel_signin "$BASE" "$JAR" "$WORK/owner-email" "$OLD_PW" "$TENANT" old-kf)
 say "the old panel's sign-in lands on $LANDING"
 
 # THE CRAWL: every /admin link reachable from the landing page, GET only (sign-out and sign-in pages left out).
@@ -994,8 +1340,58 @@ BAD=$(awk '$1 !~ /^(200|30[12378])$/' "$WORK/crawl")
 [ -z "$BAD" ] || die "the old binary answered a 4xx, a 5xx or nothing on /admin pages: $(printf '%s' "$BAD" | tr '\n' ';')"
 say "old panel: $X of $Y pages 200 (the full GET page list of the old router, ${#EXCLUDED_WHY[@]} excluded with reasons and probed without a 5xx); crawl $n requests over $PATHS distinct paths, every one 200 or an in-panel redirect; the connected app listed and named on the consent page; reset, invitation and undo forms drawn; /me/hours 200 with the week"
 
+# THE Q13 ROWS ON THE OLD PANEL (E4). The old release has no Q13 route, so the question is whether its OWN pages serve
+# the Q13 rows -- 200, the row drawn, no ERROR line -- and nothing else is asked of them here (E5 below writes).
+# The plaque's business: the anonymised person's card, the app-password person's, the 'password'-invited person's.
+# The second business (suspended by the approval): its owner's sign-in, the panel's home with the suspension strip, the
+# Managers page listing the erased membership by its placeholder address, the erasure-archived row's card, and a write
+# (the owner's email change on that row) answered by the suspension gate (403 "Changes are paused").
+mark=$(wc -l <"$SERVER_LOG" | tr -d ' ')
+q13_page() { # JAR PATH OUT LABEL: GET PATH, which must answer 200
+	local code
+	code=$(curl -sS -c "$1" -b "$1" -o "$3" -w '%{http_code}' "$BASE$2") || code=000
+	[ "$code" = 200 ] || die "Q13 on the old panel: $4 ($2) answered $code, want 200"
+	printf '%s %s\n' "$code" "$4" >>"$WORK/q13-pages"
+}
+: >"$WORK/q13-pages"
+q13_page "$JAR" "/admin/employees?manage=$P_ANON" "$WORK/q13-anon.html" "(a) the anonymised person's card"
+grep -qF 'Anonymised person' "$WORK/q13-anon.html" || die "Q13 on the old panel: the anonymised person's card does not draw the placeholder name"
+grep -qF 'No address on file.' "$WORK/q13-anon.html" || die "Q13 on the old panel: the anonymised person's card shows an address"
+ANON_EMAIL_FORM=$(form_action "$WORK/q13-anon.html" /admin/employees/email)
+ANON_REF_FORM=$(form_action "$WORK/q13-anon.html" /admin/employees/external-ref)
+q13_page "$JAR" "/admin/employees?manage=$P_PW" "$WORK/q13-pw.html" "(b) the staff sign-in person's card"
+grep -qF "$(one -c "SELECT full_name FROM employees WHERE id = '$P_PW'")" "$WORK/q13-pw.html" || die "Q13 on the old panel: the staff sign-in person's card does not draw the name"
+q13_page "$JAR" "/admin/employees?manage=$P_INV" "$WORK/q13-inv.html" "(c) the staff sign-in invitee's card"
+grep -qF "$(one -c "SELECT full_name FROM employees WHERE id = '$P_INV'")" "$WORK/q13-inv.html" || die "Q13 on the old panel: the invited person's card does not draw the name"
+q13_page "$JAR" "/admin/employees" "$WORK/q13-roster.html" "(d) the open request's business, the staff list"
+OJ=$WORK/old-t2.cookies
+T2_LANDING=$(panel_signin "$BASE" "$OJ" "$WORK/t2-owner-email" "$OLD_PW" "$T2" old-t2)
+q13_page "$OJ" "/admin" "$WORK/q13-t2-home.html" "(d) the suspended business's home"
+grep -qF 'Changes are paused' "$WORK/q13-t2-home.html" || die "Q13 on the old panel: the suspended business's home draws no suspension strip"
+q13_page "$OJ" "/admin/account/managers" "$WORK/q13-t2-managers.html" "(e) the suspended business's Managers page"
+grep -qF "deleted-$T2_MEMBER@deleted.invalid" "$WORK/q13-t2-managers.html" || die "Q13 on the old panel: the Managers page does not list the erased membership by its placeholder address"
+q13_page "$OJ" "/admin/employees?manage=$P_LINK" "$WORK/q13-t2-card.html" "(f) the erasure-archived row's card"
+binding "$WORK/q13-t2-card.html" >"$WORK/q13-t2.tb"
+[ -s "$WORK/q13-t2.tb" ] || die "Q13 on the old panel: the suspended business's card carries no form binding"
+code=$(curl -sS -c "$OJ" -b "$OJ" -H "Origin: $BASE" -o "$WORK/q13-t2-write.html" -w '%{http_code}' -X POST \
+	"$BASE/admin/employees/email?tb=$(cat "$WORK/q13-t2.tb")" \
+	--data-urlencode "id=$P_LINK" --data-urlencode email=rollback-drill-paused@example.invalid) || code=000
+[ "$code" = 403 ] && grep -qF 'Changes are paused' "$WORK/q13-t2-write.html" ||
+	die "Q13 on the old panel: the suspended business's email change answered $code, want 403 'Changes are paused'"
+[ "$(one -c "SELECT count(*) FROM employees WHERE id = '$P_LINK' AND email = 'rollback-drill-paused@example.invalid'")" -eq 0 ] ||
+	die "Q13 on the old panel: the suspended business's email change answered 403 and wrote the address anyway"
+printf '403 (d) the suspended business'"'"'s write (POST /admin/employees/email on the erasure-archived row), "Changes are paused", nothing written\n' >>"$WORK/q13-pages"
+Q13_ERR=$(tail -n +"$((mark + 1))" "$SERVER_LOG" | grep 'level=ERROR' || true)
+[ -z "$Q13_ERR" ] || {
+	printf '%s\n' "$Q13_ERR" >&2
+	die "Q13 on the old panel: the old binary logged ERROR lines serving the Q13 rows"
+}
+echo "rollback-drill: the Q13 rows on the old panel (the second business's owner landed on $T2_LANDING):"
+sed 's/^/  /' "$WORK/q13-pages"
+say "Q13 on the old panel: $(grep -c '^200 ' "$WORK/q13-pages") pages 200 over the Q13 rows (the anonymised card with its placeholder and no address, the app-password and 'password'-invited cards, the suspended business's home with its strip, its Managers page with the erased membership, the erasure-archived card), the suspended business's write 403 'Changes are paused', no ERROR line"
+
 # ==================================================================================================
-lap "8. the OLD binary's writes on the migrated database: an invitation accepted, a password reset, a clock-out"
+lap "8. the OLD binary's writes on the migrated database: an invitation accepted, a password reset, a clock-out, the rollback cost over an anonymised row"
 # ==================================================================================================
 # Each write is the old binary's own path, driven through its pages as a browser would (Origin, the synchronizer
 # value read from the page, the link cookie the page set). After each: its status, the rows read back, and no ERROR
@@ -1143,6 +1539,106 @@ PAIR=$(one -c "SELECT string_agg(type, ' ' ORDER BY created_at) FROM transaction
 [ "$PAIR" = "in out" ] || blocked "write 3" "$mark" "the old binary's two taps are '$PAIR', want 'in out'"
 say "write 3: the clock-out recorded -- the employee's rows are 'in out' (the first tap ${age} s old when the drill reached write 3; waited ${WAITED} s more for the 60 s server-time debounce)"
 
+# WRITE 4 -- THE ROLLBACK COST OVER AN ANONYMISED ROW (E5; docs/legal/q13-gate-draft.md §3). A NAMED COST, NOT A
+# FAILURE: the old release does not know anonymised_at, so whatever of its writers reaches an archived row writes over
+# the placeholder, and no belt of the new schema stops it (00181 guards the mark alone). The drill measures it in three
+# parts and fails only where every other write fails (a 5xx, an ERROR line: blocked()):
+#   1. the inventory -- every UPDATE employees statement of the old tree's queries, the columns it sets, and whether it
+#      tests status (read from the old checkout, not from this comment);
+#   2. the old /v1's only writer of names and the staff code (UpdateEmployeeNamesFromAPI) is reached through three
+#      lookups; each must carry status <> 'deactivated' in the old tree, or the drill says it cannot call that writer
+#      unreachable;
+#   3. the two writers the old panel offers on an archived person's card, run on the anonymised row as its owner: the
+#      address (POST /admin/employees/email) and the integration reference (POST /admin/employees/external-ref) --
+#      then every identifying column read back against its value before the writes, one count per column.
+mark=$(log_mark)
+python3 -I - "$OLD/db/queries" >"$WORK/e5-inventory" <<'PY' || blocked "write 4 (the old tree's inventory)" "$mark" "the old tree's queries could not be read"
+import glob, os, re, sys
+for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.sql"))):
+    name = None
+    text = open(path, encoding="utf-8").read()
+    for chunk in re.split(r"(?m)^-- name: ", text)[1:]:
+        name = chunk.split()[0]
+        body = "\n".join(re.sub(r"--.*$", "", l) for l in chunk.splitlines()[1:])
+        for m in re.finditer(r"(?is)\bUPDATE\s+employees\b(?:\s+(?:AS\s+)?e)?\s+SET\s+(.*?)(?:\bFROM\b|\bWHERE\b)(.*?)(?:;|\Z)", body):
+            cols = sorted(set(re.findall(r"(?:^|,)\s*(?:e\.)?([a-z_]+)\s*=", m.group(1))))
+            status = "tests status" if re.search(r"\bstatus\b", m.group(2)) else "NO status test"
+            print(f"{os.path.basename(path)} {name}: SET {', '.join(cols)} -- {status}")
+PY
+[ -s "$WORK/e5-inventory" ] || blocked "write 4 (the old tree's inventory)" "$mark" "no UPDATE employees statement found in the old tree"
+: >"$WORK/e5-lookups"
+for n in GetLiveEmployeeByExternalRef FindLinkableEmployeeByEmail LockEmployeeForAPI; do
+	# To a file first, then grep: no awk | grep -q pipeline for pipefail to break (field()'s note).
+	awk -v n="$n" '/^-- name:/ { p = ($3 == n) } p && !/^[[:space:]]*--/' "$OLD/db/queries/employees.sql" >"$WORK/e5-lookup.sql"
+	[ -s "$WORK/e5-lookup.sql" ] || blocked "write 4 (the old tree's inventory)" "$mark" "the old tree has no $n query"
+	if grep -q "status <> 'deactivated'" "$WORK/e5-lookup.sql"; then
+		printf '%s: status <> %s\n' "$n" "'deactivated'" >>"$WORK/e5-lookups"
+	else
+		printf '%s: NO status test\n' "$n" >>"$WORK/e5-lookups"
+	fi
+done
+API_REACH=yes
+grep -q 'NO status test' "$WORK/e5-lookups" || API_REACH=no
+PD_OLD=$(grep -rl 'employee_personal_details' "$OLD/db" "$OLD/internal" 2>/dev/null | wc -l | tr -d ' ')
+
+E5_FIELDS="full_name first_name last_name email employee_code role external_ref admin_user_id"
+e5_row() { # the anonymised row's identifying columns, one "column value" line each (<null> for NULL)
+	local f
+	for f in $E5_FIELDS; do
+		printf '%s %s\n' "$f" "$(one -c "SELECT coalesce($f::text, '<null>') FROM employees WHERE tenant_id = '$TENANT' AND id = '$P_ANON'")"
+	done
+}
+e5_row >"$WORK/e5-before"
+code=$(curl -sS -c "$JAR" -b "$JAR" -o "$WORK/e5-card.html" -w '%{http_code}' "$BASE/admin/employees?manage=$P_ANON") || code=000
+[ "$code" = 200 ] || blocked "write 4" "$mark" "the anonymised person's card answered $code"
+binding "$WORK/e5-card.html" >"$WORK/e5.tb"
+[ -s "$WORK/e5.tb" ] || blocked "write 4" "$mark" "the anonymised person's card carries no form binding"
+E5_EMAIL=rollback-drill-anon-back@example.invalid
+E5_REF=DRILL-ANON-REF
+code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o /dev/null -D "$WORK/e5-email.h" -w '%{http_code}' -X POST \
+	"$BASE/admin/employees/email?tb=$(cat "$WORK/e5.tb")" --data-urlencode "id=$P_ANON" --data-urlencode "email=$E5_EMAIL") || code=000
+case $code in 5?? | 000) blocked "write 4 (POST /admin/employees/email on the anonymised row)" "$mark" "the old binary answered $code" ;; esac
+E5_EMAIL_ANSWER="$code $(location "$WORK/e5-email.h")"
+code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o /dev/null -D "$WORK/e5-ref.h" -w '%{http_code}' -X POST \
+	"$BASE/admin/employees/external-ref?tb=$(cat "$WORK/e5.tb")" --data-urlencode "id=$P_ANON" --data-urlencode "external_ref=$E5_REF") || code=000
+case $code in 5?? | 000) blocked "write 4 (POST /admin/employees/external-ref on the anonymised row)" "$mark" "the old binary answered $code" ;; esac
+E5_REF_ANSWER="$code $(location "$WORK/e5-ref.h")"
+clean_since "write 4 (the old panel's writes on the anonymised row)" "$mark"
+e5_row >"$WORK/e5-after"
+E5_MARK=$(one -c "SELECT (anonymised_at IS NOT NULL) || ' ' || status FROM employees WHERE tenant_id = '$TENANT' AND id = '$P_ANON'")
+E5_PD=$(one -c "SELECT count(*) FILTER (WHERE nickname IS NOT NULL OR gender IS NOT NULL OR birth_date IS NOT NULL OR nationality IS NOT NULL
+    OR id_card_number IS NOT NULL OR passport_number IS NOT NULL OR address IS NOT NULL OR phone_primary IS NOT NULL
+    OR phone_secondary IS NOT NULL OR greeting_language IS NOT NULL) FROM employee_personal_details WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON'")
+E5_PW=$(one -c "SELECT (SELECT count(*) FROM employee_passwords WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON') + (SELECT count(*) FROM employee_password_links WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON')")
+E5_WRITTEN=0
+echo "rollback-drill: the old tree's UPDATE employees statements (write 4, part 1):"
+sed 's/^/  /' "$WORK/e5-inventory"
+echo "rollback-drill: the old /v1's lookups before its names-and-code writer (part 2):"
+sed 's/^/  /' "$WORK/e5-lookups"
+echo "rollback-drill: the old panel's two writes on the anonymised row (part 3): the card draws the address form: $([ -n "$ANON_EMAIL_FORM" ] && echo yes || echo no), the reference form: $([ -n "$ANON_REF_FORM" ] && echo yes || echo no); POST /admin/employees/email answered $E5_EMAIL_ANSWER; POST /admin/employees/external-ref answered $E5_REF_ANSWER"
+for f in $E5_FIELDS; do
+	b=$(awk -v f="$f" '$1 == f { $1 = ""; sub(/^ /, ""); print }' "$WORK/e5-before")
+	a=$(awk -v f="$f" '$1 == f { $1 = ""; sub(/^ /, ""); print }' "$WORK/e5-after")
+	n=0
+	[ "$a" = "$b" ] || n=1
+	E5_WRITTEN=$((E5_WRITTEN + n))
+	case $f in
+	email) how="POST /admin/employees/email (owner; tenant.Staff.ChangeEmail -> SetEmployeeEmail, no status test)" ;;
+	external_ref) how="POST /admin/employees/external-ref (owner; tenant.Staff.ChangeExternalRef -> SetEmployeeExternalRef, no status test)" ;;
+	full_name | first_name | last_name | employee_code)
+		if [ "$API_REACH" = no ]; then how="only UpdateEmployeeNamesFromAPI (/v1), whose three lookups skip an archived row (part 2): unreachable"; else how="UpdateEmployeeNamesFromAPI (/v1): a lookup without a status test, REACHABLE -- not run"; fi ;;
+	role) how="no old UPDATE sets it (part 1)" ;;
+	admin_user_id) how="no old UPDATE sets it (part 1)" ;;
+	esac
+	echo "ROLLBACK COST (named, not a failure): $f -- $n row(s) written back over the anonymised row -- $how"
+done
+echo "ROLLBACK COST (named, not a failure): personal details (phone, address, nickname, birth date, gender, nationality, id card, passport, greeting language) -- $E5_PD row(s) with a value -- the old tree names employee_personal_details in $PD_OLD file(s): no old route writes it"
+echo "ROLLBACK COST (named, not a failure): app password and links -- $E5_PW row(s) -- the old tree has no writer of them"
+echo "ROLLBACK COST (named, not a failure): the anonymised mark and the archive -- '$E5_MARK' (00181's trigger keeps the mark; no old writer reactivates an archived row: invites.sql's activation tests status IN ('invited', 'active'))"
+[ "$E5_MARK" = "true deactivated" ] || blocked "write 4" "$mark" "the anonymised row lost its mark or its archive: '$E5_MARK'"
+[ "$E5_PW" -eq 0 ] || blocked "write 4" "$mark" "the anonymised row holds $E5_PW app password or link rows after the old binary's writes"
+say "write 4: the rollback cost over an anonymised row, measured -- $E5_WRITTEN of the $(echo $E5_FIELDS | wc -w | tr -d ' ') identifying columns written back by the old panel (email: POST /admin/employees/email $E5_EMAIL_ANSWER; external_ref: POST /admin/employees/external-ref $E5_REF_ANSWER), names and staff code unreachable ($API_REACH reachable via /v1), personal details $E5_PD, app credentials $E5_PW, the mark kept ('$E5_MARK'); a named cost, not a failure"
+
 sleep 5
 kill -0 "$SERVER_PID" 2>/dev/null || die "the old binary died"
 OLD_ERRORS=$(grep 'level=ERROR' "$SERVER_LOG" || true)
@@ -1153,4 +1649,4 @@ OLD_ERRORS=$(grep 'level=ERROR' "$SERVER_LOG" || true)
 stop_server
 say "the old binary logged no ERROR line and stopped cleanly"
 
-lap "DONE: $N_FAZ migrations above $OLD_LAST applied over the old seed; the new binary and then the old one each recorded a tap on the database at $NEW_HEAD; the old one served $X of $Y pages and wrote an invitation's acceptance, a password reset with a sign-in, and a clock-out"
+lap "DONE: $N_FAZ migrations above $OLD_LAST applied over the old seed; the new binary and then the old one each recorded a tap on the database at $NEW_HEAD; the old one served $X of $Y pages and the Q13 rows' pages, and wrote an invitation's acceptance, a password reset with a sign-in, a clock-out, and the named rollback cost over an anonymised row ($E5_WRITTEN identifying columns written back)"
