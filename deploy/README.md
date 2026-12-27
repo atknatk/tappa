@@ -6399,6 +6399,45 @@ uymayan satır yok. `internal/adminauth/resetrequest.go:52`'nin *"1 675"* adresi
 
 ---
 
+## Dağıtım onayı (2026-12-26)
+
+**Kural.** GitHub'ın `production` ortamında iki koruma vardır: yalnız `main` dal kuralı ve `required_reviewers`
+(onaycı kullanıcının GitHub hesabı; bekleme 0; kendi onayı serbest, çünkü tek kişidir). **Yönetici geçişi kapalıdır**
+(`can_admins_bypass=false`, kullanıcı kararı 2026-12-26 — *"tappa geçiş kapansın"*): depo sahibi de onaysız geçemez.
+`deploy.yml`'in tek işi (`deploy`) bu ortamda koştuğu için checkout, derleme, migration ve rollout'un **hiçbiri** onaydan
+önce başlamaz. Ayarı okumak (yazmadan):
+```bash
+gh api repos/atknatk/tappa/environments/production \
+  --jq '{can_admins_bypass, deployment_branch_policy, rules:[.protection_rules[]|{type, wait_timer, prevent_self_review, reviewers:[.reviewers[]?.reviewer.login]}]}'
+gh api repos/atknatk/tappa/environments/production/deployment-branch-policies --jq '[.branch_policies[].name]'
+```
+Beklenen: `can_admins_bypass: false`; `deployment_branch_policy` `custom_branch_policies: true`; kurallar `branch_policy` ve
+`required_reviewers` (kullanıcının hesabı, `prevent_self_review: false`; `wait_timer` 0 ya da yok); dal listesi yalnız `["main"]`.
+
+**Onayı yalnız kullanıcı, tarayıcıda verir.** Yereldeki `gh` oturumu onaycı hesabın kendisidir: hiçbir oturum, alt ajan
+ya da betik `pending_deployments` API'sini çağırmaz, Actions'ta *Approve*'a basmaz (CLAUDE.md §10). Kuralın canlı
+denemesi canlıya istek açarak yapılmaz — **denenmedi**.
+
+**Acil geri dönüş de onay bekler.** Geri dönüşün GitHub yolu (`main`'de geri alma commit'i → yeşil `ci` → `deploy`, ya da
+Actions → `deploy` → *Run workflow*, ikisi de `main` ref'iyle) aynı onayı ister; acil durum bunu atlatmaz. Aşağıdaki
+*"Elle deploy / rollback"* (`kubectl set image` / `rollout undo`) GitHub'ın dışındadır, onay kuralı onu durdurmaz; bu yüzden
+o yol **yalnız kullanıcının kendisi** (ya da kullanıcının o olay için açık sözüyle ops) tarafından koşulur, oturumlar
+asla.
+
+**Onay beklerken ne olur, ne yapılır.**
+- **Canlı değişmez.** İş onaydan önce hiçbir adım koşmaz: şema, imaj ve pod'lar eskisi gibidir; eski sürüm servis vermeye
+  devam eder. Bekleyen bir deploy bir kesinti değildir.
+- **Kullanıcıya haber ver**, koşunun bağlantısı ve hangi `main` commit'i olduğuyla (oturumlar koordinatör üzerinden).
+  Onay Actions'ta koşunun sayfasından verilir (*Review deployments* → *Approve and deploy*), ya da *Reject*.
+- **Koşuyu iptal etme, ikinci bir koşu başlatma.** `deploy.yml`'in `concurrency` grubu (`deploy-main`,
+  `cancel-in-progress: false`) koşan bir deploy'u öldürmez; bekleyen bir koşunun yanına yeni bir koşu açılırsa GitHub
+  gruptaki **bekleyeni** yenisiyle değiştirebilir — onay beklerken bunun nasıl davrandığı **ölçülmedi**. Bir düzeltme
+  gerekiyorsa önce kullanıcı bekleyeni *Reject* eder, sonra düzeltme `main`'e gider ve kendi koşusu yine onay bekler.
+- **Onay gelmezse** GitHub'ın belgesine göre bekleyen iş 30 gün sonra kendiliğinden **başarısız** olur (*Reject* de koşuyu
+  başarısız bitirir); canlı yine değişmez. Kaynak: GitHub'ın *"Reviewing deployments"* sayfası — bulunan metin eski bir
+  Enterprise Server sürümünün (3.3) kopyası; github.com'un güncel sayfasında bu sayı görülmedi, bu depoda **ölçülmedi**.
+- **Onaydan sonra** deploy her zamanki gibidir: migration → rollout → bu dosyanın ilgili deploy günü ölçümleri.
+
 ## Elle deploy / rollback
 
 > 🔴 **Bu bölümdeki her `kubectl` TAILNET'TEN koşar (T134, 2026-10-17).** Küme API'si
