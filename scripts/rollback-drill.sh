@@ -1009,7 +1009,11 @@ blocked() { # label mark why
 	lines=$(errors_since "$2")
 	[ -z "$lines" ] || printf '%s\n' "$lines" >&2
 	states=$(printf '%s\n' "$lines" | grep -oE 'SQLSTATE [0-9A-Z]{5}' | sort -u | tr '\n' ' ' || true)
-	names=$(printf '%s\n' "$lines" | grep -oE '(constraint|trigger|function) \\?"[A-Za-z0-9_]+\\?"' | tr -d '\\' | sort -u | tr '\n' ' ' || true)
+	# The rule's name: a constraint's quoted name, or the snake_case identifier a trigger or function RAISE opens its
+	# message with (00122/00126/00133's bodies: "name: sentence") -- every identifier of three or more words is listed.
+	names=$(printf '%s\n' "$lines" | { grep -oE '(constraint|trigger|function) \\?"[A-Za-z0-9_]+\\?"|[a-z][a-z0-9]*(_[a-z0-9]+){2,}' || true; } |
+		tr -d '\\' | sort -u | tr '\n' ' ')
+	[ -n "$lines" ] || set -- "$1" "$2" "$3 (no ERROR line in the server log: the drill's own request may be at fault, read the lines above)"
 	die "ROLLBACK BLOCKER -- $1: $3; ${states:-no SQLSTATE in the server log}${names:+; names: $names}"
 }
 clean_since() { # label mark
@@ -1029,22 +1033,22 @@ PY
 mark=$(log_mark)
 IJ=$WORK/invitee.jar
 out=$(curl -sS -G -L -c "$IJ" -b "$IJ" -o "$WORK/w1-form.html" -w '%{http_code}' --data-urlencode "t@$WORK/invite.tok" "$BASE/admin/invite") || out=000
-[ "$out" = 200 ] || die "write 1: the invitation page answered $out"
+[ "$out" = 200 ] || blocked "write 1" "$mark" "the invitation page answered $out"
 field "$WORK/w1-form.html" csrf >"$WORK/w1.csrf"
-[ -s "$WORK/w1.csrf" ] || die "write 1: the invitation page carries no csrf value (not the acceptance form)"
+[ -s "$WORK/w1.csrf" ] || blocked "write 1" "$mark" "the invitation page carries no csrf value (not the acceptance form)"
 code=$(curl -sS -c "$IJ" -b "$IJ" -H "Origin: $BASE" -o "$WORK/w1-done.html" -w '%{http_code}' -X POST "$BASE/admin/invite" \
 	--data-urlencode csrf@"$WORK/w1.csrf" --data-urlencode mode=new \
 	--data-urlencode password@"$WORK/invitee-pw1" --data-urlencode password_confirm@"$WORK/invitee-pw1") || code=000
 case $code in 5?? | 000) blocked "write 1 (POST /admin/invite, mode=new)" "$mark" "the old binary answered $code" ;; esac
-[ "$code" = 200 ] || die "write 1: the acceptance answered $code, want 200"
+[ "$code" = 200 ] || blocked "write 1" "$mark" "the acceptance answered $code, want 200"
 grep -qF "You're in</h1>" "$WORK/w1-done.html" || blocked "write 1 (POST /admin/invite, mode=new)" "$mark" "the acceptance did not draw the accepted page"
 clean_since "write 1 (POST /admin/invite, mode=new)" "$mark"
 W1=$(one -c "SELECT (i.used_at IS NOT NULL) || ' ' || u.status || ' ' || u.role || ' ' || (u.identity_id IS NOT NULL) || ' ' ||
     (SELECT count(*) FROM admin_identities a WHERE a.id = u.identity_id) || ' ' || u.scope_mode
   FROM admin_invites i JOIN admin_users u ON u.tenant_id = i.tenant_id AND u.email = i.email
   WHERE i.tenant_id = '$TENANT' AND i.email = '$INVITEE'")
-case $W1 in "true active manager true 1 "*) ;; *) die "write 1: the rows read back are not an invitation used and an active manager with an identity: '${W1:-no row}'" ;; esac
-say "write 1: the invitation accepted with a new password (200, \"You're in\"); read back: invite used, admin user active manager with an identity (scope_mode '${W1##* }', set by 00122's trigger)"
+case $W1 in "true active manager true 1 "*) ;; *) blocked "write 1" "$mark" "the rows read back are not an invitation used and an active manager with an identity: '${W1:-no row}'" ;; esac
+say "write 1: the invitation accepted with a new password (200, \"You're in\"); read back: invite used, admin user active manager with an identity (scope_mode '${W1##* }': 00136's DEFAULT -- the leak deploy/README.md's Faz A names; production rollback forbids this write by its operational rule)"
 
 # WRITE 2 -- the old binary's REAL reset request: POST /admin/reset mints the identity's link (identity_open_reset) and
 # its outbox mails it to the drill relay; the link's token is read out of that message into a mode-600 file. Then the
@@ -1053,13 +1057,13 @@ mark=$(log_mark)
 RJ=$WORK/reset.jar
 mails=$(mail_count)
 code=$(curl -sS -c "$RJ" -b "$RJ" -o "$WORK/w2-req.html" -w '%{http_code}' "$BASE/admin/reset") || code=000
-[ "$code" = 200 ] || die "write 2: the reset request page answered $code"
+[ "$code" = 200 ] || blocked "write 2" "$mark" "the reset request page answered $code"
 field "$WORK/w2-req.html" csrf >"$WORK/w2.csrf"
-[ -s "$WORK/w2.csrf" ] || die "write 2: the reset request page carries no csrf value"
+[ -s "$WORK/w2.csrf" ] || blocked "write 2" "$mark" "the reset request page carries no csrf value"
 code=$(curl -sS -c "$RJ" -b "$RJ" -H "Origin: $BASE" -o "$WORK/w2-sent.html" -w '%{http_code}' -X POST "$BASE/admin/reset" \
 	--data-urlencode csrf@"$WORK/w2.csrf" --data-urlencode "email=$INVITEE") || code=000
 case $code in 5?? | 000) blocked "write 2 (POST /admin/reset)" "$mark" "the old binary answered $code" ;; esac
-[ "$code" = 200 ] && grep -qF 'Check your email</h1>' "$WORK/w2-sent.html" || die "write 2: the reset request answered $code without the sent page"
+[ "$code" = 200 ] && grep -qF 'Check your email</h1>' "$WORK/w2-sent.html" || blocked "write 2" "$mark" "the reset request answered $code without the sent page"
 for i in $(seq 1 30); do
 	[ "$(mail_count)" -gt "$mails" ] && break
 	sleep 1
@@ -1084,11 +1088,11 @@ os.close(fd)
 PY
 LIVE=$(one -c "SELECT count(*) FROM admin_identity_resets r JOIN admin_users u ON u.identity_id = r.identity_id
   WHERE u.tenant_id = '$TENANT' AND u.email = '$INVITEE' AND r.used_at IS NULL AND r.cancelled_at IS NULL AND r.expires_at > now()")
-[ "$LIVE" -eq 1 ] || die "write 2: the identity holds $LIVE live reset links after the request, want 1"
+[ "$LIVE" -eq 1 ] || blocked "write 2" "$mark" "the identity holds $LIVE live reset links after the request, want 1"
 out=$(curl -sS -G -L -c "$RJ" -b "$RJ" -o "$WORK/w2-new.html" -w '%{http_code}' --data-urlencode "t@$WORK/reset-mail.tok" "$BASE/admin/reset/new") || out=000
-[ "$out" = 200 ] && grep -qF 'Set a new password</h1>' "$WORK/w2-new.html" || die "write 2: the mailed link's page answered $out without the new-password form"
+[ "$out" = 200 ] && grep -qF 'Set a new password</h1>' "$WORK/w2-new.html" || blocked "write 2" "$mark" "the mailed link's page answered $out without the new-password form"
 field "$WORK/w2-new.html" csrf >"$WORK/w2.csrf2"
-[ -s "$WORK/w2.csrf2" ] || die "write 2: the new-password page carries no csrf value"
+[ -s "$WORK/w2.csrf2" ] || blocked "write 2" "$mark" "the new-password page carries no csrf value"
 code=$(curl -sS -c "$RJ" -b "$RJ" -H "Origin: $BASE" -o /dev/null -D "$WORK/w2-submit.h" -w '%{http_code}' -X POST "$BASE/admin/reset/new" \
 	--data-urlencode csrf@"$WORK/w2.csrf2" \
 	--data-urlencode password@"$WORK/invitee-pw2" --data-urlencode password_confirm@"$WORK/invitee-pw2") || code=000
@@ -1097,22 +1101,22 @@ case $code in 5?? | 000) blocked "write 2 (POST /admin/reset/new)" "$mark" "the 
 	blocked "write 2 (POST /admin/reset/new)" "$mark" "the reset answered $code to '$(location "$WORK/w2-submit.h")', want 303 to /admin/login?recovered=1"
 USED=$(one -c "SELECT count(*) FROM admin_identity_resets r JOIN admin_users u ON u.identity_id = r.identity_id
   WHERE u.tenant_id = '$TENANT' AND u.email = '$INVITEE' AND r.used_at IS NOT NULL")
-[ "$USED" -eq 1 ] || die "write 2: $USED of the identity's reset links are spent, want 1"
+[ "$USED" -eq 1 ] || blocked "write 2" "$mark" "$USED of the identity's reset links are spent, want 1"
 # The sign-in with the NEW password (the invitation's password is the other file, so a 303 here is the reset's digest).
 LJ=$WORK/invitee-login.jar
 curl -sS -c "$LJ" -b "$LJ" -o "$WORK/w2-login.html" "$BASE/admin/login"
 field "$WORK/w2-login.html" csrf >"$WORK/w2.csrf3"
-[ -s "$WORK/w2.csrf3" ] || die "write 2: the sign-in page carries no csrf value"
+[ -s "$WORK/w2.csrf3" ] || blocked "write 2" "$mark" "the sign-in page carries no csrf value"
 printf '%s' "$INVITEE" >"$WORK/invitee-email"
 code=$(curl -sS -c "$LJ" -b "$LJ" -H "Origin: $BASE" -o /dev/null -D "$WORK/w2-login.h" -w '%{http_code}' -X POST "$BASE/admin/login" \
 	--data-urlencode csrf@"$WORK/w2.csrf3" --data-urlencode email@"$WORK/invitee-email" --data-urlencode password@"$WORK/invitee-pw2") || code=000
 case $code in 5?? | 000) blocked "write 2 (POST /admin/login, the new password)" "$mark" "the old binary answered $code" ;; esac
 landing=$(location "$WORK/w2-login.h")
 [ "$code" = 303 ] && case $landing in /admin/login*) false ;; /admin*) true ;; *) false ;; esac ||
-	die "write 2: the sign-in with the new password answered $code to '${landing:-nothing}', want 303 into the panel"
-awk '!/^#/ || /^#HttpOnly_/' "$LJ" | grep -q 'tappa_admin_session' || die "write 2: the sign-in set no panel session cookie"
+	blocked "write 2" "$mark" "the sign-in with the new password answered $code to '${landing:-nothing}', want 303 into the panel"
+awk '!/^#/ || /^#HttpOnly_/' "$LJ" | grep -q 'tappa_admin_session' || blocked "write 2" "$mark" "the sign-in set no panel session cookie"
 code=$(curl -sS -c "$LJ" -b "$LJ" -o "$WORK/w2-admin.html" -w '%{http_code}' "$BASE/admin") || code=000
-[ "$code" = 200 ] || die "write 2: /admin with the invitee's new session answered $code, want 200"
+[ "$code" = 200 ] || blocked "write 2" "$mark" "/admin with the invitee's new session answered $code, want 200"
 for i in $(seq 1 20); do # the "password changed" notice goes out after the reset; wait for it, briefly
 	[ "$(mail_count)" -ge $((mails + 2)) ] && break
 	sleep 1
@@ -1132,10 +1136,11 @@ if [ "$age" -lt 62 ]; then
 	WAITED=$((62 - age))
 	sleep "$WAITED"
 fi
-tap "$OLD_PORT" old2 "$E_OLD"
+# In a subshell, so that its own refusals (the tap page, the check-in, the row read back) reach blocked() too.
+( tap "$OLD_PORT" old2 "$E_OLD" ) || blocked "write 3 (the clock-out tap)" "$mark" "the tap was not recorded (the line above says where)"
 clean_since "write 3 (the clock-out tap)" "$mark"
 PAIR=$(one -c "SELECT string_agg(type, ' ' ORDER BY created_at) FROM transactions WHERE tenant_id = '$TENANT' AND employee_id = '$E_OLD'")
-[ "$PAIR" = "in out" ] || die "write 3: the old binary's two taps are '$PAIR', want 'in out'"
+[ "$PAIR" = "in out" ] || blocked "write 3" "$mark" "the old binary's two taps are '$PAIR', want 'in out'"
 say "write 3: the clock-out recorded -- the employee's rows are 'in out' (the first tap ${age} s old when the drill reached write 3; waited ${WAITED} s more for the 60 s server-time debounce)"
 
 sleep 5

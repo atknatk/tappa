@@ -3,8 +3,10 @@
 # scripts/rollback-drill.sh: the old release (`main`, last migration 00117) migrates a fresh compose database and loads
 # its own seed; this tree migrates it to its head; the new binary records a tap and the actorless rows of 00176, 00178
 # and 00180 are put in place; the README's binary-rollback preconditions run, cut out of the README; then the OLD binary
-# starts on the migrated database, records a tap and serves its panel without a 5xx. The script's header lists what this
-# does and does not prove.
+# starts on the migrated database, records a tap, serves its panel without a 5xx and WRITES through its own pages: an
+# invitation accepted with a new password, its real reset request (mailed to a loopback STARTTLS relay with a per-run
+# CA) spent and signed in with, and the same employee's clock-out ('in out'). The script's header lists what this does
+# and does not prove.
 #
 # NOT ON EVERY PUSH: it builds two trees and takes minutes; it runs by hand (workflow_dispatch) and on pushes to its own
 # branch. It touches nothing deploy.yml reads: no `environment:`, no secret, no registry, no cluster. Every key the two

@@ -7674,7 +7674,10 @@ sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ö
     sonra durum kodu, geri okunan satırlar ve yazmanın başından beri logda `ERROR` olmaması:
     1. **Daveti kabul ve parola:** sayfa listesinin açtığı canlı davet, `POST /admin/invite` (`mode=new`, her koşuda üretilen,
        0600 dosyadaki parola) → **200**, *"You're in"*; geri okuma: davet kullanıldı, `admin_users` satırı aktif manager,
-       kimliği var (`identity_accept_invite_new`; `scope_mode`'u 00122'nin tetikleyicisi verir ve logda basılır).
+       kimliği var (`identity_accept_invite_new`; `scope_mode` 00136'nın DEFAULT'u olan `'locations'`tır ve logda basılır —
+       aşağıdaki 🔴 notu). 🔴 **Bu yazma üretim geri almasında operasyonel kuralla yasaktır** (geri alma süresince yönetici
+       daveti yok); prova yalnız yolun yeni şemada çalıştığını ölçer, yapılabilir olduğunu söylemez. Davet satırı eski
+       binary'nin *davet gönder* yazmasıyla değil, sahip rolüyle SQL'le konur (aşağıda, kanıtlamadıkları).
     2. **Parola sıfırlama ve yeni parolayla giriş:** eski binary'nin **gerçek** sıfırlama isteği (`POST /admin/reset` →
        `identity_open_reset`); outbox'ı linki provanın loopback SMTP alıcısına gönderir (yalnız STARTTLS konuşur;
        sertifikası her koşuda üretilen bir CA'dan `localhost` için, CA yalnız iş dizininde ve yalnız ortam dosyasının
@@ -7689,16 +7692,23 @@ sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ö
        küçüğüdür, bu yüzden hiçbir beyan zamanı onu sağlayamaz. Prova yalnız yukarıdaki işlerin harcamadığı kadarını
        bekler: veritabanı ilk satırın 62 sn yaşında olduğunu söyleyene dek (beklenen süre logda basılır).
 
-    Yeni şemanın bir kuralı (00118+'nın bir NOT NULL, CHECK, tetikleyici ya da kemeri) bir yazmayı reddederse etrafından
-    dolaşılmaz: prova `ROLLBACK BLOCKER` ile durur, log satırlarını, SQLSTATE'i ve adı geçen kısıtı/tetikleyiciyi basar; yol
-    ve kural burada *"dönüş şu durumda yapılamaz: …"* diye yazılır. **Bugün böyle bir kayıt yoktur.**
+    Bir yazma düşerse etrafından dolaşılmaz: her ret yolu — yeni şemanın bir kuralı (00118+'nın bir NOT NULL, CHECK,
+    tetikleyici ya da kemeri), bir 4xx/5xx, beklenen sayfanın ya da satırın gelmemesi, 3. yazmanın dokunuşu — `ROLLBACK
+    BLOCKER` ile durur ve yazmanın başından beri logdaki `ERROR` satırlarını, SQLSTATE'leri ve adları basar: tırnaklı kısıt
+    adı ve tetikleyici/fonksiyon `RAISE`'inin açtığı `snake_case` ad (üç ya da daha çok kelimeli her tanımlayıcı). Logda
+    `ERROR` yoksa mesaj bunu söyler (sebep provanın kendi isteği olabilir). Bir kural reddederse yol ve kural burada
+    *"dönüş şu durumda yapılamaz: …"* diye yazılır. **Bugün böyle bir kayıt yoktur.**
 
-    ⚠️ **Yeniden ileri alırken (ret değil, ölçülen bir sonuç):** eski binary'nin davetle doğurduğu yönetici
-    `scope_mode = 'locations'` ve boş kapsamla doğar (koşu `52088560392`) — 00122'nin `admin_users.scope_mode` varsayılanı;
-    tetikleyici yalnız sahibi `'all'`'a çeker. Eski binary kapsamı okumaz, geri alma süresince o yönetici her şeyi görür;
-    yeni binary'ye dönüldüğünde **hiçbir şubeyi görmez** (boş liste "hiçbir şey"dir) ve Faz A'nın 1. adımı onu `'locations'`
-    yönetici olarak sayar. İleri almadan önce geri alma süresince doğan yöneticiler sayılır ve sahip kapsamlarını
-    (`all` ya da şubeler) yazar.
+    🔴 **Faz A'nın adlandırılmış sızıntısının CI kanıtı (yeni bulgu değil).** 1. yazmanın yöneticisi `scope_mode =
+    'locations'` doğdu (koşu `52088560392`): 00136'nın DEFAULT'u
+    (`00136_a_new_manager_is_born_a_branch_manager.sql:26`; 00122 DEFAULT'u `'all'` bırakır). Eski binary kipi okumaz ve bu
+    yöneticiye **bütün işletmeyi** gösterir — bir **sızıntı**dır. Faz A bunu üç yerde 🔴 olarak adlandırır: *"Expand/contract"*
+    bölümündeki *Adlandırılmış istisnalar* tablosunun 00136 satırı, *"Binary geri alma ön koşulu"* altında *Adlandırılmış
+    limit* (*"Yeni bir davet de `locations` doğar (00136)"*) ve *Operasyonel kural* (geri alma süresince yönetici daveti ve
+    etkinleştirme yok). Çaresi Faz A'nın kendi adımlarıdır: geri alma sürdükçe 3. adımın sorguları ve `status = 'active' AND
+    scope_mode = 'locations'` sayımı her gün koşulur; sıfırdan farklıysa 2. adım o satıra uygulanır (devre dışı bırak +
+    oturumlarını iptal et + `audit_log` satırı; `all`'a çekmek 2. adımla çelişir ve eski binary'de kapsam yazarı yoktur).
+    İleri deploy'dan sonra 4. adım geçerlidir: sahip o yöneticileri şube atayarak açar.
   - Logunda `ERROR` satırı yoktur. Eski ağaç plan, izin ve kilit tablolarının hiçbirini adlandırmaz (`git grep` 0 dosya);
     aktörsüz satırlar onun hiçbir okumasına girmez.
 
@@ -7707,7 +7717,8 @@ sahtedir); rollout penceresinde iki binary'nin aynı anda koşması; eski binary
 `TAPPA_ENV=prod` (prova `dev`'de, loopback üzerinde düz http koşar); yukarıdaki 3. adım (anahtarlar açıkken geri) ve 5. adım
 (Down reddi). Eski binary'nin yukarıdaki üç yazması dışındaki **panel yazmaları** (POST'lar; örneğin yeni binary'nin bağladığı bir
 satırda gün dönümü yazması 00132'nin kemerine takılabilir) koşulmaz; sahip dışındaki roller (merkez ve şube yöneticisi) denenmez; holding verisi yoktur
-(`/admin/group` yalnız *"No group"* durumunu çizer); `/app/v1` ve OAuth token takası (`POST /oauth/token`) denenmez; posta
+(`/admin/group` yalnız *"No group"* durumunu çizer); `/app/v1` ve OAuth token takası (`POST /oauth/token`) denenmez; kabul edilen davet satırı eski binary'nin *davet gönder*
+yazmasıyla değil, sahip rolüyle SQL'le konur — o yazma (`InsertAdminInvite`, `POST /admin/account/managers/invite`) koşulmaz; posta
 linklerinden yalnız davet kabulü ve sıfırlama yazılır (e-posta doğrulama, adres değişikliği ve geri alması, işletme bağlama
 yazılmaz) ve davet kabulünün oturumlu kolu (`mode=session`) denenmez; gerçek bir relay'e (SES) teslim ölçülmez — alıcı
 provanındır. Çalışan oturumu aktivasyon sihirbazından değil sahip rolüyle yazılır; aktivasyon `transactions` yazmadığı için
