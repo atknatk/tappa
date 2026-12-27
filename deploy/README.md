@@ -7603,8 +7603,8 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 ve yalnız `m17-rollback-drill` dalına push'ta koşar; `scripts/rollback-drill.sh`'ı çağırır. `environment:`, secret, kayıt defteri ya
 da küme yok; iki binary'nin anahtarları her koşuda `openssl rand` ile üretilir ve basılmaz. Betik yalnız CI'da koşar (`CI=true`
 değilse durur): veritabanı dev compose projesidir (`tappa`, `tappa-db`, 5432) ve geliştiricinin makinesinde dev veritabanını
-ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: yeşil — koşu
-`52006438030` (`e700573b`, 2026-12-26).** Eski binary'de sayfa listesinin 32'sinin 32'si 200 (posta linklerinin altı sayfası dahil;
+ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: eski binary'nin üç yazması eklendi, koşusu
+bekleniyor; son yeşil koşu `52006438030` (`e700573b`, 2026-12-26, yazmalardan önce).** O koşuda eski binary'de sayfa listesinin 32'sinin 32'si 200 (posta linklerinin altı sayfası dahil;
 4 adres gerekçesiyle dışarıda ve 5xx'siz yoklandı), tarama 17 ayrı yolda 32 istek, `/me/hours` haftayı çizer. Prova CI'nın
 sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ölçülür. Sırası:
 - `main`'in ağacı (`95392f9e`, son migration 00117) taze bir compose veritabanını kendi migration'larıyla 00117'ye getirir ve
@@ -7627,7 +7627,9 @@ sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ö
     hedefi kuyruğa girer, girişe yönlendirme oturum kaybıdır.
   - **Sayfa listesi (Y):** eski router'ın (`95392f9e internal/handler/*.go`) kaydettiği her GET adı üç sınıftan birine
     konur ve birleşim router'ın kümesi olmalıdır — sınıflanmamış bir rota provayı durdurur; Y'deki her adın adresi
-    istenen sayfalar arasında olmalıdır. **Y** (32 sayfa, her biri istenir ve 200 vermelidir; panel kipinde yalnız
+    istenen sayfalar arasında olmalıdır; adların adresleri elle yazılmış bir eşlemeye bırakılmaz, eski ağacın kendi
+    bildirimlerinden çözülür (`name = "…" + öteki`, `mustSectionHref(pages.TabX)` → `PanelSections`'ın `Href`'i) ve
+    eşlemeyle birebir tutmalıdır. **Y** (32 sayfa, her biri istenir ve 200 vermelidir; panel kipinde yalnız
     `/admin/api-keys/apps` → `/admin/api-keys` yönlendirmesi kabul edilir): `PanelSections`'ın on bir sekmesi, `/admin/review/claims`, `/admin/api-keys/apps` (sahibi
     Developers bölümüne 303'ler; kart orada çizilir), `/admin/dockets`, `/admin/reports.csv`, `/admin/records/new?id=…`,
     `/admin/policies/version?…` (taramadan), `/admin/billing.csv`, yalnız `TAPPA_ADMIN_IDENTITY` açıkken bağlanan üç sayfa
@@ -7642,9 +7644,8 @@ sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ö
       ölü link durumunu değil, kabul formunu çizmelidir.
     - `/admin/reset/new` ve `/admin/undo-email-change` — GET'leri bilerek veritabanı okumaz; iyi biçimli her değerle formu
       çizerler. Bu yüzden her koşuda üretilen iyi biçimli bir token, gerçek bir linkin yaptığı istektir. Sıfırlama sayfası
-      yalnız link teslim edilebilirken servis edilir: `TAPPA_RESET_DELIVERY=email` (üretimin değeri), relay asla çözülmeyen
-      `relay.invalid`, hesap her koşuda rastgele; prova sıfırlama istemediği için hiçbir şey gönderilmez. Davetler panel
-      kanalında kalır (üretim: email).
+      yalnız link teslim edilebilirken servis edilir: `TAPPA_RESET_DELIVERY=email` (üretimin değeri); relay provanın loopback
+      alıcısıdır (aşağıda, 2. yazma), hesap her koşuda rastgele. Davetler panel kanalında kalır (üretim: email).
     - `/admin/verify-email`, `/admin/change-email`, `/admin/link-businesses` — R19 inişleri: kısa bir cookie ve hesap
       sayfasına (ya da link-businesses sayfasına) 303; GET hiçbir şey doğrulamaz ya da harcamaz. 303 sayfanın kendisine
       gitmelidir (ret `?problem=` taşır) ve o sayfa 200 vermelidir.
@@ -7654,23 +7655,52 @@ sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ö
     arasında çizilir; provanın sahibi doğrudan `/admin`'e iner), `/admin/signup/confirm` (canlı bir kayıt taslağı ister:
     `admin_signup_claims`, yalnız `identity_open_signup_claim`'in yazdığı bir kimlik tablosu, taslağı kayıt akışının kendi
     kodlamasıyla — ucuz sentetik bir satır değil), `/admin/plaques/encode/business` (sayfa değil; kodlama rölesinin
-    Origin kontrollü JSON okuması; 4xx ya da 200 beklenir), `/admin/brand/logo/{sha}` (varlık; seed logo saklamaz).
+    Origin kontrollü JSON okuması), `/admin/brand/logo/{sha}` (varlık; seed logo saklamaz). Yoklama yalnız adresin önündeki
+    kapının 5xx'siz cevap verdiğini kanıtlar, arkasındaki handler'ın bu şemada çalıştığını değil; yönlendirmenin hedefi
+    logda yanında basılır. Kodlama okuması ve logo iki kez istenir: ihtiyaç duyduğu şey olmadan ve gerçek bir çağıranın
+    getirdiğiyle (sahibin oturumu; kodlama okumasında ayrıca aynı kökenli `Origin`). Koşu `52006438030`'da Origin'siz
+    kodlama okuması ve oturumsuz logo **303** verdi (4xx ya da 200 değil).
     Rapor *"X of Y"* biçimindedir. Developers bölümü ve onay sayfası bağlı uygulamayı adıyla göstermelidir; sıfırlama ve
     davet sayfaları yeni parola formunu, geri alma sayfası formunu çizmelidir.
   - Taramada ya da listede **4xx, 5xx ya da cevapsızlık** provayı düşürür.
   - İşletmenin My hours anahtarı eski sürümün kendi sütunuyla açılır (`tenants.staff_hours_weeks = 4`, `SetTenantStaffHoursWeeks`);
     çalışanın `/me/hours`'u **200** vermeli, oturumsuz sayfa değil haftayı çizmelidir (haftanın *Counted* toplamı aranır;
     kapalıyken 404 tasarım gereğidir ve bir şey ölçmez).
+  - **Eski binary'nin yazmaları** (geri almada asıl risk yazma yollarıdır), sentetik bir kişiyle, sayfalarından bir
+    tarayıcının yaptığı gibi (Origin, sayfadan okunan senkronizasyon değeri, sayfanın koyduğu link cookie'si). Her birinden
+    sonra durum kodu, geri okunan satırlar ve yazmanın başından beri logda `ERROR` olmaması:
+    1. **Daveti kabul ve parola:** sayfa listesinin açtığı canlı davet, `POST /admin/invite` (`mode=new`, her koşuda üretilen,
+       0600 dosyadaki parola) → **200**, *"You're in"*; geri okuma: davet kullanıldı, `admin_users` satırı aktif manager,
+       kimliği var (`identity_accept_invite_new`; `scope_mode`'u 00122'nin tetikleyicisi verir ve logda basılır).
+    2. **Parola sıfırlama ve yeni parolayla giriş:** eski binary'nin **gerçek** sıfırlama isteği (`POST /admin/reset` →
+       `identity_open_reset`); outbox'ı linki provanın loopback SMTP alıcısına gönderir (yalnız STARTTLS konuşur;
+       sertifikası her koşuda üretilen bir CA'dan `localhost` için, CA yalnız iş dizininde ve yalnız ortam dosyasının
+       `SSL_CERT_FILE`'ıyla tanınır — 🔴 yalnız prova: hizmet veren bir dağıtımda bu ADR 0022 §2'nin yasakladığı özel kök
+       havuzudur, `TestPackaging_NothingMovesTheSystemRoots` Dockerfile ve manifestlerde reddeder). Token alıcının 0600 mesaj
+       dosyasından 0600 bir dosyaya okunur, basılmaz. Link sayfası, `POST /admin/reset/new` (ikinci yeni parola) → **303**
+       `/admin/login?recovered=1`; geri okuma: kimliğin bir sıfırlama linki basıldı ve harcandı. Sonra `POST /admin/login` o
+       parolayla → **303** panele, `tappa_admin_session` cookie'si, `/admin` **200**. Parolanın değiştiği bildirimi de aynı
+       alıcıya gider.
+    3. **Giriş/çıkış çifti:** aynı çalışanın ikinci dokunuşu; satırları `in out`. Kişi debounce'u (§5 satır 5) **sunucu**
+       zamanıdır (ADR 0006): mesafe beyan edilen farkın ve veritabanının kayıt yaşının (`clock_timestamp() − created_at`)
+       küçüğüdür, bu yüzden hiçbir beyan zamanı onu sağlayamaz. Prova yalnız yukarıdaki işlerin harcamadığı kadarını
+       bekler: veritabanı ilk satırın 62 sn yaşında olduğunu söyleyene dek (beklenen süre logda basılır).
+
+    Yeni şemanın bir kuralı (00118+'nın bir NOT NULL, CHECK, tetikleyici ya da kemeri) bir yazmayı reddederse etrafından
+    dolaşılmaz: prova `ROLLBACK BLOCKER` ile durur, log satırlarını, SQLSTATE'i ve adı geçen kısıtı/tetikleyiciyi basar; yol
+    ve kural burada *"dönüş şu durumda yapılamaz: …"* diye yazılır. **Bugün böyle bir kayıt yoktur.**
   - Logunda `ERROR` satırı yoktur. Eski ağaç plan, izin ve kilit tablolarının hiçbirini adlandırmaz (`git grep` 0 dosya);
     aktörsüz satırlar onun hiçbir okumasına girmez.
 
 **CI provasının kanıtlamadıkları.** Üretimin veri hacmi ve kilit süreleri (B13 ayrı); gerçek plaketler (seed anahtarları
 sahtedir); rollout penceresinde iki binary'nin aynı anda koşması; eski binary altında `/v1`, webhook ve operatör yüzeyi;
 `TAPPA_ENV=prod` (prova `dev`'de, loopback üzerinde düz http koşar); yukarıdaki 3. adım (anahtarlar açıkken geri) ve 5. adım
-(Down reddi). Eski binary'nin **panel yazmaları** (POST'lar; örneğin yeni binary'nin bağladığı bir satırda gün dönümü yazması
-00132'nin kemerine takılabilir) koşulmaz; sahip dışındaki roller (merkez ve şube yöneticisi) denenmez; holding verisi yoktur
+(Down reddi). Eski binary'nin yukarıdaki üç yazması dışındaki **panel yazmaları** (POST'lar; örneğin yeni binary'nin bağladığı bir
+satırda gün dönümü yazması 00132'nin kemerine takılabilir) koşulmaz; sahip dışındaki roller (merkez ve şube yöneticisi) denenmez; holding verisi yoktur
 (`/admin/group` yalnız *"No group"* durumunu çizer); `/app/v1` ve OAuth token takası (`POST /oauth/token`) denenmez; posta
-linklerinin POST'u (parolayı yazmak, daveti kabul etmek) denenmez. Çalışan oturumu aktivasyon sihirbazından değil sahip rolüyle yazılır; aktivasyon `transactions` yazmadığı için
+linklerinden yalnız davet kabulü ve sıfırlama yazılır (e-posta doğrulama, adres değişikliği ve geri alması, işletme bağlama
+yazılmaz) ve davet kabulünün oturumlu kolu (`mode=session`) denenmez; gerçek bir relay'e (SES) teslim ölçülmez — alıcı
+provanındır. Çalışan oturumu aktivasyon sihirbazından değil sahip rolüyle yazılır; aktivasyon `transactions` yazmadığı için
 ölçülen hiçbir şey onun etrafından dolaşmaz.
 
 **Ops SQL'in yeri.** DB 2026-12-11'den beri db1'dedir. Eski runbook'ların `kubectl exec statefulset/tappa-postgres` yolu geçersizdir

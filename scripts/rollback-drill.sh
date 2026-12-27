@@ -29,6 +29,11 @@
 #      with per-run tokens in the old release's own format (a live invitation row for /admin/invite, whose GET
 #      reads the database); the excluded addresses are probed and must not answer a 5xx. It logs no ERROR line.
 #      Both binaries run with TAPPA_ADMIN_IDENTITY=on, production's value (deploy/k8s/05-config.yaml).
+#   7. the OLD binary WRITES on that database, each through its own pages and checked by status, by the rows read back
+#      and by its log: (1) the invitation accepted with a new password (an active manager with an identity is born);
+#      (2) its real reset request, the link mailed to the drill's loopback relay, spent with another new password, and a
+#      sign-in with that password into the panel; (3) the same employee's second tap past the server-time debounce, so
+#      its pair is 'in out'. A write the new schema refuses stops the drill as a ROLLBACK BLOCKER naming the rule.
 #
 # CI ONLY: the database is the dev compose project ("tappa": the Makefile's fixed -p, docker-compose.yml's
 # container name tappa-db and host port 5432), so the drill refuses to run unless CI=true. A different
@@ -49,7 +54,8 @@
 # SECRETS: none in this file. Every key the two binaries need is generated per run (openssl rand) into a
 # mode-600 env file and never printed; the session token and the panel password travel in files, never on
 # a command line or in the log. The panel password is the seed's documented dev-only one, read from the
-# old tree's test/fixtures/ids.go at run time.
+# old tree's test/fixtures/ids.go at run time. The invitee's two passwords are generated per run into mode-600 files;
+# the mailed reset link is read out of the relay's mode-600 message file into another, and none of them is printed.
 #
 # NEEDS: docker (compose), go, make, git, openssl, python3, curl, awk; the app DSN in DATABASE_URL and the
 # owner DSN the Makefile's migrate target reads (the workflow sets both, as ci.yml does).
@@ -83,6 +89,7 @@ lap() { echo "rollback-drill: [$(($(date +%s) - T0)) s] $*"; }
 
 SERVER_PID=
 SERVER_LOG=
+SINK_PID=
 stop_server() { # stop the binary this script started, and require a clean exit
 	local pid=$SERVER_PID rc=0
 	[ -n "$pid" ] || return 0
@@ -96,6 +103,15 @@ on_exit() {
 	if [ -n "$SERVER_PID" ]; then
 		kill -TERM "$SERVER_PID" 2>/dev/null || true
 		wait "$SERVER_PID" 2>/dev/null || true
+	fi
+	if [ -n "$SINK_PID" ]; then
+		kill -TERM "$SINK_PID" 2>/dev/null || true
+		wait "$SINK_PID" 2>/dev/null || true
+	fi
+	if [ "$rc" -ne 0 ] && [ -f "$WORK/smtp.log" ]; then
+		# The sink's own log: connections and message sizes, never a message or a credential.
+		echo "rollback-drill: the drill relay's log:" >&2
+		tail -n 40 "$WORK/smtp.log" >&2 || true
 	fi
 	if [ "$rc" -ne 0 ] && [ -n "$SERVER_LOG" ] && [ -f "$SERVER_LOG" ]; then
 		# The product's logs carry no secret (CLAUDE.md §7); the tail is what explains a red run.
@@ -220,6 +236,30 @@ sed -n 's/^const AdminDevPassword = "\(.*\)"$/\1/p' "$OLD/test/fixtures/ids.go" 
 [ -s "$OLD_PW" ] || die "the old tree's test/fixtures/ids.go names no AdminDevPassword"
 chmod 600 "$OLD_PW"
 
+# THE DRILL'S OWN MAIL RELAY (write 2 below: the old binary's real reset request mails its link, and a finished reset
+# mails the "password changed" notice). The transport speaks STARTTLS only and verifies the relay against the system
+# roots (ADR 0022 §2: RootCAs is never set), so the relay is a loopback sink (smtp_sink, step 7) with a per-run
+# certificate for "localhost", signed by a per-run CA that exists only in $WORK; the env file (read by the two binaries
+# and the seed's key loader, nothing else) points SSL_CERT_FILE at that CA. 🔴 DRILL ONLY: in a serving deployment that variable is the private root pool
+# ADR 0022 §2 forbids, and cmd/tappa's TestPackaging_NothingMovesTheSystemRoots refuses it in the Dockerfile and the
+# manifests. The CA's key never leaves $WORK and dies with the run.
+TLSD=$WORK/tls
+SMTP_PORT=2587
+mkdir -m 700 "$TLSD"
+(
+	umask 077
+	openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Rollback drill CA" -keyout "$TLSD/ca.key" -out "$TLSD/ca.pem" \
+		-addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign
+	openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout "$TLSD/relay.key" -out "$TLSD/relay.csr"
+	printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' >"$TLSD/relay.ext"
+	openssl x509 -req -days 1 -in "$TLSD/relay.csr" -CA "$TLSD/ca.pem" -CAkey "$TLSD/ca.key" -CAcreateserial \
+		-extfile "$TLSD/relay.ext" -out "$TLSD/relay.pem"
+) >"$WORK/tls.log" 2>&1 || {
+	cat "$WORK/tls.log" >&2
+	die "the drill relay's certificate could not be made"
+}
+openssl verify -CAfile "$TLSD/ca.pem" "$TLSD/relay.pem" >/dev/null || die "the drill relay's certificate does not verify under its CA"
+
 (
 	umask 077
 	{
@@ -227,15 +267,16 @@ chmod 600 "$OLD_PW"
 		echo "TAPPA_LOG_LEVEL=info"
 		echo "TAPPA_RETENTION_YEARS=2"
 		echo "TAPPA_ADMIN_IDENTITY=on" # production's value (deploy/k8s/05-config.yaml): the gated panel pages mount
-		# Reset links by e-mail, production's value: the reset pages are served only while a link can be delivered.
-		# The relay is a name that never resolves (RFC 6761 .invalid) and its account is per-run random: the drill
-		# requests no reset, so nothing is sent. Invitations stay on the panel channel (production: email), so no
-		# queued employee invitation can try to send either.
+		# Reset links by e-mail, production's value: the reset pages are served only while a link can be delivered. The
+		# relay is the drill's loopback sink (above); its account is per-run random and the sink accepts any. Invitations
+		# stay on the panel channel (production: email), so no queued employee invitation sends.
 		echo "TAPPA_RESET_DELIVERY=email"
-		echo "TAPPA_SMTP_HOST=relay.invalid"
+		echo "TAPPA_SMTP_HOST=localhost"
+		echo "TAPPA_SMTP_PORT=$SMTP_PORT"
 		echo "TAPPA_SMTP_USERNAME=drill-$(openssl rand -hex 8)"
 		echo "TAPPA_SMTP_PASSWORD=$(openssl rand -hex 24)"
 		echo "TAPPA_MAIL_FROM=no-reply@example.invalid"
+		echo "SSL_CERT_FILE=$TLSD/ca.pem"
 		echo "DATABASE_URL=$DATABASE_URL"
 		for k in TAPPA_SESSION_HMAC_KEY TAPPA_TAG_KEK TAPPA_INVITE_HMAC_KEY TAPPA_API_KEY_HMAC_KEY \
 			TAPPA_OAUTH_HMAC_KEY TAPPA_WEBHOOK_KEK TAPPA_LIVE_QR_KEY; do
@@ -350,6 +391,94 @@ PY
 	printf "INSERT INTO sessions (tenant_id, employee_id, token_hash) VALUES ('%s', '%s', '%s');\n" "$TENANT" "$emp" "$hash" |
 		sql_quiet "the $label session row"
 }
+
+# smtp_sink: the drill's loopback relay (step 1's certificate), started before the old binary. It speaks just enough
+# SMTP for internal/mail's client -- EHLO, STARTTLS (required), AUTH PLAIN (any account), MAIL, RCPT, DATA, QUIT -- and
+# writes each message, as received, to its own mode-600 file in $MAILD. Its log ($WORK/smtp.log) names connections and
+# message sizes only: never an address, a credential or a line of a message (the reset link is a §7 secret).
+MAILD=$WORK/mail
+smtp_sink() {
+	mkdir -m 700 "$MAILD"
+	python3 -I - "$SMTP_PORT" "$TLSD/relay.pem" "$TLSD/relay.key" "$MAILD" "$WORK/smtp.log" <<'PY' &
+import os, socket, ssl, sys, threading
+port, cert, key, maild, logf = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(cert, key)
+lock = threading.Lock()
+count = [0]
+def log(msg):
+    with lock:
+        with open(logf, "a") as f:
+            f.write(msg + "\n")
+def serve(raw):
+    conn, tls = raw, False
+    rf = conn.makefile("rb")
+    def say(line):
+        conn.sendall(line.encode("ascii") + b"\r\n")
+    try:
+        say("220 localhost rollback-drill relay")
+        while True:
+            line = rf.readline(4096)
+            if not line:
+                return
+            verb = line.strip().decode("ascii", "replace").upper()
+            if verb.startswith("EHLO") or verb.startswith("HELO"):
+                conn.sendall(b"250-localhost\r\n250 AUTH PLAIN\r\n" if tls else b"250-localhost\r\n250 STARTTLS\r\n")
+            elif verb == "STARTTLS" and not tls:
+                say("220 2.0.0 ready")
+                conn = ctx.wrap_socket(raw, server_side=True)
+                rf, tls = conn.makefile("rb"), True
+                log("tls up")
+            elif verb.startswith("AUTH PLAIN") and tls:
+                say("235 2.7.0 accepted")
+            elif verb.startswith("MAIL FROM:") or verb.startswith("RCPT TO:") or verb in ("RSET", "NOOP"):
+                say("250 2.1.0 ok")
+            elif verb == "DATA" and tls:
+                say("354 end with <CRLF>.<CRLF>")
+                body = []
+                while True:
+                    l = rf.readline(65536)
+                    if not l or l == b".\r\n":
+                        break
+                    body.append(l[1:] if l.startswith(b"..") else l)
+                with lock:
+                    count[0] += 1
+                    n = count[0]
+                path = os.path.join(maild, "msg-%03d.eml" % n)
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                os.write(fd, b"".join(body))
+                os.close(fd)
+                log("message %d: %d bytes" % (n, sum(len(b) for b in body)))
+                say("250 2.0.0 Ok: queued as drill%d" % n)
+            elif verb == "QUIT":
+                say("221 2.0.0 bye")
+                return
+            else:
+                say("502 5.5.2 not here")
+    except Exception as e:  # the class only: an exception's text could carry what was being read
+        log("connection failed: %s" % type(e).__name__)
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+srv = socket.create_server(("127.0.0.1", port))
+log("listening")
+while True:
+    c, _ = srv.accept()
+    log("connection")
+    threading.Thread(target=serve, args=(c,), daemon=True).start()
+PY
+	SINK_PID=$!
+	local i
+	for i in $(seq 1 20); do
+		grep -qx listening "$WORK/smtp.log" 2>/dev/null && return 0
+		kill -0 "$SINK_PID" 2>/dev/null || die "the drill relay exited during start-up"
+		sleep 0.5
+	done
+	die "the drill relay did not start listening"
+}
+mail_count() { find "$MAILD" -name 'msg-*.eml' | wc -l | tr -d ' '; }
 
 # tap PORT LABEL EMPLOYEE: one NFC tap through GET /t and POST /api/checkin; one more transactions row.
 tap() {
@@ -496,6 +625,7 @@ say "Faz A steps 1 and 3: no 'locations' manager, invite or session (0 0 0); Faz
 lap "7. the OLD binary on the migrated database: start, tap, panel, employee page, log"
 # ==================================================================================================
 [ "$(one -c "SELECT max(version_id) FROM goose_db_version WHERE is_applied")" -eq "$NEW_HEAD" ] || die "the database moved"
+smtp_sink
 start_server "$WORK/tappa-old" "$OLD_PORT" old
 say "the old binary (last migration $OLD_LAST) started against a database at $NEW_HEAD"
 tap "$OLD_PORT" old "$E_OLD"
@@ -618,10 +748,15 @@ EXCLUDED_WHY=(
 	"/admin/brand/logo/{sha}        an asset: a stored logo's image, by its digest (the seed stores no logo)"
 )
 # The probes: each excluded address, requested without what it needs, must answer without a 5xx (the "invalid link"
-# or "not here" answer). mode path.
+# or "not here" answer); a redirect's target is printed beside it. A probe proves only that the gate in front of the
+# address answers -- not that the handler behind it works on this schema. The encode read and the logo are asked twice:
+# once as the probe always was, and once with what a real caller brings (the owner's session; for the encode read also
+# the same-origin Origin header). mode path.
 PROBES=(
-	"signed-out /admin/login/choose" "signed-out /admin/signup/confirm" "panel-raw /admin/plaques/encode/business"
+	"signed-out /admin/login/choose" "signed-out /admin/signup/confirm"
+	"panel-raw /admin/plaques/encode/business" "panel-origin /admin/plaques/encode/business"
 	"signed-out /admin/brand/logo/0000000000000000000000000000000000000000000000000000000000000000"
+	"panel-raw /admin/brand/logo/0000000000000000000000000000000000000000000000000000000000000000"
 )
 Y_NAMES=$(printf '%s\n' "${Y_MAP[@]}" | awk '{ print $1 }' | LC_ALL=C sort -u | tr '\n' ' ')
 # shellcheck disable=SC2086 # the names are words; none carries a glob character
@@ -634,6 +769,60 @@ names_got=$(find "$OLD/internal/handler" -maxdepth 1 -name '*.go' ! -name '*_tes
 	diff <(printf '%s\n' $names_want) <(printf '%s\n' $names_got) >&2 || true
 	die "the old release's router registers GETs the page list does not classify (want < > old router)"
 }
+# Y_MAP's addresses are not taken on trust: every name but s.Href (checked against PanelSections below) is resolved in
+# the old tree itself -- its `name = "..." + other` declarations, and mustSectionHref(pages.TabX) through PanelSections'
+# Href -- and must give exactly the address Y_MAP pairs it with.
+printf '%s\n' "${Y_MAP[@]}" | awk '$1 != "s.Href"' >"$WORK/y-map.txt"
+python3 -I - "$OLD" "$WORK/y-map.txt" <<'PY' || die "Y_MAP pairs a name with an address the old tree does not give it (above)"
+import os, re, sys
+root = sys.argv[1]
+defs = {}
+pat = re.compile(r'^\s*(?:const\s+|var\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?:string\s*)?=\s*((?:"[^"\\]*"|[A-Za-z_][A-Za-z0-9_.]*)(?:\s*\+\s*(?:"[^"\\]*"|[A-Za-z_][A-Za-z0-9_.]*))*)\s*(?://.*)?$')
+for d in ("internal", "web"):
+    for dp, _, fs in os.walk(os.path.join(root, d)):
+        for f in fs:
+            if not f.endswith(".go") or f.endswith("_test.go"):
+                continue
+            for line in open(os.path.join(dp, f), encoding="utf-8"):
+                m = pat.match(line)
+                if m:
+                    defs.setdefault(m.group(1), set()).add(m.group(2))
+tabs = {}
+for line in open(os.path.join(root, "web/templates/pages/adminview.go"), encoding="utf-8"):
+    m = re.search(r'Tab: (Tab[A-Za-z]+), .*Href: "(/admin[^"]*)"', line)
+    if m:
+        tabs[m.group(1)] = m.group(2)
+sect = re.compile(r'^\s*(?:var\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*mustSectionHref\(pages\.(Tab[A-Za-z]+)\)')
+for dp, _, fs in os.walk(os.path.join(root, "internal/handler")):
+    for f in fs:
+        if f.endswith(".go") and not f.endswith("_test.go"):
+            for line in open(os.path.join(dp, f), encoding="utf-8"):
+                m = sect.match(line)
+                if m and m.group(2) in tabs:
+                    defs.setdefault(m.group(1), set()).add('"%s"' % tabs[m.group(2)])
+def resolve(name, depth=0):
+    name = name.split(".")[-1]
+    if depth > 10 or name not in defs or len(defs[name]) != 1:
+        return None
+    out = ""
+    for tok in re.split(r'\s*\+\s*', next(iter(defs[name]))):
+        if tok.startswith('"'):
+            out += tok[1:-1]
+        else:
+            v = resolve(tok, depth + 1)
+            if v is None:
+                return None
+            out += v
+    return out
+bad = 0
+for line in open(sys.argv[2]):
+    name, want = line.split()
+    got = resolve(name)
+    if got != want:
+        print("%s: the old tree gives %s, the page list says %s" % (name, got, want))
+        bad = 1
+sys.exit(bad)
+PY
 # s.Href is the eleven PanelSections; mountSections' (dashboard.go) registrations are checked against the old tree too.
 want_sections="/admin /admin/account /admin/anomalies /admin/api-keys /admin/billing /admin/employees /admin/group /admin/locations /admin/policies /admin/reports /admin/review"
 got_sections=$(sed -n 's/^.*Tab: Tab[A-Za-z]*, .*Href: "\(\/admin[^"]*\)".*$/\1/p' "$OLD/web/templates/pages/adminview.go" | LC_ALL=C sort -u | tr '\n' ' ')
@@ -769,11 +958,14 @@ done
 : >"$WORK/probes"
 for e in "${PROBES[@]}"; do
 	read -r mode u <<<"$e"
+	: >"$WORK/probe.h"
 	case $mode in
-	signed-out) code=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE$u") || code=000 ;;
-	panel-raw) code=$(curl -sS -c "$JAR" -b "$JAR" -o /dev/null -w '%{http_code}' "$BASE$u") || code=000 ;;
+	signed-out) code=$(curl -sS -o /dev/null -D "$WORK/probe.h" -w '%{http_code}' "$BASE$u") || code=000 ;;
+	panel-raw) code=$(curl -sS -c "$JAR" -b "$JAR" -o /dev/null -D "$WORK/probe.h" -w '%{http_code}' "$BASE$u") || code=000 ;;
+	panel-origin) code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o /dev/null -D "$WORK/probe.h" -w '%{http_code}' "$BASE$u") || code=000 ;;
 	esac
-	printf '%s %s\n' "$code" "${u%/0000*}" >>"$WORK/probes"
+	loc=$(location "$WORK/probe.h")
+	printf '%s %-12s %s%s\n' "$code" "$mode" "${u%/0000*}" "${loc:+ -> ${loc%%\?*}}" >>"$WORK/probes"
 done
 Y=${#Y_PAGES[@]}
 X=$(awk '$1 == "200"' "$WORK/pages" | wc -l | tr -d ' ')
@@ -792,13 +984,158 @@ grep -qF "$DRILL_APP" "$WORK/developers.html" || die "the old Developers section
 grep -qF "$DRILL_APP" "$WORK/consent.html" || die "the old consent page does not name the app whose registry row carries the new scopes"
 grep -qF 'name="password_confirm"' "$WORK/resetnew.html" || die "/admin/reset/new does not draw the new-password form"
 grep -qF 'name="password_confirm"' "$WORK/invite.html" || die "/admin/invite does not draw the acceptance form for a live invitation"
-grep -qF 'name="csrf"' "$WORK/undo.html" || die "/admin/undo-email-change does not draw the undo form"
+grep -qF 'name="csrf"' "$WORK/undo.html" && grep -qF 'Undo the email change</h1>' "$WORK/undo.html" ||
+	die "/admin/undo-email-change does not draw the undo form (its csrf field and its heading)"
 grep -qF 'Open this on the phone you clock in with.' "$WORK/myhours.html" && die "/me/hours answered the signed-out page: the employee's session was not recognised"
 grep -qF '>Counted</span>' "$WORK/myhours.html" || die "/me/hours does not draw the week (its Counted total is missing)"
 
 BAD=$(awk '$1 !~ /^(200|30[12378])$/' "$WORK/crawl")
 [ -z "$BAD" ] || die "the old binary answered a 4xx, a 5xx or nothing on /admin pages: $(printf '%s' "$BAD" | tr '\n' ';')"
 say "old panel: $X of $Y pages 200 (the full GET page list of the old router, ${#EXCLUDED_WHY[@]} excluded with reasons and probed without a 5xx); crawl $n requests over $PATHS distinct paths, every one 200 or an in-panel redirect; the connected app listed and named on the consent page; reset, invitation and undo forms drawn; /me/hours 200 with the week"
+
+# ==================================================================================================
+lap "8. the OLD binary's writes on the migrated database: an invitation accepted, a password reset, a clock-out"
+# ==================================================================================================
+# Each write is the old binary's own path, driven through its pages as a browser would (Origin, the synchronizer
+# value read from the page, the link cookie the page set). After each: its status, the rows read back, and no ERROR
+# line in the server log since the write began. A write the new schema refuses (a NOT NULL, CHECK, trigger or belt of
+# 00118+) is NOT worked around: blocked() prints the log lines, the SQLSTATE and the constraint or trigger named in
+# them, and stops the drill with ROLLBACK BLOCKER -- deploy/README.md's drill section then records the path and the rule.
+log_mark() { wc -l <"$SERVER_LOG" | tr -d ' '; }
+errors_since() { tail -n +"$(($1 + 1))" "$SERVER_LOG" | grep 'level=ERROR' || true; }
+blocked() { # label mark why
+	local lines states names
+	lines=$(errors_since "$2")
+	[ -z "$lines" ] || printf '%s\n' "$lines" >&2
+	states=$(printf '%s\n' "$lines" | grep -oE 'SQLSTATE [0-9A-Z]{5}' | sort -u | tr '\n' ' ' || true)
+	names=$(printf '%s\n' "$lines" | grep -oE '(constraint|trigger|function) \\?"[A-Za-z0-9_]+\\?"' | tr -d '\\' | sort -u | tr '\n' ' ' || true)
+	die "ROLLBACK BLOCKER -- $1: $3; ${states:-no SQLSTATE in the server log}${names:+; names: $names}"
+}
+clean_since() { # label mark
+	[ -z "$(errors_since "$2")" ] || blocked "$1" "$2" "the old binary logged ERROR lines"
+}
+INVITEE=rollback-drill-invitee@example.invalid
+python3 -I - "$WORK" <<'PY' || die "the invitee's passwords could not be made"
+import os, secrets, sys
+for name in ("invitee-pw1", "invitee-pw2"):
+    fd = os.open(os.path.join(sys.argv[1], name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.write(fd, secrets.token_urlsafe(18).encode())
+    os.close(fd)
+PY
+
+# WRITE 1 -- the invitation (the live row the page list opened) accepted with a new password: GET ?t= sets the link
+# cookie and 303s to the bare page, whose acceptance form carries the synchronizer value; POST mode=new.
+mark=$(log_mark)
+IJ=$WORK/invitee.jar
+out=$(curl -sS -G -L -c "$IJ" -b "$IJ" -o "$WORK/w1-form.html" -w '%{http_code}' --data-urlencode "t@$WORK/invite.tok" "$BASE/admin/invite") || out=000
+[ "$out" = 200 ] || die "write 1: the invitation page answered $out"
+field "$WORK/w1-form.html" csrf >"$WORK/w1.csrf"
+[ -s "$WORK/w1.csrf" ] || die "write 1: the invitation page carries no csrf value (not the acceptance form)"
+code=$(curl -sS -c "$IJ" -b "$IJ" -H "Origin: $BASE" -o "$WORK/w1-done.html" -w '%{http_code}' -X POST "$BASE/admin/invite" \
+	--data-urlencode csrf@"$WORK/w1.csrf" --data-urlencode mode=new \
+	--data-urlencode password@"$WORK/invitee-pw1" --data-urlencode password_confirm@"$WORK/invitee-pw1") || code=000
+case $code in 5?? | 000) blocked "write 1 (POST /admin/invite, mode=new)" "$mark" "the old binary answered $code" ;; esac
+[ "$code" = 200 ] || die "write 1: the acceptance answered $code, want 200"
+grep -qF "You're in</h1>" "$WORK/w1-done.html" || blocked "write 1 (POST /admin/invite, mode=new)" "$mark" "the acceptance did not draw the accepted page"
+clean_since "write 1 (POST /admin/invite, mode=new)" "$mark"
+W1=$(one -c "SELECT (i.used_at IS NOT NULL) || ' ' || u.status || ' ' || u.role || ' ' || (u.identity_id IS NOT NULL) || ' ' ||
+    (SELECT count(*) FROM admin_identities a WHERE a.id = u.identity_id) || ' ' || u.scope_mode
+  FROM admin_invites i JOIN admin_users u ON u.tenant_id = i.tenant_id AND u.email = i.email
+  WHERE i.tenant_id = '$TENANT' AND i.email = '$INVITEE'")
+case $W1 in "true active manager true 1 "*) ;; *) die "write 1: the rows read back are not an invitation used and an active manager with an identity: '${W1:-no row}'" ;; esac
+say "write 1: the invitation accepted with a new password (200, \"You're in\"); read back: invite used, admin user active manager with an identity (scope_mode '${W1##* }', set by 00122's trigger)"
+
+# WRITE 2 -- the old binary's REAL reset request: POST /admin/reset mints the identity's link (identity_open_reset) and
+# its outbox mails it to the drill relay; the link's token is read out of that message into a mode-600 file. Then the
+# link's page and POST /admin/reset/new with a new password (identity_consume_reset), and a sign-in with it.
+mark=$(log_mark)
+RJ=$WORK/reset.jar
+mails=$(mail_count)
+code=$(curl -sS -c "$RJ" -b "$RJ" -o "$WORK/w2-req.html" -w '%{http_code}' "$BASE/admin/reset") || code=000
+[ "$code" = 200 ] || die "write 2: the reset request page answered $code"
+field "$WORK/w2-req.html" csrf >"$WORK/w2.csrf"
+[ -s "$WORK/w2.csrf" ] || die "write 2: the reset request page carries no csrf value"
+code=$(curl -sS -c "$RJ" -b "$RJ" -H "Origin: $BASE" -o "$WORK/w2-sent.html" -w '%{http_code}' -X POST "$BASE/admin/reset" \
+	--data-urlencode csrf@"$WORK/w2.csrf" --data-urlencode "email=$INVITEE") || code=000
+case $code in 5?? | 000) blocked "write 2 (POST /admin/reset)" "$mark" "the old binary answered $code" ;; esac
+[ "$code" = 200 ] && grep -qF 'Check your email</h1>' "$WORK/w2-sent.html" || die "write 2: the reset request answered $code without the sent page"
+for i in $(seq 1 30); do
+	[ "$(mail_count)" -gt "$mails" ] && break
+	sleep 1
+done
+[ "$(mail_count)" -gt "$mails" ] || blocked "write 2 (POST /admin/reset)" "$mark" "no reset message reached the drill relay within 30 s"
+python3 -I - "$MAILD" "$WORK/reset-mail.tok" <<'PY' || blocked "write 2 (POST /admin/reset)" "$mark" "the relay's message carries no reset link"
+import email, glob, os, re, sys, urllib.parse
+from email import policy
+tok = None
+for p in sorted(glob.glob(os.path.join(sys.argv[1], "msg-*.eml"))):
+    m = email.message_from_bytes(open(p, "rb").read(), policy=policy.default)
+    for part in m.walk():
+        if part.get_content_type() == "text/plain":
+            hit = re.search(r'/admin/reset/new\?t=([^\s"<>&]+)', part.get_content())
+            if hit:
+                tok = urllib.parse.unquote(hit.group(1))
+if not tok:
+    sys.exit(1)
+fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+os.write(fd, tok.encode())
+os.close(fd)
+PY
+LIVE=$(one -c "SELECT count(*) FROM admin_identity_resets r JOIN admin_users u ON u.identity_id = r.identity_id
+  WHERE u.tenant_id = '$TENANT' AND u.email = '$INVITEE' AND r.used_at IS NULL AND r.cancelled_at IS NULL AND r.expires_at > now()")
+[ "$LIVE" -eq 1 ] || die "write 2: the identity holds $LIVE live reset links after the request, want 1"
+out=$(curl -sS -G -L -c "$RJ" -b "$RJ" -o "$WORK/w2-new.html" -w '%{http_code}' --data-urlencode "t@$WORK/reset-mail.tok" "$BASE/admin/reset/new") || out=000
+[ "$out" = 200 ] && grep -qF 'Set a new password</h1>' "$WORK/w2-new.html" || die "write 2: the mailed link's page answered $out without the new-password form"
+field "$WORK/w2-new.html" csrf >"$WORK/w2.csrf2"
+[ -s "$WORK/w2.csrf2" ] || die "write 2: the new-password page carries no csrf value"
+code=$(curl -sS -c "$RJ" -b "$RJ" -H "Origin: $BASE" -o /dev/null -D "$WORK/w2-submit.h" -w '%{http_code}' -X POST "$BASE/admin/reset/new" \
+	--data-urlencode csrf@"$WORK/w2.csrf2" \
+	--data-urlencode password@"$WORK/invitee-pw2" --data-urlencode password_confirm@"$WORK/invitee-pw2") || code=000
+case $code in 5?? | 000) blocked "write 2 (POST /admin/reset/new)" "$mark" "the old binary answered $code" ;; esac
+[ "$code" = 303 ] && [ "$(location "$WORK/w2-submit.h")" = "/admin/login?recovered=1" ] ||
+	blocked "write 2 (POST /admin/reset/new)" "$mark" "the reset answered $code to '$(location "$WORK/w2-submit.h")', want 303 to /admin/login?recovered=1"
+USED=$(one -c "SELECT count(*) FROM admin_identity_resets r JOIN admin_users u ON u.identity_id = r.identity_id
+  WHERE u.tenant_id = '$TENANT' AND u.email = '$INVITEE' AND r.used_at IS NOT NULL")
+[ "$USED" -eq 1 ] || die "write 2: $USED of the identity's reset links are spent, want 1"
+# The sign-in with the NEW password (the invitation's password is the other file, so a 303 here is the reset's digest).
+LJ=$WORK/invitee-login.jar
+curl -sS -c "$LJ" -b "$LJ" -o "$WORK/w2-login.html" "$BASE/admin/login"
+field "$WORK/w2-login.html" csrf >"$WORK/w2.csrf3"
+[ -s "$WORK/w2.csrf3" ] || die "write 2: the sign-in page carries no csrf value"
+printf '%s' "$INVITEE" >"$WORK/invitee-email"
+code=$(curl -sS -c "$LJ" -b "$LJ" -H "Origin: $BASE" -o /dev/null -D "$WORK/w2-login.h" -w '%{http_code}' -X POST "$BASE/admin/login" \
+	--data-urlencode csrf@"$WORK/w2.csrf3" --data-urlencode email@"$WORK/invitee-email" --data-urlencode password@"$WORK/invitee-pw2") || code=000
+case $code in 5?? | 000) blocked "write 2 (POST /admin/login, the new password)" "$mark" "the old binary answered $code" ;; esac
+landing=$(location "$WORK/w2-login.h")
+[ "$code" = 303 ] && case $landing in /admin/login*) false ;; /admin*) true ;; *) false ;; esac ||
+	die "write 2: the sign-in with the new password answered $code to '${landing:-nothing}', want 303 into the panel"
+awk '!/^#/ || /^#HttpOnly_/' "$LJ" | grep -q 'tappa_admin_session' || die "write 2: the sign-in set no panel session cookie"
+code=$(curl -sS -c "$LJ" -b "$LJ" -o "$WORK/w2-admin.html" -w '%{http_code}' "$BASE/admin") || code=000
+[ "$code" = 200 ] || die "write 2: /admin with the invitee's new session answered $code, want 200"
+for i in $(seq 1 20); do # the "password changed" notice goes out after the reset; wait for it, briefly
+	[ "$(mail_count)" -ge $((mails + 2)) ] && break
+	sleep 1
+done
+clean_since "write 2 (reset request, reset, sign-in)" "$mark"
+say "write 2: the real reset request (200, \"Check your email\"; the link mailed to the drill relay), the link spent with a new password (303 /admin/login?recovered=1), the sign-in with it (303 $landing, a panel session, /admin 200); read back: 1 identity reset link minted and spent; the relay received $(($(mail_count) - mails)) messages"
+
+# WRITE 3 -- the clock-out: the same employee's second tap, so the old binary's pair is one 'in' and one 'out'. The
+# person debounce (§5 row 5) measures SERVER time (ADR 0006): the distance is the smaller of the declared gap and the
+# database's own record age (clock_timestamp() - created_at), so no declared time can satisfy it -- only time passing.
+# The drill waits only what the writes above have not already spent: until the database says the first row is 62 s old.
+mark=$(log_mark)
+age=$(one -c "SELECT floor(extract(epoch FROM clock_timestamp() - max(created_at)))::int FROM transactions
+  WHERE tenant_id = '$TENANT' AND employee_id = '$E_OLD' AND channel = 'nfc'")
+WAITED=0
+if [ "$age" -lt 62 ]; then
+	WAITED=$((62 - age))
+	sleep "$WAITED"
+fi
+tap "$OLD_PORT" old2 "$E_OLD"
+clean_since "write 3 (the clock-out tap)" "$mark"
+PAIR=$(one -c "SELECT string_agg(type, ' ' ORDER BY created_at) FROM transactions WHERE tenant_id = '$TENANT' AND employee_id = '$E_OLD'")
+[ "$PAIR" = "in out" ] || die "write 3: the old binary's two taps are '$PAIR', want 'in out'"
+say "write 3: the clock-out recorded -- the employee's rows are 'in out' (the first tap ${age} s old when the drill reached write 3; waited ${WAITED} s more for the 60 s server-time debounce)"
 
 sleep 5
 kill -0 "$SERVER_PID" 2>/dev/null || die "the old binary died"
@@ -810,4 +1147,4 @@ OLD_ERRORS=$(grep 'level=ERROR' "$SERVER_LOG" || true)
 stop_server
 say "the old binary logged no ERROR line and stopped cleanly"
 
-lap "DONE: $N_FAZ migrations above $OLD_LAST applied over the old seed; the new binary and then the old one each recorded a tap on the database at $NEW_HEAD"
+lap "DONE: $N_FAZ migrations above $OLD_LAST applied over the old seed; the new binary and then the old one each recorded a tap on the database at $NEW_HEAD; the old one served $X of $Y pages and wrote an invitation's acceptance, a password reset with a sign-in, and a clock-out"
