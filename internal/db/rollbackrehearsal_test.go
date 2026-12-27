@@ -583,7 +583,14 @@ func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t
 	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE REHEARSAL (opTx's protocol, operatorTablesTestLock): a Down walk
 	// holds ACCESS EXCLUSIVE on admin_users for longer than the block's 1 s lock_timeout and its retries; with the lock
 	// held no walk starts until the rehearsal ends, and one already running is waited for here, before the block.
-	lock, err := pgx.Connect(ctx, ownerDSN)
+	// Each connection of the rehearsal carries the test's name (opAppName): internal/handler's lock recorder then
+	// names this test, not "no application", when its block holds admin_users.
+	ownerCfg, err := pgx.ParseConfig(ownerDSN)
+	if err != nil {
+		t.Fatalf("parse the owner connection string: %v", err)
+	}
+	ownerCfg.RuntimeParams["application_name"] = opAppName(t)
+	lock, err := pgx.ConnectConfig(ctx, ownerCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +598,7 @@ func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t
 	if _, err := lock.Exec(ctx, `SELECT pg_advisory_lock_shared(hashtext($1))`, operatorTablesTestLock); err != nil {
 		t.Fatalf("operator-tables test lock: %v", err)
 	}
-	conn, err := pgx.Connect(ctx, ownerDSN)
+	conn, err := pgx.ConnectConfig(ctx, ownerCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +619,7 @@ func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t
 		time.Sleep(time.Duration(i) * 100 * time.Millisecond)
 	}
 
-	fresh, err := pgx.Connect(ctx, ownerDSN)
+	fresh, err := pgx.ConnectConfig(ctx, ownerCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
