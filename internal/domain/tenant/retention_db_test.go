@@ -48,7 +48,15 @@ func (f *staffFixture) rtPerson(t *testing.T, tenantID, venue uuid.UUID, ago int
 }
 
 func (f *staffFixture) rtPress(actor uuid.UUID, typed string) (RetentionDone, error) {
-	return f.staff.AnonymisePastRetention(context.Background(), RetentionCommand{
+	return f.rtPressCtx(context.Background(), actor, typed)
+}
+
+// rtHookDeadline bounds a test that runs a hook inside a press's transaction: a hang fails fast and names itself
+// instead of eating the package's 30 minutes (CI 52115982313).
+const rtHookDeadline = 60 * time.Second
+
+func (f *staffFixture) rtPressCtx(ctx context.Context, actor uuid.UUID, typed string) (RetentionDone, error) {
+	return f.staff.AnonymisePastRetention(ctx, RetentionCommand{
 		TenantID: f.tenantID, ActorID: actor, Actor: newTestCardActor(f.tenantID, actor), AfterDays: rtAfterDays,
 		ConfirmCount: typed, Placeholder: anPlaceholder,
 	})
@@ -467,7 +475,9 @@ func TestRetentionDB_AnArchiveAfterThePagesCountIsRefused(t *testing.T) {
 				late = f.rtPerson(t, f.tenantID, f.locationID, 400)
 			}
 			before := f.rtAudit(t)
-			if _, err := f.rtPress(f.actorID, "3"); !errors.Is(err, ErrRetentionCountMismatch) {
+			ctx, cancel := context.WithTimeout(context.Background(), rtHookDeadline)
+			defer cancel()
+			if _, err := f.rtPressCtx(ctx, f.actorID, "3"); !errors.Is(err, ErrRetentionCountMismatch) {
 				t.Fatalf("the press answered %v, want ErrRetentionCountMismatch", err)
 			}
 			if late == uuid.Nil {
@@ -522,15 +532,17 @@ func TestRetentionDB_ASecondPressWhileTheFirstHoldsItsRowsIsBusy(t *testing.T) {
 		during    int
 		after     int
 	)
+	ctx, cancel := context.WithTimeout(context.Background(), rtHookDeadline)
+	defer cancel()
 	f.staff.afterRetentionLock = func(context.Context) {
 		if fired.Swap(true) {
 			return
 		}
 		during = f.rtAudit(t)
-		_, secondErr = f.rtPress(f.actorID, "3")
+		_, secondErr = f.rtPressCtx(ctx, f.actorID, "3")
 		after = f.rtAudit(t)
 	}
-	done, err := f.rtPress(f.actorID, "3")
+	done, err := f.rtPressCtx(ctx, f.actorID, "3")
 	if err != nil || done.Anonymised != 3 {
 		t.Fatalf("the first press: %+v, %v", done, err)
 	}
