@@ -396,3 +396,45 @@ oldukları Faz A'nın tek büyük CI koşusundan okunur (kriter 7). T148 backlog
 - Eski binary bağı taşımaz: geri alma süresince yeniden eklenen bağlı yöneticinin satırı bağsız doğar (00135).
 
 Hepsi kapalı başarısızlıktır, yani sızıntı değildir. Ayrıntı: `deploy/README.md` → *"M17-11 — Faz A"*.
+
+## 16. Not — Q13-S4: işletme silicisinin adlı kaynağı, onaylanmış talebe bağlı (2026-12-27, kullanıcı kararı U3)
+
+Bu not gövdeyi değiştirmez. Kullanıcı U3'ü 2026-12-26'da *"önerildiği gibi"* onayladı: dar ve talebe bağlı.
+
+**Sorun.** Bağlı bir çalışan satırının (`employees.admin_user_id`, 00129) arşivini bugün üç yazar yapabilir: doğrulanmış panel aktörü
+(`adminauth.Actor.Mark`), `/v1` yazma koşucusunun `'api'` kaynağı ve migration'lar (`'migration'`). İşletme silicisinin (Q13-S5,
+M16-61'in envanteri, ADR 0051 §2.9 madde 9) aktörü yoktur, ama bağlı satırları da arşivlemek zorundadır. Bu satırlar
+`status → 'deactivated'` olur, kişisel sütunları boşaltılır.
+
+**Karar.** `'api'` ve `'migration'`'dan sonra üçüncü adlı kaynak `'erasure'`'dır. Ürün kodunda kaynak işaretinin ikinci yazarıdır.
+- **Tek yazar.** `internal/domain/tenant/erasuresource.go` → `MarkErasureSource(ctx, tx, requestID)` kaynağı kurar. Yalnız talep
+  id'si alır. Talep işlemin tenant bağlamında okunur, `FOR UPDATE` ile kilitlenir, onaylanmış ve ne tamamlanmış ne iptal edilmiş
+  olmalıdır; yalnız o zaman kaynak işlem-yerel kurulur. Bulunamazsa `ErrNoOpenErasure` döner ve hiçbir şey kurulmaz. Redline R5d
+  bu dosyayı adıyla, tek biçimde (`'erasure'`) ve tek kez izinler. Koşucu `'erasure'`, silici `'api'` yazamaz.
+- **Kemer kararı veritabanında verir, Go'ya güvenmez (00187).** İki kemer kaynağı yalnız iki koşulla kabul eder. Birincisi:
+  satırın **kendi** işletmesinin (`NEW.tenant_id`) onaylanmış, açık bir `business_deletion_requests` satırı vardır; kemer bunu
+  yazar olarak, RLS altında, `FOR SHARE` ile okur. İkincisi: yazma bağlı satırın **arşividir**.
+  - 00137'nin arşiv denetimi yalnız arşive girişi kabul eder; arşivden dönüş reddedilir.
+  - 00132'nin öz-kart kemeri `INSERT`'i ve arşive girmeyen statüyü reddeder. Korunan alanlardan yalnız `termination_date` değişebilir
+    (ağın damgaladığı ya da ifadenin verdiği tarih).
+  - Ret 42501'dir; cümle kemerin kendisinindir ve id taşımaz.
+- **Genişlemeyenler.** Silicinin yazma kümesinin uğramadığı ya da uğramaması gereken her okuyucu olduğu gibi kalır:
+  - 00135'in bağ kolu her kaynağı reddeder, `'erasure'` dahil. Envanter bağı çözmez.
+  - 00179'un bağlı sistem kemerleri yalnız `'api'` ve `'migration'`'ı geçirir. Ödeme dönemi kemeri `'erasure'`'ı bilinmeyen kaynak sayar.
+  - Yalnız aktörü okuyan kemerler (00126, 00127, 00142/00178, 00144/00180, 00147, 00160, 00161/00176) `'erasure'`'da aktör yok der.
+  - Elle kaydın denetimi (00133) `entered_by`'ı okur, işareti okumaz. `transactions` her rol için ekleme-yalnızdır.
+  - `employee_personal_details`'ı hiçbir işaret kemeri okumaz. O satırların boşaltılması ya da silinmesi hukukçu sorusudur ve bu
+    dalda değildir.
+- **Sıra.** Silici talebini (`completed_at`) **en son** tamamlar. Ondan sonra kol, aynı işlemin sonraki arşivlerini reddeder.
+
+**Güvence sınırı (§5).** Bu da bir **atıftır**, kimlik doğrulama değildir. Unutkan binary'ye karşı bir kemerdir (Tehdit 2).
+Ele geçirilmiş bir `tappa_app` işareti kendisi kurabilir (Tehdit 1). Ancak kol, işletmenin operatörce onaylanmış açık talebi
+olmadan hiçbir şey açmaz; kurulan işaret de yalnız arşivi açar.
+
+**Geri alma.** 00187'nin Down'ı 00132'nin ve 00137'nin gövdelerini birebir geri koyar ve reddetmez. Ondan sonra çalışan bir silici
+42501 alır, hiçbir şey yazmaz ve talep açık kalır. Bu kapalı başarısızlıktır.
+
+Testler: `TestErasure00187_AnApprovedOpenRequestLetsTheArchivePass`, `TestErasure00187_OnlyAnApprovedOpenRequestOfTheRowsBusinessCounts`,
+`TestErasure00187_TheSourceOpensNothingButTheArchive`, `TestErasure00187_TheOtherMarkersStayFailClosed`,
+`TestErasure00187_EveryArmHasAProbeThatBites`, `TestErasure00187_TheUpGuardsAndTheDownGivesBack`,
+`TestMarkErasureSourceDB_OnlyAnApprovedOpenRequestOfThisBusinessSetsIt`, `TestRedline_R5d_TheActorMarkerIsTheOneHelpers`.

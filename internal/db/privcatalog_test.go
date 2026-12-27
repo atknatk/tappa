@@ -357,7 +357,10 @@ SELECT line FROM (
 // tappa_opdefiner SELECT and UPDATE approved_at, cancelled_at -- that definer's only grant on the table, ADR
 // 0021 §1 "Tutar"), its INVOKER one-way trigger function (execute=-) and the four op_* of the requests
 // (EXECUTE tappa_operator); CREATE OR REPLACE of op_begin_read, op_read_audit and op_reinstate_tenant keeps
-// their owners and ACLs -- and READ line by line before
+// their owners and ACLs; 00187 -- Q13-S4, the user's decision U3 -- redefines employees_belt_the_own_card and
+// employees_archive_safety_net with CREATE OR REPLACE (the eraser's 'erasure' source, bound to an approved, open
+// business_deletion_requests row it reads with tappa_app's existing SELECT) and REVOKEs them again: their lines do not
+// move, no line is added, no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,

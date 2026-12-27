@@ -2352,6 +2352,10 @@ report FAIL R5c "tappa.feed_counters migration disinda — TF001'in tek sayac ku
 #   * `tappa.admin_actor_source` (API'nin ve migration'in acik isareti) YALNIZ /v1 yazma kosucusunda
 #     (internal/apikey/writes.go), `set_config('tappa.admin_actor_source', 'api', true)` biciminde, ve
 #     db/migrations/'ta gecer (R5B_SET_CONFIG'de).
+#   * Q13-S4 (kullanici karari U3, 2026-12-26; 00187): ikinci ve SON urun yazari isletme silicisinin kaynagidir --
+#     YALNIZ internal/domain/tenant/erasuresource.go'da, YALNIZ `set_config('tappa.admin_actor_source', 'erasure', true)`
+#     biciminde ve TEK kez. Kosucu 'erasure' yazamaz, silici 'api' yazamaz; baska dosya ikisini de yazamaz. 00187'nin
+#     iki kemeri kaynagi yalniz isletmenin onaylanmis, acik silme talebi varken ve yalniz bagli satirin arsivi icin kabul eder.
 #   * IKI ISTISNA, baska yok (ikisi de kuralin testinde birer vaka): db/migrations/ -- tetikleyici govdesi
 #     aktoru `current_setting('tappa.admin_actor', ...)` ile OKUR, ya da 00126'nin katalog bekcisi adi veri
 #     olarak karsilastirir (R5D_GUARD); her GECIS sayilir, YORUMLAR DAHIL (2. denetim turu): SET, SET LOCAL,
@@ -2371,6 +2375,8 @@ R5D_SOURCE_RUNNER="internal/apikey/writes.go"
 R5D_SRC_ANY='tappa[[:space:]]*"?[[:space:]]*\.[[:space:]]*"?[[:space:]]*admin_actor_source'
 R5D_ACT_ANY='tappa[[:space:]]*"?[[:space:]]*\.[[:space:]]*"?[[:space:]]*admin_actor'
 R5D_SRC_FORM="set_config\\('tappa\\.admin_actor_source', 'api', true\\)"
+R5D_ERASURE_SETTER="internal/domain/tenant/erasuresource.go"
+R5D_ERASURE_FORM="set_config\\('tappa\\.admin_actor_source', 'erasure', true\\)"
 R5D_ACT_FORM="set_config\\('tappa\\.admin_actor', \\\$[0-9]+(::text)?, true\\)"
 R5D_READ="current_setting[[:space:]]*\\([[:space:]]*'tappa\\.admin_actor'[[:space:]]*,"
 # 00126'nin katalog bekcisi (1. denetim turu): pg_db_role_setting'te bir rol/veritabani varsayilani isareti
@@ -2397,6 +2403,7 @@ r5d_strip() {
 r5d_hits=$(scan_in R5C_SCOPE -i -e 'tappa\s*"?\s*\.\s*"?\s*admin_actor' --glob '!*_test.go' || true)
 r5d_bad=""
 r5d_helper_count=0
+r5d_erasure_count=0
 while IFS= read -r hit; do
   [[ -n $hit ]] || continue
   file=${hit%%:*}
@@ -2421,8 +2428,12 @@ while IFS= read -r hit; do
   n_src=$(r5d_count "$R5D_SRC_ANY" "$lower")
   n_src_ok=0
   [[ $file == "$R5D_SOURCE_RUNNER" ]] && n_src_ok=$(r5d_count "$R5D_SRC_FORM" "$text")
+  if [[ $file == "$R5D_ERASURE_SETTER" ]]; then
+    n_src_ok=$(r5d_count "$R5D_ERASURE_FORM" "$text")
+    r5d_erasure_count=$((r5d_erasure_count + n_src_ok))
+  fi
   if (( n_src > n_src_ok )); then
-    r5d_bad+="$hit  (kaynak isareti yalniz $R5D_SOURCE_RUNNER'da, set_config(..., 'api', true) biciminde)"$'\n'
+    r5d_bad+="$hit  (kaynak isareti yalniz $R5D_SOURCE_RUNNER'da set_config(..., 'api', true) ve $R5D_ERASURE_SETTER'da set_config(..., 'erasure', true) biciminde)"$'\n'
   fi
   lower=$(r5d_strip "$R5D_SRC_ANY" "$lower")
   n_act=$(r5d_count "$R5D_ACT_ANY" "$lower")
@@ -2435,6 +2446,9 @@ while IFS= read -r hit; do
 done <<<"$r5d_hits"
 if (( r5d_helper_count > 1 )); then
   r5d_bad+="$R5D_ACTOR_HELPER: aktor isaretini $r5d_helper_count kez yaziyor -- tek yardimci, tek ifade"$'\n'
+fi
+if (( r5d_erasure_count > 1 )); then
+  r5d_bad+="$R5D_ERASURE_SETTER: silicinin kaynagini $r5d_erasure_count kez yaziyor -- tek yazar, tek ifade"$'\n'
 fi
 report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir kimligi aktor yapma yolu" "${r5d_bad%$'\n'}"
 
