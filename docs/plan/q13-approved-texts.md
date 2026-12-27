@@ -58,14 +58,29 @@ const (
 - APPROVED (USER, 2026-12-26, "tappa metinleri evet"): every S6 string above, as written.
 - APPROVED (USER, 2026-12-26, "role evet"): the word "role" in the explanation ("staff code, role, integration reference"), added after the first list (lens B8).
 - AWAITING USER APPROVAL: none.
-- APPROVED (USER, 2026-12-27, "metinler" EVET): AnonymiseConnectedNote is replaced by option A of the S6 replacement
-  section (output mask decision A: no mask). The code carries option A since batch 27; the sentence in the block above
-  is the earlier approved text, kept as the record of that blob.
+- APPROVED (USER, 2026-12-27, "metinler" EVET): AnonymiseConnectedNote is replaced by option A of the replacement
+  section below (output mask decision A: no mask). The code carries option A since batch 27; the sentence in the block
+  above is the earlier approved text, kept as the record of that blob.
 - Text approval is not main or live approval: those wait for the lawyer answer and a separate USER word.
 - Rule: any word that enters these texts later is listed here the same way, awaiting approval, until the USER answers.
 
-## S2 — operator cancel confirm label (not yet pushed; sha follows)
+## S6 — replacement of AnonymiseConnectedNote (APPROVED (USER, 2026-12-27): option A)
+- source: security delta MEDIUM-1; sent to the coordinator on 2026-12-27. The approved current sentence above
+  ("Anything already sent to a connected system stays there.") stayed in the code until the USER answered; since batch 27
+  the code carries option A (web/templates/pages/anonymise.go, AnonymiseConnectedNote).
+- the choice between A and B depends on the output-mask decision (whether the staff code and integration reference keep
+  going to connected systems). Output mask: decided by USER 2026-12-27 -- A, no mask (the lawyer's 5(c) answer can still
+  reopen it).
+- option A (no output mask) -- APPROVED (USER, 2026-12-27, "metinler" EVET): "Their time records keep their staff code and integration reference for connected systems, and a connected system can still read them there, now or later. Anything already sent to one stays there."
+- option B (if the output mask is chosen) -- not chosen: "Their staff code and integration reference stay on the stored time records but are no longer sent to your connected systems. Anything already sent to one stays there."
+- APPROVED (USER, 2026-12-27): option A, as written (was AWAITING USER APPROVAL). Option B: not chosen.
+
+## S2 — operator cancel confirm label
 - APPROVED (USER, 2026-12-26): "Cancel this deletion request" (internal/handler/operator / web/templates/operatorpages/deletions.templ)
+- APPROVED (USER, 2026-12-27, "metinler" EVET; was AWAITING USER APPROVAL): problemDeletionCancelUnconfirmed.Message
+  (internal/handler/operator/render.go:594), verbatim from
+  the code: "Cancelling a deletion request can lift the business's suspension, so it needs the box beside the button ticked: a wrong click changes nothing. Nothing was changed."
+  Its title reuses the existing "The box was not ticked" (the coordinator reports it approved).
 
 ## S7 — source (APPROVED (USER, 2026-12-27))
 - file: web/templates/pages/retention.go (the markup: retention.templ)
@@ -115,7 +130,7 @@ const (
 - The singular RetentionRemaining(1) -- "1 more person is past retention. Type the new number below to continue." --
   was missing from the coordinator's first list; sent separately on 2026-12-27. APPROVED (USER, 2026-12-27) like the rest.
 
-## S5 — the business eraser (branch q13-s5-business-eraser; not yet in the shared branch)
+## S5 — the business eraser (branch q13-s5-business-eraser; batch 27)
 - file: internal/domain/tenant/businesserase.go (`ErasedName`)
 - APPROVED (USER, 2026-12-27, "metinler" EVET; was AWAITING USER APPROVAL): "Deleted person" -- the name every erased row takes: the deleted business's employee rows and
   its membership rows (the eraser writes it), and its panel invitations (00186's identity_erase_tenant_invites already
