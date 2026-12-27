@@ -8,6 +8,7 @@ package tenant
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 const anPlaceholder = "Anonymised person"
@@ -421,5 +424,113 @@ func TestAnonymiseDB_TheCostsAreThePersons(t *testing.T) {
 	}
 	if after != (AnonymiseCosts{InFeed: true}) || !after.Connected() {
 		t.Errorf("after one ok tap the costs are %+v (connected %v), want the feed alone", after, after.Connected())
+	}
+}
+
+// TestAnonymiseDB_RemovesTheAppPasswordAndEveryLink (Q13 S6b, batch 24's third eye): S6 was cut before M16-51's
+// tables landed, so an anonymised person kept their app password (set_email) and their password links (link_email) --
+// the old address, which the approved text says the step removes. A person with a password, a spent link, a revoked
+// link and a live one is archived and anonymised: no row of either table is left for them, and no row anywhere in the
+// business holds their old address. CONTROL: another person's password and link, and their address, stay. The trail
+// carries the two counts and nothing but field names and counts.
+func TestAnonymiseDB_RemovesTheAppPasswordAndEveryLink(t *testing.T) {
+	f := newStaffFixture(t)
+	f.anSeed(t)
+	email := "anon-" + f.employeeID.String() + "@iso.example"
+	other := f.newEmployee(t)
+	otherEmail := "anon-other-" + other.String() + "@iso.example"
+	f.exec(t, f.tenantID, `UPDATE employees SET email = $3 WHERE tenant_id = $1 AND id = $2`, f.tenantID, other, otherEmail)
+
+	password := func(person uuid.UUID, address string) {
+		f.exec(t, f.tenantID, `INSERT INTO employee_passwords (tenant_id, employee_id, digest, set_email) VALUES ($1, $2, $3, $4)`,
+			f.tenantID, person, fixtures.UnusablePasswordHash, address)
+	}
+	link := func(person uuid.UUID, address string) {
+		f.exec(t, f.tenantID, `INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
+		                       VALUES ($1, $2, $3, $4, now() + interval '30 minutes')`, f.tenantID, person, summaryHex(t), address)
+	}
+	// 00182's employee_password_links_one_live_key allows one live link per person: each is spent or revoked before the
+	// next is minted.
+	settle := func(column string) {
+		f.exec(t, f.tenantID, `UPDATE employee_password_links SET `+column+` = now()
+		                       WHERE tenant_id = $1 AND employee_id = $2 AND used_at IS NULL AND revoked_at IS NULL`,
+			f.tenantID, f.employeeID)
+	}
+	password(f.employeeID, email)
+	link(f.employeeID, email)
+	settle("used_at")
+	link(f.employeeID, email)
+	settle("revoked_at")
+	link(f.employeeID, email)
+	password(other, otherEmail)
+	link(other, otherEmail)
+
+	rows := func(person uuid.UUID) [2]int {
+		return [2]int{
+			f.countRows(t, f.tenantID, `SELECT count(*) FROM employee_passwords WHERE tenant_id = $1 AND employee_id = $2`,
+				f.tenantID, person),
+			f.countRows(t, f.tenantID, `SELECT count(*) FROM employee_password_links WHERE tenant_id = $1 AND employee_id = $2`,
+				f.tenantID, person),
+		}
+	}
+	// Every row of the business that holds the address: the employee row, the password, the links.
+	holding := func(address string) int {
+		return f.countRows(t, f.tenantID, `SELECT (SELECT count(*) FROM employees WHERE tenant_id = $1 AND email = $2)
+		                                        + (SELECT count(*) FROM employee_passwords WHERE tenant_id = $1 AND set_email = $2)
+		                                        + (SELECT count(*) FROM employee_password_links WHERE tenant_id = $1 AND link_email = $2)`,
+			f.tenantID, address)
+	}
+	f.archive(t)
+	if got := rows(f.employeeID); got != [2]int{1, 3} {
+		t.Fatalf("PREMISE: the archived person holds %v (password, links), want [1 3] (the archive removes neither)", got)
+	}
+	if got := holding(email); got != 5 {
+		t.Fatalf("PREMISE: %d rows hold the person's address, want 5 (the employee row, the password, three links)", got)
+	}
+	if got, h := rows(other), holding(otherEmail); got != [2]int{1, 1} || h != 3 {
+		t.Fatalf("PREMISE: the other person holds %v and %d rows name their address, want [1 1] and 3", got, h)
+	}
+
+	out, err := f.anonymise(f.actorID, f.employeeID, "Maria Borg")
+	if err != nil {
+		t.Fatalf("Anonymise: %v", err)
+	}
+	if out.Bonds.StaffAppSignIns != 1 || out.Bonds.StaffAppLinks != 3 {
+		t.Errorf("Anonymise answered %+v, want one password and three links removed", out.Bonds)
+	}
+	if got := rows(f.employeeID); got != [2]int{0, 0} {
+		t.Errorf("after the step the person holds %v (password, links), want none", got)
+	}
+	if got := holding(email); got != 0 {
+		t.Errorf("after the step %d row(s) of the business still hold the person's old address", got)
+	}
+	// CONTROL: the step is the person's alone.
+	if got, h := rows(other), holding(otherEmail); got != [2]int{1, 1} || h != 3 {
+		t.Errorf("CONTROL: the other person now holds %v and %d rows name their address, want [1 1] and 3", got, h)
+	}
+
+	detail, _ := f.auditDetail(t, f.tenantID, ActionEmployeeAnonymised, f.employeeID)
+	if !strings.Contains(detail, `"staff_passwords_removed": 1`) || !strings.Contains(detail, `"staff_password_links_removed": 3`) {
+		t.Errorf("the trail's detail is %s, want the two counts", detail)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(detail), &payload); err != nil {
+		t.Fatalf("the trail's detail is not an object: %v (%s)", err, detail)
+	}
+	for k, v := range payload {
+		if k == "fields" {
+			if _, ok := v.([]any); !ok {
+				t.Errorf("the trail's fields are %T, want a list of names", v)
+			}
+			continue
+		}
+		if _, ok := v.(float64); !ok {
+			t.Errorf("the trail's %q is %T (%v), want a count", k, v, v)
+		}
+	}
+	for _, never := range []string{"@", "iso.example", "digest", "token", "$2"} {
+		if strings.Contains(detail, never) {
+			t.Errorf("the trail's detail carries %q: %s", never, detail)
+		}
 	}
 }

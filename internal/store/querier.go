@@ -2168,6 +2168,13 @@ type Querier interface {
 	// A template's soft deletion: its one change (00142's trigger stamps deleted_at). A template already deleted writes no
 	// row.
 	DeleteShiftTemplate(ctx context.Context, arg DeleteShiftTemplateParams) (uuid.UUID, error)
+	// Every app password link of the person, live, spent, revoked or expired: each row keeps the address it went to
+	// (link_email, 00182), so revoking would leave the old address behind -- the approved text says the step removes the
+	// email. Unarchive revokes instead (RevokeLiveStaffPasswordLinksForUnarchive) because its person comes back and the rows
+	// are the budgets' history; an anonymised person never asks again (email is NULL, the row stays deactivated, 00181).
+	// The business's link budget (CountStaffPasswordLinksFor*) gets these rows back: at most a few links of one person.
+	// tappa_app holds DELETE here (00182).
+	DeleteStaffPasswordLinksForAnonymise(ctx context.Context, arg DeleteStaffPasswordLinksForAnonymiseParams) (int64, error)
 	// Remove one binding. A REAL DELETE, which 00007 grants on this table alone.
 	//
 	// 🔴 IT IS NOT A §4.6 VIOLATION AND THE DIFFERENCE IS WORTH STATING, because
@@ -7275,11 +7282,11 @@ type Querier interface {
 	// activated (K-15: an activated person's new address gets no invitation).
 	LockEmployeeForAPI(ctx context.Context, arg LockEmployeeForAPIParams) (LockEmployeeForAPIRow, error)
 	// anonymise.sql -- Q13 step S6: the owner's "anonymise this person" (internal/domain/tenant/anonymise.go). The step's
-	// three statements run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row
-	// locked (refuseOwnLinkedRow's FOR NO KEY UPDATE). None of them reads or writes transactions, punch_events,
-	// site_punches, leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id. The file's two
-	// other statements are the confirmation page's reads (GetTenantEverConnected, GetPersonAnonymiseCosts): EXISTS tests
-	// only, writing nothing. The name is anonymised on the
+	// four statements run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row
+	// locked (refuseOwnLinkedRow's FOR NO KEY UPDATE), beside staffpasswords.sql's DeleteEmployeePasswordForUnarchive.
+	// None of them reads or writes transactions, punch_events, site_punches, leave_records or leave_steps (CLAUDE.md
+	// section 4.3; U4, U5): those keep employee_id. The file's two other statements are the confirmation page's reads
+	// (GetTenantEverConnected, GetPersonAnonymiseCosts): EXISTS tests only, writing nothing. The name is anonymised on the
 	// employee row, which every screen of this business reads it from; it is NOT the only copy -- a holding peer's
 	// site_punches keeps a snapshot (name, external_ref, employee_code; 00046) and punch_events keeps external_ref and
 	// employee_code (00048), both append-only, and the confirmation page names them where they hold for the person.

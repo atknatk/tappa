@@ -1,8 +1,8 @@
 package tenant
 
 // anonymise.go -- Q13 step S6 (docs/plan/open-questions.md Q13; the coordinator's S6 design, U2/U4/U5/U7): the owner's
-// "anonymise this person". One archived person's direct identifiers, personal details and old bonds go, in ONE
-// transaction; the time and leave records stay (CLAUDE.md section 4.3), keyed by the same employee id, and show the
+// "anonymise this person". One archived person's direct identifiers, personal details and old bonds -- the app
+// password and every password link included, each holding an address (00182) -- go, in ONE transaction; the time and leave records stay (CLAUDE.md section 4.3), keyed by the same employee id, and show the
 // placeholder name on this business's screens, which read the name from the employee row (U4). The employee row is
 // NOT the only copy: a holding peer's site_punches keeps a snapshot of the name, external_ref and employee_code
 // (00046), and punch_events keeps external_ref and employee_code (00048), which /v1 and the webhooks may already have
@@ -82,7 +82,8 @@ type AnonymiseCommand struct {
 	Placeholder string
 }
 
-// Anonymised is what the step changed: the names of the fields it cleared or replaced, and the old bonds it cut.
+// Anonymised is what the step changed: the names of the fields it cleared or replaced, and the old bonds it cut
+// (Bonds.StaffAppLinks counts the link rows DELETED here, not revoked as Unarchive's).
 type Anonymised struct {
 	// Fields are the column names that held something and now do not (or hold the placeholder), employees' first,
 	// then employee_personal_details' -- in a fixed order. Names only.
@@ -99,6 +100,8 @@ type anonymiseDetail struct {
 	InvitesCancelled            int      `json:"invites_cancelled"`
 	ActivationRequestsWithdrawn int      `json:"activation_requests_withdrawn"`
 	InviteRequestsRemoved       int      `json:"invite_requests_removed"`
+	StaffPasswordsRemoved       int      `json:"staff_passwords_removed"`
+	StaffPasswordLinksRemoved   int      `json:"staff_password_links_removed"`
 }
 
 // validPlaceholder is the name rule the placeholder must keep: present, trimmed, bounded, no control character.
@@ -148,7 +151,8 @@ func (s *Staff) Anonymise(ctx context.Context, c AnonymiseCommand) (Anonymised, 
 		"employee_id", c.EmployeeID, "actor_id", c.ActorID, "fields", len(out.Fields),
 		"sessions_revoked", out.Bonds.Sessions, "app_devices_revoked", out.Bonds.AppDevices,
 		"invites_cancelled", out.Bonds.Invites, "activation_requests_withdrawn", out.Bonds.ActivationRequests,
-		"invite_requests_removed", out.Bonds.InviteRequests)
+		"invite_requests_removed", out.Bonds.InviteRequests,
+		"staff_passwords_removed", out.Bonds.StaffAppSignIns, "staff_password_links_removed", out.Bonds.StaffAppLinks)
 	return out, nil
 }
 
@@ -217,6 +221,21 @@ func (s *Staff) anonymiseOnce(ctx context.Context, c AnonymiseCommand) (Anonymis
 		if out.Bonds, err = cutOldBonds(ctx, q, c.TenantID, c.EmployeeID); err != nil {
 			return err
 		}
+		// M16-51's app password and its links (Q13-S2 landed after S6 was cut): the password row keeps set_email and
+		// every link row keeps link_email, so both go -- the link rows deleted, not revoked, unlike Unarchive's.
+		passwords, err := q.DeleteEmployeePasswordForUnarchive(ctx, store.DeleteEmployeePasswordForUnarchiveParams{
+			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
+		})
+		if err != nil {
+			return fmt.Errorf("remove the app password: %w", err)
+		}
+		links, err := q.DeleteStaffPasswordLinksForAnonymise(ctx, store.DeleteStaffPasswordLinksForAnonymiseParams{
+			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
+		})
+		if err != nil {
+			return fmt.Errorf("remove the app password links: %w", err)
+		}
+		out.Bonds.StaffAppSignIns, out.Bonds.StaffAppLinks = int(passwords), int(links)
 		// The trail shares the whole act's fate: if it cannot be written, nothing above happened.
 		_, err = s.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: c.TenantID,
@@ -228,6 +247,7 @@ func (s *Staff) anonymiseOnce(ctx context.Context, c AnonymiseCommand) (Anonymis
 				SessionsRevoked: out.Bonds.Sessions, AppDevicesRevoked: out.Bonds.AppDevices,
 				InvitesCancelled: out.Bonds.Invites, ActivationRequestsWithdrawn: out.Bonds.ActivationRequests,
 				InviteRequestsRemoved: out.Bonds.InviteRequests,
+				StaffPasswordsRemoved: out.Bonds.StaffAppSignIns, StaffPasswordLinksRemoved: out.Bonds.StaffAppLinks,
 			},
 		})
 		return err

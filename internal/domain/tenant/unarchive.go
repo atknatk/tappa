@@ -71,7 +71,8 @@ type Unarchived struct {
 	Invites            int
 	ActivationRequests int
 	InviteRequests     int
-	// M16-51 (Q13-S2): the person's app password removed (0 or 1) and their live password links revoked.
+	// M16-51 (Q13-S2): the person's app password removed (0 or 1) and their live password links revoked -- in
+	// Anonymise's answer, every link row deleted.
 	StaffAppSignIns int
 	StaffAppLinks   int
 }
@@ -186,8 +187,8 @@ func (s *Staff) unarchiveOnce(ctx context.Context, c UnarchiveCommand) (Unarchiv
 		if err != nil {
 			return err
 		}
-		// M16-51 (Q13-S2): the app password and its live links are cut here, by the unarchive alone -- cutOldBonds is
-		// shared with Anonymise (Q13 S6), whose reviewed act and trail do not carry these two counts.
+		// M16-51 (Q13-S2): the app password and its live links are cut here, outside cutOldBonds -- Anonymise (Q13 S6)
+		// shares cutOldBonds but deletes every link row instead of revoking the live ones (anonymise.go).
 		passwords, err := q.DeleteEmployeePasswordForUnarchive(ctx, store.DeleteEmployeePasswordForUnarchiveParams{
 			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
 		})
