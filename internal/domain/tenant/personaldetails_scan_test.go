@@ -37,7 +37,9 @@ var personalStatements = map[string]string{
 	"CountRetentionReach": "the retention dry run: a count, never a value",
 	// Q13 S6: the owner's anonymisation of one archived person -- every field NULL, the flag to its default; it hands
 	// back which fields held something (booleans), never a value.
-	"AnonymiseEmployeePersonalDetails": "the person's anonymisation (Staff.Anonymise): clears the row, returns no value",
+	"AnonymiseEmployeePersonalDetails": "the person's anonymisation (Staff.Anonymise) and the business erasure's (BusinessEraser): clears the row, returns no value",
+	// Q13-S5: the business erasure's readback -- how many of the business's rows still hold a value, a count alone.
+	"ReadErasureLeftovers": "the business erasure's readback (BusinessEraser): counts, never a value",
 }
 
 // personalPlace is one Go place on the list: a function of a file (Recv.Name for a method, Name for a
@@ -65,7 +67,11 @@ var personalPlaces = []personalPlace{
 	{"internal/handler/employeecardpersonal.go", "AdminAuth.cardPersonalForm", "the edit page's personal form"},
 	{"internal/handler/employeecardpersonal.go", "AdminAuth.employeeCardPersonal", "the personal form's save"},
 	// The deletion paths (the card: "Pozitif izin listesi silme yollarını da adlandırır").
-	{"", "the business deletion's erasure (M16-61)", "reserved: erasing a deleted business's personal rows"},
+	// Q13-S5 filled the business erasure's reserved place (M16-61): every row of a deleted business cleared in the
+	// eraser's last transaction, and its readback.
+	{"internal/domain/tenant/businesserase.go", "eraseEmployees", "the business erasure's personal rows (Q13-S5)"},
+	{"internal/domain/tenant/businesserase.go", "BusinessEraser.eraseTheRest", "the business erasure's readback (Q13-S5)"},
+	{"internal/domain/tenant/businesserase.go", "leftoverArms", "the readback's arm names (Q13-S5)"},
 	// Q13 S6 filled the anonymisation's reserved place: one person's row cleared inside Staff.Anonymise's transaction.
 	// Q13 S7 moved the one person's write into Staff.anonymisePerson, shared by the card's step and the retention action.
 	{"internal/domain/tenant/anonymise.go", "Staff.anonymisePerson", "the person's anonymisation (Q13 S6, S7)"},
@@ -286,9 +292,9 @@ func TestPersonalDetails_EveryNamingIsOnTheClosedList(t *testing.T) {
 		}
 	}
 	// M17-06 filled two of the card's four reserved places (the card's handler, the birthday counter); Q13 S6 filled the
-	// anonymisation's.
-	if reserved != 1 {
-		t.Errorf("%d reserved places on the list, want the one still reserved (M16-61)", reserved)
+	// anonymisation's, Q13-S5 the business erasure's (M16-61): none is reserved any more.
+	if reserved != 0 {
+		t.Errorf("%d reserved places on the list, want none (Q13-S5 filled the last, M16-61's)", reserved)
 	}
 	// Each statement is named in a listed place's file (M16-63: the retention count is named in its own package, not in
 	// employeepersonal.go).

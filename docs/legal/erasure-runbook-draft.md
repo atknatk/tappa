@@ -26,10 +26,21 @@
 - Çalışanın silme talebi (Q46) panelde görünür; işveren *"şimdi anonimleştir"* der. Sessiz otomatik silme yoktur.
 - Mesai kayıtları silinmez (CLAUDE.md §4.3); yalnız kişiye bağlayan alanlar anonimleşir.
 
-## 4. İşletme silmesi (M16-61 — yazılmadı)
+## 4. İşletme silmesi (M16-61 — Q13-S5'te yazıldı, `main`'de değil; anahtar kapalı)
 
 - Talep → operatör onayı → 30 gün içinde silme ya da işverenin seçtiği iade → onay e-postası (ADR 0051 §2.9).
-- Bu bölümün adımları M16-61'in runbook'udur; o kart yazılınca buraya değil oraya yazılır ve bu bölüm ona işaret eder.
+- **Silici ne yapar** (ADR 0051 §11): `TAPPA_BUSINESS_ERASURE=on` iken onay ve *"Run the erasure"* talebi süreç içi kuyruğa verir. Silme **tek
+  transaction**'dır: yönetici üyelikleri (adres, ad, parola özeti, oturumlar; başka canlı üyeliği olmayan kimlik anonimleşir), çalışan satırları
+  (arşiv, tanımlayıcılar, K6 değerleri, telefon oturumları ve cihazları, davetler, açık onay istekleri, uygulama parolası), panel sıfırlama
+  linkleri ve davetleri, API anahtarları, bağlı uygulamalar, webhook ve personel parola anahtarı; geri okuma temizse iz satırı ve talebin
+  tamamlanması. Mesai kayıtları, akış, izin kayıtları, faturalar ve plaketler (`tags`) **dokunulmaz**.
+- **Başarısızlıkta:** hiçbir şey yazılmaz (geri okuma reddi, kilitlenme ya da iptal); talep operatörün listesinde *"Approved, not completed"*
+  kalır. Kilitlenme (40P01) ve serileştirme (40001) en çok 5 kez kendiliğinden yeniden denenir; sonrasında *"Run the erasure"* yeniden verir.
+- **Üye tavanı — yükseltme:** 20'den fazla yönetici üyelik satırı olan işletme silinmez (her üyelik ~250 ms bcrypt'i kilitler altında). Belirti:
+  hata log satırı *"business erasure refused: more membership rows than one erasure erases; nothing was erased, escalate"* (`class=member_cap`)
+  ve işletmenin iz satırı `tenant.deletion_refused`. Talep açık ve onaylı kalır; 30 günlük süre işler. Operatör *"Run the erasure"*'a yeniden
+  **basmaz** (aynı ret gelir); geliştiriciye yükseltir: tavanı yükseltmek ADR 0051 §11 değişikliğidir.
+- Onay e-postası henüz yoktur (hukukçu cevabı bekler); tamamlanan talepte `confirm_to` dolu kalır.
 
 ## 5. Bugün bir talep gelirse
 

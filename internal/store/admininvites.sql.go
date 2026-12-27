@@ -102,6 +102,31 @@ func (q *Queries) CancelOpenAdminInvitesForAddress(ctx context.Context, arg Canc
 	return result.RowsAffected(), nil
 }
 
+const countAdminInvitesNotErased = `-- name: CountAdminInvitesNotErased :one
+SELECT count(*)::bigint AS left_over
+FROM admin_invites i
+WHERE i.tenant_id = $1
+  AND (i.email::text <> 'deleted-' || i.id::text || '@deleted.invalid'
+       OR i.full_name <> $2::text
+       OR (i.used_at IS NULL AND i.cancelled_at IS NULL))
+`
+
+type CountAdminInvitesNotErasedParams struct {
+	TenantID    uuid.UUID
+	Placeholder string
+}
+
+// Q13-S5 (M16-61, ADR 0051 §2.9.9): the business eraser's readback of the panel invitations, in its last transaction
+// after identity_erase_tenant_invites (00186) -- how many of the business's invitation rows do NOT hold the erasure's
+// placeholders (the address 'deleted-<invite id>@deleted.invalid', the placeholder name) or are still pending. The
+// eraser completes the request only at 0. A count, never a value; explicit tenant predicate beside RLS.
+func (q *Queries) CountAdminInvitesNotErased(ctx context.Context, arg CountAdminInvitesNotErasedParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAdminInvitesNotErased, arg.TenantID, arg.Placeholder)
+	var left_over int64
+	err := row.Scan(&left_over)
+	return left_over, err
+}
+
 const insertAdminInvite = `-- name: InsertAdminInvite :one
 INSERT INTO admin_invites (tenant_id, email, full_name, role, token_hash, invited_by, expires_at)
 SELECT a.tenant_id, $1, $2, $3, $4, a.id, $5

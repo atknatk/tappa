@@ -182,6 +182,9 @@ type Querier interface {
 	// One open invitation, by its id in this business. No row: unknown here, spent, or cancelled
 	// already -- the caller writes no audit row then.
 	CancelAdminInvite(ctx context.Context, arg CancelAdminInviteParams) (CancelAdminInviteRow, error)
+	// Every live panel password-reset link of the business (00006's password_resets, one per admin row): cancelled_at,
+	// the one-way stamp of this table's discipline (used_at and cancelled_at both NULL in the WHERE; nothing deleted).
+	CancelLivePasswordResetsForErasure(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	// admininvites.sql -- the owner's side of an administrator invitation (M14-15, ADR 0031 §5.11;
 	// migration 00077). The owner issues, lists and cancels its own business's invitations.
 	//
@@ -353,6 +356,9 @@ type Querier interface {
 	// Ends a period covering a new start on the day before it. end_date >= start_date is the table's CHECK;
 	// the writer only ever closes a period that starts before the new start.
 	CloseEmployeePayPeriod(ctx context.Context, arg CloseEmployeePayPeriodParams) (uuid.UUID, error)
+	// The business's webhook endpoint switched off (ADR 0051 §2.9.9: the suspension does not stop deliveries). The row,
+	// its address and its sealed key stay; nothing is delivered to an inactive endpoint.
+	CloseWebhookEndpointsForErasure(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	// THE COLLECTION, ONE STATEMENT: the approved, uncollected, unexpired request of this invitation and
 	// binding is stamped collected. It runs inside the consuming transaction (internal/invite
 	// ActivateApproved / ActivateDeviceApproved), so "the invitation was consumed on a manager's
@@ -360,6 +366,12 @@ type Querier interface {
 	// rolled-back consumption un-collects nothing because nothing committed. pgx.ErrNoRows: no approval
 	// to collect.
 	CollectActivationApproval(ctx context.Context, arg CollectActivationApprovalParams) (CollectActivationApprovalRow, error)
+	// THE LAST WRITE of the erasure (Q13-S5): completed_at, in the transaction that made the final state and read it back
+	// (ReadErasureLeftovers, every count 0). Only an approved request that is neither completed nor cancelled -- 00185's
+	// one-way trigger says the same, and the row is the transaction's own lock (MarkErasureSource's FOR UPDATE). After it
+	// 00187's arm refuses the transaction's further archives, and the identity functions answer nothing (no approved,
+	// open request any more).
+	CompleteBusinessDeletionRequest(ctx context.Context, arg CompleteBusinessDeletionRequestParams) (int64, error)
 	// Did THIS admin, in THIS business, remove THIS row, JUST NOW?
 	//
 	// 🔴 IT EXISTS SO THE PANEL CAN ACKNOWLEDGE A DELETION WITHOUT LYING (user decision,
@@ -712,6 +724,11 @@ type Querier interface {
 	// api_keys.id) and its detail says it came through the API -- an administrator's deactivation in
 	// the panel is never charged to a key. `at` is the database's clock (00005's DEFAULT).
 	CountAPIDeactivations(ctx context.Context, arg CountAPIDeactivationsParams) (CountAPIDeactivationsRow, error)
+	// Q13-S5 (M16-61, ADR 0051 §2.9.9): the business eraser's readback of the panel invitations, in its last transaction
+	// after identity_erase_tenant_invites (00186) -- how many of the business's invitation rows do NOT hold the erasure's
+	// placeholders (the address 'deleted-<invite id>@deleted.invalid', the placeholder name) or are still pending. The
+	// eraser completes the request only at 0. A count, never a value; explicit tenant predicate beside RLS.
+	CountAdminInvitesNotErased(ctx context.Context, arg CountAdminInvitesNotErasedParams) (int64, error)
 	// anomalies.sql -- the reads behind the ANOMALIES section (M6-11).
 	//
 	// WHAT THIS FILE IS FOR. The panel's other sections answer "what happened".
@@ -2387,6 +2404,15 @@ type Querier interface {
 	// updated_by are written; created_at and updated_at take their defaults and every
 	// brand field stays NULL until step 3.
 	EnsureTenantBrand(ctx context.Context, arg EnsureTenantBrandParams) error
+	// The employee row's direct identifiers (ADR 0051 §2.9.9): full_name the placeholder (NOT NULL, 00003); first_name,
+	// last_name, email, employee_code and role cleared (each CHECK holds only on a value, 00037); external_ref cleared, or
+	// on a row with no home venue 'deleted-<id>' (00037's employees_home_or_external_ref; the shape regex holds; a
+	// deactivated row is outside employees_tenant_external_ref_key). Only an ARCHIVED row: the eraser archives it first,
+	// through DeactivateEmployee. anonymised_at (00181) is the transaction's now() unless the owner anonymised the person
+	// before (the mark is written once, 00181's employees_keep_the_anonymised_mark): it keeps the row archived for good
+	// (employees_anonymised_stays_archived). admin_user_id, the ADR 0037 link, STAYS -- 00135's owner arm refuses every
+	// source, 'erasure' included, and the admin_users row is erased by identity_erase_member instead (00187's note).
+	EraseEmployeeIdentifiers(ctx context.Context, arg EraseEmployeeIdentifiersParams) (int64, error)
 	// THE SAME MANUAL RECORD, ALREADY WRITTEN (backlog T258, user decision 2026-11-09). The panel
 	// confirmation is not single-use (T12, ADR 0005), so a double press of "Record it" sends the same
 	// confirmed entry twice; this is the read manual.Record makes UNDER THE PERSON'S TAP LOCK before it
@@ -2943,6 +2969,22 @@ type Querier interface {
 	// only a department's shift can apply, and the line names no venue.
 	GetEmployeeUsualShift(ctx context.Context, arg GetEmployeeUsualShiftParams) (GetEmployeeUsualShiftRow, error)
 	GetEmploymentTypeLabel(ctx context.Context, arg GetEmploymentTypeLabelParams) (string, error)
+	// businesserase.sql -- Q13-S5 / M16-61 (ADR 0051 §2.9.7-§2.9.9, K-A, K-D): the business eraser's own statements
+	// (internal/domain/tenant/businesserase.go). Every one runs inside an eraser transaction of tappa_app in the deleted
+	// business's own context (SET LOCAL app.tenant_id), after MarkErasureSource has locked the approved, open request
+	// (erasuresource.go) -- and names its tenant_id explicitly beside RLS (CLAUDE.md §4.5's belt and braces). The rest
+	// of the inventory is done by statements that already exist (DeactivateEmployee, cutOldBonds' four, the
+	// anonymisation's personal row and password deletes, RevokeAdminSessionsForAdmin, RevokeAllAPIKeys,
+	// DisconnectOAuthGrant, SetTenantStaffPasswordSignin) and by the two identity functions of 00186, which the eraser
+	// calls by hand (a definer is never named here).
+	//
+	// 🔴 NO STATEMENT HERE READS OR WRITES transactions, punch_events, site_punches, leave_records, leave_steps or tags
+	// (CLAUDE.md §4.3, K-D; the plaque keys are never touched). NONE HANDS A PERSONAL VALUE BACK TO GO: the lists are ids
+	// and a status, the readback is counts.
+	// The owner's membership that asked for the deletion (requested_by): the actor DisconnectOAuthGrant records for
+	// every grant the erasure ends (ADR 0051 §2.9.9, B4-D11). The row stays -- anonymised, disabled -- so the grants'
+	// revoked_by key holds.
+	GetErasureRequester(ctx context.Context, arg GetErasureRequesterParams) (uuid.UUID, error)
 	// The business's HR parameters (M17-20's hr_settings). No row: the caller answers the preset.
 	GetHRSettings(ctx context.Context, tenantID uuid.UUID) (GetHRSettingsRow, error)
 	// The recorded request after a claim found a row.
@@ -4729,6 +4771,13 @@ type Querier interface {
 	// else authenticated_at + 12 hours once that has passed. So a row past its lifetime never reads as
 	// live in a list -- the same answer resolve_admin_session_by_token_hash gives for its cookie.
 	ListAdminSessionsForAdmin(ctx context.Context, arg ListAdminSessionsForAdminParams) ([]ListAdminSessionsForAdminRow, error)
+	// The business's membership rows that do not hold the erasure's placeholders yet (the address
+	// 'deleted-<id>@deleted.invalid' identity_erase_member writes, the placeholder name, status 'disabled'), by id -- the
+	// order the erasure's one transaction erases them in. The readable identity lock order is not this statement's to read
+	// (ADR 0031 §5.1, R16): two erasures sharing identities can deadlock, Postgres refuses one with 40P01, and the eraser
+	// runs it again (bounded). row_limit is the member cap + 1: more rows than the cap and the erasure is refused before
+	// its first write (each identity_erase_member is one bcrypt at cost 12 under the locks of the calls before it).
+	ListAdminUsersToErase(ctx context.Context, arg ListAdminUsersToEraseParams) ([]uuid.UUID, error)
 	// One row per employee who carries at least one signal in the window.
 	//
 	// 🔴 THE `HAVING` IS WHAT KEEPS THIS FROM BEING A ROSTER. A list of everybody with a
@@ -5260,6 +5309,9 @@ type Querier interface {
 	// A venue or a department in the history cannot be deleted (00127's RESTRICT keys), so an in-view name is always
 	// there. Bounded: a decade of weekly moves is far below it.
 	ListEmployeeUnitHistory(ctx context.Context, arg ListEmployeeUnitHistoryParams) ([]ListEmployeeUnitHistoryRow, error)
+	// Every employee row of the business, any status, by id: the eraser archives the ones not archived yet and writes the
+	// placeholders on all of them (a second run writes the same values).
+	ListEmployeesToErase(ctx context.Context, tenantID uuid.UUID) ([]ListEmployeesToEraseRow, error)
 	ListEmploymentTypeLabels(ctx context.Context, tenantID uuid.UUID) ([]ListEmploymentTypeLabelsRow, error)
 	// One page of the queue, newest first, of one channel class (CountPendingFlagged's paragraph on
 	// @channel_class: the badge and the list are the same set).
@@ -5368,6 +5420,9 @@ type Querier interface {
 	// The person's dated annual allowance rows that are not soft-deleted (M17-21's Allowance resolves them at the year's
 	// end; a deleted row never takes part).
 	ListLiveAnnualEntitlements(ctx context.Context, arg ListLiveAnnualEntitlementsParams) ([]ListLiveAnnualEntitlementsRow, error)
+	// The business's live connected-app grants, by id: each ends through DisconnectOAuthGrant (reason 'owner', the
+	// requester as revoked_by), which every token of the grant stops resolving with.
+	ListLiveOAuthGrantsForErasure(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID, error)
 	// The resets of one administrator that could still be spent RIGHT NOW: not consumed,
 	// not retired, not expired.
 	//
@@ -8054,6 +8109,24 @@ type Querier interface {
 	// scope) is one snapshot, never a role read by one statement and a scope by another (READ COMMITTED takes a snapshot
 	// per statement).
 	ReadAdminScope(ctx context.Context, arg ReadAdminScopeParams) (ReadAdminScopeRow, error)
+	// THE READBACK BEFORE completed_at (Q13-S5): in the erasure's own transaction, after every write, what of the business
+	// still does NOT hold the erasure's state -- counts only, no value. The eraser completes the request only when every
+	// count is 0 -- and CountAdminInvitesNotErased (admininvites.sql, the one file that names the panel invitations) is 0
+	// too. Each arm is one table of ADR 0051 §2.9.9's inventory that the eraser clears for every row:
+	//   admin_users          a row without the placeholder address, the placeholder name or status 'disabled';
+	//   admin_sessions       a panel session not revoked;
+	//   password_resets      a live panel reset link;
+	//   employees            a row not archived, without the placeholder name, with an identifier, or without the mark;
+	//   personal_details     a K6 row holding any value (or the greeting flag off);
+	//   staff_passwords, staff_password_links  any row (they hold an address);
+	//   staff_sessions, app_devices  a live one;
+	//   staff_invites        a spendable invitation;
+	//   activation_requests  an open approval request (no decision, not withdrawn);
+	//   invite_requests      any queued request;
+	//   api_keys, oauth_grants  a live one;
+	//   webhook_endpoints    an active one;
+	//   staff_password_signin  the business's switch still on.
+	ReadErasureLeftovers(ctx context.Context, arg ReadErasureLeftoversParams) (ReadErasureLeftoversRow, error)
 	// A decider's or a writer's membership of THIS business and whether a person is their own (M17-50, ADR
 	// 0037 §4, ADR 0052 Ç2): the role and the status the domain's gates read (manual.VerdictFor, the claim's and
 	// the review's gates), and own_record -- the person's employee row is linked to this
@@ -8208,6 +8281,10 @@ type Querier interface {
 	RecordWebhookDeliveryResult(ctx context.Context, arg RecordWebhookDeliveryResultParams) (RecordWebhookDeliveryResultRow, error)
 	// A soft removal: deleted_by is the transaction's actor (00144's actor belt); deleted_at is the trigger's.
 	RemovePublicHoliday(ctx context.Context, arg RemovePublicHolidayParams) (int64, error)
+	// The membership row's name, AFTER identity_erase_member in the same transaction (ADR 0051 B6-M2: the other order
+	// deadlocked on PG17 -- the definer has no full_name grant, tappa_app has). Exact: only a row identity_erase_member
+	// has just erased (disabled, its placeholder address); the eraser requires one row and rolls back otherwise.
+	RenameErasedAdminUser(ctx context.Context, arg RenameErasedAdminUserParams) (int64, error)
 	// Change a customer policy's NAME, and only a customer's.
 	//
 	// 🔴 IT EXISTS BECAUSE THE CONFIRMATION SCREEN PROMISED IT. The authoring form makes
@@ -9084,6 +9161,11 @@ type Querier interface {
 	// Spends the link -- ONE statement whose WHERE carries the state test (§4.4's shape): two requests with
 	// one token, one spends it.
 	UseStaffPasswordLink(ctx context.Context, arg UseStaffPasswordLinkParams) (uuid.UUID, error)
+	// Every open approval request of the business (no decision, not withdrawn) is withdrawn -- whatever its invitation's
+	// state: expired, the invitation used (activated by NFC), cancelled or expired. cutOldBonds withdraws only the requests
+	// of the invitations it cancels; one left open would block the readback's activation_requests arm for good. 00115's
+	// trigger stamps the withdrawal now() (allowed on an expired request); tappa_app has UPDATE (withdrawn_at).
+	WithdrawActivationRequestsForErasure(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	// Opening a new request withdraws the invitation's open one first, in the same transaction
 	// (00115's one-open UNIQUE): the newest request is the one the panel shows.
 	WithdrawOpenActivationRequests(ctx context.Context, arg WithdrawOpenActivationRequestsParams) (int64, error)

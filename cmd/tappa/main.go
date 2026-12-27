@@ -328,9 +328,11 @@ func run() error {
 	// reported first. It is handed the legal texts' snapshot (OP-10), which its legal
 	// screen refreshes, and the VIES checker above (OP-16); the operator's pool stays inside
 	// openOperatorSurface.
-	// The business deletion's erasure notice (M16-55, ADR 0051 §2.9.7): nil -- the operator surface's no-op
-	// default -- until M16-61 builds the in-process eraser and hands it here.
-	var erasure operator.ErasureNotice
+	// The business deletion's erasure notice (M16-55, ADR 0051 §2.9.7; Q13-S5): the in-process eraser queue when
+	// TAPPA_BUSINESS_ERASURE is on, nil -- the operator surface's no-op default -- when it is off. The queue's worker
+	// starts below, once the trail exists; the operator surface holds the queue only through the interface.
+	erasureQueue := tenant.NewErasureQueue(slog.Default())
+	erasure := erasureNoticeFor(cfg.BusinessErasure, erasureQueue)
 	operatorSurface, closeOperator, err := openOperatorSurface(ctx, cfg, texts, vies, erasure, slog.Default())
 	if err != nil {
 		return err
@@ -522,6 +524,15 @@ func run() error {
 	staff, err := tenant.NewStaff(data, trail, slog.Default())
 	if err != nil {
 		return err
+	}
+	// Q13-S5: the business eraser runs only with TAPPA_BUSINESS_ERASURE on; its worker ends with ctx (an erasure
+	// in flight rolls back and stays "approved, not completed").
+	if cfg.BusinessErasure {
+		eraser, err := tenant.NewBusinessEraser(data, trail, slog.Default())
+		if err != nil {
+			return err
+		}
+		go erasureQueue.Run(ctx, eraser)
 	}
 	// M17-31: a move takes the week lock's unit keys first (worklock.Holder).
 	staff.HoldWeeks(worklock.Holder{})
@@ -1506,4 +1517,13 @@ func announceKEKRotationWindow(ctx context.Context, open bool, log *slog.Logger)
 			warn()
 		}
 	}
+}
+
+// erasureNoticeFor is the operator surface's erasure notice: the queue when the switch is on, a NIL interface
+// (the surface's no-op default) when it is off -- never a typed nil.
+func erasureNoticeFor(on bool, q *tenant.ErasureQueue) operator.ErasureNotice {
+	if !on || q == nil {
+		return nil
+	}
+	return q
 }
