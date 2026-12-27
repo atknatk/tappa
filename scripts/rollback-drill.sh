@@ -1388,7 +1388,7 @@ Q13_ERR=$(tail -n +"$((mark + 1))" "$SERVER_LOG" | grep 'level=ERROR' || true)
 }
 echo "rollback-drill: the Q13 rows on the old panel (the second business's owner landed on $T2_LANDING):"
 sed 's/^/  /' "$WORK/q13-pages"
-say "Q13 on the old panel: $(grep -c '^200 ' "$WORK/q13-pages") pages 200 over the Q13 rows (the anonymised card with its placeholder and no address, the app-password and 'password'-invited cards, the suspended business's home with its strip, its Managers page with the erased membership, the erasure-archived card), the suspended business's write 403 'Changes are paused', no ERROR line"
+say "Q13 on the old panel: $(grep -c '^200 ' "$WORK/q13-pages") pages 200 over the Q13 rows (the anonymised card with its placeholder and no address, the staff sign-in person's and invitee's cards, the suspended business's home with its strip, its Managers page with the erased membership, the erasure-archived card), the suspended business's write 403 'Changes are paused', no ERROR line"
 
 # ==================================================================================================
 lap "8. the OLD binary's writes on the migrated database: an invitation accepted, a password reset, a clock-out, the rollback cost over an anonymised row"
@@ -1579,7 +1579,8 @@ for n in GetLiveEmployeeByExternalRef FindLinkableEmployeeByEmail LockEmployeeFo
 done
 API_REACH=yes
 grep -q 'NO status test' "$WORK/e5-lookups" || API_REACH=no
-PD_OLD=$(grep -rl 'employee_personal_details' "$OLD/db" "$OLD/internal" 2>/dev/null | wc -l | tr -d ' ')
+# grep finds nothing in the old tree by design: its exit 1 must not end the drill under pipefail.
+PD_OLD=$({ grep -rl 'employee_personal_details' "$OLD/db" "$OLD/internal" 2>/dev/null || true; } | wc -l | tr -d ' ')
 
 E5_FIELDS="full_name first_name last_name email employee_code role external_ref admin_user_id"
 e5_row() { # the anonymised row's identifying columns, one "column value" line each (<null> for NULL)
