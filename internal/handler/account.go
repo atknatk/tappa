@@ -80,6 +80,7 @@ type panelAccounts interface {
 	Save(ctx context.Context, c tenant.AccountCommand) (tenant.Settings, error)
 	SetStaffShiftVisible(ctx context.Context, tenantID, actorID uuid.UUID, on bool) error
 	SetStaffHoursWeeks(ctx context.Context, tenantID, actorID uuid.UUID, weeks *int) error
+	SetStaffPasswordSignin(ctx context.Context, tenantID, actorID uuid.UUID, on bool) error
 }
 
 // accountZoneSuggestions is what the browser offers under the timezone box.
@@ -105,7 +106,7 @@ var (
 	// sentence, so it cannot borrow "saved" without claiming the business's facts moved.
 	// "stepped-down" (M14-16): an owner who stepped down to manager lands here -- the Managers page
 	// is an owner's -- with a sentence saying what they now are.
-	accountDoneWords    = append([]string{"saved", "password", "stepped-down", "shifts", "hours"}, accountIdentityDoneWords...)
+	accountDoneWords    = append([]string{"saved", "password", "stepped-down", "shifts", "hours", "app-sign-in"}, accountIdentityDoneWords...)
 	accountProblemWords = append([]string{"unreadable", "not-permitted", "unknown-business", "unavailable"}, accountIdentityProblemWords...)
 )
 
@@ -123,6 +124,9 @@ func accountDoneSentence(word string) string {
 	}
 	if word == "shifts" {
 		return "The staff app now follows this choice: with it on, staff see their usual shift and the app's reminder uses the shift's end."
+	}
+	if word == "app-sign-in" {
+		return "The staff app now follows this choice."
 	}
 	if word == "hours" {
 		return "The staff app now follows this choice. A person's right to a copy of their own records does not depend on it."
@@ -287,6 +291,8 @@ func (a *AdminAuth) accountView(r *http.Request, id httpx.AdminIdentity, s tenan
 	if mayEditAccount(id) {
 		v.StaffShift = &pages.AccountStaffShift{PostHref: accountStaffShiftHref, On: s.StaffShiftVisible}
 		v.StaffHours = &pages.AccountStaffHours{PostHref: accountStaffHoursHref, Weeks: s.StaffHoursWeeks}
+		// M16-51: the owner's app sign-in switch (ADR 0051 §2.8) -- drawn whatever the deployment's list says.
+		v.StaffPassword = &pages.AccountStaffPassword{PostHref: accountStaffPasswordHref, On: s.StaffPasswordSignin}
 	}
 	if mayManageBilling(id) {
 		v.BillingHref = billingHref

@@ -97,6 +97,37 @@ func marketingRouterFor(t *testing.T, texts legalReader, apiHost string) http.Ha
 	return httpx.NewRouter(nil, nil, NewMarketing(texts, log, apiHost, testBaseURL), wizard)
 }
 
+// marketingRouterWithBusinessDeletion is marketingRouter with TAPPA_BUSINESS_DELETION on (M16-55).
+func marketingRouterWithBusinessDeletion(t *testing.T) http.Handler {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	wizard, err := NewSignup(&fakeProvisioner{}, newFakeSignupClaims(), nil, nil, signupTestConfig(), log)
+	if err != nil {
+		t.Fatalf("NewSignup: %v", err)
+	}
+	m := NewMarketing(nil, log, "", testBaseURL)
+	m.ServeBusinessDeletion(true)
+	return httpx.NewRouter(nil, nil, m, wizard)
+}
+
+// TestCookieNotice_TheBusinessDeletionRowIsBehindTheFlag (M16-55, review F3): /legal/cookies lists
+// tappa_account_deletion only with TAPPA_BUSINESS_DELETION on -- the owner form, and so its cookie, does not
+// exist otherwise -- and changes nothing else.
+func TestCookieNotice_TheBusinessDeletionRowIsBehindTheFlag(t *testing.T) {
+	off := mustFetchMarketing(t, marketingRouter(t), cookieNoticePath)
+	on := mustFetchMarketing(t, marketingRouterWithBusinessDeletion(t), cookieNoticePath)
+	if strings.Contains(off, accountDeletionCookieName) {
+		t.Error("the flag off: /legal/cookies lists the business deletion step cookie")
+	}
+	if !strings.Contains(on, accountDeletionCookieName) {
+		t.Error("the flag on: /legal/cookies does not list the business deletion step cookie")
+	}
+	if len(cookieNoticeFor(false)) != len(cookieNotice())-1 || len(cookieNoticeFor(true)) != len(cookieNotice()) {
+		t.Errorf("cookieNoticeFor drops %d row(s) off and %d on, want 1 and 0",
+			len(cookieNotice())-len(cookieNoticeFor(false)), len(cookieNotice())-len(cookieNoticeFor(true)))
+	}
+}
+
 // testAPIHost is the API host the structural scans run with besides none.
 const testAPIHost = "api.example.test"
 
@@ -339,8 +370,20 @@ func TestMarketing_HandlerHoldsNoStatefulDependency(t *testing.T) {
 		// video's are, and the type keeps the result. Nine strings, a value rather than a
 		// dependency: plainData below refuses it the day it holds anything else.
 		"pages.ShareImages": true,
+		// 🔴 handler.appViewCookie, ADDED BY M16-54, AND THIS IS ITS ARGUMENT: a legal page
+		// opened by the native app (?client=app) sets the app's view cookie, so the app's view
+		// survives a page whose URL lost the flag (ADR 0051 §2.6, the 2026-11-28 note). It is
+		// not a codec: one bool (the Secure decision, made once in NewMarketing), a constant
+		// value "1", no secret, no identity, read by render code only. plainData below refuses
+		// it the day it holds anything else.
+		"handler.appViewCookie": true,
+		// 🔴 bool, ADDED BY M16-55 (businessDeletion), AND THIS IS ITS ARGUMENT: TAPPA_BUSINESS_DELETION,
+		// set once by cmd/tappa (ServeBusinessDeletion), decides only whether /legal/cookies draws the
+		// owner form's step cookie row. A configuration value, not a dependency: it reaches no database,
+		// cookie or audit sink.
+		"bool": true,
 	}
-	for _, v := range []any{pages.SecurityFigures{}, pages.SecurityText{}, pages.ProductFigures{}, pages.ProductText{}, pages.ShareImages{}} {
+	for _, v := range []any{pages.SecurityFigures{}, pages.SecurityText{}, pages.ProductFigures{}, pages.ProductText{}, pages.ShareImages{}, appViewCookie{}} {
 		if g := reflect.TypeOf(v); !plainData(g) {
 			t.Errorf("%v holds something other than strings, numbers and slices of them", g)
 		}
@@ -2554,7 +2597,9 @@ func TestCookieNotice_ListsExactlyTheCookiesTheProductSets(t *testing.T) {
 
 	// AND THE PAGE PRINTS THEM. A table built correctly and rendered nowhere
 	// discloses nothing.
-	body := mustFetchMarketing(t, marketingRouter(t), cookieNoticePath)
+	// (With TAPPA_BUSINESS_DELETION on: the owner form's step cookie is drawn only then -- M16-55,
+	// TestCookieNotice_TheBusinessDeletionRowIsBehindTheFlag.)
+	body := mustFetchMarketing(t, marketingRouterWithBusinessDeletion(t), cookieNoticePath)
 	for name := range inNotice {
 		if !strings.Contains(body, name) {
 			t.Errorf("%s is in the table and not on %s", name, cookieNoticePath)
@@ -2676,6 +2721,12 @@ var cookieWriters = map[string]cookieWriter{
 	"tappa_admin_reset_link": {[]string{"internal", "handler", "logincontext.go"}, "setResetLink"},
 	// M16-20: the live QR screen's session, its own writer (its own Path, the screen page).
 	"tappa_screen": {[]string{"internal", "liveqr", "session.go"}, "Set"},
+	// M16-54: the native app's view, its own writer (a session cookie on "/").
+	"tappa_app_view": {[]string{"internal", "handler", "appview.go"}, "set"},
+	// M16-51: the staff app password page's link cookie, its own writer (its own Path, the page).
+	"tappa_staff_password_link": {[]string{"internal", "handler", "staffpassword.go"}, "setLink"},
+	// M16-55: "Delete a business account"'s step cookie.
+	"tappa_account_deletion": {[]string{"internal", "handler", "accountdeletion.go"}, "setStep"},
 }
 
 var (
@@ -2781,6 +2832,11 @@ func TestCookieNotice_FlagsAndScopeMatchTheCookieTheCodeWrites(t *testing.T) {
 			"emailUndoPath": emailUndoPath,
 			// M16-20. The live QR screen's session: the screen page alone.
 			"ScreenCookiePath": liveqr.ScreenCookiePath,
+			// M16-54. The native app's view: every page the app opens.
+			"appViewCookiePath": appViewCookiePath,
+			// M16-51. The staff app password LINK cookie, scoped to its own page.
+			"staffPasswordPagePath": staffPasswordPagePath,
+			"accountDeletionPath":   accountDeletionPath,
 		}[attrs["Path"]]
 		if wantPath == "" {
 			t.Errorf("%s: %s writes Path: %s, which this test cannot resolve. Resolve it here "+

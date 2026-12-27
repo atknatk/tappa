@@ -600,7 +600,8 @@ ediyorsa **dur ve sor**, sessizce uygulama.
 5. **Tenant izolasyonu her katmanda.** Her tabloda `tenant_id`, her tabloda RLS
    politikası, uygulama `tappa_app` rolüyle bağlanır (NOBYPASSRLS, tablo sahibi
    değil). Sorgularda ayrıca açık `tenant_id` filtresi — kuşak+kemer.
-   **Bilinçli istisnalar üç tanedir** — tenant sınırını aşmanın yalnız bu üç yolu var:
+   **Bilinçli istisnalar dört tanedir** — tenant sınırını aşmanın yalnız bu dört yolu var (üçü
+   uygulamanın, dördüncüsü bir insanın):
    **(1) `op_*`** (ADR 0021) — platform operatörünün SECURITY DEFINER fonksiyonları;
    `tappa_operator` yalnız onları çağırır, tenant verisine her erişim
    `operator_audit_log`'da iz bırakır; operatör kimliği ayrıdır ve tenant kapsamsızdır
@@ -662,6 +663,23 @@ ediyorsa **dur ve sor**, sessizce uygulama.
    `tappa_resolver`'ın kimlik sütunlarındaki ve tablolarındaki yetkilerini genişletmek kullanıcı onayı +
    ADR 0031 değişikliği ister** (testler: ADR 0031 §5.2'deki imza katalog testi ve sütun matrisi testi;
    yetkiler: ADR 0031 §5.1, §5.2).
+   **(4) Bir insanın doğrudan veritabanı erişimi** (ADR 0048, kullanıcı kararı 2026-11-17) —
+   `tappa_readonly` ve `tappa_readwrite`: BYPASSRLS (tüm tenant'lar), NOSUPERUSER, üyesiz, hiçbir
+   tablonun sahibi değil, `op_*`/`holding_*`/`identity_*`/`resolve_*` dahil hiçbir SECURITY DEFINER
+   fonksiyonu çalıştıramaz. Yalnız üretimde, operatörün bant dışı uyguladığı
+   `deploy/db/scoped-access.sql` ile yetki alır (geliştirmede rol var, yetki yok); yalnız `tappa`'ya
+   bağlanır ve yalnız `tappa-viewer` kimliğinin `tappa-postgres-0`'a port-forward'u üzerinden ulaşılır
+   (`deploy/k8s/02-viewer-rbac.yaml`) (erişim yolu eski: üretim veritabanı db1'e taşındı; yeni yol ADR 0048
+   değişikliğinde yazılacak). İkisi de her tabloyu okur (geri tutulan liste hariç: `deploy/db/scoped-access.sql`); `tappa_readwrite`'ın yazma yetkisi
+   **`tappa_app`'ın kendi INSERT/UPDATE/DELETE'inin kopyasıdır** (tablo ve sütun düzeyinde, dosyanın her
+   koşusunda) — definer'ların tabloları (`feed_counters`, `holding*`, `platform_*`, `oauth_clients`,
+   `operator_read_tickets`, `admin_identities`) ve append-only tablolarda UPDATE/DELETE kapalı kalır
+   (§4.3, §4.6); `tags`'te ayrıca anahtar sütunları, INSERT, DELETE ve `last_ctr` UPDATE kapalıdır
+   (§4.4, §4.7); BYPASSRLS'nin ekleyeceği iki şey de çıkarılır: hiçbir tabloda `id`/`tenant_id`
+   UPDATE'i yok, RESTRICTIVE politikanın daralttığı fiil (`oauth_codes`/`oauth_tokens`/
+   `webhook_deliveries` DELETE) yok. Yazdıkları satır düzeyinde iz bırakmaz (ADR 0048 §5 madde 12). Uygulama **asla** bu rollerle bağlanmaz (`verify-deployment.sh
+   db-role` onları yalnız loopback'ten kabul eder). Yetkiyi genişletmek kullanıcı onayı + ADR 0048
+   değişikliği ister.
 6. **Kayıt asla kaybolmaz.** Kanıt yetersizse REJECT edip atma: kaydı yaz,
    `verdict='flag'` ver, müdür onay kuyruğuna düşür. Sessiz onay da yok: *"sessiz onay"*, sistemin kendi
    başına asla onaylamaması demektir; kayıt `flag` yazılır ve müdürün kuyruğunda bekler. Kullanıcının
@@ -1180,13 +1198,22 @@ değişiklik yine önce sorulur.
   okunur — depo düzeyinde deploy secret'ı tutulmaz, iş düzeyi `env:`'de `secrets.*` olmaz. İmajlar private Harbor'dadır
   (`registry.everva.com.tr/tappa`); küme `harbor-pull` ile çeker, derlemenin taban imajı Harbor'ın Docker Hub
   proxy'sinden digest'le gelir (OPS-2). Kimliksiz çekme reddedilmelidir — deploy bunu ölçer.
+- **Deploy kullanıcının elle onayını bekler; onayı yalnız kullanıcı tarayıcıda verir** (kullanıcı kararı,
+  2026-12-26). `production` ortamında `required_reviewers` kuralı vardır, onaycı kullanıcının GitHub hesabıdır;
+  `deploy.yml`'in tek işi (`deploy`) bu ortamda koştuğu için derleme, migration ve rollout dahil hepsi onayı bekler.
+  Yereldeki `gh` oturumu **onaycı hesabın kendisidir**: bu yüzden hiçbir oturum, alt ajan ya da betik bir dağıtımı
+  onaylamaz (`pending_deployments` API'si, Actions'taki *Approve*) ve yönetici geçişini (*admin bypass*) kullanmaz.
+  Kuralın canlı denemesi canlıya istek açarak yapılmaz. Yönetici geçişi **kapalıdır** (`can_admins_bypass=false`,
+  kullanıcı kararı 2026-12-26: depo sahibi de onaysız geçemez) — **acil geri dönüş dahil**, `deploy.yml`'den geçen her
+  dağıtım kullanıcının tarayıcıdaki onayını bekler. Onay beklerken ne yapılacağı: `deploy/README.md`, *"Dağıtım onayı"*.
 - **Yeni bir host'u uygulamaya yönlendiren Ingress, deploy'da rollout beklemesinden SONRA uygulanır** —
   önce uygulanırsa ad, ilk deploy'da o host'u tanımayan eski pod'lara gider (T119, M11 API-13a ölçtü).
 - **İş feature dalında yapılır** (kullanıcı kararı, 2026-09-09 — bu, *"doğrudan
   `main`'de çalışılır"* diyen 2026-07-24 kararının **yerini alır**). Gerekçe
   ölçüldü: **`main` üretime deploy eder.** `.github/workflows/deploy.yml`
   `workflow_run … branches: [main]` ile bağlı, yani `main`'e atılan her commit
-  CI yeşilse **canlıya çıkar**; oysa `ci.yml` `on: push` ile **her dalda** koşar.
+  CI yeşilse deploy işini başlatır ve kullanıcı onaylayınca **canlıya çıkar** (onay kuralı 2026-12-26'dan beri);
+  oysa `ci.yml` `on: push` ile **her dalda** koşar.
   Dal bu yüzden bedava: tam CI doğrulaması verir, deploy riski vermez.
   Kullanıcı istemedikçe **`main`'e birleştirme** — birleştirme bir deploy
   kararıdır, kod kararı değil. Dal push'u serbest, `main` push'u değil.

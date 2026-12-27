@@ -231,6 +231,18 @@ type BillingPeriod struct {
 	CreatedAt          time.Time
 }
 
+type BusinessDeletionRequest struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	RequestedBy     uuid.UUID
+	RequestedAt     time.Time
+	ApprovedAt      *time.Time
+	CompletedAt     *time.Time
+	CancelledAt     *time.Time
+	ConfirmTo       *string
+	ConfirmAttempts int16
+}
+
 type CompanyLabel struct {
 	ID        uuid.UUID
 	TenantID  uuid.UUID
@@ -297,7 +309,8 @@ type Employee struct {
 	// M17-07 (00139): when the person was first brought back from the archive. Written once by UnarchiveEmployee, never changed or cleared (employees_keep_the_returned_mark); read by the unstamped count only.
 	ReturnedAt *time.Time
 	// Q13 S6 (00181): when the person was anonymised from the panel. Written once by AnonymiseEmployee; an anonymised row stays deactivated (employees_anonymised_stays_archived).
-	AnonymisedAt *time.Time
+	AnonymisedAt       *time.Time
+	AppSigninRevokedAt *time.Time
 }
 
 type EmployeeDayCutoffException struct {
@@ -335,6 +348,27 @@ type EmployeeInvite struct {
 	ConsentedAt *time.Time
 	// HMAC of the token held by the consenting browser (ADR 0026). Never the raw token.
 	ConsentBindingHash *string
+	Origin             string
+}
+
+type EmployeePassword struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	Digest     string
+	SetEmail   string
+	SetAt      time.Time
+}
+
+type EmployeePasswordLink struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	TokenHash  string
+	LinkEmail  string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	UsedAt     *time.Time
+	RevokedAt  *time.Time
 }
 
 type EmployeePayPeriod struct {
@@ -836,6 +870,7 @@ type Tenant struct {
 	StaffHoursWeeks       *int16
 	RmsConnectedAt        *time.Time
 	FeedCorrectionsFrom   *time.Time
+	StaffPasswordSignin   bool
 }
 
 type TenantBranding struct {

@@ -1,10 +1,11 @@
 -- anonymise.sql -- Q13 step S6: the owner's "anonymise this person" (internal/domain/tenant/anonymise.go). The step's
--- three statements run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row
--- locked (refuseOwnLinkedRow's FOR NO KEY UPDATE). None of them reads or writes transactions, punch_events,
--- site_punches, leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id. Two more
--- statements are the confirmation page's reads (GetTenantEverConnected, GetPersonAnonymiseCosts): EXISTS tests only,
--- writing nothing; the last two are Q13 S7's retention action (CountRetentionEligible, LockRetentionBatch -- see their
--- block at the end), which reads and locks and writes nothing itself. The name is anonymised on the
+-- four statements run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row
+-- locked (refuseOwnLinkedRow's FOR NO KEY UPDATE), beside staffpasswords.sql's DeleteEmployeePasswordForUnarchive.
+-- None of them reads or writes transactions, punch_events, site_punches, leave_records or leave_steps (CLAUDE.md
+-- section 4.3; U4, U5): those keep employee_id. Two more statements are the confirmation page's reads
+-- (GetTenantEverConnected, GetPersonAnonymiseCosts): EXISTS tests only, writing nothing; the last two are Q13 S7's
+-- retention action and job (CountRetentionEligible, LockRetentionBatch -- see their block at the end), which read and
+-- lock and write nothing themselves. The name is anonymised on the
 -- employee row, which every screen of this business reads it from; it is NOT the only copy -- a holding peer's
 -- site_punches keeps a snapshot (name, external_ref, employee_code; 00046) and punch_events keeps external_ref and
 -- employee_code (00048), both append-only, and the confirmation page names them where they hold for the person.
@@ -109,6 +110,17 @@ RETURNING (old.nickname IS NOT NULL)::boolean          AS nickname_changed,
           (old.phone_secondary IS NOT NULL)::boolean   AS phone_secondary_changed,
           (old.greeting_language IS NOT NULL)::boolean AS greeting_language_changed,
           (NOT old.greetings_enabled)::boolean         AS greetings_enabled_changed;
+
+-- name: DeleteStaffPasswordLinksForAnonymise :execrows
+-- Every app password link of the person, live, spent, revoked or expired: each row keeps the address it went to
+-- (link_email, 00182), so revoking would leave the old address behind -- the approved text says the step removes the
+-- email. Unarchive revokes instead (RevokeLiveStaffPasswordLinksForUnarchive) because its person comes back and the rows
+-- are the budgets' history; an anonymised person never asks again (email is NULL, the row stays deactivated, 00181).
+-- The business's link budget (CountStaffPasswordLinksFor*) gets these rows back: at most a few links of one person.
+-- tappa_app holds DELETE here (00182).
+DELETE FROM employee_password_links
+WHERE tenant_id = @tenant_id
+  AND employee_id = @employee_id;
 
 -- name: GetTenantEverConnected :one
 -- Whether this business has EVER had a connected system -- one half of the confirmation page's second conditional

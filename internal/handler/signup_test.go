@@ -148,6 +148,8 @@ type wizardDriver struct {
 	lastSent, lastConfirm string
 	router                http.Handler
 	jar                   map[string]string
+	// expires is when each jar cookie's Max-Age runs out (dropExpired).
+	expires map[string]time.Time
 	// clock is what the handler's signed state reads. Tests move it forward to get
 	// past the minimum-fill-time gate without sleeping for it.
 	clock *time.Time
@@ -204,11 +206,33 @@ func (d *wizardDriver) do(method, path string, form url.Values, decorate func(*h
 	for _, c := range rec.Result().Cookies() {
 		if c.MaxAge < 0 || c.Value == "" {
 			delete(d.jar, c.Name)
+			delete(d.expires, c.Name)
 			continue
 		}
 		d.jar[c.Name] = c.Value
+		// When a real browser would drop it (Max-Age from now, on the driver's clock); a
+		// session cookie has none. Only dropExpired reads it (M16-54's review).
+		if d.expires == nil {
+			d.expires = map[string]time.Time{}
+		}
+		delete(d.expires, c.Name)
+		if c.MaxAge > 0 {
+			d.expires[c.Name] = d.clock.Add(time.Duration(c.MaxAge) * time.Second)
+		}
 	}
 	return rec
+}
+
+// dropExpired removes from the jar every cookie whose Max-Age has run out on the driver's
+// clock, as a browser does. The jar keeps cookies until told otherwise, so a test that moves
+// the clock past a cookie's life and wants a real browser's request calls this.
+func (d *wizardDriver) dropExpired() {
+	for name, at := range d.expires {
+		if !d.clock.Before(at) {
+			delete(d.jar, name)
+			delete(d.expires, name)
+		}
+	}
 }
 
 func (d *wizardDriver) get(path string) *httptest.ResponseRecorder {

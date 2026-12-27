@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 const rtAfterDays = 30
@@ -197,7 +198,8 @@ func TestRetentionDB_ThePressAnonymisesThePastAlone(t *testing.T) {
 	if actor == nil || *actor != f.actorID {
 		t.Errorf("the summary's actor is %v", actor)
 	}
-	for _, want := range []string{`"anonymised": 3`, `"remaining": 0`, `"undated_left_out": 1`, `"trigger": "` + RetentionTriggerOwner + `"`} {
+	for _, want := range []string{`"anonymised": 3`, `"remaining": 0`, `"undated_left_out": 1`, `"staff_passwords_removed": 0`,
+		`"staff_password_links_removed": 0`, `"trigger": "` + RetentionTriggerOwner + `"`} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("the summary %s does not carry %s", detail, want)
 		}
@@ -266,6 +268,12 @@ func TestRetentionDB_TheJobLeavesLinkedAndUndatedRows(t *testing.T) {
 	if linkedBefore.link == nil {
 		t.Fatal("PREMISE: the linked person has no link")
 	}
+	// S6b: one of them kept an app password and a password link; the job's write removes both and counts them.
+	address := "rt-" + w.past[0].String() + "@iso.example"
+	f.exec(t, f.tenantID, `INSERT INTO employee_passwords (tenant_id, employee_id, digest, set_email) VALUES ($1, $2, $3, $4)`,
+		f.tenantID, w.past[0], fixtures.UnusablePasswordHash, address)
+	f.exec(t, f.tenantID, `INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
+	                       VALUES ($1, $2, $3, $4, now() + interval '30 minutes')`, f.tenantID, w.past[0], summaryHex(t), address)
 	done, err := f.staff.RetentionJobBatch(ctx, f.tenantID, rtAfterDays, anPlaceholder)
 	if err != nil {
 		t.Fatalf("RetentionJobBatch: %v", err)
@@ -304,8 +312,20 @@ func TestRetentionDB_TheJobLeavesLinkedAndUndatedRows(t *testing.T) {
 	if len(sums) != 1 {
 		t.Fatalf("%d job summary rows, want 1", len(sums))
 	}
+	if n := f.countRows(t, f.tenantID, `SELECT (SELECT count(*) FROM employee_passwords WHERE tenant_id = $1 AND employee_id = $2)
+	                                          + (SELECT count(*) FROM employee_password_links WHERE tenant_id = $1 AND employee_id = $2)`,
+		f.tenantID, w.past[0]); n != 0 {
+		t.Errorf("%d app password or link rows are left for the anonymised person", n)
+	}
+	if detail, _ := f.auditDetail(t, f.tenantID, ActionEmployeeAnonymised, w.past[0]); !strings.Contains(detail, `"staff_passwords_removed": 1`) ||
+		!strings.Contains(detail, `"staff_password_links_removed": 1`) {
+		t.Errorf("the person's trail row does not count the app password and link: %s", detail)
+	}
+	if strings.Contains(sums[0], address) {
+		t.Errorf("the summary carries an address: %s", sums[0])
+	}
 	for _, want := range []string{`"anonymised": 2`, `"remaining": 1`, `"linked_left_out": 1`, `"undated_left_out": 1`,
-		`"trigger": "` + RetentionTriggerJob + `"`} {
+		`"staff_passwords_removed": 1`, `"staff_password_links_removed": 1`, `"trigger": "` + RetentionTriggerJob + `"`} {
 		if !strings.Contains(sums[0], want) {
 			t.Errorf("the summary %s does not carry %s", sums[0], want)
 		}

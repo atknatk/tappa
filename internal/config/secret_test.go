@@ -72,6 +72,8 @@ var harmlessTypes = map[reflect.Type]bool{
 	// The parity switch's set (TAPPA_PARITY_TENANTS, FD-1): tenant ids, not secret; the value comes from a Secret but
 	// ids are not credentials. The ids are still never logged (ParitySwitch.Len is the start-up line's count).
 	reflect.TypeFor[map[uuid.UUID]struct{}](): true,
+	// Tenant ids (TAPPA_STAFF_PASSWORD_TENANTS, M16-51): which businesses a sign-in is open to, not a secret.
+	reflect.TypeFor[[]uuid.UUID](): true,
 }
 
 // walkConfig calls visit for every leaf of Config, descending into the structs it holds by value

@@ -88,7 +88,7 @@ func TestOperatorVIES_OnlyAVerdictBecomesAVerdict(t *testing.T) {
 	}
 	cfg := &config.Config{OperatorTOTPKEK: config.NewKey(randBytes(t, 32)), OperatorTokenHMACKey: config.NewKey(randBytes(t, 32)), OperatorHost: "ops.taptime.mt",
 		BaseURL: "https://taptime.mt"}
-	if s, err := configuredSurface(noStore{}, noTexts{}, nil, cfg, slog.New(slog.DiscardHandler)); err == nil || s != nil {
+	if s, err := configuredSurface(noStore{}, noTexts{}, nil, nil, cfg, slog.New(slog.DiscardHandler)); err == nil || s != nil {
 		t.Error("a configured surface was built without its VIES client")
 	}
 	slog.Info("control", "n", number)

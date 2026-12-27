@@ -39,8 +39,11 @@ import (
 // harmless: 00174 creates one index on planned_shifts and touches nothing these five files create, drop or rewrite. It is
 // left out on purpose, because its Down takes planned_shifts' ACCESS EXCLUSIVE lock and no scope walk locks the plan. Its
 // own populated proof is TestShifts00174_TheIndexGoesBackOverAPopulatedPlan. A file added to fzFiles goes in goose's
-// place in this list.
-var fzFiles = []string{op00166File, employmentFile, fvFile, shiftsReadFile, leaveReadFile, weekLockAPIFile, shiftsWriteScopeFile}
+// place in this list. Since Q13-S2, 00185 (M16-55, written as 00121) is the newest: it replaces op_begin_read,
+// op_read_audit and the audit kind CHECK on top of 00167's, so its Down runs first and its Up last; 00182-00184
+// (M16-51) stay applied, as 00174 and 00178 do -- they touch none of these files' objects.
+var fzFiles = []string{op00166File, employmentFile, fvFile, shiftsReadFile, leaveReadFile, weekLockAPIFile, shiftsWriteScopeFile,
+	businessDeletionFile}
 
 // fzCounted are the tables the walk touches whose rows are counted, each with the column naming its business ("" =
 // tenant-less: oauth_clients is the operator's register, ADR 0047).
@@ -235,6 +238,8 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 			      + (SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + weeksWriteScope + `)`},
 		{"00176", "a seed week lock from the connected system",
 			`SELECT count(*) FROM public.work_week_locks WHERE tenant_id = ANY ($1::uuid[]) AND source = 'api'`},
+		{"00185", "a seed business deletion request open or completed",
+			`SELECT count(*) FROM public.business_deletion_requests WHERE tenant_id = ANY ($1::uuid[]) AND cancelled_at IS NULL`},
 		{"00177", "a seed grant, code or token carrying shifts:write",
 			`SELECT (SELECT count(*) FROM public.oauth_grants WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsWriteScope + `)
 			      + (SELECT count(*) FROM public.oauth_codes WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsWriteScope + `)
@@ -250,6 +255,7 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 
 	// The rows outside the seed that the Downs refuse over -- committed by other packages' tests -- are set aside in
 	// this transaction, as every walk does; the rollback brings them back.
+	opRunSection(t, ctx, tx, businessDeletionSetAsideSQL, "set aside the rows 00185's Down refuses over")
 	opRunSection(t, ctx, tx, shiftsWriteScopeSetAsideSQL, "set aside the rows 00177's Down refuses over")
 	opRunSection(t, ctx, tx, weekLockAPISetAsideSQL, "set aside the rows 00176's Down refuses over")
 	opRunSection(t, ctx, tx, leaveReadSetAsideSQL, "set aside the rows 00175's Down refuses over")

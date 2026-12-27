@@ -28,6 +28,9 @@ Hedef: `https://taptime.mt` · küme: k3s v1.35.4, tek node
 | `k8s/00-namespace.yaml` | namespace + `pod-security enforce=restricted` | `deploy.yml` (**ilk kez** operatör) |
 | `k8s/01-rbac.yaml` | 🔴 **deploy'un kendi kimliği** — SA + Role + RoleBinding + tek adlı ClusterRole/Binding | **operatör** (bir kez; deploy **kendi rolünü değiştiremez**) |
 | `k8s/05-config.yaml` | sırsız ortam değişkenleri | `deploy.yml` |
+| `k8s/02-viewer-rbac.yaml` | 🔴 **bir insanın salt-görüntüleme kimliği** `tappa-viewer` — SA + Role + RoleBinding, yalnız `ns/tappa`; get/list/watch, log, port-forward **yalnız** `tappa-postgres-0`; secret/exec/yazma **yok**, küme kapsamlı nesne **yok** (ADR 0048) | **operatör** (bir kez; `deploy.yml` uygulamaz) |
+| `k8s/viewer/tappa-viewer-token.yaml` | o kimliğin **iptal edilebilir** token Secret'ı (değer taşımaz; denetleyici yazar) — alt dizinde, çünkü üst düzey manifestlerde Secret yasak | **operatör** |
+| `db/scoped-access.sql` | `tappa_readonly` / `tappa_readwrite`'ın yetkileri (BYPASSRLS; ikisi de okur, readwrite'ın yazması `tappa_app`'ınkinin kopyası) — `01-roles.sql`'in SCOPED ACCESS ROLES bloğuyla tek transaction'da (ADR 0048) | **operatör** (bant dışı; yeni tablo getiren ya da `tappa_app`'ın yetkisini değiştiren her deploy'dan sonra yeniden) |
 | `examples/secret.example.yaml` | **şablon**, değer yok, adı **canlıyla çakışmaz** | **operatör** (kopyasını) |
 | `examples/externalsecret.example.yaml` | **önerilen** yol: Infisical + external-secrets | **operatör** |
 | `k8s/12-networkpolicy.yaml` | 5432'ye yalnız Tappa pod'ları | `deploy.yml` |
@@ -88,7 +91,8 @@ küme kapsamlı olanlar **hâlâ 3**, çünkü `CronJob` namespace'li):
 > ⚠️ 2026-10-10 (T112): `41-operator-ingress.yaml`'ın iki `Ingress`'i (namespace'li) →
 > ⚠️ 2026-10-26 (M14-10a): `40-ingress.yaml`'ın üçüncü `Ingress`'i (`tappa-panel`, namespace'li) →
 > ⚠️ 2026-12-11 (db1): `36-db-role-check-job.yaml`'ın `Job`'ı (namespace'li) →
-> **Güncel sayım: 22/3/19** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
+> ⚠️ 2026-11-17 (ADR 0048): `02-viewer-rbac.yaml`'ın `ServiceAccount`'u, `Role`'ü ve `RoleBinding`'i (üçü de namespace'li; token Secret'ı alt dizinde, `k8s/viewer/`) →
+> **Güncel sayım: 25/3/22** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
 > tutulmuyor: `TestPackaging_TheReadmeCountsTheManifestObjects` dosyalardaki sütun-0 `kind:`
 > satırlarını sayar (yukarıdaki `grep`'in aynısı), türleri kapsamına göre ayırır ve bu çapayı
 > arar — bir manifest eklenip sayı güncellenmezse kırmızı. `--dry-run=client` ölçümü yine
@@ -3382,6 +3386,311 @@ Kapı rollout'tan **sonra** koşar: kırmızı olduğunda uygulanan hiçbir şey
 *"failure"* olur. 2xx, `cf-ray`'den önce yargılanır (Cloudflare arkasında sunulan bir sayfa sayfa olarak
 raporlanır).
 
+## Kapsamlı erişim (ADR 0048) — `tappa-viewer` ve `tappa_readonly` / `tappa_readwrite`
+
+Bir insana, cluster-admin ve `tappa_owner` vermeden, **yalnız tappa'ya** dar bir pencere: kubectl
+ile `ns/tappa`'yı görüntüleme + log + `tappa-postgres-0`'a port-forward, ve o tünelden iki
+veritabanı rolü. Gerekçe, her yetkinin ölçümü ve sayılı sınırlar: [ADR 0048](../docs/adr/0048-kapsamli-insan-erisimi.md),
+`k8s/02-viewer-rbac.yaml` ve `db/scoped-access.sql`'in başlıkları. **Uygulandı: 2026-11-17**
+(üretim; teslim dosyaları kullanıcının makinesinde `~/.config/tappa-access/`, 0700).
+
+🔴 **Bunların hiçbirini `deploy.yml` yapmaz ve yapmamalı.** RBAC'ı değiştirmek
+`rbac.authorization.k8s.io` ister (deploy kimliğinde yok); veritabanı yetkileri bir migration
+değildir (migration'lar geliştirmede ve CI'da da koşar — ADR 0048 §2.1). İkisi de operatörün,
+cluster-admin kubeconfig'iyle, bant dışı.
+
+### 0) Alıcının ön koşulu — tailnet, `--accept-routes`, ve dar bir ACL
+
+Kubeconfig'in sunucusu `https://10.43.0.1:443`'tür; bu adres yalnız tailnet'ten, kümenin subnet
+router'ı üzerinden erişilir. Alıcının makinesi tailnet'te olmalı ve router'ın duyurduğu rotayı kabul
+etmeli (Linux'ta `tailscale up --accept-routes`; macOS/Windows istemcisinde *"Use Tailscale subnets"*
+açık). Sınama: `nc -z 10.43.0.1 443`.
+
+🔴 **Router `10.43.0.0/16`'nın TAMAMINI duyurur** (Service CIDR). Alıcının ACL'i yalnız `10.43.0.1:443`'e
+izin vermezse, `kube-dns`'e bir PTR taraması bütün `svc.namespace` adlarını ve ClusterIP'ler başka
+ürünlerin servislerini açar — kubeconfig'siz, RBAC'sız (ADR 0048 §5 madde 9). RBAC bunu kapatamaz;
+kapatan Tailscale ACL'idir ve onu **kullanıcı** yönetir. Grant'ı hedefe göre daralt — `<alıcı>` bir kişi
+(`kisi@ornek.com`) ya da bir etiket (`tag:tappa-access`) yer tutucusudur:
+
+```text
+"grants": [
+  {
+    "src": ["<alıcı>"],
+    "dst": ["10.43.0.1/32"],
+    "ip":  ["tcp:443"]
+  }
+]
+```
+
+Alıcı için `10.43.0.0/16`'ya ya da `*`'a açılan başka bir grant/ACL satırı varsa bu daraltma bir şey
+kapatmaz; ilk önce o satırlar daraltılır.
+
+### 1) Küme kimliği — RBAC, sonra token
+
+```bash
+kubectl --context hetzner-k8s-1 apply -f deploy/k8s/02-viewer-rbac.yaml
+kubectl --context hetzner-k8s-1 apply -f deploy/k8s/viewer/tappa-viewer-token.yaml
+kubectl --context hetzner-k8s-1 -n tappa get secret tappa-viewer-token -o jsonpath='{.type}'
+```
+
+beklenen: üç nesne `created`/`unchanged`, bir Secret `created`, sonra `kubernetes.io/service-account-token`
+
+### 2) Veritabanı rolleri ve yetkileri — tek transaction
+
+`01-roles.sql`'in SCOPED ACCESS ROLES bloğu (rolleri yaratır ya da niteliklerini indirger; girişe
+dokunmaz) ve ardından `db/scoped-access.sql` (yetkiler, varsayılan yetkiler, `postgres` ve
+`template1`'den PUBLIC'in CONNECT'i), **aynı** `psql -1` içinde. Ön koşul ya da son koşul düşerse
+hiçbir şey kalmaz. Betik geri alınan tablo listesini (`scoped_access.withheld`) yazdığı işlemin kimliğiyle
+(`scoped_access.txid` = `txid_current()`) damgalar; listeyi okuyan üç blok damga kendi işleminin değilse (oturumda önceki
+bir işlemden kalmış ya da elle konmuş değer) listesiz koşuyla aynı biçimde reddeder. Depo kökünden:
+
+```bash
+{ sed -n '/>>> SCOPED ACCESS ROLES (ADR 0048) >>>/,/<<< SCOPED ACCESS ROLES (ADR 0048) <<</p' scripts/db-init/01-roles.sql
+  cat deploy/db/scoped-access.sql; } \
+  | kubectl --context hetzner-k8s-1 -n tappa exec -i statefulset/tappa-postgres -- \
+      sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -1 -f - -U tappa_owner -d tappa'
+```
+
+beklenen: çıktı yok, çıkış 0. ⚠️ **Yeni tablo getiren her deploy'dan sonra bu bloğu yeniden koş:**
+varsayılan yetki yeni tabloya iki role de **yalnız SELECT** verir (bilerek — ADR 0048 §3); yazma,
+bu koşunun `tappa_app`'ın o tablodaki yetkisini kopyalamasıyla gelir. Aynı şey bir migration
+`tappa_app`'ın yetkisini değiştirdiğinde de geçerlidir. Koşu idempotenttir (`internal/db/scopedaccess_test.go` iki
+kez koşup aynı sonucu ölçer).
+
+🔴 **M17'nin kişisel tabloları ve kapsam sınırı (2026-12-22).** Betik kopyadan **sonra** iki küme geri alır (başlığı:
+*"THE M17 PERSONAL TABLES"*, *"THE SCOPE BOUNDARY"*). Var olmayan tablo ve sütun atlanır (`to_regclass` / `pg_attribute`).
+
+- **(a) Kişisel tablolar** — `employee_personal_details` (00123), `leave_records` ve `leave_steps` (00144); Q13-S2'den
+  (2026-12-26) beri `employee_passwords` ve `employee_password_links` (00182, M16-51: parola ve link özetleri, linkin gittiği
+  adres): iki rolden **her** yetki, SELECT dahil, **hiçbir GRANT yok**; migration'ların kendi `REVOKE ALL`'unun aynası.
+- **(a′) Serbest metin sütunu** (koordinatör kararı, kullanıcı adına, yalnız ortak dal, 2026-12-26) — `transaction_voids.reason`
+  (00147, M17-29): sütunda iki rolün de hiçbir yetkisi yok; tablonun SELECT'i öteki sütunların listesidir (`id`, `tenant_id`,
+  `transaction_id`, `voided_by`, `created_at` — iptalin kendisi okunur). `tappa_readwrite`'ın kopyalanan INSERT'i sütunu da kaybeder;
+  `reason` NOT NULL olduğu için bu rol artık iptal yazamaz. Aynı biçimde `business_deletion_requests.confirm_to` (00185; düz adres;
+  talebin varlığı, durumu, tarihleri okunur) ve ayrıca **silme işinin yazması**: `business_deletion_requests.completed_at`'in
+  UPDATE'i iki rolde de yok (yalnız `tappa_app`, yani silme işi). Son koşullar (11) ve (12) ölçer; `scopedaccess_test.go` (n)
+  42501'leri, öteki sütunların okunduğunu ve `tappa_app`'ın onaylı talebi tamamlayabildiğini sorar. **Bilerek okunur:** 00160'ın `employee_day_cutoff_history`, `employee_day_cutoff_exceptions`,
+  `day_cutoff_tier_history` ve 00161'in `work_week_locks`, `work_week_lock_days`, `work_week_lock_people` tabloları (kimlik, tarih,
+  saat, dakika, sayı, `level`/`source`/`action` sözcüğü, `home`, `tx_id`). 🔴 **Bu canlı bir yetki değişikliği DEĞİLDİR:**
+  kullanıcı canlı yetkileri daraltmayı erteledi; betiğin bu kısmı canlı bir koşuya girerse o koşu kullanıcıya **ayrı bir satır**
+  olarak sorulur (`transaction_voids.reason` ve `business_deletion_requests`'in iki sütunu birlikte).
+- **(b) Q84'ün sekiz kapsam yazması**, iki grup:
+  - *kullanıcı kararı (a), 2026-12-14 — dört:* `admin_user_scopes` INSERT, `admin_user_scopes` DELETE,
+    `admin_users (scope_mode)` UPDATE, `employees (admin_user_id)` UPDATE;
+  - *(a)'nın ötesindeki genişletmeler — dört:* `admin_user_scopes` UPDATE (denetim turu 2), `admin_users (scope_gen)` UPDATE
+    (denetim turu 2), `admin_users (role)` UPDATE (orkestratör), `admin_users (role)` INSERT (denetim turu 3).
+- 🔴 **Bunu üretimde koşmak önce kullanıcının onayını ister:** 00117'de değişen tek yetkiler `tappa_readwrite`'ın `role`
+  INSERT/UPDATE'idir ve ikisi de (a)'nın ötesindeki genişletmelerdir (geçici veritabanında ölçüldü, 2026-12-22: eski ve yeni
+  betiğin yetki dökümü arasındaki tek fark bu iki satır).
+- **Liste bir yasak listesidir, betik onun boşluğunda kapalı başarısız olur.** Hiçbir şeyi geri almadan ve vermeden önce, iki
+  rolden birinin tablo düzeyi SELECT'i olmayan her tabloyu okur. Varsayılan yetki `tappa_owner`'ın yarattığı her tabloya ikisine
+  de SELECT verir; bu yüzden ilk koşudan sonra SELECT'siz bir tablo bilerek geri alınmıştır. O tablo listede (ya da `tags`)
+  değilse koşu adıyla reddeder: listeye ekle (tek yer: betiğin başındaki `scoped_access.withheld`) ya da iki role bilerek `GRANT
+  SELECT` ver ve yeniden koş. Varsayılan yetkinin kapsamadığı bir rolün tablosu da aynı biçimde, sahibiyle birlikte reddedilir.
+  Kontrol yalnız önceki bir koşunun izi yokken atlanır: `tappa_owner`'ın `public`'teki, `tappa_readonly`'ye tablolarda SELECT veren
+  `pg_default_acl` satırı (betiğin `ALTER DEFAULT PRIVILEGES`'i). İlk koşuda yoktur; elle toplu `REVOKE` onu silmez (o durumda koşu
+  reddedilir). Bu deponun yedeği (`scripts/pg-backup.sh`, `pg_dump --format=plain`, `-x` yok) satırı taşır; `--no-acl`/`-x` ile
+  alınmış bir döküm onu bütün GRANT'larla birlikte düşürür (geçici veritabanında ölçüldü, 2026-12-22). Kontrol yalnız SELECT'i
+  görür: bir migration ops rollerinden yalnız bir **yazmayı** geri alır ve `tappa_app` onu tutarsa, betik onu sessizce geri
+  kopyalar; bugün bu sınıfın tek örneği Q84'tür ve kendi açık listesiyle korunur.
+- 🔴 **Yetkiler sıfırlandıktan sonra** (ACL'siz geri yükleme, elle `REVOKE ALL`, varsayılan yetkinin kaybı) betiği koşmadan önce
+  elle doğrula: migration'ların ops rollerinden geri aldığı her tablo listede mi — `grep -n -E 'tappa_readonly|tappa_readwrite'
+  db/migrations/*.sql` çıktısındaki her `REVOKE`'un tablosu `scoped_access.withheld`'de olmalı. İz yokken betik bunu kendisi
+  soramaz.
+- 🔴 **M17 deploy'undan sonra betiğin daha eski bir sürümünü asla koşma:** kişisel tabloları iki role geri verir. Sürüm commit
+  hash'iyle değil **içerikle** ölçülür (rebase/squash hash'i değiştirir): koşacağın betik hem tek kaynaklı listeyi hem önceden
+  kontrolü taşımalı. Koşmadan önce, depo kökünden:
+
+  ```bash
+  grep -q "set_config('scoped_access.withheld'," deploy/db/scoped-access.sql \
+    && grep -q 'withheld these from the ops roles' deploy/db/scoped-access.sql && echo OK || echo 'ESKI SURUM -- KOSMA'
+  ```
+
+  Bilgi için: bu iki satırı ilk taşıyan sürüm `ops-scoped-leave-work` dalındadır; `3385743e` ikisini de taşımaz.
+
+Son koşullar (9) ve (10) iki kümeyi `pg_auth_members` zincirinin her halkasında (mirassız üyelik dahil) yeniden ölçer ve bir
+yetki kalırsa koşuyu reddeder. Koşudan sonra salt okuma ölçüm — `tappa_owner` ya da süper kullanıcı ile; **0 satır** beklenir.
+Kişisel tablolar:
+
+```sql
+WITH RECURSIVE up(member, via) AS (
+    SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+    UNION
+    SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+)
+SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via, t.rel, v.verb
+  FROM up
+ CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps'),
+                    ('public.employee_passwords'), ('public.employee_password_links')) AS t(rel)
+ CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS v(verb)
+ WHERE pg_catalog.to_regclass(t.rel) IS NOT NULL
+   AND (pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(t.rel), v.verb)
+        OR (v.verb IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
+            AND pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(t.rel), v.verb)));
+```
+
+Q84 kapsam yazmaları — var olmayan tablo ve sütunu atlar, bu yüzden **00117'de de** koşar (orada yalnız
+`admin_users (role)` INSERT/UPDATE satırı çıkabilir, bugün ölçülebilen tek değişiklik budur) ve M17'den sonra sekizini de ölçer:
+
+```sql
+WITH RECURSIVE up(member, via) AS (
+    SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+    UNION
+    SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+)
+SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via, w.name, w.col, w.verb
+  FROM up
+ CROSS JOIN (VALUES ('public.admin_user_scopes', NULL, 'INSERT'), ('public.admin_user_scopes', NULL, 'UPDATE'),
+                    ('public.admin_user_scopes', NULL, 'DELETE'), ('public.admin_users', 'scope_gen', 'UPDATE'),
+                    ('public.admin_users', 'scope_mode', 'UPDATE'), ('public.admin_users', 'role', 'UPDATE'),
+                    ('public.admin_users', 'role', 'INSERT'), ('public.employees', 'admin_user_id', 'UPDATE')) AS w(name, col, verb)
+ WHERE pg_catalog.to_regclass(w.name) IS NOT NULL
+   AND CASE WHEN w.col IS NULL AND w.verb = 'DELETE'
+                 THEN pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(w.name), 'DELETE')
+            WHEN w.col IS NULL
+                 THEN pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(w.name), w.verb)
+            ELSE EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+                          WHERE a.attrelid = pg_catalog.to_regclass(w.name) AND a.attname = w.col AND a.attnum > 0 AND NOT a.attisdropped
+                            AND pg_catalog.has_column_privilege(up.via, a.attrelid, a.attnum, w.verb)) END;
+```
+
+⚠️ M17 dalındaki `deploy/README.md` → *"Bekleyen ops adımı — Q84"* bölümünün üç sorgusu `admin_user_scopes`'u ve
+`admin_users.scope_mode`/`scope_gen`'i adıyla anar: **00117'de hata verir** (ilişki/sütun yok). Onlar M17 migration'larından sonra
+içindir; bugün yukarıdaki korumalı sorguyu kullan.
+
+### 3) Parolalar — üret, Secret'a yaz, rollere ver (ekrana basmadan)
+
+Değerler kabuk değişkeninde ve `mktemp -d`'nin 0700 dizinindedir; argv'ye, log'a, terminale
+girmez (`--from-file` bir **dizinle**: her dosya adı bir anahtar olur). Secret `tappa-db-access` (`TAPPA_DB_READONLY_PASSWORD`, `TAPPA_DB_READWRITE_PASSWORD`);
+`tappa-viewer` onu **okuyamaz** — parolayı kullanıcıya operatör teslim eder (5. adım).
+
+```bash
+RO_PW=$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-40)
+RW_PW=$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-40)
+T=$(mktemp -d)
+printf '%s' "$RO_PW" > "$T/TAPPA_DB_READONLY_PASSWORD"
+printf '%s' "$RW_PW" > "$T/TAPPA_DB_READWRITE_PASSWORD"
+kubectl --context hetzner-k8s-1 -n tappa create secret generic tappa-db-access --from-file="$T" \
+  --dry-run=client -o yaml | kubectl --context hetzner-k8s-1 apply --server-side --force-conflicts -f -
+rm -rf "$T"
+```
+
+`--server-side` ve düz `apply` değil: düz `apply` nesneye `last-applied-configuration`
+ek açıklamasını yazar — yani iki parolanın **ikinci bir kopyasını**. Ölçüldü (2026-11-17, geçici bir
+Secret'la): server-side apply hem yaratmada hem üzerine yazmada exit 0, ek açıklama **yok**, değer
+güncellendi; `--force-conflicts` ilk kurulumun `kubectl create`'inin alan sahipliğini devralır.
+
+Girişi aç ve parolaları `\password` ile ver — *"Operator surface (M10 OP-7)"* 2. adımın kalıbı:
+psql parolayı istemcide SCRAM doğrulayıcısına çevirir, sunucu log'una düz metin gitmez.
+
+```bash
+{ printf 'ALTER ROLE tappa_readonly LOGIN;\nALTER ROLE tappa_readwrite LOGIN;\n\\password tappa_readonly\n'
+  printf '%s\n%s\n' "$RO_PW" "$RO_PW"
+  printf '\\password tappa_readwrite\n'
+  printf '%s\n%s\n' "$RW_PW" "$RW_PW"; } \
+  | kubectl --context hetzner-k8s-1 -n tappa exec -i statefulset/tappa-postgres -- \
+      sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+beklenen: iki `ALTER ROLE`, dört parola istemi (değer yankılanmaz), çıkış 0. 🔴 **Parolayı başka
+yoldan değiştirme.** Düz `ALTER ROLE … PASSWORD '…'` başarısız olursa Postgres ifadeyi `STATEMENT:`
+satırıyla pod log'una yazar (`log_min_error_statement = error`), ve `tappa-viewer` o log'u **okur**
+(`pods/log`) — ADR 0048 §5 madde 10. Aynı iki blok
+**döndürmedir** de: Secret `apply` ile üzerine yazılır, `\password` eski parolayı geçersiz kılar.
+Döndürmeden sonra 5. adımın `db.env`'ini yeniden üret.
+
+### 4) Doğrula — değer basmaz
+
+```bash
+kubectl --context hetzner-k8s-1 -n tappa exec -i statefulset/tappa-postgres -- \
+    sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -At -U tappa_owner -d tappa' <<'SQL'
+SELECT rolname, rolcanlogin, rolbypassrls, rolsuper, starts_with(rolpassword, 'SCRAM-SHA-256')
+  FROM pg_authid WHERE rolname IN ('tappa_readonly', 'tappa_readwrite') ORDER BY 1;
+SQL
+```
+
+beklenen: `tappa_readonly|t|t|f|t` ve `tappa_readwrite|t|t|f|t`
+
+### 5) Teslim — kubeconfig ve `db.env`, depo DIŞINDA
+
+Sunucu tailnet adresidir (`10.43.0.1`), ts.net proxy **değil** (proxy bearer token'ı yok sayar ve
+Tailscale kimliğini taklit eder — adım 5). Token ve parolalar yalnız dosyaya yazılır (0600).
+
+```bash
+umask 077
+D=~/.config/tappa-access
+mkdir -p "$D"
+CA=$(kubectl --context hetzner-k8s-1 -n tappa get cm kube-root-ca.crt -o jsonpath='{.data.ca\.crt}' | base64 | tr -d '\n')
+TOK=$(kubectl --context hetzner-k8s-1 -n tappa get secret tappa-viewer-token -o jsonpath='{.data.token}' | base64 -d)
+printf 'apiVersion: v1\nkind: Config\nclusters:\n- name: tappa\n  cluster:\n    server: https://10.43.0.1:443\n    certificate-authority-data: %s\nusers:\n- name: tappa-viewer\n  user:\n    token: %s\ncontexts:\n- name: tappa\n  context:\n    cluster: tappa\n    user: tappa-viewer\n    namespace: tappa\ncurrent-context: tappa\n' "$CA" "$TOK" > "$D/tappa-viewer.kubeconfig"
+printf '%s\n' '# Tappa production database access (ADR 0048). Open the tunnel first, in another terminal:' \
+  '#   kubectl --kubeconfig ~/.config/tappa-access/tappa-viewer.kubeconfig port-forward pod/tappa-postgres-0 15432:5432' \
+  '# then: set -a; . ~/.config/tappa-access/db.env; set +a' > "$D/db.env"
+printf '%s=%s\n' PGHOST localhost PGPORT 15432 PGDATABASE tappa \
+  TAPPA_DB_READONLY_USER tappa_readonly TAPPA_DB_READONLY_PASSWORD "$RO_PW" \
+  TAPPA_DB_READWRITE_USER tappa_readwrite TAPPA_DB_READWRITE_PASSWORD "$RW_PW" >> "$D/db.env"
+unset TOK RO_PW RW_PW
+kubectl --kubeconfig "$D/tappa-viewer.kubeconfig" auth whoami
+```
+
+beklenen: `system:serviceaccount:tappa:tappa-viewer`. Kullanım — bir terminalde tünel, ötekinde psql:
+
+```bash
+kubectl --kubeconfig ~/.config/tappa-access/tappa-viewer.kubeconfig port-forward pod/tappa-postgres-0 15432:5432
+```
+
+```bash
+set -a; . ~/.config/tappa-access/db.env; set +a
+PGPASSWORD="$TAPPA_DB_READONLY_PASSWORD" psql -h "$PGHOST" -p "$PGPORT" -U "$TAPPA_DB_READONLY_USER" -d "$PGDATABASE"
+```
+
+Tünelden gelen oturum sunucuda `127.0.0.1`'dendir; `scripts/verify-deployment.sh db-role` bu iki
+rolü **yalnız loopback'ten** kabul eder (açık bir psql oturumu artık deploy'u düşürmez; uygulamanın
+DSN'ine bu rollerden biri yazılırsa bağlantısı pod adresinden gelir ve kapı yine düşer).
+
+### 6) İptal
+
+🔴 **Token Secret'ını silmek kurulmuş port-forward tünelini KESMEZ.** Ölçüldü (ADR 0048 §4, geçici bir
+SA ile): silindikten 15 s sonra açık tünelden yeni bir psql bağlantısı da açıldı, açık oturum yaşamaya
+devam etti; yalnız **yeni** tünel düştü. Port-forward akışı bir kez yetkilendirilir. Bu yüzden iptal üç
+adımdır ve sıra önemlidir: önce veritabanı girişi kapanır (açık tünelden yeni giriş olmasın), sonra açık
+oturumlar kesilir, en son küme kimliği.
+
+Veritabanı — girişi kapat ve açık oturumları kes (yetkiler kalır; yeniden açmak 3. adım). Rolleri **DROP
+etme**: yetkilerini taşıyan bir yedek, rol yoksa B YOLU'nda yüklenmez (ADR 0048 §2.1).
+
+```bash
+kubectl --context hetzner-k8s-1 -n tappa exec -i statefulset/tappa-postgres -- \
+    sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -v ON_ERROR_STOP=1 -U tappa_owner -d tappa' <<'SQL'
+ALTER ROLE tappa_readonly NOLOGIN;
+ALTER ROLE tappa_readwrite NOLOGIN;
+SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity
+ WHERE usename IN ('tappa_readonly', 'tappa_readwrite');
+SELECT count(*) AS still_connected FROM pg_stat_activity
+ WHERE usename IN ('tappa_readonly', 'tappa_readwrite');
+SQL
+```
+
+beklenen: iki `ALTER ROLE`, kesilen her oturum için bir `t` satırı (her biri en çok 5 sn bekler — oturum
+gerçekten kapanmadan sayım okunmasın), sonra `still_connected` = 0.
+
+Küme — token Secret'ını sil. ⚠️ **Anında değil:** API sunucusunun token önbelleği silinen token'ı
+~10 s daha kabul eder (ölçüldü). Ondan sonra **yeni** tünel ve **yeni** her kubectl isteği
+`Unauthorized`; kurulmuş `get -w` ve `logs -f` akışları ise istek başında yetkilendirildiği için sürer
+(port-forward gibi) — açık bir izleme varsa alıcı onu kendisi kapatana ya da bağlantı kopana dek akar.
+Yeniden vermek: 1. adımın ikinci satırı yeni bir token üretir, 5. adımla yeni kubeconfig.
+
+```bash
+kubectl --context hetzner-k8s-1 -n tappa delete secret tappa-viewer-token
+```
+
+⚠️ **Geri yüklemeden sonra (B YOLU, taze küme):** iki rol `01-roles.sql`'den **NOLOGIN** doğar
+(roller ve parolalar dökümde yoktur; yetkiler vardır). Erişim isteniyorsa 3. adım.
+
+🔴 **İz:** readwrite'ın yazdığı satır, uygulamanın yazdığından ayırt edilemez ve bağlantılar
+loglanmaz (ADR 0048 §5 madde 12 — PG17 rol düzeyinde `log_connections`'ı reddediyor, ifade log'u
+SigNoz'a e-posta taşırdı). Bu rolü kime verdiğin kaydın kendisidir.
+
 ## Webhook (M11 API-9) — `TAPPA_WEBHOOK_KEK` ve düğüm/ingress adres listesi
 
 API-9'dan beri `TAPPA_ENV=dev` **dışında** iki değer **zorunludur**; biri yoksa `config.Load` açılışı
@@ -6090,6 +6399,45 @@ uymayan satır yok. `internal/adminauth/resetrequest.go:52`'nin *"1 675"* adresi
 
 ---
 
+## Dağıtım onayı (2026-12-26)
+
+**Kural.** GitHub'ın `production` ortamında iki koruma vardır: yalnız `main` dal kuralı ve `required_reviewers`
+(onaycı kullanıcının GitHub hesabı; bekleme 0; kendi onayı serbest, çünkü tek kişidir). **Yönetici geçişi kapalıdır**
+(`can_admins_bypass=false`, kullanıcı kararı 2026-12-26 — *"tappa geçiş kapansın"*): depo sahibi de onaysız geçemez.
+`deploy.yml`'in tek işi (`deploy`) bu ortamda koştuğu için checkout, derleme, migration ve rollout'un **hiçbiri** onaydan
+önce başlamaz. Ayarı okumak (yazmadan):
+```bash
+gh api repos/atknatk/tappa/environments/production \
+  --jq '{can_admins_bypass, deployment_branch_policy, rules:[.protection_rules[]|{type, wait_timer, prevent_self_review, reviewers:[.reviewers[]?.reviewer.login]}]}'
+gh api repos/atknatk/tappa/environments/production/deployment-branch-policies --jq '[.branch_policies[].name]'
+```
+Beklenen: `can_admins_bypass: false`; `deployment_branch_policy` `custom_branch_policies: true`; kurallar `branch_policy` ve
+`required_reviewers` (kullanıcının hesabı, `prevent_self_review: false`; `wait_timer` 0 ya da yok); dal listesi yalnız `["main"]`.
+
+**Onayı yalnız kullanıcı, tarayıcıda verir.** Yereldeki `gh` oturumu onaycı hesabın kendisidir: hiçbir oturum, alt ajan
+ya da betik `pending_deployments` API'sini çağırmaz, Actions'ta *Approve*'a basmaz (CLAUDE.md §10). Kuralın canlı
+denemesi canlıya istek açarak yapılmaz — **denenmedi**.
+
+**Acil geri dönüş de onay bekler.** Geri dönüşün GitHub yolu (`main`'de geri alma commit'i → yeşil `ci` → `deploy`, ya da
+Actions → `deploy` → *Run workflow*, ikisi de `main` ref'iyle) aynı onayı ister; acil durum bunu atlatmaz. Aşağıdaki
+*"Elle deploy / rollback"* (`kubectl set image` / `rollout undo`) GitHub'ın dışındadır, onay kuralı onu durdurmaz; bu yüzden
+o yol **yalnız kullanıcının kendisi** (ya da kullanıcının o olay için açık sözüyle ops) tarafından koşulur, oturumlar
+asla.
+
+**Onay beklerken ne olur, ne yapılır.**
+- **Canlı değişmez.** İş onaydan önce hiçbir adım koşmaz: şema, imaj ve pod'lar eskisi gibidir; eski sürüm servis vermeye
+  devam eder. Bekleyen bir deploy bir kesinti değildir.
+- **Kullanıcıya haber ver**, koşunun bağlantısı ve hangi `main` commit'i olduğuyla (oturumlar koordinatör üzerinden).
+  Onay Actions'ta koşunun sayfasından verilir (*Review deployments* → *Approve and deploy*), ya da *Reject*.
+- **Koşuyu iptal etme, ikinci bir koşu başlatma.** `deploy.yml`'in `concurrency` grubu (`deploy-main`,
+  `cancel-in-progress: false`) koşan bir deploy'u öldürmez; bekleyen bir koşunun yanına yeni bir koşu açılırsa GitHub
+  gruptaki **bekleyeni** yenisiyle değiştirebilir — onay beklerken bunun nasıl davrandığı **ölçülmedi**. Bir düzeltme
+  gerekiyorsa önce kullanıcı bekleyeni *Reject* eder, sonra düzeltme `main`'e gider ve kendi koşusu yine onay bekler.
+- **Onay gelmezse** GitHub'ın belgesine göre bekleyen iş 30 gün sonra kendiliğinden **başarısız** olur (*Reject* de koşuyu
+  başarısız bitirir); canlı yine değişmez. Kaynak: GitHub'ın *"Reviewing deployments"* sayfası — bulunan metin eski bir
+  Enterprise Server sürümünün (3.3) kopyası; github.com'un güncel sayfasında bu sayı görülmedi, bu depoda **ölçülmedi**.
+- **Onaydan sonra** deploy her zamanki gibidir: migration → rollout → bu dosyanın ilgili deploy günü ölçümleri.
+
 ## Elle deploy / rollback
 
 > 🔴 **Bu bölümdeki her `kubectl` TAILNET'TEN koşar (T134, 2026-10-17).** Küme API'si
@@ -6878,8 +7226,15 @@ sayımı gibi); `ON_ERROR_STOP` unutulsa da rol kemerinin hatası işlemi düş�
 - **Kişisel veri sevk kapısı (M17-05, M17-11; M17-20; M17-26).** `employee_personal_details` (00123) ve izin kayıtları — `leave_records`,
   `leave_steps` (00144; izin tipi sağlık verisine yakındır, ret gerekçesi serbest metindir) — işletme silmesi (M16-61) ve Q13'ün
   anonimleştirmesi onları kapsamadan **üretime çıkmaz**. **M16-61'in koşulu — hak satırları:** `annual_leave_entitlements` (00144,
-  M17-25; kişinin yıllık izin hakkı) `tenants`'a, `employees`'a ve iki `admin_users` sütununa `ON DELETE RESTRICT` ile bağlıdır; işletme
-  silmesi bu satırları kişiden, hesaptan ve işletmeden **önce** siler, yoksa silme RESTRICT'e takılır. Durum (2026-12-21, M17-26
+  M17-25; kişinin yıllık izin hakkı) `tenants`'a, `employees`'a ve iki `admin_users` sütununa `ON DELETE RESTRICT` ile bağlıdır
+  (`00144:254`, `:263-268`). **Düzeltme (Q13-S2, 2026-12-26):** bu madde önce *"işletme silmesi bu satırları kişiden, hesaptan ve
+  işletmeden önce siler"* diyordu; uygulama yolu onları **silemez** ve satırlar kalır. `tappa_app`'ın tabloda yalnız `SELECT`,
+  `INSERT` ve `UPDATE (deleted_by)` yetkisi vardır (`00144:1083-1087`); `DELETE` ve `TRUNCATE` yoktur ve 00144'ün son kontrolü
+  ikisinin verilmiş olmasını reddeder (`00144:1116-1120`, `:1136-1137`). Hak satırının silinmesi bir damgadır: `deleted_by`'ı
+  uygulama, `deleted_at`'i tetikleyici yazar (`00144:830`, `:1019-1021`) ve satır yerinde durur. Sonuç: hak satırı olan kişinin,
+  onu yazan ya da silen yöneticinin ve işletmenin satırı silinmek istendiğinde RESTRICT'e takılır; M16-61 bu satırların yolunu
+  (kişiden ayrılmış biçimde bırakmak ya da adı konmuş, migration'la verilmiş bir silme yolu) kendisi seçer ve o seçim kullanıcı
+  kararı ister. Durum (2026-12-21, M17-26
   yeniden okudu): M16-61 `todo`, hiçbir dalda migration'ı yok (`m16-55-business-deletion`'ın 00121'i yalnız ondan söz eder); Q13 açık.
   **Kapı kapalı: Faz A, B ve C `main`'e birleştirilmez.**
 - **Ops rollerinin üyelikleri.** 00123'ün son kontrolü `tappa_readonly` ya da `tappa_readwrite`'ın kişisel tabloda bir yetkisi
@@ -6924,7 +7279,8 @@ kararıdır (CLAUDE.md §10).
       iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır; yukarıdaki üyelik sorgusu da 0).
 - [ ] **Ops rollerinin üyelikleri** — yukarıdaki özyinelemeli sorgu üretimde 0 satır.
 - [ ] **Kişisel veri kapısı** — M16-61 üretimde çalışıyor ve Q13'ün anonimleştirmesi `employee_personal_details`'i, `leave_records`'ı
-      ve `leave_steps`'i kapsıyor; işletme silmesi kişinin hak satırlarını da (`annual_leave_entitlements`, M17-25) siler. Bugün
+      ve `leave_steps`'i kapsıyor; işletme silmesi kişinin hak satırlarının (`annual_leave_entitlements`, M17-25) RESTRICT'ini de çözer —
+      uygulama yolu onları silemez, satırlar kalır (yukarıdaki *"Kişisel veri sevk kapısı"* maddesinin Q13-S2 düzeltmesi). Bugün
       **kapalı** (M17-26 yeniden okudu).
 - [ ] **Binary geri alma ön koşulu okundu.** Yukarıdaki dört adım ve operasyonel kural deploy'u yapacak kişide hazır. Deploy günü
       yönetici daveti yollanmaz.
@@ -6933,7 +7289,9 @@ kararıdır (CLAUDE.md §10).
       (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. M17 önce
       `main`'e girerse üretim 00144'te olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
       karar verilir: Faz H önce ya da Faz H'nin dosyaları M17'nin son dosyasından sonraya yeniden numaralanır. Karar (2026-12-24): M17 önce;
-      Faz H'nin numaraları aşağıdaki tablodadır (*"Migration numarası ayırma tablosu"*, M17-19 bölümünün altında). Commit anında numara alacak M16-61 ve
+      Faz H'nin numaraları aşağıdaki tablodadır (*"Migration numarası ayırma tablosu"*, M17-19 bölümünün altında). **Q13-S2 (2026-12-26,
+      kullanıcı kararı U1):** 2026-12-24 kararı tersine döndü; Faz H'nin dört dosyası ortak dala aynı sırayla **00182–00185** olarak
+      alınıyor (dal `q13-s2-fazh`; `main`'de değil, üretime uygulanmadı). Commit anında numara alacak M16-61 ve
       koşullu M16-56 da aynı ölçümü yapar.
 - [ ] **Birleşik dalda CI yeşil.** M17-06 birleştikten sonra `ci` koşusu `make check` ve `make audit` ile yeşil olmalı. M17-11
       kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.
@@ -7175,22 +7533,27 @@ Faz B ona bir madde eklemez.
 (`m16-55-business-deletion` 00121'e kadar, diğer Faz H dalları 00120'ye kadar). M17'nin her dalı 00144'te biter; hiçbir dal
 00144'ü aşmaz ve çakışan numara yoktur. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
 biner (00122 > 00121). **M17 önce girerse** Faz H'nin 00118–00121'i M17'nin son dosyasından sonraya yeniden numaralanır. Karar (2026-12-24, koordinatör): **M17 önce**; Faz H'nin aralığı aşağıdaki tablodadır. Numara birleştirme anında
-yeniden ölçülür.
+yeniden ölçülür. **Q13-S2 (2026-12-26, kullanıcı kararı U1, 2026-12-24 kararını tersine çevirir):** Faz H ortak dala alınıyor;
+00118, 00119, 00120 ve 00121 aynı sırayla **00182, 00183, 00184, 00185** oldu (M17'nin ortak daldaki son dosyası 00180; 00181
+paralel Q13-S6'ya ayrılı). 00169–00172 kullanılmadı.
 
 ### Migration numarası ayırma tablosu
 
 > Yazıldı 2026-12-24. Henüz dosyası olmayan ya da yeniden numaralanacak migration'ların **tek** ayırma kaydı; kartlar ve plan notları
-> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00175'tir (Faz F, M17-45; `8ac33dcc`'den beri ortak dalda, parti 10).
+> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00185'tir (Faz H, M16-55; Q13-S2 ile parti 24'te gelir). 00180 (Faz F,
+> M17-56) parti 22'den beri ortak dalda (`5def2ecf`).
 
 | Aralık | Sahibi | Durum |
 |---|---|---|
 | 00166–00168 | Faz F: M17-42 (00166), M17-43 (00167), M17-46 (00168) | ayrıldı |
-| 00169–00172 | M16 Faz H: bugünkü 00118–00121 (`m16-55-business-deletion` dördünü taşır; öteki Faz H dalları 00118–00120'yi), sırasıyla 00169–00172 | ayrıldı |
+| ~~00169–00172~~ | M16 Faz H: o günkü 00118–00121, sırasıyla 00169–00172 | **bırakıldı (Q13-S2, 2026-12-26)**: Faz H ortak dala 00182–00185 olarak girdi (aşağıda); bu dört numara hiçbir dosyaya verilmedi ve verilmez — goose `-allow-missing`'siz koştuğu için 00180'den küçük bir numara ortak dalda artık uygulanamaz |
 | 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175, `leave:read` kapsamı ve `leave_records_tenant_start_idx` — `GET /v1/leave`'in dönem okuması, seçim 8; `leave_records` sıcak tablo değildir), M17-47 (00176, `weeks:write` kapsamı ve `work_week_locks.source` — `PUT /v1/locations/{ref}/weeks/{monday}`, seçim 7 (y)), M17-44b (00177, `shifts:write` kapsamı). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
 | 00178 | Faz F: M17-44b (plan kısmı — `planned_shifts` ve `shift_log`'un `source` sütunları ve kemerleri; sıcak tablo kuralıyla ayrı dosya). Koordinatör ayırdı, 2026-12-25 (M17-44b K-e) | ayrıldı |
-| 00179 | Faz F: M17-54 (bağlı sistemin alanlarının DB kemeri — `employees`, `employee_pay_periods` ve `locations` üzerinde üç INVOKER tetikleyici, 00132 kalıbı; S3). Koordinatör ayırdı, 2026-12-26. **Sıra bedeli:** goose `-allow-missing`'siz koştuğu için 00179 bir veritabanına ancak 00176 (M17-47) ve 00177–00178 (M17-44b) uygulandıktan sonra girebilir; o üç dosya 00179'dan önce birleşmezse 00179 onların üstüne yeniden numaralanır (tablonun kuralı) | ayrıldı; dosya `m17-54-code` dalında |
+| 00179 | Faz F: M17-54 (bağlı sistemin alanlarının DB kemeri — `employees`, `employee_pay_periods` ve `locations` üzerinde üç INVOKER tetikleyici, 00132 kalıbı; S3). Koordinatör ayırdı, 2026-12-26. **Sıra bedeli:** goose `-allow-missing`'siz koştuğu için 00179 bir veritabanına ancak 00176 (M17-47) ve 00177–00178 (M17-44b) uygulandıktan sonra girebilir; o üç dosya 00179'dan önce birleşmezse 00179 onların üstüne yeniden numaralanır (tablonun kuralı) | ayrıldı; dosya ortak dalda, parti 21'den beri |
 | 00180 | M17-56 (U5, çalışanın kendi izin isteği — `leave_records`'a `origin='employee'`, `requester_link` sütunu, dört CHECK, 00144'ün üç kemer gövdesi; dal `m17-56-code`). Koordinatör ayırdı, 2026-12-26 (00179 M17-54'ündür). **Adlı bedel:** 00176–00179'dan **sonra** iner — goose `-allow-missing`'siz koştuğu için onlardan önce birleşemez; dördünden biri 00144'ün üç gövdesinden birini değiştirirse 00180'in Up'ı özet kontrolünde reddeder ve gövdeler o dosyanın üstünden yeniden üretilir | ayrıldı |
-| 00181 | Q13 S6 (panelden "anonymise this person" — `employees.anonymised_at` sütunu, `employees_anonymised_stays_archived` CHECK'i ve işaretin değişmezliği — `employees_anonymised_mark_stays` tetikleyicisi, INVOKER `employees_keep_the_anonymised_mark()`, EXECUTE yalnız sahipte; GRANT yok; dal `q13-s6-anonymise`). Planın Faz H'ye ayırdığı 00181–00184 aralığındadır; koordinatör yeniden numaralar. **Adlı bedel:** 00180'den sonra iner (goose `-allow-missing`'siz) | dalda; numara koordinatörün |
+| 00181 | Q13 S6 (panelden "anonymise this person" — `employees.anonymised_at` sütunu, `employees_anonymised_stays_archived` CHECK'i ve işaretin değişmezliği — `employees_anonymised_mark_stays` tetikleyicisi, INVOKER `employees_keep_the_anonymised_mark()`, EXECUTE yalnız sahipte; GRANT yok; dal `q13-s6-anonymise`). Koordinatör ayırdı, 2026-12-26; Faz H 00182–00185'i kullanır (Q13-S2). **Adlı bedel:** 00182–00185'ten önce ya da onlarla birlikte iner — goose `-allow-missing`'siz koştuğu için onları zaten uygulamış kalıcı bir veritabanı (paylaşılan dev DB, bir ön-üretim kopyası) sonradan gelen 00181'i **reddeder**; üretim (00117) ve her koşuda taze kurulan CI etkilenmez | ayrıldı; ortak dalda olacak (parti 24, dal `q13-s6-anonymise`); Q13-S2 kullanmaz |
+| 00182–00184 | M16-51 (Faz H; çalışan parolası): 00182 `employee_passwords`, `employee_password_links`, `employees.app_signin_revoked_at`, `employee_invites.origin` (`NOT VALID`), `tenants.staff_password_signin` ve çözümleyiciler; 00183 `VALIDATE`; 00184 `employees_email_idx` (`CONCURRENTLY`). 2026-11-28'de `m16-55-business-deletion`'da 00118–00120 olarak yazıldı; Q13-S2 (2026-12-26) yeniden numaraladı | ortak dalda olacak (dal `q13-s2-fazh`), `main`'de değil, üretime uygulanmadı |
+| 00185 | M16-55 (Faz H; işletme silme talebi): `business_deletion_requests`, dört `op_*`, `op_begin_read` / `op_read_audit` / `op_reinstate_tenant`'ın yeni tanımları, dört `operator_audit_log` türü. 2026-11-30'da 00121 olarak yazıldı; Q13-S2 dosyayı 00167'nin operatör gövdeleri ve 31 türlük CHECK'i üstüne yeniden kurdu | ortak dalda olacak (dal `q13-s2-fazh`), `main`'de değil, üretime uygulanmadı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
 bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz
@@ -7362,26 +7725,35 @@ manifestte yoktur. Her işletmenin açılışı ayrı, tarihli bir kullanıcı k
 ölçümün sayısı, kapı 5: manifest bağlantısı, kapı 10: üretimde açılma kararı; duyuru D1 ve rehber notu D2 kullanıcının onayıdır ve
 en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
 
-## Faz F — deploy günü: sıra, sıcak tablolar, anahtarlar ve geri dönüş (00122–00175; B12, B15)
+## Faz F — deploy günü: sıra, sıcak tablolar, anahtarlar ve geri dönüş (00122–00180; B12, B15)
 
 > Yazıldı 2026-12-25 (hazırlık engeli B12). İddialar ortak dalın `9c0ba03e`'ındaki migration'lar ve kod okunarak kuruldu; `main:`
 > önekli atıflar `95392f9e`'nindir. Bu geçişte hiçbir DB, test ya da ölçüm koşulmadı. Kilit düzeyleri dosyaların ifadelerinden
 > ve Postgres'in kilit tablosundan türetildi; **ölçülmedi** diye işaretli her şey ilk kullanımdan önce ölçülür. Faz A (*"M17-11"*),
-> Faz B (*"M17-19"*) ve Faz D (*"M17-37"*) bölümleri aynen geçerlidir. Bu bölüm sırayı tek yerde toplar ve Faz E–F'yi (00163–00175)
+> Faz B (*"M17-19"*) ve Faz D (*"M17-37"*) bölümleri aynen geçerlidir. Bu bölüm sırayı tek yerde toplar ve Faz E–F'yi (00163–00180)
 > ekler. 00173–00175 2026-12-25'te (hazırlık engeli B15) `m17-45-leave` `47bddbc3`'ün ağacındaki dosyalar okunarak eklendi; o
-> geçişte de hiçbir DB, test ya da ölçüm koşulmadı. "Eski binary" = `main`'in binary'si (son migration 00117).
+> geçişte de hiçbir DB, test ya da ölçüm koşulmadı. 00176–00178'in satırları kendi kartlarıyla (M17-47, M17-44b), 00179 ve 00180'inki
+> 2026-12-26'da `main` öncesi yenilemede `5def2ecf`'in ağacı okunarak eklendi; bu geçişte de hiçbir DB, test ya da ölçüm koşulmadı.
+> "Eski binary" = `main`'in binary'si (son migration 00117).
 
 ### Migration'lar — sıra ve biçim
 
-**Sıra.** `main` 00117'dedir (`git ls-tree --name-only origin/main db/migrations/ | tail -1`). Faz F'nin ağacı 00122–00175 arasında 36
-dosya taşır; 00145–00146 ve 00148–00159 boştur, 00169–00172 M16 Faz H'ye ayrılmıştır ve ağaçta yoktur (*"Migration numarası ayırma
-tablosu"*). goose dosyaları tek tek koşar, her dosya kendi işlemindedir — 00173, 00174 ve 00175 dahil, üçünde de `NO TRANSACTION`
-yok; tek istisna 00131'dir (aşağıda). Sıra goose'un sırasıdır ve dört bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from`
+**Sıra.** `main` 00117'dedir (`git ls-tree --name-only origin/main db/migrations/ | tail -1`). Faz F'nin ağacı 00122–00180 arasında 41
+dosya taşır; 00145–00146 ve 00148–00159 boştur, 00169–00172 M16 Faz H'ye ayrılmıştı, bırakıldı ve ağaçta yoktur (*"Migration numarası ayırma
+tablosu"*). **Q13-S2 (2026-12-26):** 00169–00172 bırakıldı; Faz H'nin dört dosyası 00180'in üstüne **00182–00185** olarak gelir
+(00181 Q13-S6'ya ayrılı) ve bu sıranın sonunda koşar; satırları aşağıdaki tabloda. Bağımlılık: 00185, 00167'nin `op_begin_read` /
+`op_read_audit` gövdelerinden ve 31 türlük `operator_audit_log_kind_check`'inden başlar ve Up onları özetle doğrular
+(`00185:88-118`); 00183, 00182'nin `NOT VALID` CHECK'ini doğrular (`00183:21`). goose dosyaları tek tek koşar, her dosya kendi işlemindedir — 00173–00183 ve 00185 dahil, hiçbirinde `NO TRANSACTION`
+yok; iki istisna 00131 (aşağıda) ve 00184'tür (00131'in biçimi; aşağıdaki tabloda). Sıra goose'un sırasıdır ve dokuz bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from`
 sütununu okur (`00168:18-21`); 00167, 00166'nın operatör gövdelerinden başlar (`TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`);
 00173, 00167'nin dört kapsam CHECK'inden ve iki `op_*` gövdesinden başlar ve Up onları özetle doğrular (`00173:14-18`, `:29-30`);
 00175 de aynı biçimde 00173'ünkilerden başlar (`00175:14-18`, `:39-41`). 00174 bu altı yerin hiçbirine dokunmaz (`00175:15`).
+00176, 00175'in dört CHECK'inden ve iki `op_*` gövdesinden, 00161'in `work_week_locks_belt` gövdesinden başlar (`00176:110`, `:119`,
+`:125`); 00177, 00176'nınkilerden başlar (`00177:79`, `:88`); 00178, 00142'nin `shift_plan_names_the_actor` gövdesinden başlar
+(`00178:69`); 00179, 00166'nın `tenants.rms_connected_at`'ini ister (`00179:69`); 00180, `leave_records`'ı ve üç kemer gövdesini
+00144'ün bıraktığı gibi ister (`00180:67`, `:79`). Her biri Up'ta özetle ya da katalogla doğrular ve uymazsa hiçbir şey değiştirmeden reddeder.
 
-**`lock_timeout`.** 00131 dışındaki 35 dosyanın hem Up'ının hem Down'ının ilk ifadesi `SET LOCAL lock_timeout = '1s'`'dir. Bu bir
+**`lock_timeout`.** 00131 dışındaki 40 dosyanın hem Up'ının hem Down'ının ilk ifadesi `SET LOCAL lock_timeout = '1s'`'dir. Bu bir
 taramayla görülür: her `-- +goose Up` / `-- +goose Down` satırından sonraki ilk yorumsuz satıra bakılır; yalnız 00131 farklı çıkar.
 Kilidi 1 sn'de alamayan dosya 55P03 ile düşer. O zaman migrate Job'ı `Failed` olur, rollout yapılmaz ve dosya sakin bir anda
 yeniden koşulur (00037/00038'in kuralı, yukarıdaki Faz D listesi). ⚠️ **Bekleyiş de bedeldir:** dosya kilidi ≤ 1 sn beklerken
@@ -7450,7 +7822,13 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00176 | M17-47 | sıcak değil; dört OAuth tablosu ve `work_week_locks` tek ifadede AE (`00176:39`) — 00175'in biçimi; panelin kilit yazması ve hafta durumunu okuyan her yazma (`work_week_locks`'u okur) bekler; Up'ta eski pod'lar tabloyu dokunuşta okumaz; Down'da (ve sonraki her `work_week_locks` AE'sinde) parity anahtarı açık işletmenin dokunuş karar işlemi de bekler — M17-47'nin motor adımı tabloyu kişi kilidinin altında, bir savepoint'te düz okur (`ReadPersonWeekLockedForTap`; bekleme 5 sn ile sınırlı, 55P03 düşen okumadır, kayıt yazılır); `ADD COLUMN source ... DEFAULT 'panel'` sabit varsayılanla yeniden yazmasız (`:299`), iki CHECK `NOT VALID` sonra `VALIDATE` | reddeder: `weeks:write` taşıyan uygulama, izin, kod ya da token (`:424`) ve bağlı sistemden gelen kilit olayı (`:431`); aynı beş tabloya AE alır (`:418`), `DROP COLUMN source` (`:488`) |
 | 00177 | M17-44b | sıcak değil; dört OAuth tablosu tek ifadede AE (`00177:23`) — 00176'nın biçimi; OAuth'lu her `/v1` isteği dosya süresince bekler; dört CHECK `NOT VALID` sonra `VALIDATE` (`:121-124`) | reddeder: `shifts:write` taşıyan uygulama, izin, kod ya da token (`:286`); dört OAuth tablosuna AE alır (`:277`) |
 | 00178 | M17-44b | **`planned_shifts` ve `shift_log` tek ifadede AE** (`00178:45`), commit'e dek; `ADD COLUMN source ... DEFAULT 'panel'` sabit varsayılanla yeniden yazmasız (`:77-78`); dört CHECK `NOT VALID` (`:86-90`), sonra `VALIDATE` **AE altında iki tabloyu bütün okur** (`:91-94`): her replace-day yazması ve her plan okuması (panelin Shifts sayfası, `GET /v1/shifts`) bekler; dokunuş planı okumaz | reddeder: API'den gelmiş, yazarsız plan ya da günlük satırı (`:229`); iki tabloya AE alır (`:222`), `DROP COLUMN` (`:286`, `:290`) |
+| 00179 | M17-54 | `employees`, `employee_pay_periods` ve `locations` SRE (üç `CREATE TRIGGER`, `00179:151`, `:207`, `:252`; başlık `:51-53`), commit'e dek — `employees` ve `locations` sıcaktır: `employees`'in her panel yazması ve aktivasyonu, mekânın panel yazması bekler; dokunuşun okuması ve `FOR KEY SHARE`'i beklemez | reddetmez (satır yazmaz, `:259`); üç `DROP TRIGGER` üç tabloya AE alır, commit'e dek (`:259-260`, `:263-267`) — dokunuşun okuması da bekler |
+| 00180 | M17-56 | `admin_users`'a SRE (FK `leave_records_requester_link_fk`, `:89-91`) — sıcak tablo: yazarları bekler, okuması beklemez; `leave_records` ve `leave_steps` tek ifadede AE (`00180:40`), ikisi de commit'e dek (başlık `:32-35`); CHECK'ler ve indeks AE altında yerinde eklenir (`:89-102`); dokunuş izni okumaz | reddeder: çalışanın izin isteği (`:379`); `admin_users`, `leave_records` ve `leave_steps`'e tek ifadede AE alır (`:372`) — **`admin_users` sıcaktır**, okuması da bekler; `DROP COLUMN requester_link` (`:613`) |
 | 00181 | Q13 S6 | `employees` AE: değersiz sütun, doğrulanan CHECK ve işaretin tetikleyicisi (`00181`, iki `ALTER TABLE` + `CREATE FUNCTION` + `CREATE TRIGGER`, tek işlem); CHECK yeni sütunu okur, her satırda NULL olduğu için tarama kısa ama **ölçülmedi** | reddeder: işaretli satır (55000); BYPASSRLS değilse önce 42501 |
+| 00182 | M16-51 | **`tenants`, `employees`, `employee_invites` tek ifadede AE** (`00182:72`), commit'e dek; üç sütun değersiz ya da sabit varsayılanla (katalog değişikliği, `:118-126`), `employee_invites_origin_known` `NOT VALID` (`:123`, tarama yok); **her istek** `tenants`'ı okuduğu için bekler (00166'nın sınıfı). Süre **ölçülmedi** | reddeder: parola ya da link satırı, `origin <> 'employer'` davet ya da `app_signin_revoked_at` dolu çalışan (`00182:386-395`); beş tabloya AE alır (`:383-384`) |
+| 00183 | M16-51 | `employee_invites` SHARE UPDATE EXCLUSIVE, `VALIDATE` tarar (`00183:21`); DML beklemez | reddetmez; CHECK'i aynı metinle `NOT VALID` geri koyar, `employee_invites`'e AE (`:29-33`) |
+| 00184 | M16-51 | `NO TRANSACTION`, `CONCURRENTLY` (`00184:1`, `:24-27`) — 00131'in biçimi, `lock_timeout` yok; DML beklemez | reddetmez; `DROP INDEX CONCURRENTLY` (`:30`) |
+| 00185 | M16-55 | `operator_audit_log` ve `operator_read_tickets` AE (`00185:307`, `:370`) — operatör okuması ve yazması dosya süresince bekler; ayrıca `CREATE TABLE`'ın iki yabancı anahtarı `tenants`'a ve `admin_users`'a commit'e dek **SHARE ROW EXCLUSIVE** alır (`00185:130`, `:140-141`): o iki tabloya **yazan** her istek (hesap ayarı, yönetici daveti, oturum açan girişin `admin_users` güncellemesi) dosya süresince bekler; okumalar ve dokunuşun INSERT'i beklemez. Süre **ölçülmedi** | reddeder: açık ya da tamamlanmış silme talebi (`00185:1176-1182`); **beş** tabloya AE alır (`:1172-1174`), aralarında `tenants` ve `admin_users` — Down süresince **her istek** bekler (00166'nın sınıfı) |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7460,7 +7838,7 @@ M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
 - **Dokunuşu bekleten Up'lar** dört sınıftır. `transactions`'a SRE: 00133, 00147, 00162; dokunuşun INSERT'i dosya süresince bekler.
   `tenants`'a AE: 00166 ve 00168; **her istek** bekler, okuma dahil. `punch_events`'e AE: 00168; akışa olay yazan her dokunuş bekler.
   `employees`'e AE: 00124, 00129, 00139. Bunlar değersiz sütun eklemedir (katalog değişikliği; 00129 dev DB'de 7 ms — M17-49
-  bölümü). `employees`'e SRE alan tetikleyici dosyaları (00132, 00135, 00137, 00139, 00141) yalnız yazarları bekletir;
+  bölümü). `employees`'e SRE alan tetikleyici dosyaları (00132, 00135, 00137, 00139, 00141, 00179) yalnız yazarları bekletir;
   aktivasyonun `UPDATE employees`'i de bunlardandır. Dokunuşun okuması beklemez.
 - **00166.** `ALTER TABLE tenants`, AE altında `tenants_feed_corrections_need_rms`'i tek taramayla doğrular. Her satır geçer, çünkü
   iki sütun da NULL doğar (`00166:265-271`). Süre **ölçülmedi**; `tenants` küçüktür ama her isteğin okuduğu tablodur.
@@ -7501,9 +7879,11 @@ saat en sakin saate kilitlenir.
 
 ### Eski binary yeni şemada — Faz E–F
 
-Faz A, B ve D'nin tabloları yukarıdadır. Faz E–F yalnız genişletir: dokuz dosya kalıcı tablo doğurmaz (00173 ve 00175'in karşılaştırma tablosu `TEMP`'tir ve
-işlemde düşer, `00173:39`, `00175:46`), var olan bir sütunu düşürmez ya da
-daraltmaz, `tappa_app`'in bir yetkisini geri almaz (yukarıdaki DDL taraması; 00166'nın kendi beyanı `00166:104`).
+Faz A, B ve D'nin tabloları yukarıdadır. Faz E–F yalnız genişletir: on dört dosya kalıcı tablo doğurmaz (00173, 00175, 00176 ve 00177'nin karşılaştırma
+tablosu `TEMP`'tir ve işlemde düşer, `00173:39`, `00175:46`, `00176:61`, `00177:30`), var olan bir sütunu düşürmez ya da
+daraltmaz, `tappa_app`'in bir yetkisini geri almaz (yukarıdaki DDL taraması; 00166'nın kendi beyanı `00166:104`). 00176–00180 2026-12-26'da
+`5def2ecf`'te ayrıca tarandı: Up'larında `DROP COLUMN`, tip değişikliği ya da `SET NOT NULL` yoktur ve her `REVOKE` yeniden kurulan ya da yeni
+bir fonksiyonda `FROM PUBLIC`'tir.
 - **00163, 00164** `work_week_lock_people`'a NULL'lanabilir sütunlar ekler. Eski binary tabloyu bilmez (00161, M17).
 - **00165, 00168** `admin_preferences`'ın anahtar kümesini genişletir. Eski binary tabloyu bilmez (00128, M17).
 - **00166** `tenants`'a iki NULL sütun ekler. `op_read_tenant_detail` iki sütunu **sona** ekleyerek yeniden kurulur (`00166:101`).
@@ -7521,14 +7901,37 @@ daraltmaz, `tappa_app`'in bir yetkisini geri almaz (yukarıdaki DDL taraması; 0
   Hiçbir izin, kod ya da token yazmaz (`00175:11-12`); iki kapsam da bekleyen listededir ve hiçbir uygulamada yoktur. Eski binary'nin
   genişlemiş CHECK'lerle çalıştığı bu okumadan çıkarıldı, **ölçülmedi**.
 - **00174, 00175**'in indeksleri sütun ya da yetki değiştirmez. Eski binary'nin sorgularına etkisi **ölçülmedi**.
+- **00176–00180 — CI provası.** `rollback-drill` koşusu `52006438030` (`m17-rollback-drill` @ `e700573b`, 2026-12-26; sayfa listeli ilk yeşil
+  koşu `51998725285`, `02583f16`, 26/26): `main`'in binary'si (`95392f9e`) 00180'e getirilmiş sentetik bir veritabanında açıldı, `/readyz` 200
+  verdi, bir dokunuş yazdı (`transactions` +1) ve sayfa listesinin 32'sinin 32'sini 200 ile servis etti. O sırada veritabanında yeni
+  yazarların aktörsüz satırları (00176 `'api'` kilidi ve açması, 00178 `'api'` plan dilimi ve günlüğü, 00180 çalışanın kendi izin isteği)
+  ve eski sürümün tanımadığı kapsamlarla (00167, 00173, 00175, 00176, 00177) bir bağlı uygulama izni duruyordu; eski binary'nin logunda
+  `ERROR` yoktu. Provanın kaydı ve kanıtlamadıkları (eski binary'nin panel yazmaları, `/v1`, webhook ve operatör yüzeyi, `TAPPA_ENV=prod`,
+  rollout penceresinde iki binary'nin birlikte koşması) `m17-rollback-drill` dalının *"Geri alma provası"* bölümüne eklediği
+  *"CI provası (sentetik veri)"* metnindedir.
+- **00176, 00177** yalnız genişletir: dört OAuth tablosunun kapsam CHECK'lerine ve iki `op_*` gövdesine birer kapsam (`weeks:write`,
+  `shifts:write`) ekler — 00173 ve 00175'in biçimi (`00176:134-162`, `:166-294`; `00177:96-124`, `:128-256`). Provada bu kapsamları taşıyan izin
+  dururken eski binary onay sayfasını ve Developers bölümünü 200 ile çizdi (koşu `52006438030`).
+- **00176, 00178, 00180** M17'nin tablolarına (`work_week_locks`; `planned_shifts`, `shift_log`; `leave_records`, `leave_steps`) sütun ve
+  kemer ekler. Eski ağaç (`95392f9e`) bu beş tablonun hiçbirini adlandırmaz (`git grep -w`, 0 dosya); aktörsüz satırları provada
+  dururken eski binary yukarıdaki sonucu verdi.
+- **00179** `employees`, `employee_pay_periods` ve `locations`'a üç tetikleyici ekler. Her biri yalnız `tappa_app`'in, işletmesi bağlı
+  sistem işaretini (00166'nın `tenants.rms_connected_at`'i) taşıyan bir satırdaki yazmasını reddeder; işletme satırı okunamazsa da
+  reddeder (`00179:118-121`, `:185-188`, `:238-241`); işaret yoksa satırı olduğu gibi geçirir (`00179:115-124`, `:182-191`, `:235-245`). Deploy işareti açmaz (aşağıda) ve eski ağaç sütunu adlandırmaz (`git grep -w`, 0
+  dosya). Bu kod okunarak çıkarıldı; eski binary'nin panel yazmaları provada koşulmadı, **ölçülmedi**.
+- **00180** `leave_records`'a `requester_link`'i ve `admin_users`'a `ON DELETE RESTRICT` bir anahtar ekler (`00180:89-91`). Eski ağaçta
+  `admin_users`'tan satır silen sorgu yoktur (`git grep`, 0) ve eski ağaç `leave_records`'ı adlandırmaz. Bu da kod okunarak çıkarıldı;
+  anahtarın eski binary'nin bir yazmasına etkisi **ölçülmedi**.
 - **Rollout penceresi.** Deploy anahtarların hiçbirini açmaz (aşağıda). Pencerede eski pod'lar yeni sütunları okumaz; Faz F'nin
   hiçbir davranışı açılmaz.
 
 **Şema geri alınmaz; geri dönüş binary'nindir.** Bu, Faz A–D'nin kuralıdır ve Faz F'de de geçerlidir. Yukarıdaki tabloda
-*"reddeder"* yazan Down'lar, ilk gerçek kullanımdan sonra kendini reddeder. Faz F'de beş tanedir: 00166 bir işaretten, 00167 bir
-`/v1` birim satırından ya da yeni bir kapsamdan, 00168 bir iptal olayından ya da duyuru kapatmasından sonra reddeder; 00173 ve
-00175, kendi kapsamını (`shifts:read`, `leave:read`) taşıyan bir uygulama, izin, kod ya da token yazıldıktan sonra 55000 ile
-reddeder (`00173:289-298`, `00175:300-310`). Bu yüzden şemada geri dönüş ileri düzeltmedir: yeni bir migration. Geri alma
+*"reddeder"* yazan Down'lar, ilk gerçek kullanımdan sonra kendini reddeder. Faz F'de dokuz tanedir: 00166 bir işaretten, 00167 bir
+`/v1` birim satırından ya da yeni bir kapsamdan, 00168 bir iptal olayından ya da duyuru kapatmasından sonra reddeder; 00173,
+00175, 00176 ve 00177, kendi kapsamını (`shifts:read`, `leave:read`, `weeks:write`, `shifts:write`) taşıyan bir uygulama, izin, kod ya da
+token yazıldıktan sonra 55000 ile reddeder (`00173:289-298`, `00175:300-310`, `00176:424`, `00177:286`); 00176 ayrıca bağlı sistemden
+gelen bir kilit olayından (`00176:431`), 00178 API'den gelmiş yazarsız bir plan ya da günlük satırından (`00178:229`), 00180 çalışanın
+bir izin isteğinden (`00180:379`) sonra reddeder. 00179'un Down'ı reddetmez. Bu yüzden şemada geri dönüş ileri düzeltmedir: yeni bir migration. Geri alma
 binary'yi geri almaktır, şema kalır; `goose down` koşulmaz. Binary geri almanın ön koşulları Faz A (00136'nın kapsam satırları)
 ve Faz D (kilitli haftalar: önce aç, ölçüm 0) bölümlerindedir.
 
@@ -7586,7 +7989,7 @@ Hiçbir adım bugün koşulmadı: ne üretimde ne bir üretim kopyasında. Şema
 `TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165`, `TestEmployment00167_TheDown`, `TestFeedVoids00168_TheDown`,
 `TestRollbackDB_TheUnlockComesBeforeTheList`. Prova bir üretim kopyasında yapılır: yedekten geri yüklenmiş bir veritabanı, üretim
 DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
-- [ ] **1. İleri.** Kopya 00117'de ve eski binary'dedir. Yeni binary ile 00122–00175 uygulanır. Her dosyanın süresi Job logundan
+- [ ] **1. İleri.** Kopya 00117'de ve eski binary'dedir. Yeni binary ile 00122–00180 uygulanır. Her dosyanın süresi Job logundan
       okunur; B13'ün ölçümü bu adımla birlikte alınabilir.
 - [ ] **2. Anahtarlar kapalıyken geri.** Binary `main`'in imajına döner, şema kalır. Eski binary'de dokunuş, panel, `/v1/punches`,
       webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.
@@ -7610,8 +8013,8 @@ kullanıcınındır.
 Faz A'nın kişisel veri kapısı Faz F'de aynen geçerlidir. `employee_personal_details` (00123), `leave_records` ve `leave_steps`
 (00144), işletme silmesi (M16-61) ve Q13'ün anonimleştirmesi onları kapsamadan üretime çıkmaz (*"Kişisel veri ve ops rolleri"*,
 Faz A). Q13 **açıktır** (`docs/plan/open-questions.md:92`). **Kapı kapalıdır: M17 — Faz F dahil — `main`'e birleştirilmez.** Faz F
-yeni bir kişisel veri tablosu eklemez (00163–00175'te kalıcı `CREATE TABLE` yok; 00173 ve 00175'in karşılaştırma tablosu
-`TEMP`'tir), bu yüzden kapıya madde eklemez. Hazırlık olarak
+yeni bir kişisel veri tablosu eklemez (00163–00180'de kalıcı `CREATE TABLE` yok; 00173, 00175, 00176 ve 00177'nin karşılaştırma
+tablosu `TEMP`'tir), bu yüzden kapıya madde eklemez. Hazırlık olarak
 *"Q13 kuru sayımı"* (aşağıda, M16-63) yalnız sayar; süre seçmez, anonimleştirmez.
 
 **Saklama anahtarı `TAPPA_RETENTION_DAYS` (Q13 S1, 2026-12-26).** Anahtar vardır ve **üretimde kapalıdır**: `deploy/k8s/05-config.yaml`
@@ -7622,20 +8025,21 @@ hata değeri tekrarlamaz. Açılış satırı yalnız `"retention":"off"` ya da 
 Q13 S6/S7'nin). **Onu açan iki şeydir, birlikte:** kullanıcının tarihli sözü **ve** Q13'ün hukuk cevabı; ancak ikisinden sonra manifeste
 bir değer yazılır (deploy). `TAPPA_RETENTION_YEARS` bu anahtar değildir: Q13 S7'den (2026-12-27) beri ne zorunludur ne okunur. **Dönüş bedeli:** anahtar üretim manifestinde (`"2"`) bir sürüm daha durur, çünkü geri dönüş hedefi (bir önceki sürüm) onu açılışta hâlâ ister; manifestten silinirse geri dönüş açılmaz. Geri dönüş hedefi onu artık istemediğinde, yani bir sonraki sürümde, manifestten kaldırılır.
 
-**Panelden anonimleştirme (Q13 S6, 2026-12-26).** Sahip, arşivlenmiş bir kişinin kartında *"Anonymise"* ile kişinin adını, e-postasını, personel kodunu, rolünü, entegrasyon referansını (mekânsız satırda `deleted-<id>`), panel bağını ve K6 alanlarının tamamını tek işlemde siler; satır `anonymised_at` ile işaretlenir ve arşivden dönemez (00181'in CHECK'i). Kayıtlar (`transactions`, `punch_events`, `site_punches`, `leave_records`, `leave_steps`) ve `admin_users` dokunulmaz; `audit_log`'a tek satır, yalnız alan adları ve sayılar. Rotalar `TAPPA_RETENTION_DAYS` kapalıyken 404'tür ve kart düğmeyi çizmez; anahtar üretimde kapalı olduğu için bu adım üretimde görünmez. Silme kodu yoktur. **Adlı bedel — ad yalnız çalışan satırında durmaz:** eş işletmenin `site_punches` izdüşümü (00046) adı, `punch_events` (00048) ref ve kodu taşır; ikisi ekleme-yalnızdır ve adım onlara dokunmaz; `/v1`, webhook ya da RMS'e zaten gitmiş olan da orada kalır. Onay sayfası bunu kişi başına, koşullu iki cümleyle söyler (`GetPersonAnonymiseCosts`, `GetTenantEverConnected`): kişinin bir kaydı eş işletmenin sahasında bir holding dokunuşuysa (`transactions.site_tenant_id` dolu — üyelik bitse de eşin izdüşümü adı tutar) grup cümlesi; kişinin akış olayları referansını ya da kodunu taşıyorsa (bağlı olsun olmasın her `ok` dokunuşta yazılır) ya da işletmede bir bağlı sistem bugün ya da geçmişte varsa (her `api_keys`, `oauth_grants`, `webhook_endpoints` satırı — iptalliler dahil —, `tenants.rms_connected_at` ya da `audit_log`'daki `tenant.rms_connected_set`) bağlı sistem cümlesi; hiçbiri yoksa cümle yoktur. Anonimleştirilmiş satıra panel yazması yoktur: ad, kişisel alanlar, istihdam, ödeme tipi, e-posta ve entegrasyon referansı `tenant.ErrAlreadyAnonymised` ile reddedilir (kilit altındaki okumayla), düzenleme sayfası 409'dur; arşivden dönüş işareti entegrasyon kuralından önce okur. `/v1`'in istihdam yazarı işareti okumaz, okuması da gerekmez: arşivli (`deactivated`) satırı reddeder (`employmentapi.go`'nun durum denetimi) ve 00181'in CHECK'i anonim satırı arşivde tutar. İşaret bir kez yazılınca silinemez ve değiştirilemez (00181'in `employees_anonymised_mark_stays` tetikleyicisi, her rol için). **Main kapısı (koordinatör kararı, 2026-12-26):** S6 iki göz ONAY'ıyla ortak dala iner. **Ekran metinleri KULLANICI tarafından 2026-12-26'da onaylandı** (*"tappa metinleri evet"*, *"role evet"*; liste `docs/plan/q13-approved-texts.md`); bu metin onayıdır: `main` hâlâ avukatın cevabını **ve** ayrı bir KULLANICI sözünü bekler. Açık kalan tek ifade sorusu: bağlı sistem cümlesi için önerilen yeni ifade (güvenlik deltası MEDIUM-1) koordinatördedir ve onay bekler; bugünkü cümle onaylıdır ve değişmedi. Ekran, saklama anahtarı boşken zaten kapalıdır. **isimsiz mesai kaydının süre sonunda silinmesi avukat cevabına bağlı; bu adım onu kapatmaz.**
+**Panelden anonimleştirme (Q13 S6, 2026-12-26).** Sahip, arşivlenmiş bir kişinin kartında *"Anonymise"* ile kişinin adını, e-postasını, personel kodunu, rolünü, entegrasyon referansını (mekânsız satırda `deleted-<id>`), panel bağını, K6 alanlarının tamamını, uygulama parolasını (`employee_passwords`, `set_email` dahil) ve parola bağlantılarının hepsini (`employee_password_links` satırları silinir, iptal edilmez — her satır `link_email` taşır; 00182, Q13 S6b) tek işlemde siler; satır `anonymised_at` ile işaretlenir ve arşivden dönemez (00181'in CHECK'i). Kayıtlar (`transactions`, `punch_events`, `site_punches`, `leave_records`, `leave_steps`) ve `admin_users` dokunulmaz; `audit_log`'a tek satır, yalnız alan adları ve sayılar (`staff_passwords_removed`, `staff_password_links_removed` dahil). Rotalar `TAPPA_RETENTION_DAYS` kapalıyken 404'tür ve kart düğmeyi çizmez; anahtar üretimde kapalı olduğu için bu adım üretimde görünmez. Silme kodu yoktur. **Adlı bedel — ad yalnız çalışan satırında durmaz:** eş işletmenin `site_punches` izdüşümü (00046) adı, `punch_events` (00048) ref ve kodu taşır; ikisi ekleme-yalnızdır ve adım onlara dokunmaz; `/v1`, webhook ya da RMS'e zaten gitmiş olan da orada kalır. Onay sayfası bunu kişi başına, koşullu iki cümleyle söyler (`GetPersonAnonymiseCosts`, `GetTenantEverConnected`): kişinin bir kaydı eş işletmenin sahasında bir holding dokunuşuysa (`transactions.site_tenant_id` dolu — üyelik bitse de eşin izdüşümü adı tutar) grup cümlesi; kişinin akış olayları referansını ya da kodunu taşıyorsa (bağlı olsun olmasın her `ok` dokunuşta yazılır) ya da işletmede bir bağlı sistem bugün ya da geçmişte varsa (her `api_keys`, `oauth_grants`, `webhook_endpoints` satırı — iptalliler dahil —, `tenants.rms_connected_at` ya da `audit_log`'daki `tenant.rms_connected_set`) bağlı sistem cümlesi; hiçbiri yoksa cümle yoktur. Anonimleştirilmiş satıra panel yazması yoktur: ad, kişisel alanlar, istihdam, ödeme tipi, e-posta ve entegrasyon referansı `tenant.ErrAlreadyAnonymised` ile reddedilir (kilit altındaki okumayla), düzenleme sayfası 409'dur; arşivden dönüş işareti entegrasyon kuralından önce okur. `/v1`'in istihdam yazarı işareti okumaz, okuması da gerekmez: arşivli (`deactivated`) satırı reddeder (`employmentapi.go`'nun durum denetimi) ve 00181'in CHECK'i anonim satırı arşivde tutar. İşaret bir kez yazılınca silinemez ve değiştirilemez (00181'in `employees_anonymised_mark_stays` tetikleyicisi, her rol için). **Main kapısı (koordinatör kararı, 2026-12-26):** S6 iki göz ONAY'ıyla ortak dala iner. **Ekran metinleri KULLANICI tarafından 2026-12-26'da onaylandı** (*"tappa metinleri evet"*, *"role evet"*; liste `docs/plan/q13-approved-texts.md`); bu metin onayıdır: `main` hâlâ avukatın cevabını **ve** ayrı bir KULLANICI sözünü bekler. Açık kalan tek ifade sorusu: bağlı sistem cümlesi için önerilen yeni ifade (güvenlik deltası MEDIUM-1) koordinatördedir ve onay bekler; bugünkü cümle onaylıdır ve değişmedi. Ekran, saklama anahtarı boşken zaten kapalıdır. **isimsiz mesai kaydının süre sonunda silinmesi avukat cevabına bağlı; bu adım onu kapatmaz.**
 
 **Saklama süresini geçenler (Q13 S7, 2026-12-27).** Sahip, People sayfasındaki *"Anonymise people past retention"* ile `termination_date`'i işletmenin bugününden `TAPPA_RETENTION_DAYS` gün önceden eski arşivli kişileri, kartın S6 yazmasıyla, basış başına en çok 100 kişi ve tek işlemde anonimleştirir; onay, sayfanın gösterdiği sayının yazılmasıdır. Tarihsiz arşivliler dahil değildir (kart düğmesi, U7). Otomatik iş (U6 (b), seçenek A) yalnız `TAPPA_RETENTION_DAYS` **ve** `TAPPA_RETENTION_AUTO_TENANTS` (küçük harf tenant UUID listesi; `*` yok; boş = kapalı) birlikte doluyken başlar: günde bir (ve açılışta), listede adı geçen her işletme için 100'lük partiler, her parti kendi işlemi ve kendi sayı-yalnız özet satırı (`trigger: retention_job`, aktör yok). Aktör işareti taşımadığı için panel girişine bağlı satırı **hiç almaz** (00135 bağın kaldırılmasını yalnız sahibin işaretiyle kabul eder); o satır sahibin düğmesine kalır ve özette `linked_left_out` olarak sayılır. Birden çok replika aynı anda koşabilir (`SKIP LOCKED`). Açılış satırı yalnız `"retention_job":"on"|"off"` der. İki anahtar da üretimde yoktur; listeyi doldurmak ayrı bir KULLANICI sözüdür.
 
-### Ayrılmış numaralar 00169–00178 — durum (2026-12-25, bütün uzak dallar)
+### Ayrılmış numaralar 00169–00185 — durum (2026-12-26, bütün uzak dallar)
 
-Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168, 00169–00172, 00173–00177 ve 00178'i taşır. Bu
+Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168, 00169–00172, 00173–00177, 00178, 00179, 00180, 00181,
+00182–00184 ve 00185'i taşır. Bu
 bölüm tabloyu değiştirmez, dosyaların durumunu söyler. 00173–00178'in sahipleri koordinatörün 2026-12-25 numaralamasıdır (00178: M17-44b
 K-e, plan kısmı): M17-44'ün indeks dosyası 00177'den 00174'e
 yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `git ls-tree --name-only <dal> db/migrations/` ile okundu:
 
 | Numara | Sahibi | Durum |
 |---|---|---|
-| 00169–00172 | M16 Faz H | ayrıldı; dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin` ve `m16-store` 00118–00120 |
+| ~~00169–00172~~ | M16 Faz H | bırakıldı (Q13-S2, 2026-12-26); Faz H 00182–00185'e taşındı (aşağıda); eski adlı dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin`, `m16-store` ve `fix/ios-no-nfc-home` 00118–00120 |
 | 00173 | M17-44 (`shifts:read` kapsamı) | ortak dalda, `a92e8cc9`'dan beri (`00173_add_the_shifts_read_scope.sql`) |
 | 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | ortak dalda, `a92e8cc9`'dan beri (`00174_index_the_plan_by_day.sql`) |
 | 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | ortak dalda, `8ac33dcc`'den beri (parti 10; `00175_add_the_leave_read_scope.sql`) |
@@ -7644,9 +8048,13 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00178 | M17-44b (plan kısmı) | ortak dalda, parti 20'den beri (`00178_take_the_plan_from_the_connected_system.sql`); `main`'de değil, üretime uygulanmadı |
 | 00179 | M17-54 (bağlı sistemin alanlarının kemeri) | ortak dalda, parti 21'den beri (`00179_belt_the_connected_systems_fields.sql`); `main`'de değil, üretime uygulanmadı |
 | 00180 | M17-56 (çalışanın izin isteği) | ortak dalda, parti 22'den beri (`00180_let_an_employee_ask_for_leave.sql`); `main`'de değil, üretime uygulanmadı |
-| 00181 | Q13 S6 (anonimleştirme işareti) | yalnız `q13-s6-anonymise` dalında (`00181_mark_an_anonymised_person.sql`); ortak dalda ve `main`'de değil, üretime uygulanmadı |
+| 00181 | Q13 S6 (anonimleştirme işareti) | ortak dalda olacak (parti 24, dal `q13-s6-anonymise`; `00181_mark_an_anonymised_person.sql`); `main`'de değil, üretime uygulanmadı; Q13-S2 kullanmaz. **S6, 00182–00185'ten önce ya da onlarla birlikte iner:** onları uygulamış kalıcı bir veritabanı sonradan gelen 00181'i goose'un `-allow-missing`'siz koşusunda reddeder (üretim 00117'de ve taze CI etkilenmez; ayırma tablosunun 00181 satırı) |
+| 00182 | M16-51 (çalışan parolası; 2026-11-28'de 00118) | ortak dalda olacak (Q13-S2, dal `q13-s2-fazh`; `00182_add_staff_passwords.sql`); `main`'de değil, üretime uygulanmadı |
+| 00183 | M16-51 (2026-11-28'de 00119) | ortak dalda olacak (Q13-S2; `00183_validate_the_invite_origin.sql`); `main`'de değil, üretime uygulanmadı |
+| 00184 | M16-51 (2026-11-28'de 00120) | ortak dalda olacak (Q13-S2; `00184_index_employees_by_email.sql`); `main`'de değil, üretime uygulanmadı |
+| 00185 | M16-55 (işletme silme talebi; 2026-11-30'da 00121) | ortak dalda olacak (Q13-S2; `00185_create_business_deletion_requests.sql`); `main`'de değil, üretime uygulanmadı |
 
-**Yeniden ölçüldü (2026-12-25, `842f8c98`; M17-48 satır 8).** `main`'in son dosyası 00117. M16 Faz H dalları en çok 00121'de (`m16-55-business-deletion`); dosyalar hâlâ eski adlarıyla. Hiçbir uzak dalda 00176 ya da üstü yok; en yüksek numara 00175 (ortak dal ve ondan kesilen dallar). Tablo ve bu bölüm tutarlı; birleştirme anındaki yeniden ölçüm kuralı sürer.
+**Yeniden ölçüldü (2026-12-26, ortak dal `5def2ecf`; `main` öncesi yenileme).** 365 uzak dalın `db/migrations/`'ı `git ls-tree --name-only` ile okundu. `main`'in son dosyası 00117. M16 Faz H dalları en çok 00121'de (`m16-55-business-deletion`); dosyalar hâlâ eski adlarıyla. En yüksek numara 00180'dir (ortak dal ve `m17-56-code`, `m17-batch22`); hiçbir uzak dalda 00180'in üstü yok. Hiçbir dalda bir numara iki kez geçmez ve 00118'den itibaren hiçbir numara iki dalda farklı adla geçmez. Tablo ve bu bölüm tutarlı; birleştirme anındaki yeniden ölçüm kuralı sürer.
 
 M17-44'ün iki numarası (00173, 00174) `a92e8cc9`'da ortak dala girdi; tablonun kuralı gereği numara `main`'e birleştirme anında
 yeniden doğrulanır. M17-44 tablo ve kişisel veri eklemez (00173 kapsam listelerini, 00174 bir indeksi değiştirir; ikisinde de
@@ -7680,6 +8088,32 @@ alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi 
       ikisi de BYPASSRLS'tir (00122, 00123, 00144'ün notları) ve kapının yakalamak için var olduğu şey budur.
 - [ ] Rollout'tan sonra anahtar sayımı `0 / 0` okur. Pod'un açılış satırında `"parity_tenants"` **0**'dır (Faz D).
 - [ ] Her anahtar açılışı ayrı, tarihli kullanıcı sözüyle (yukarıdaki sıra).
+
+## M16 Faz H — çalışan parolası ve işletme silme talebi (00182–00185; Q13-S2)
+
+> Yazıldı 2026-12-26 (Q13-S2). Dosyalar `q13-s2-fazh` dalındadır; `main`'de değil, üretime uygulanmadı. Satırlar yukarıdaki
+> ayırma tablosunda, durum tablosunda ve Faz F deploy günü tablosundadır (00182–00185 satırları).
+
+- **Sıra — 00181 önce ya da birlikte.** 00181 paralel Q13-S6'nındır (ayırma tablosu). goose `-allow-missing`'siz koştuğu için
+  (`deploy/README.md`'nin *"Migration numaraları"* kuralı) 00182–00185 bir veritabanına uygulandıktan sonra 00181 artık
+  **uygulanamaz**. Bu yüzden 00181 ya 00182–00185'ten **önce** ya da onlarla **aynı** birleştirmede (aynı deploy'da, goose sırasıyla)
+  ortak dala ve `main`'e iner; 00181 hazır değilse 00182–00185 de beklenir ya da 00181 bu aralığın üstüne yeniden numaralanır
+  (ayırma tablosunun kuralı: önce tabloya satır).
+- **Ops adımı — ADR 0048'in kapsamlı rolleri (`deploy/db/scoped-access.sql`).** 00182'nin iki tablosu, `employee_passwords`
+  (bcrypt özeti) ve `employee_password_links` (link özeti ve gittiği adres), betiğin **geri tutulan** (withheld) listesindedir
+  (bu dal, Q13-S2; `internal/db/scopedaccess_test.go`'nun (n) adımı iki rolün SELECT'inin 42501 ile reddedildiğini ölçer);
+  `tappa_readonly` ve `tappa_readwrite`'a **hiçbir GRANT verilmez**. 00182 kendisi de iki rol varsa ikisinden de `REVOKE ALL` yapar
+  (`00182:218-229`), ama betik her koşuda yetkileri yeniden kurar; listede olmayan tablo betiğin bir sonraki koşusunda okunur hâle
+  gelebilir. Betiğin üretim koşusu ops'tadır (koordinatör üzerinden istendi); bu satır runbook'un kaydıdır. Koşudan sonra üretimde
+  `has_table_privilege` / `has_any_column_privilege` ile iki rolün iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır).
+  `business_deletion_requests` (00185) tablo olarak geri tutulan listede **değildir**; koordinatör kararıyla (kullanıcı adına,
+  yalnız ortak dal, 2026-12-26) **iki sütunu** daralır: `confirm_to` (düz e-posta adresi) iki role de kapalıdır, talebin varlığı,
+  durumu ve tarihleri okunur; `completed_at`'i hiçbir insan rolü yazmaz — yalnız silme işinin rolü (bugün `tappa_app`'ın
+  `UPDATE (completed_at, …)`'ı), yani kopyadan `tappa_readwrite`'ın `UPDATE (completed_at)`'ı geri alınır. Son koşullar (11) ve (12)
+  ölçer, `scopedaccess_test.go` (n) sorar (bkz. aşağıdaki (a′)). 🔴 **Canlı bir yetki değişikliği DEĞİLDİR**; canlı sürümün kullanıcı
+  sorusuna `transaction_voids.reason` ile birlikte **ayrı bir satır** olarak girer.
+- **Anahtarlar kapalı doğar.** `TAPPA_STAFF_PASSWORD_TENANTS` boş: `/staff/password` (GET ve POST) ve `POST /app/v1/password/request`
+  yoktur, 404'tür (`TestStaffPasswords_H51k_AnEmptyListIsAnUnknownPath`). `TAPPA_BUSINESS_DELETION` boş: owner formu yoktur.
 
 ## Yedek ve geri yükleme
 
@@ -8156,7 +8590,8 @@ girdiği görünmelidir. Son kayıt girilip panelde görüldükten sonra `rm -rf
 tahmin edebilirsin. Bunu bir kayıp beyanı olarak yaz; bir kaza olarak değil.
 
 **B1. Postgres'i normal yoldan ayağa kaldır — ve init script'leri KOŞSUN.**
-Roller (`tappa_app`, `tappa_resolver`, `tappa_operator`, `tappa_opdefiner`) dump'ta
+Roller (`tappa_app`, `tappa_resolver`, `tappa_operator`, `tappa_opdefiner`; ADR 0048'den beri
+`tappa_readonly` ve `tappa_readwrite` de — dökümde onların GRANT'ları var) dump'ta
 **yoktur**, bu repodan gelir — ve **geri yüklemeyi yaptığın checkout'un**
 `01-roles.sql`'inden: M10 öncesi bir checkout'un init'i operatör rollerini yaratmaz.
 Ölçüldü (T45, operatör bloğu çıkarılmış bir init'le): B3'ün `ON_ERROR_STOP=1`'li

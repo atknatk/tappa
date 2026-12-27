@@ -133,6 +133,9 @@ type retentionDetail struct {
 	Anonymised int    `json:"anonymised"`
 	Remaining  int64  `json:"remaining"`
 	Undated    int64  `json:"undated_left_out"`
+	// The batch's app passwords and password links removed (S6b's deletes, summed over its people): counts only.
+	StaffPasswordsRemoved     int `json:"staff_passwords_removed"`
+	StaffPasswordLinksRemoved int `json:"staff_password_links_removed"`
 }
 
 // RetentionJobDone is what one batch of the automatic job did: how many people it anonymised, how many past the period
@@ -148,11 +151,13 @@ type RetentionJobDone struct {
 
 // retentionJobDetail is the job's summary row: counts and the fixed trigger word, never a person.
 type retentionJobDetail struct {
-	Trigger    string `json:"trigger"`
-	Anonymised int    `json:"anonymised"`
-	Remaining  int64  `json:"remaining"`
-	Linked     int64  `json:"linked_left_out"`
-	Undated    int64  `json:"undated_left_out"`
+	Trigger                   string `json:"trigger"`
+	Anonymised                int    `json:"anonymised"`
+	Remaining                 int64  `json:"remaining"`
+	Linked                    int64  `json:"linked_left_out"`
+	Undated                   int64  `json:"undated_left_out"`
+	StaffPasswordsRemoved     int    `json:"staff_passwords_removed"`
+	StaffPasswordLinksRemoved int    `json:"staff_password_links_removed"`
 }
 
 // validRetentionDays is the switch's range: [1, 36500] (config.RetentionDaysMax; not imported -- a figure, not a rule).
@@ -272,14 +277,17 @@ func (s *Staff) retentionOnce(ctx context.Context, c RetentionCommand, typed int
 		if actor.Role != "owner" || actor.Status != "active" {
 			return ErrAnonymiseNotPermitted
 		}
+		var passwords, links int
 		for _, id := range ids {
 			// The card's rule for each person (ADR 0037, M17-49): an active owner passes; the row is already locked.
 			if err := refuseOwnLinkedRow(ctx, q, c.TenantID, c.ActorID, id); err != nil {
 				return err
 			}
-			if _, err := s.anonymisePerson(ctx, tx, q, c.TenantID, id, &c.ActorID, c.Placeholder, RetentionTriggerOwner); err != nil {
+			one, err := s.anonymisePerson(ctx, tx, q, c.TenantID, id, &c.ActorID, c.Placeholder, RetentionTriggerOwner)
+			if err != nil {
 				return err
 			}
+			passwords, links = passwords+one.Bonds.StaffAppSignIns, links+one.Bonds.StaffAppLinks
 		}
 		out = RetentionDone{Anonymised: len(ids), Remaining: n.Eligible - int64(len(ids)), Undated: n.Undated}
 		// The summary shares the press's fate: counts only.
@@ -288,7 +296,7 @@ func (s *Staff) retentionOnce(ctx context.Context, c RetentionCommand, typed int
 			ActorID:  &c.ActorID,
 			Action:   ActionRetentionAnonymised,
 			Detail: retentionDetail{Trigger: RetentionTriggerOwner, Anonymised: out.Anonymised, Remaining: out.Remaining,
-				Undated: out.Undated},
+				Undated: out.Undated, StaffPasswordsRemoved: passwords, StaffPasswordLinksRemoved: links},
 		})
 		return err
 	})
@@ -353,10 +361,13 @@ func (s *Staff) retentionJobOnce(ctx context.Context, tenantID uuid.UUID, afterD
 		if len(ids) == 0 {
 			return nil
 		}
+		var passwords, links int
 		for _, id := range ids {
-			if _, err := s.anonymisePerson(ctx, tx, q, tenantID, id, nil, placeholder, RetentionTriggerJob); err != nil {
+			one, err := s.anonymisePerson(ctx, tx, q, tenantID, id, nil, placeholder, RetentionTriggerJob)
+			if err != nil {
 				return err
 			}
+			passwords, links = passwords+one.Bonds.StaffAppSignIns, links+one.Bonds.StaffAppLinks
 		}
 		out.Anonymised = len(ids)
 		out.Remaining = n.Eligible - int64(len(ids))
@@ -364,7 +375,7 @@ func (s *Staff) retentionJobOnce(ctx context.Context, tenantID uuid.UUID, afterD
 			TenantID: tenantID,
 			Action:   ActionRetentionAnonymised,
 			Detail: retentionJobDetail{Trigger: RetentionTriggerJob, Anonymised: out.Anonymised, Remaining: out.Remaining,
-				Linked: out.LinkedLeftOut, Undated: out.Undated},
+				Linked: out.LinkedLeftOut, Undated: out.Undated, StaffPasswordsRemoved: passwords, StaffPasswordLinksRemoved: links},
 		})
 		return err
 	})
