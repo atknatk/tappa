@@ -7657,9 +7657,11 @@ sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ö
     kodlamasıyla — ucuz sentetik bir satır değil), `/admin/plaques/encode/business` (sayfa değil; kodlama rölesinin
     Origin kontrollü JSON okuması), `/admin/brand/logo/{sha}` (varlık; seed logo saklamaz). Yoklama yalnız adresin önündeki
     kapının 5xx'siz cevap verdiğini kanıtlar, arkasındaki handler'ın bu şemada çalıştığını değil; yönlendirmenin hedefi
-    logda yanında basılır. Kodlama okuması ve logo iki kez istenir: ihtiyaç duyduğu şey olmadan ve gerçek bir çağıranın
-    getirdiğiyle (sahibin oturumu; kodlama okumasında ayrıca aynı kökenli `Origin`). Koşu `52006438030`'da Origin'siz
-    kodlama okuması ve oturumsuz logo **303** verdi (4xx ya da 200 değil).
+    logda yanında basılır. Ölçülen (koşu `52085545905`): `/admin/login/choose` ve `/admin/signup/confirm` **400**; Origin'siz
+    kodlama okuması **303** → `/admin` (aynı köken kapısı; 4xx ya da 200 değil); oturumsuz logo **303** → `/admin/login`,
+    sahibin oturumuyla logo **404** (handler'ın kendisi cevap verir). Kodlama okuması `Origin`'le istenmez: kapıdan sonra
+    dev dağıtımında kodlama rölesi yoktur (`cmd/tappa/main.go`: `encode.NewStore` https olmayan taban URL'yi reddeder, rota
+    adlı 503'ünü tasarım gereği verir) — o koşu bu 503'ü ölçtü; şema hakkında bir şey söylemez.
     Rapor *"X of Y"* biçimindedir. Developers bölümü ve onay sayfası bağlı uygulamayı adıyla göstermelidir; sıfırlama ve
     davet sayfaları yeni parola formunu, geri alma sayfası formunu çizmelidir.
   - Taramada ya da listede **4xx, 5xx ya da cevapsızlık** provayı düşürür.

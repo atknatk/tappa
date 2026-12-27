@@ -749,12 +749,14 @@ EXCLUDED_WHY=(
 )
 # The probes: each excluded address, requested without what it needs, must answer without a 5xx (the "invalid link"
 # or "not here" answer); a redirect's target is printed beside it. A probe proves only that the gate in front of the
-# address answers -- not that the handler behind it works on this schema. The encode read and the logo are asked twice:
-# once as the probe always was, and once with what a real caller brings (the owner's session; for the encode read also
-# the same-origin Origin header). mode path.
+# address answers -- not that the handler behind it works on this schema. The logo is asked twice: signed out, and with
+# the owner's session (the handler itself answers: 404 for a digest nothing stores). The encode read is NOT asked with
+# its Origin: past the same-origin gate, a dev deployment has no encode relay (cmd/tappa/main.go: encode.NewStore refuses
+# a base URL that is not https, so the route answers its named 503 by design) -- run 52085545905 measured that 503, which
+# says nothing about the schema. mode path.
 PROBES=(
 	"signed-out /admin/login/choose" "signed-out /admin/signup/confirm"
-	"panel-raw /admin/plaques/encode/business" "panel-origin /admin/plaques/encode/business"
+	"panel-raw /admin/plaques/encode/business"
 	"signed-out /admin/brand/logo/0000000000000000000000000000000000000000000000000000000000000000"
 	"panel-raw /admin/brand/logo/0000000000000000000000000000000000000000000000000000000000000000"
 )
@@ -962,7 +964,6 @@ for e in "${PROBES[@]}"; do
 	case $mode in
 	signed-out) code=$(curl -sS -o /dev/null -D "$WORK/probe.h" -w '%{http_code}' "$BASE$u") || code=000 ;;
 	panel-raw) code=$(curl -sS -c "$JAR" -b "$JAR" -o /dev/null -D "$WORK/probe.h" -w '%{http_code}' "$BASE$u") || code=000 ;;
-	panel-origin) code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o /dev/null -D "$WORK/probe.h" -w '%{http_code}' "$BASE$u") || code=000 ;;
 	esac
 	loc=$(location "$WORK/probe.h")
 	printf '%s %-12s %s%s\n' "$code" "$mode" "${u%/0000*}" "${loc:+ -> ${loc%%\?*}}" >>"$WORK/probes"
