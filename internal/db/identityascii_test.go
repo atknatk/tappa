@@ -513,7 +513,11 @@ var identityAddressRuleWriters = []string{"identity_create_for_signup(uuid,uuid)
 	// new address, from its link) and the undo (the old one, from its link) -- each refuse with
 	// `IF (...) IS NOT TRUE THEN RETURN` before anything is written (TestEmailChange00102_TheConfirmationsRefusalsAndTheirGuards
 	// and TestEmailChange00102_TheUndoGivesTheOldAddressBack hold the refusal to the address written).
-	"identity_change_email(text,text,text)", "identity_revert_email_change(text)"}
+	"identity_change_email(text,text,text)", "identity_revert_email_change(text)",
+	// Q13-S3 (00186, ADR 0051 §2.9.8): the erasure UPDATEs admin_identities SET email to the placeholder
+	// 'deleted-<identity id>@deleted.invalid' and holds it to the rule first (`IF (...) IS NOT TRUE THEN RETURN`,
+	// before anything is written); TestIdentityErase00186_AnIdentityWithNoOtherLinkIsAnonymised holds the address written.
+	"identity_erase_member(uuid,uuid)"}
 
 // iaStripComments removes SQL / PL/pgSQL comments (-- to the end of the line, /* ... */, nested)
 // outside single-quoted literals, double-quoted identifiers and dollar-quoted strings, so a pattern
