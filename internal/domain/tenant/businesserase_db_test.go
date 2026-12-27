@@ -496,6 +496,12 @@ func TestBusinessEraserDB_ARolledBackTransactionIsRunAgain(t *testing.T) {
 	if !strings.Contains(log.String(), "sqlstate=40001") || strings.Contains(log.String(), "canary") {
 		t.Errorf("the log:\n%s", log.String())
 	}
+	// The completion's trail row records the retry: attempts 2, never a fixed 1.
+	beAsOwner(t, ctx, tx)
+	if got := beText(t, ctx, tx, `SELECT detail->>'attempts' FROM audit_log WHERE tenant_id = $1 AND action = $2 AND target = $3`,
+		w.tenant, ActionTenantDeletionCompleted, w.request.String()); got != "2" {
+		t.Errorf("the completion's trail row carries attempts %s, want 2", got)
+	}
 }
 
 // TestBusinessEraserDB_EveryMembershipRowIsErasedInTheOneTransaction (ADR 0051 §2.9.7): with four membership rows,
@@ -636,6 +642,19 @@ func TestBusinessEraserDB_EveryOpenApprovalRequestIsWithdrawn(t *testing.T) {
 				t.Fatalf("the approval request: %v", err)
 			}
 			beExec(t, ctx, tx, `UPDATE employee_invites SET `+c.invite+` WHERE id = $1`, invite)
+			// The other business's open approval request (same shape) stays exactly as it is.
+			otherPerson := uuid.New()
+			beExec(t, ctx, tx, `INSERT INTO employees (id, tenant_id, full_name, external_ref, status, invited_at) VALUES ($1, $2, 'Other Person', 'q13s5-other-1', 'invited', now())`,
+				otherPerson, w.other)
+			var otherInvite uuid.UUID
+			if err := tx.QueryRow(ctx, `INSERT INTO employee_invites (tenant_id, employee_id, code_hash, expires_at, consented_at, consent_binding_hash)
+			                            VALUES ($1, $2, $3, now() + interval '7 days', now(), $4) RETURNING id`, w.other, otherPerson, summaryHex(t), summaryHex(t)).Scan(&otherInvite); err != nil {
+				t.Fatal(err)
+			}
+			beExec(t, ctx, tx, `INSERT INTO activation_requests (tenant_id, employee_id, invite_id, client, binding_hash, pairing_code, expires_at)
+			                    VALUES ($1, $2, $3, 'browser', $4, '111111', now() + interval '15 minutes')`, w.other, otherPerson, otherInvite, summaryHex(t))
+			beExec(t, ctx, tx, `UPDATE employee_invites SET `+c.invite+` WHERE id = $1`, otherInvite)
+			otherBefore := beOtherSnapshot(t, ctx, tx, w)
 			pending := beInt(t, ctx, tx, `SELECT count(*) FROM employee_invites WHERE id = $1 AND used_at IS NULL AND cancelled_at IS NULL AND now() < expires_at`, invite)
 			if (pending == 1) != c.expired {
 				t.Fatalf("PREMISE: the invitation is pending=%d -- the case is not the one named", pending)
@@ -657,12 +676,67 @@ func TestBusinessEraserDB_EveryOpenApprovalRequestIsWithdrawn(t *testing.T) {
 				w.tenant, w.request); n != 1 {
 				t.Error("the request is not completed")
 			}
+			if after := beOtherSnapshot(t, ctx, tx, w); after != otherBefore {
+				t.Errorf("the other business changed:\n%s\n%s", otherBefore, after)
+			}
+			if n := beInt(t, ctx, tx, `SELECT count(*) FROM activation_requests WHERE tenant_id = $1 AND decision IS NULL AND withdrawn_at IS NULL`, w.other); n != 1 {
+				t.Errorf("the other business has %d open approval requests, want its 1", n)
+			}
 		})
 	}
 }
 
+// beOtherSnapshot is the other business of w as one text (read as the owner): its membership rows, employees and
+// approval requests -- what no erasure of w's business may move.
+func beOtherSnapshot(t *testing.T, ctx context.Context, q beQuerier, w beWorld) string {
+	t.Helper()
+	return beText(t, ctx, q, `SELECT concat_ws('|',
+	    (SELECT string_agg(email::text || ',' || full_name || ',' || status, ';' ORDER BY id) FROM admin_users WHERE tenant_id = $1),
+	    (SELECT string_agg(full_name || ',' || status || ',' || coalesce(external_ref, '-'), ';' ORDER BY id) FROM employees WHERE tenant_id = $1),
+	    (SELECT string_agg(id::text || ',' || coalesce(withdrawn_at::text, '-') || ',' || coalesce(decision, '-'), ';' ORDER BY id)
+	       FROM activation_requests WHERE tenant_id = $1))`, w.other)
+}
+
+// TestBusinessEraserDB_TheRenameTouchesOnlyAnErasedRow (L6): RenameErasedAdminUser's predicate is exact -- an active
+// row, a disabled row with its real address, and another business's erased-shaped row are not renamed (0 rows, which
+// the eraser refuses); only the row identity_erase_member has just erased is. CONTROL: the erased-shaped row of the
+// business itself is renamed (1).
+func TestBusinessEraserDB_TheRenameTouchesOnlyAnErasedRow(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx, tx := beOwnerTx(t, f)
+	w := beSeed(t, ctx, tx, "")
+	row := func(tenant uuid.UUID, erasedAddress bool) uuid.UUID {
+		id := uuid.New()
+		email := beEmail("disabled")
+		if erasedAddress {
+			email = "deleted-" + id.String() + "@deleted.invalid"
+		}
+		beExec(t, ctx, tx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
+		                    VALUES ($1, $2, 'Q13-S5 Member Name', $3, $4, 'manager', 'disabled')`, id, tenant, email, beDigest)
+		return id
+	}
+	disabled, erasedShape, otherShape := row(w.tenant, false), row(w.tenant, true), row(w.other, true)
+	esAsApp(t, ctx, tx, w.tenant)
+	q := store.New(tx)
+	for _, c := range []struct {
+		name string
+		id   uuid.UUID
+		want int64
+	}{
+		{"an active row", w.manager, 0},
+		{"a disabled row with its real address", disabled, 0},
+		{"another business's erased-shaped row", otherShape, 0},
+		{"CONTROL: the business's erased-shaped row", erasedShape, 1},
+	} {
+		n, err := q.RenameErasedAdminUser(ctx, store.RenameErasedAdminUserParams{Placeholder: ErasedName, TenantID: w.tenant, ID: c.id})
+		if err != nil || n != c.want {
+			t.Errorf("%s: %d rows, %v -- want %d", c.name, n, err, c.want)
+		}
+	}
+}
+
 // TestBusinessEraserDB_BillingCountsTheArchivedStaffInTheErasureMonthAndNoneAfter (M2, measured; billing is not changed
-// -- coordinator decision: bill normally): the erasure archives every employee row (DeactivateEmployee stamps
+// -- coordinator recommendation: bill normally; the USER decides): the erasure archives every employee row (DeactivateEmployee stamps
 // deactivated_at = now()), and tappa_employee_is_billable (00138) bills a row over [activated_at, deactivated_at). So
 // in the month of the erasure the billable count is the same before and after it -- the archived staff who were
 // activated stay billable for the partial month -- and in the next month it is 0. The invited row never activated is
@@ -843,9 +917,9 @@ func TestBusinessEraserDB_TheCancellationImitationIsOpCancelsBody(t *testing.T) 
 // one wins, and the loser changes nothing. (a) The cancellation commits first: the eraser waits on its lock of the
 // request, then answers ErrNoOpenErasure with nothing written (the person and the owner's row as they were, no
 // completion). (b) The eraser holds the request first (right after MarkErasureSource): the cancellation waits, then
-// finds the request completed and writes nothing. (c) The cancellation arrives in the middle of the erasure (a
-// membership row erased, the rest not): it waits on the one transaction's lock, the erasure completes whole, and the
-// cancellation finds nothing to cancel.
+// finds the request completed and writes nothing. (c) The cancellation arrives in the middle of the erasure (the
+// employees and a membership row erased, the rest not): it waits on the one transaction's lock, the erasure completes
+// whole, and the cancellation finds nothing to cancel.
 func TestBusinessEraserDB_TheEraserAndACancellationOneWins(t *testing.T) {
 	ctx := context.Background()
 	t.Run("the cancellation first", func(t *testing.T) {

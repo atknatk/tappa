@@ -142,24 +142,42 @@ func TestBusinessEraser_RetriesTheTwoClassesBoundedAndLogsOnlyTheClass(t *testin
 	})
 }
 
-// TestBusinessEraser_TheBackoffGrows: each wait is longer than the one before, and the whole retry stays under a
-// second and a half.
-func TestBusinessEraser_TheBackoffGrows(t *testing.T) {
-	var total time.Duration
+// TestBusinessEraser_TheBackoffGrowsWithJitter: each wait is a random share of attempt² x 50 ms, never under half of
+// it -- pinned by its bounds over many draws, not by exact values -- the draws do vary (two deadlocked erasures do not
+// retry in step), the bounds grow with the attempt, and the whole retry stays under a second and a half.
+func TestBusinessEraser_TheBackoffGrowsWithJitter(t *testing.T) {
+	var ceilings time.Duration
 	for a := 1; a < erasureAttempts; a++ {
-		if erasureWait(a+1) <= erasureWait(a) {
-			t.Errorf("wait %d (%v) is not longer than wait %d (%v)", a+1, erasureWait(a+1), a, erasureWait(a))
+		lo, hi := time.Duration(a*a)*25*time.Millisecond, time.Duration(a*a)*50*time.Millisecond
+		seen := map[time.Duration]bool{}
+		for range 200 {
+			w := erasureWait(a)
+			if w < lo || w > hi {
+				t.Fatalf("wait %d is %v, outside [%v, %v]", a, w, lo, hi)
+			}
+			seen[w] = true
 		}
-		total += erasureWait(a)
+		if len(seen) < 2 {
+			t.Errorf("wait %d drew one value in 200 draws: no jitter", a)
+		}
+		if a > 1 && hi <= ceilings {
+			t.Errorf("wait %d's bound %v does not grow", a, hi)
+		}
+		ceilings = hi
 	}
-	if total <= 0 || total > 1500*time.Millisecond {
-		t.Errorf("the retries wait %v in all", total)
+	var most time.Duration
+	for a := 1; a < erasureAttempts; a++ {
+		most += time.Duration(a*a) * 50 * time.Millisecond
+	}
+	if most > 1500*time.Millisecond {
+		t.Errorf("the retries may wait %v in all", most)
 	}
 }
 
 // TestBusinessEraser_TheDefaultWaitIsTheBackoff: with no test hook, a retry waits erasureWait(attempt) -- the wiring
-// of the default is pinned, not only the function (TheBackoffGrows). A mutant that waits 0 (in the function or in the
-// default's wiring) returns in microseconds and is named here.
+// of the default is pinned, not only the function: at least its minimum (25 ms for the first retry) and not wildly more
+// than its maximum. A mutant that waits 0 (in the function or in the default's wiring) returns in microseconds and is
+// named here.
 func TestBusinessEraser_TheDefaultWaitIsTheBackoff(t *testing.T) {
 	e, err := NewBusinessEraser(&beFailingData{errs: []error{bePgErr("40P01"), errors.New("tenant test: stop")}}, beNoTrail{}, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
 	if err != nil {
@@ -171,8 +189,8 @@ func TestBusinessEraser_TheDefaultWaitIsTheBackoff(t *testing.T) {
 	if err == nil || out.Attempts != 2 {
 		t.Fatalf("Erase: %v after %d attempts, want an error after 2", err, out.Attempts)
 	}
-	if want := erasureWait(1); want < 50*time.Millisecond || took < want {
-		t.Errorf("one retry waited %v, want at least erasureWait(1) = %v (>= 50ms)", took, want)
+	if took < 25*time.Millisecond || took > 5*time.Second {
+		t.Errorf("one retry waited %v, want between erasureWait(1)'s minimum 25ms and far less than 5s", took)
 	}
 }
 
@@ -371,8 +389,9 @@ func TestBusinessEraser_IsTheIdentityFunctionsOnlyCaller(t *testing.T) {
 }
 
 // TestBusinessEraser_TheWholeErasureIsOneWithTenantCall (ADR 0051 §2.9.7, "tek transaction"): businesserase.go calls
-// WithTenant once -- in eraseOnce, in no loop of it -- and every membership row, the rest of the inventory and the
-// completion are written inside that one call's function. CONTROL: a second WithTenant (the rest of the inventory in a
+// WithTenant once -- in eraseOnce, in no loop of it -- and the request's lock, the members' list and the whole rest
+// (eraseTheRest: the employees, every membership row, the inventory and the completion) run inside that one call's
+// function; eraseMember is called from eraseTheRest alone. CONTROL: a second WithTenant (the rest of the inventory in a
 // transaction of its own) is named.
 func TestBusinessEraser_TheWholeErasureIsOneWithTenantCall(t *testing.T) {
 	src, err := os.ReadFile("businesserase.go")
@@ -426,7 +445,7 @@ func TestBusinessEraser_TheWholeErasureIsOneWithTenantCall(t *testing.T) {
 								})
 							}
 						}
-						for _, want := range []string{"beginErasure", "ListAdminUsersToErase", "eraseMember", "eraseTheRest"} {
+						for _, want := range []string{"beginErasure", "ListAdminUsersToErase", "eraseTheRest"} {
 							if !slices.Contains(inside, want) {
 								out = append(out, "the transaction's function does not call "+want)
 							}
@@ -445,18 +464,25 @@ func TestBusinessEraser_TheWholeErasureIsOneWithTenantCall(t *testing.T) {
 	for _, f := range findings(string(src)) {
 		t.Error(f)
 	}
-	anchor := "\t\tstep.Transactions = 1\n\t\treturn e.eraseTheRest(ctx, et, q, step)\n\t})"
-	mutant := strings.Replace(string(src), anchor, "\t\treturn nil\n\t})\n\tif err == nil {\n\t\terr = e.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {\n\t\t\treturn e.eraseTheRest(ctx, erasingTx{tx: tx}, store.New(tx), step)\n\t\t})\n\t}", 1)
+	anchor := "\t\tstep.Transactions = 1\n\t\treturn e.eraseTheRest(ctx, et, q, members, step)\n\t})"
+	mutant := strings.Replace(string(src), anchor, "\t\treturn nil\n\t})\n\tif err == nil {\n\t\terr = e.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {\n\t\t\treturn e.eraseTheRest(ctx, erasingTx{tx: tx}, store.New(tx), nil, step)\n\t\t})\n\t}", 1)
 	if mutant == string(src) {
 		t.Fatal("PREMISE: the mutation's anchor is not in businesserase.go")
 	}
 	if len(findings(mutant)) == 0 {
 		t.Error("CONTROL: the rest of the inventory in a second transaction is not named")
 	}
+	// The two names: BusinessEraser.eraseMember calls erasingTx.eraseMember (the identity call), eraseTheRest calls it.
+	want := []string{"internal/domain/tenant/businesserase.go:BusinessEraser.eraseMember", "internal/domain/tenant/businesserase.go:BusinessEraser.eraseTheRest"}
+	if got := beIdentUses(t, personalRepoGo(t), "eraseMember"); !slices.Equal(got, want) {
+		t.Errorf("eraseMember is named in %v, want %v", got, want)
+	}
 }
 
 // TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack (constraint 5): in the transaction's tail (eraseTheRest) the
-// statements run in this order -- the open approval requests' withdrawal and the identity invitations' function, the
+// statements run in this order -- the employees, the open approval requests' withdrawal and the reset links BEFORE the
+// membership rows (their identity locks cover the tail only), the membership rows before the identity invitations'
+// function (B7-M3a), the
 // readback (ReadErasureLeftovers, then CountAdminInvitesNotErased), the trail row, and CompleteBusinessDeletionRequest
 // as the LAST call of the function; nothing else writes completed_at. CONTROL: the order check names a body with the completion moved before the readback.
 func TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack(t *testing.T) {
@@ -476,8 +502,11 @@ func TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack(t *testing.T) {
 			}
 			ast.Inspect(fd.Body, func(n ast.Node) bool {
 				if c, ok := n.(*ast.CallExpr); ok {
-					if s, ok := c.Fun.(*ast.SelectorExpr); ok {
-						calls = append(calls, s.Sel.Name)
+					switch f := c.Fun.(type) {
+					case *ast.SelectorExpr:
+						calls = append(calls, f.Sel.Name)
+					case *ast.Ident:
+						calls = append(calls, f.Name)
 					}
 				}
 				return true
@@ -489,6 +518,8 @@ func TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack(t *testing.T) {
 		var out []string
 		idx := func(name string) int { return slices.Index(calls, name) }
 		for _, pair := range [][2]string{
+			{"eraseEmployees", "eraseMember"}, {"WithdrawActivationRequestsForErasure", "eraseMember"},
+			{"CancelLivePasswordResetsForErasure", "eraseMember"}, {"eraseMember", "eraseInvites"},
 			{"WithdrawActivationRequestsForErasure", "ReadErasureLeftovers"},
 			{"eraseInvites", "ReadErasureLeftovers"}, {"ReadErasureLeftovers", "CountAdminInvitesNotErased"},
 			{"CountAdminInvitesNotErased", "RecordTx"}, {"RecordTx", "CompleteBusinessDeletionRequest"},
@@ -499,7 +530,7 @@ func TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack(t *testing.T) {
 		}
 		var writes []string
 		for _, c := range calls {
-			if c != "Errorf" && c != "New" && c != "String" {
+			if c != "Errorf" && c != "New" && c != "String" && c != "int" && c != "len" {
 				writes = append(writes, c)
 			}
 		}

@@ -261,7 +261,7 @@ func bxOrdered() (lo, hi uuid.UUID) {
 // (a membership of each in both), and the row ids are chosen so A erases X first and B erases Y first -- the opposite
 // orders. A's eraser is held after X (bxHoldSessions), B's takes Y and waits on X; released, A asks for Y: a cycle,
 // and Postgres refuses one with 40P01. That one rolls back whole and its retry runs after the other committed. Both
-// complete -- one retry allowed, never more -- and both identities end anonymised (no live link left).
+// complete -- exactly one retry between them -- and both identities end anonymised (no live link left).
 // CONTROL: the same opposite orders without the retry -- two member calls in one transaction each, on two connections
 // -- give exactly one 40P01: the deadlock the retry absorbs is real.
 func TestBusinessEraserDB_TwoErasuresSharingIdentitiesBothComplete(t *testing.T) {
@@ -305,8 +305,9 @@ func TestBusinessEraserDB_TwoErasuresSharingIdentitiesBothComplete(t *testing.T)
 			t.Fatalf("eraser %d did not finish", i+1)
 		}
 	}
-	if attempts > 3 {
-		t.Errorf("%d attempts in all, want at most one retry", attempts)
+	// The opposite orders deadlock for certain once A asks for Y: one 40P01, one retry -- three attempts in all.
+	if attempts != 3 {
+		t.Errorf("%d attempts in all, want exactly 3 (one deadlock, one retry)", attempts)
 	}
 	for _, id := range []uuid.UUID{x, y} {
 		if e := bxText(t, ctx, owner, `SELECT email::text FROM admin_identities WHERE id = $1`, id); e != "deleted-"+id.String()+"@deleted.invalid" {
@@ -520,5 +521,158 @@ func TestBusinessEraserDB_AnAcceptanceAndTheEraserInEitherOrder(t *testing.T) {
 		if erasedMember(t, w) != 1 {
 			t.Error("the deleted business's membership is not erased")
 		}
+	})
+}
+
+// TestBusinessEraserDB_ARefusedRowAndARenewedInvitationInEitherOrder [H61-n, B7-M3a]: business A -- approved and
+// suspended, as the operator's approval leaves it -- holds a refused membership row of identity X's address (no
+// identity, unlinked_at set) and a pending re-invitation to that address; X has a live membership and session in
+// business B. The acceptance (00085's identity_accept_invite) and the eraser race in both orders. Either way: the
+// eraser completes on its first attempt (the invitations are erased after every member, so no cycle), the acceptance
+// returns no row (A is suspended -- adminauth's ErrInviteNotNow), the invitation ends cancelled with the placeholders,
+// no new membership row is born in A, and X is kept with its live link in B.
+func TestBusinessEraserDB_ARefusedRowAndARenewedInvitationInEitherOrder(t *testing.T) {
+	ctx := context.Background()
+	type world struct {
+		owner, connA, watch      *pgx.Conn
+		a, b, request            uuid.UUID
+		ident, refused, inB      uuid.UUID
+		refusedSession           uuid.UUID
+		email, token, inviteHash string
+	}
+	newWorld := func(t *testing.T) world {
+		w := world{owner: bxOwnerConn(t), connA: bxOwnerConn(t), watch: bxOwnerConn(t), email: bxEmail("renewed"), inviteHash: bxHex(t)}
+		var ownerA uuid.UUID
+		w.a, ownerA, w.request = bxBusiness(t, ctx, w.owner, true)
+		bxExec(t, ctx, w.owner, `UPDATE tenants SET suspended_at = now(), suspension_reason = 'customer_request' WHERE id = $1`, w.a)
+		w.b, _, _ = bxBusiness(t, ctx, w.owner, false)
+		w.ident = bxIdentity(t, ctx, w.owner, w.email)
+		w.inB, _, w.token = bxMember(t, ctx, w.owner, w.b, w.email, w.ident)
+		// The refused row: X's address, no identity, unlinked_at set (00085's "refused" shape), with a panel session the
+		// eraser-first order holds.
+		w.refused = uuid.New()
+		bxExec(t, ctx, w.owner, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'Q13-S5 Refused', $3, $4, 'manager')`,
+			w.refused, w.a, w.email, bxDigest)
+		bxExec(t, ctx, w.owner, `UPDATE admin_users SET unlinked_at = now() WHERE id = $1`, w.refused)
+		if err := w.owner.QueryRow(ctx, `INSERT INTO admin_sessions (tenant_id, admin_user_id, token_hash) VALUES ($1, $2, $3) RETURNING id`,
+			w.a, w.refused, bxHex(t)).Scan(&w.refusedSession); err != nil {
+			t.Fatalf("the refused row's session: %v", err)
+		}
+		bxExec(t, ctx, w.owner, `INSERT INTO admin_invites (tenant_id, email, full_name, role, token_hash, invited_by, expires_at)
+		                         VALUES ($1, $2, 'Renewed Person', 'manager', $3, $4, now() + interval '1 day')`, w.a, w.email, w.inviteHash, ownerA)
+		// 00077's Down refuses while any invitation exists.
+		t.Cleanup(func() {
+			for _, b := range []uuid.UUID{w.a, w.b} {
+				if _, err := w.owner.Exec(context.Background(), `DELETE FROM admin_invites WHERE tenant_id = $1`, b); err != nil {
+					t.Errorf("cleanup the invitations: %v", err)
+				}
+			}
+		})
+		return w
+	}
+	acceptTx := func(t *testing.T, w world) pgx.Tx {
+		tx, err := w.connA.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+		bxExec(t, ctx, tx, `SET LOCAL lock_timeout = '30s'`)
+		bxExec(t, ctx, tx, `SET LOCAL SESSION AUTHORIZATION tappa_app`)
+		return tx
+	}
+	accept := func(tx pgx.Tx, w world) (int, error) {
+		rows, err := tx.Query(ctx, `SELECT * FROM identity_accept_invite($1, $2)`, w.inviteHash, w.token)
+		if err != nil {
+			return 0, err
+		}
+		n := 0
+		for rows.Next() {
+			n++
+		}
+		rows.Close()
+		return n, rows.Err()
+	}
+	outcome := func(t *testing.T, w world) {
+		t.Helper()
+		if n := bxInt(t, ctx, w.owner, `SELECT count(*) FROM admin_invites WHERE tenant_id = $1 AND cancelled_at IS NOT NULL AND used_at IS NULL
+		                                AND full_name = $2 AND email::text = 'deleted-' || id::text || '@deleted.invalid'`, w.a, tenant.ErasedName); n != 1 {
+			t.Errorf("the re-invitation is not cancelled with the placeholders (%d)", n)
+		}
+		if n := bxInt(t, ctx, w.owner, `SELECT count(*) FROM admin_users WHERE tenant_id = $1`, w.a); n != 2 {
+			t.Errorf("business A has %d membership rows, want its owner and the refused row", n)
+		}
+		if n := bxInt(t, ctx, w.owner, `SELECT count(*) FROM admin_users WHERE tenant_id = $1 AND id = $2 AND identity_id IS NULL AND status = 'disabled'
+		                                AND email::text = 'deleted-' || id::text || '@deleted.invalid'`, w.a, w.refused); n != 1 {
+			t.Error("the refused row is not erased, or it was linked")
+		}
+		if e := bxText(t, ctx, w.owner, `SELECT email::text FROM admin_identities WHERE id = $1`, w.ident); e != w.email {
+			t.Errorf("identity X is %q, want kept (it has a live link in B)", e)
+		}
+		if n := bxInt(t, ctx, w.owner, `SELECT count(*) FROM admin_users WHERE tenant_id = $1 AND id = $2 AND identity_id = $3 AND unlinked_at IS NULL
+		                                AND status = 'active'`, w.b, w.inB, w.ident); n != 1 {
+			t.Error("X's membership in B changed")
+		}
+		if n := bxInt(t, ctx, w.owner, `SELECT count(*) FROM business_deletion_requests WHERE tenant_id = $1 AND id = $2 AND completed_at IS NOT NULL`,
+			w.a, w.request); n != 1 {
+			t.Error("A's request is not completed")
+		}
+	}
+
+	t.Run("the acceptance first", func(t *testing.T) {
+		w := newWorld(t)
+		tx := acceptTx(t, w)
+		if n, err := accept(tx, w); err != nil || n != 0 {
+			t.Fatalf("the acceptance in a suspended business: %d rows, %v -- want none", n, err)
+		}
+		// Its transaction stays open, holding the refused row and the invitation FOR UPDATE.
+		e := bxEraser(t)
+		done := make(chan bxRun, 1)
+		go func() { out, err := e.Erase(ctx, w.a, w.request); done <- bxRun{out, err} }()
+		_, waited := bxWaitsBehind(t, ctx, w.watch, "identity_erase_member", w.connA.PgConn().PID())
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("the acceptance commits: %v", err)
+		}
+		if r := <-done; r.err != nil || r.out.Attempts != 1 {
+			t.Fatalf("the eraser: %v after %d attempts, want completion on the first", r.err, r.out.Attempts)
+		}
+		if !waited {
+			t.Error("the eraser did not wait on the acceptance's lock of the refused row -- the race was not run")
+		}
+		outcome(t, w)
+	})
+	t.Run("the eraser first", func(t *testing.T) {
+		w := newWorld(t)
+		blocker := bxOwnerConn(t)
+		release := bxHoldSessions(t, ctx, blocker, w.refusedSession)
+		e := bxEraser(t)
+		done := make(chan bxRun, 1)
+		go func() { out, err := e.Erase(ctx, w.a, w.request); done <- bxRun{out, err} }()
+		if _, held := bxWaitsBehind(t, ctx, w.watch, "RevokeAdminSessionsForAdmin", blocker.PgConn().PID()); !held {
+			release()
+			t.Fatal("PREMISE: the eraser is not held after the refused row's call")
+		}
+		tx := acceptTx(t, w)
+		type res struct {
+			n   int
+			err error
+		}
+		accepted := make(chan res, 1)
+		go func() { n, err := accept(tx, w); accepted <- res{n, err} }()
+		waited := bxPidWaits(t, ctx, w.watch, w.connA.PgConn().PID())
+		release()
+		if r := <-done; r.err != nil || r.out.Attempts != 1 {
+			t.Fatalf("the eraser: %v after %d attempts, want completion on the first", r.err, r.out.Attempts)
+		}
+		r := <-accepted
+		if !waited {
+			t.Error("the acceptance did not wait on the eraser's lock of the refused row -- the race was not run")
+		}
+		if r.err != nil || r.n != 0 {
+			t.Errorf("the acceptance after the erasure: %d rows, %v -- want none", r.n, r.err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		outcome(t, w)
 	})
 }

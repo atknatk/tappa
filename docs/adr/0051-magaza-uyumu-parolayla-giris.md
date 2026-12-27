@@ -544,22 +544,32 @@ yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı y
   onayıdır). 00186 her çağrıda bir kimliğin kilitlerini alır (advisory anahtar, kimlik satırı, kimliğin bütün üyelik satırları) ve işlem
   bunları sonuna kadar tutar. **Adlandırılmış bedel:** kimlik paylaşan iki işletmenin silmeleri ters sırada kilitlenebilir; Postgres birini
   40P01 ile reddeder, o bütünüyle geri alınır ve sınırlı yeniden deneme ötekinin commit'inden sonra koşar
-  (`TestBusinessEraserDB_TwoErasuresSharingIdentitiesBothComplete`: ikisi de tamamlar, en çok bir yeniden deneme; kontrol: yeniden denemesiz
-  ters sıra tam bir 40P01 verir). İptalle sıra: ikisi de önce talep satırı, silici `tenants`'a hiç dokunmaz; testlerin iptal taklidi canlı
+  (`TestBusinessEraserDB_TwoErasuresSharingIdentitiesBothComplete`: ikisi de tamamlar, toplam tam üç deneme — bir kilitlenme, bir yeniden
+  deneme; kontrol: yeniden denemesiz ters sıra tam bir 40P01 verir). Bekleme rastgele paylıdır (jitter): kilitlenen iki silme aynı anda yeniden
+  denemez. İptalle sıra: ikisi de önce talep satırı, sonra `tenants`; silici `tenants`'ı yalnız talep kilidinden sonra ve en son alır (personel
+  parola anahtarı, geri okumadan önceki son yazma); testlerin iptal taklidi canlı
   gövdeye bağlıdır (`TestBusinessEraserDB_TheCancellationImitationIsOpCancelsBody`, `pg_get_functiondef`).
 - **bcrypt kilit altında ve üye tavanı:** `identity_erase_member` çağrı başına bir cost-12 özet üretir (~250 ms), kendi kilitlerinden önce ama
-  önceki çağrıların kilitleri altında: N üyelik talep kilidini ve önceki kimliklerin kilitlerini ~N × 250 ms tutar. N varsayımı (üretimde ölçülmedi): bir
-  işletmede bir sahip ve birkaç yönetici (birden beşe); tavan `erasureMemberCap` = 20 bunun birkaç katıdır (en kötü ~5 sn kilit). 20'den fazla
+  önceki çağrıların kilitleri altında. **Kilit süresinin dürüst sınırı (üretimde ölçülmedi):** talep kilidi işlemin tamamı boyunca tutulur;
+  süresi personel sayısıyla büyür — çalışan başına yaklaşık on ifade (arşiv, tanımlayıcılar, K6, eski bağların beşi, parola ve bağlantılar) artı
+  N × ~250 ms bcrypt artı kuyruk. Kimlik kilitleri commit'e kadar tutulur; bu yüzden üyelikler çalışan döngüsünden **sonra** silinir (kartın
+  kendi sırası: adım 2–3 çalışanlar, adım 4 üyelikler): kimlik kilitleri yalnız üyelikleri ve kuyruğu (davetler, anahtarlar, izinler, webhook,
+  anahtar, geri okuma, iz satırı, tamamlama) kapsar, çalışan döngüsünü kapsamaz; kimlik başına süre ~(N − i) × 250 ms + kuyruk. Bu sıra geri
+  okumayı (sonda) ve iptal sırasını (önce talep, sonra `tenants`) değiştirmez; B6-M2 (üye başına önce `identity_erase_member`) ve B7-M3a (davetler
+  bütün üyeliklerden sonra) korunur; çalışan kısmı üyeliklerin durumuna bağlı değildir (00187'nin `'erasure'` kolu talebi okur, yönetici satırını
+  değil). N varsayımı (üretimde ölçülmedi): bir işletmede bir sahip ve birkaç yönetici (birden beşe); tavan `erasureMemberCap` = 20 bunun birkaç
+  katıdır (kimlik kilitleri en kötü ~5 sn + kuyruk; talep kilidi buna ek olarak çalışan döngüsünü de tutar). 20'den fazla
   üyelik satırında silme **ilk yazmadan önce** reddedilir (`ErrErasureMemberCap`, kapalı sınıf `member_cap`): işlem yalnız işletmenin iz satırını
   (`tenant.deletion_refused`, ayrıntısı `{class, cap}`) commit eder, hata log satırı yükseltmeyi adlandırır, talep operatörün listesinde
   *"Approved, not completed"* kalır; operatör yükseltir (runbook §4). Tavanı yükseltmek bu notun değişikliğidir
   (`TestBusinessEraserDB_MoreMembershipRowsThanTheCapEraseNothing`; kontrol: tam 20 tamamlanır). Özet çağırandan gelemez (00186).
-- **ADR'nin sırasıyla:** üyelikler (`identity_erase_member`, sonra `full_name` — kesin yüklem: yalnız az önce silinen, `disabled` ve yer tutucu
-  adresli satır, tek satır değilse geri alınır — ve oturumlar), çalışanlar (arşiv `DeactivateEmployee` ile — ADR 0010 istisnası —, tanımlayıcılar,
-  K6 satırı NULL, eski bağlar, uygulama parolası ve bağlantıları), **açık her onay isteği** (`WithdrawActivationRequestsForErasure`: daveti
+- **Kartın sırasıyla (M16-61 adım 2–6):** önce üyelikler yalnız **listelenir** (tavan, ilk yazmadan önce); çalışanlar (arşiv `DeactivateEmployee`
+  ile — ADR 0010 istisnası —, tanımlayıcılar, K6 satırı NULL, eski bağlar, uygulama parolası ve bağlantıları), **açık her onay isteği** (`WithdrawActivationRequestsForErasure`: daveti
   süresi geçmiş, kullanılmış ya da iptal edilmiş olsa da; güvenlik incelemesinin HIGH'ı — açık bir istek geri okumayı kalıcı olarak kilitlerdi;
   00115 süresi geçmiş isteğin geri çekilmesine izin verir, `tappa_app`'ın `withdrawn_at` yetkisi vardır;
-  `TestBusinessEraserDB_EveryOpenApprovalRequestIsWithdrawn`), panel sıfırlama linkleri, `identity_erase_tenant_invites` (bütün üyeliklerden
+  `TestBusinessEraserDB_EveryOpenApprovalRequestIsWithdrawn`; başka işletmenin açık isteği dokunulmaz), panel sıfırlama linkleri, üyelikler `id`
+  sırasıyla (`identity_erase_member`, sonra `full_name` — kesin yüklem: yalnız az önce silinen, `disabled` ve yer tutucu adresli satır, tek satır
+  değilse geri alınır, `TestBusinessEraserDB_TheRenameTouchesOnlyAnErasedRow` — ve oturumlar), `identity_erase_tenant_invites` (bütün üyeliklerden
   sonra), API anahtarları, bağlı uygulama izinleri (`DisconnectOAuthGrant`, iptal eden `requested_by` — ölçüldü: mevcut yol kabul eder, satır
   kalır, anahtar tutar), webhook kapanır, personel parola anahtarı kapanır; **geri okuma** (`ReadErasureLeftovers` + `CountAdminInvitesNotErased`:
   her `admin_users` ve `admin_invites` satırı yer tutucuyu taşımalı (`IS DISTINCT FROM`), öteki kollar boş olmalı — değilse
@@ -570,8 +580,9 @@ yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı y
   üyelik satırı `identity_id`'yi tutar (00186 bağı `unlinked_at` ile kapatır, sütunu temizlemez); kimlik başka canlı üyeliği yüzünden
   anonimleşmediyse satır o kimlik üzerinden kişiye bağlanabilir kalır — takma adlı (pseudonymous) veri. Bunun yeterli olup olmadığı hukukçu
   turunun sorusudur.
-- **Dokunulmayanlar:** `transactions`, `punch_events`, `site_punches`, `leave_records`, `leave_steps`, `audit_log`, `billing_periods`, `tags`,
-  `tenants` satırı (`TestBusinessEraser_NamesNoRecordAndNoPlaqueTable`). İzin kayıtlarının notları bu kartta silinmez — hukukçu turunun sorusu.
+- **Dokunulmayanlar:** `transactions`, `punch_events`, `site_punches`, `leave_records`, `leave_steps`, `billing_periods`, `tags`
+  (`TestBusinessEraser_NamesNoRecordAndNoPlaqueTable`); `audit_log`'a yalnız satır eklenir (iz satırları); `tenants` satırında yalnız
+  `staff_password_signin` yazılır, satırın geri kalanı dokunulmaz. İzin kayıtlarının notları bu kartta silinmez — hukukçu turunun sorusu.
 - **K6 satırı:** silinmez, değerleri NULL'a çekilir (S6'nın emsali; 00187'nin notu: silmek ya da boşaltmak hukukçunun sorusu).
 - **Yeniden deneme:** 40001 ve 40P01 işlemi geri alır; işlem en çok 5 kez, artan beklemeyle (50/200/450/800 ms) baştan başlar; her yeniden deneme
   bir log satırıdır (yalnız sınıf ve deneme), tamamlanma satırı deneme sayısını taşır (`attempts`). Varsayılan bekleme bağlıdır
@@ -580,6 +591,11 @@ yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı y
   satırı [`activated_at`, `deactivated_at`) üzerinden faturalar. Silmenin ayında faturalanan sayı silmeden önceki ile aynıdır, sonraki ay 0
   (`TestBusinessEraserDB_BillingCountsTheArchivedStaffInTheErasureMonthAndNoneAfter`). Koordinatörün önerisi: normal faturala, kod değişmez;
   karar kullanıcıda.
+- **[H61-n] kararı (ölçüldü):** eşzamanlı davet kabulü iki varyantta ölçülür — kimliğin başka işletmedeki canlı üyeliğiyle kabul
+  (`TestBusinessEraserDB_AnAcceptanceAndTheEraserInEitherOrder`) ve **reddedilmiş üyelik satırı + yeniden davet** (askıdaki onaylı işletme, kimliksiz
+  ve `unlinked_at` dolu satır, aynı adrese bekleyen davet; `TestBusinessEraserDB_ARefusedRowAndARenewedInvitationInEitherOrder`). İki sırada da
+  silici ilk denemede tamamlar, kabul satır döndürmez (askı — `ErrInviteNotNow`), davet yer tutucuyla iptal edilir, işletmede yeni üyelik doğmaz,
+  kimlik korunur. Ters sıra (kimlik kilitleri iki işlemde ters) yeniden denemeyle tamamlanır (yukarıda).
 - **Onay e-postası yapılmadı:** `Confirm` yalnız log yazar; metin hukukçu ve K-A / K-D onayını bekler. **Adlandırılmış açık:** `confirm_to` (sahibin
   adresi) e-posta kartı gelene dek talepte kalır.
 - **Kuyruk bedeli:** bellekte (64 çift); dolu kuyruk çifti düşürür, duran süreç tuttuğunu kaybeder — talep "approved, not completed" görünür,
