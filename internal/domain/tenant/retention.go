@@ -4,7 +4,7 @@ package tenant
 // owner's "anonymise people past retention". Every archived person whose last working day is more than the retention
 // period ago is anonymised through the card's own write (anonymise.go's anonymisePerson): the same three statements,
 // the same cut bonds, the same per-person trail row -- reused, not re-implemented. So the same guarantees hold
-// (CLAUDE.md section 4.3, U4, U5): transactions, punch_events, site_punches, leave_records and leave_steps are not
+// (CLAUDE.md section 4.3, U4, U5): transactions, punch_events, site_punches, the leave records and their steps are not
 // read for a value and never written; admin_users is not touched; no record is deleted.
 //
 // 🔴 THE EMPLOYER DECIDES (U6 (a)): this is a button an owner presses, never a schedule. The period is the deployment's
