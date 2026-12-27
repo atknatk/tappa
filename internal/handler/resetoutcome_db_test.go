@@ -1247,33 +1247,42 @@ var lockRecorderTables = []string{"tenants", "admin_users", "audit_log", "passwo
 // lockRecorderKeep is how many rows the recorder keeps, the newest.
 const lockRecorderKeep = 400
 
-// lockRecorder samples, every 25 ms on its own owner connection, the relation locks on
-// lockRecorderTables that are waited for or held in a mode a reset write can queue behind (Share and
-// stronger), with who holds them. Diagnosis only: the three CI reds of the reset family were read as a
-// Down walk's ACCESS EXCLUSIVE on tenants and admin_users during the request's 150 ms / 500 ms / 1 s
-// budgets, but the lock's owner was never measured. On a failed test the cleanup prints the buffer.
+// lockRecorder samples, every 25 ms on its own owner connection, (1) every lock of this database that is
+// WAITED FOR, of any type (relation, tuple, transactionid, advisory, ...), (2) the relation locks on
+// lockRecorderTables held in a mode a reset write can queue behind (Share and stronger), and (3) for every
+// pid a waiter is blocked by (pg_blocking_pids), that blocker's session -- whatever its own lock is. It is
+// diagnosis only: the three CI reds of the reset family were read as a Down walk's ACCESS EXCLUSIVE on
+// tenants and admin_users landing inside the request's 150 ms / 500 ms / 1 s budgets, but the lock's owner
+// was never measured. The ring keeps CHANGES, not samples: a row is written when a lock or a blocker
+// appears ("+") and when it is gone ("-"), so 400 rows span the whole test, not its last seconds. On a
+// failed test the cleanup prints the ring.
 type lockRecorder struct {
 	conn    *pgx.Conn
 	cancel  context.CancelFunc
 	done    chan struct{}
 	started time.Time
-	rows    []string // ring, written only by the sampling goroutine until done is closed
+	// Written only by the sampling goroutine until done is closed.
+	rows    []string
 	next    int
+	dropped int
 	samples int
 	errs    []string
+	seen    map[string]bool
 }
 
 // startLockRecorder starts the recorder for w and registers its stop; ownerDSN is the owner's, so
-// pg_stat_activity shows the other sessions' statements.
+// pg_stat_activity shows the other sessions' statements. A recorder that cannot connect is no reason to
+// fail the test it would only describe: it says so and records nothing.
 func startLockRecorder(t *testing.T, w *outcomeWorld, ownerDSN string) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	conn, err := pgx.Connect(ctx, ownerDSN)
 	if err != nil {
 		cancel()
-		t.Fatalf("connect the lock recorder: %v", err)
+		t.Logf("the lock recorder could not connect, nothing is recorded: %v", err)
+		return
 	}
-	r := &lockRecorder{conn: conn, cancel: cancel, done: make(chan struct{}), started: time.Now()}
+	r := &lockRecorder{conn: conn, cancel: cancel, done: make(chan struct{}), started: time.Now(), seen: map[string]bool{}}
 	go r.run(ctx)
 	t.Cleanup(func() {
 		r.cancel()
@@ -1290,21 +1299,39 @@ func startLockRecorder(t *testing.T, w *outcomeWorld, ownerDSN string) {
 	})
 }
 
-const lockRecorderQuery = `
-	SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'HH24:MI:SS.MS'), coalesce(l.pid, 0),
-	       coalesce(a.application_name, ''), c.relname::text, l.mode, l.granted,
-	       coalesce(pg_catalog.pg_blocking_pids(l.pid), '{}'),
+// lockRecorderLocks is (1) and (2) of lockRecorder: one row per lock, its object named by type.
+const lockRecorderLocks = `
+	SELECT coalesce(l.pid, 0), l.locktype,
+	       CASE l.locktype
+	            WHEN 'relation' THEN coalesce(c.relname::text, l.relation::text)
+	            WHEN 'tuple' THEN coalesce(c.relname::text, l.relation::text) || ' (' || l.page || ',' || l.tuple || ')'
+	            WHEN 'transactionid' THEN 'xid ' || l.transactionid::text
+	            WHEN 'virtualxid' THEN 'vxid ' || l.virtualxid
+	            WHEN 'advisory' THEN 'key ' || l.classid || '/' || l.objid || '/' || l.objsubid
+	            ELSE coalesce(c.relname::text, '') END,
+	       l.mode, l.granted, coalesce(pg_catalog.pg_blocking_pids(l.pid), '{}'),
+	       coalesce(a.application_name, ''),
 	       coalesce((extract(epoch FROM clock_timestamp() - a.xact_start) * 1000)::bigint, -1),
-	       coalesce(a.wait_event_type, ''), left(coalesce(a.query, ''), 200)
+	       coalesce(a.wait_event_type, '') || '/' || coalesce(a.wait_event, ''), left(coalesce(a.query, ''), 200)
 	  FROM pg_catalog.pg_locks l
-	  JOIN pg_catalog.pg_class c ON c.oid = l.relation
+	  LEFT JOIN pg_catalog.pg_class c ON c.oid = l.relation
 	  LEFT JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid
-	 WHERE l.locktype = 'relation'
-	   AND l.database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
-	   AND c.relnamespace = 'public'::regnamespace AND c.relname::text = ANY ($1::text[])
-	   AND l.pid <> pg_catalog.pg_backend_pid()
-	   AND (NOT l.granted OR l.mode IN ('AccessExclusiveLock', 'ExclusiveLock', 'ShareRowExclusiveLock', 'ShareLock'))
-	 ORDER BY l.granted, l.pid, c.relname`
+	 WHERE l.pid IS DISTINCT FROM pg_catalog.pg_backend_pid()
+	   AND (l.database IS NULL OR l.database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database()))
+	   AND (NOT l.granted
+	        OR (l.locktype = 'relation' AND c.relnamespace = 'public'::regnamespace AND c.relname::text = ANY ($1::text[])
+	            AND l.mode IN ('AccessExclusiveLock', 'ExclusiveLock', 'ShareRowExclusiveLock', 'ShareLock')))
+	 ORDER BY l.granted, l.pid`
+
+// lockRecorderBlockers is (3) of lockRecorder: the sessions of the given pids.
+const lockRecorderBlockers = `
+	SELECT a.pid, coalesce(a.application_name, ''),
+	       coalesce((extract(epoch FROM clock_timestamp() - a.xact_start) * 1000)::bigint, -1),
+	       coalesce(a.state, ''), coalesce(a.wait_event_type, '') || '/' || coalesce(a.wait_event, ''),
+	       left(coalesce(a.query, ''), 200)
+	  FROM pg_catalog.pg_stat_activity a
+	 WHERE a.pid = ANY ($1::int[])
+	 ORDER BY a.pid`
 
 func (r *lockRecorder) run(ctx context.Context) {
 	defer close(r.done)
@@ -1320,29 +1347,92 @@ func (r *lockRecorder) run(ctx context.Context) {
 	}
 }
 
+// sample reads one snapshot and keeps what changed since the last one: each row is keyed by what it says
+// without its clock (the transaction's age), so a lock that stays is written once, when it appears.
 func (r *lockRecorder) sample(ctx context.Context) {
-	rows, err := r.conn.Query(ctx, lockRecorderQuery, lockRecorderTables)
+	at := time.Now().UTC().Format("15:04:05.000")
+	now := map[string]string{}
+	blockers := map[int32]bool{}
+	rows, err := r.conn.Query(ctx, lockRecorderLocks, lockRecorderTables)
 	if err != nil {
 		r.fail(ctx, err)
 		return
 	}
-	defer rows.Close()
-	r.samples++
 	for rows.Next() {
-		var at, app, rel, mode, wait, query string
 		var pid int32
+		var locktype, object, mode, app, wait, query string
 		var granted bool
 		var blocking []int32
 		var ageMs int64
-		if err := rows.Scan(&at, &pid, &app, &rel, &mode, &granted, &blocking, &ageMs, &wait, &query); err != nil {
+		if err := rows.Scan(&pid, &locktype, &object, &mode, &granted, &blocking, &app, &ageMs, &wait, &query); err != nil {
+			rows.Close()
 			r.fail(ctx, err)
 			return
 		}
-		r.keep(fmt.Sprintf("%s pid=%d app=%q %s %s granted=%t blocked_by=%v xact_age=%dms wait=%s stmt=%s",
-			at, pid, app, rel, mode, granted, blocking, ageMs, wait, lockRecorderStatement(query)))
+		for _, b := range blocking {
+			blockers[b] = true
+		}
+		key := fmt.Sprintf("lock pid=%d app=%q %s %s %s granted=%t blocked_by=%v wait=%s stmt=%s",
+			pid, app, locktype, object, mode, granted, blocking, wait, lockRecorderStatement(query))
+		now[key] = fmt.Sprintf("%s xact_age=%dms", key, ageMs)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		r.fail(ctx, err)
+		return
+	}
+	if len(blockers) > 0 {
+		pids := make([]int32, 0, len(blockers))
+		for p := range blockers {
+			pids = append(pids, p)
+		}
+		slices.Sort(pids)
+		rows, err := r.conn.Query(ctx, lockRecorderBlockers, pids)
+		if err != nil {
+			r.fail(ctx, err)
+			return
+		}
+		for rows.Next() {
+			var pid int32
+			var app, state, wait, query string
+			var ageMs int64
+			if err := rows.Scan(&pid, &app, &ageMs, &state, &wait, &query); err != nil {
+				rows.Close()
+				r.fail(ctx, err)
+				return
+			}
+			key := fmt.Sprintf("blocker pid=%d app=%q state=%s wait=%s stmt=%s", pid, app, state, wait, lockRecorderStatement(query))
+			now[key] = fmt.Sprintf("%s xact_age=%dms", key, ageMs)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			r.fail(ctx, err)
+			return
+		}
+	}
+	r.samples++
+	var added, gone []string
+	for key, line := range now {
+		if !r.seen[key] {
+			added = append(added, line)
+		}
+	}
+	for key := range r.seen {
+		if _, ok := now[key]; !ok {
+			gone = append(gone, key)
+		}
+	}
+	slices.Sort(added)
+	slices.Sort(gone)
+	for _, k := range gone {
+		r.keep(at + " - " + k)
+		delete(r.seen, k)
+	}
+	for _, line := range added {
+		r.keep(at + " + " + line)
+	}
+	for key := range now {
+		r.seen[key] = true
 	}
 }
 
@@ -1361,13 +1451,17 @@ func (r *lockRecorder) keep(line string) {
 	}
 	r.rows[r.next] = line
 	r.next = (r.next + 1) % lockRecorderKeep
+	r.dropped++
 }
 
 // dump is the ring oldest first, then the sampling errors. Called after done is closed.
 func (r *lockRecorder) dump() string {
 	var b strings.Builder
+	if r.dropped > 0 {
+		fmt.Fprintf(&b, "  (%d older row(s) dropped from the ring)\n", r.dropped)
+	}
 	if len(r.rows) == 0 {
-		b.WriteString("  (no waited-for or strong lock on " + strings.Join(lockRecorderTables, ", ") + " was seen)\n")
+		b.WriteString("  (no waited-for lock, and no strong lock on " + strings.Join(lockRecorderTables, ", ") + ", was seen)\n")
 	}
 	for i := range r.rows {
 		b.WriteString("  " + r.rows[(r.next+i)%len(r.rows)] + "\n")
@@ -1378,38 +1472,53 @@ func (r *lockRecorder) dump() string {
 	return b.String()
 }
 
-// lockRecorderShapes are the statements whose text the recorder prints (literals masked): the ones that
-// take a strong table lock or a row lock. Any other statement is printed by its first keyword only --
-// another session's text can carry literals, and CLAUDE.md §7 keeps tokens, addresses, digests and
-// passwords out of every log. A leading sqlc name comment is printed too: it names a query, not a value.
+// lockRecorderShapes are the statements whose text the recorder prints: the ones that take a strong table
+// lock or a row lock. The text is masked first -- every literal (plain, E-strings with their backslash escapes,
+// dollar-quoted) and every comment (--, /* */), wherever it stands -- and the shape is read on the masked
+// text, so a comment cannot make a statement look like one. Any other statement is printed by its first
+// keyword only: another session's text can carry values, and CLAUDE.md §7 keeps tokens, addresses,
+// digests and passwords out of every log. A leading sqlc name comment is printed as the query's name.
 var (
 	lockRecorderShapes  = regexp.MustCompile(`(?is)^(LOCK|ALTER|DROP|CREATE)\b|^SELECT\b.*\bFOR\s+(NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b`)
-	lockRecorderDollar  = regexp.MustCompile(`(?s)\$[A-Za-z_]*\$.*`)
-	lockRecorderLiteral = regexp.MustCompile(`'(?:[^']|'')*('|$)`)
+	lockRecorderMask    = regexp.MustCompile(`(?s)\b[Ee]'(?:[^'\\]|\\.|'')*(?:'|$)|'(?:[^']|'')*(?:'|$)|\$[A-Za-z_]*\$.*|--[^\n]*|/\*.*?(?:\*/|$)`)
 	lockRecorderKeyword = regexp.MustCompile(`^[A-Za-z]+`)
-	lockRecorderComment = regexp.MustCompile(`^(--[^\n]*(\n|$)|/\*.*?\*/)\s*`)
-	lockRecorderSqlc    = regexp.MustCompile(`^--\s*name:\s*([A-Za-z0-9_]+)`)
+	lockRecorderSqlc    = regexp.MustCompile(`^\s*--\s*name:\s*([A-Za-z0-9_]+)`)
 )
+
+// lockRecorderMasked is query with every literal and comment replaced by a placeholder.
+func lockRecorderMasked(query string) string {
+	return lockRecorderMask.ReplaceAllStringFunc(query, func(m string) string {
+		switch {
+		case strings.HasPrefix(m, "--"):
+			return "--…"
+		case strings.HasPrefix(m, "/*"):
+			return "/*…*/"
+		case strings.HasPrefix(m, "$"):
+			return "$…$"
+		}
+		return "'?'"
+	})
+}
 
 // lockRecorderStatement is what the recorder prints of a statement's text (lockRecorderShapes).
 func lockRecorderStatement(query string) string {
-	q := strings.TrimSpace(query)
 	name := ""
+	if n := lockRecorderSqlc.FindStringSubmatch(query); n != nil {
+		name = "[" + n[1] + "] "
+	}
+	q := lockRecorderMasked(strings.TrimSpace(query))
 	for {
-		m := lockRecorderComment.FindString(q)
-		if m == "" {
+		rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(q, "--…"), "/*…*/"))
+		if rest == q {
 			break
 		}
-		if n := lockRecorderSqlc.FindStringSubmatch(m); n != nil && name == "" {
-			name = "[" + n[1] + "] "
-		}
-		q = q[len(m):]
+		q = rest
 	}
 	switch {
 	case q == "":
 		return name + "-"
 	case lockRecorderShapes.MatchString(q):
-		return name + strconv.Quote(lockRecorderLiteral.ReplaceAllString(lockRecorderDollar.ReplaceAllString(q, "$…$"), "'?'"))
+		return name + strconv.Quote(q)
 	}
 	if kw := lockRecorderKeyword.FindString(q); kw != "" {
 		return name + strings.ToUpper(kw) + " ..."
@@ -1418,7 +1527,7 @@ func lockRecorderStatement(query string) string {
 }
 
 // TestLockRecorderStatement_PrintsOnlyTheLockShapes keeps the recorder's text rule: a lock-taking
-// statement is printed with its literals masked, any other only by its first keyword.
+// statement is printed with its literals and comments masked, any other only by its first keyword.
 func TestLockRecorderStatement_PrintsOnlyTheLockShapes(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"LOCK TABLE public.zz_t IN ACCESS EXCLUSIVE MODE NOWAIT", `"LOCK TABLE public.zz_t IN ACCESS EXCLUSIVE MODE NOWAIT"`},
@@ -1427,17 +1536,32 @@ func TestLockRecorderStatement_PrintsOnlyTheLockShapes(t *testing.T) {
 		{"CREATE FUNCTION f() RETURNS int AS $f$ SELECT 'x' $f$ LANGUAGE sql", `"CREATE FUNCTION f() RETURNS int AS $…$"`},
 		{"-- name: GetAdminByEmail :many\nSELECT id FROM zz_t WHERE email = $1", `[GetAdminByEmail] SELECT ...`},
 		{"/* x */ LOCK TABLE zz_t IN SHARE MODE", `"LOCK TABLE zz_t IN SHARE MODE"`},
+		// E'' escapes: a backslash-escaped quote does not end the literal.
+		{`SELECT 1 FROM zz_t WHERE a = E'it\'s a@b.example' FOR UPDATE`, `"SELECT 1 FROM zz_t WHERE a = '?' FOR UPDATE"`},
+		{`LOCK TABLE zz_t IN SHARE MODE; SELECT e'a\\' , 'a@b.example'`, `"LOCK TABLE zz_t IN SHARE MODE; SELECT '?' , '?'"`},
+		// Comments in the middle and at the end, terminated or not.
+		{"LOCK TABLE zz_t IN SHARE MODE -- a@b.example\n", `"LOCK TABLE zz_t IN SHARE MODE --…"`},
+		{"ALTER TABLE zz_t /* a@b.example */ DROP CONSTRAINT x", `"ALTER TABLE zz_t /*…*/ DROP CONSTRAINT x"`},
+		{"ALTER TABLE zz_t -- a@b.example\nDROP CONSTRAINT x", "\"ALTER TABLE zz_t --…\\nDROP CONSTRAINT x\""},
+		{"LOCK TABLE zz_t /* a@b.example", `"LOCK TABLE zz_t /*…*/"`},
+		{"/* a@b.example */ -- b@c.example\n LOCK TABLE zz_t", `"LOCK TABLE zz_t"`},
+		// A quote inside a comment, and a comment marker inside a literal.
+		{"LOCK TABLE zz_t /* it's a@b.example */ IN SHARE MODE", `"LOCK TABLE zz_t /*…*/ IN SHARE MODE"`},
+		{"SELECT 1 FROM zz_t WHERE a = 'x -- a@b.example' FOR UPDATE", `"SELECT 1 FROM zz_t WHERE a = '?' FOR UPDATE"`},
+		// A comment cannot make a statement a lock shape.
+		{"SELECT a FROM zz_t -- FOR UPDATE a@b.example", `SELECT ...`},
 		{"INSERT INTO zz_t (email) VALUES ('a@b.example')", `INSERT ...`},
 		{"UPDATE zz_t SET cancelled_at = now() WHERE token_hash = 'abc'", `UPDATE ...`},
 		{"SELECT email FROM zz_t WHERE email = 'a@b.example'", `SELECT ...`},
 		{"<insufficient privilege>", `(other)`},
 		{"", `-`},
 	} {
-		if got := lockRecorderStatement(tc.in); got != tc.want {
+		got := lockRecorderStatement(tc.in)
+		if got != tc.want {
 			t.Errorf("lockRecorderStatement(%q) = %s, want %s", tc.in, got, tc.want)
 		}
-		if strings.Contains(lockRecorderStatement(tc.in), "@") {
-			t.Errorf("lockRecorderStatement(%q) prints an address", tc.in)
+		if strings.Contains(got, "@") || strings.Contains(got, "abc") {
+			t.Errorf("lockRecorderStatement(%q) prints a value: %s", tc.in, got)
 		}
 	}
 }
