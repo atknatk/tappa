@@ -103,7 +103,12 @@ func bfTxOpen(t *testing.T, guard *bfUpgradeGuard, lock func(ctx context.Context
 	// wait counted against the test's own budget left the Downs' table locks too little of it.
 	lockCtx, lockCancel := context.WithTimeout(context.Background(), opLockWait)
 	t.Cleanup(lockCancel)
-	conn, err := pgx.Connect(lockCtx, dsn)
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse the owner connection string: %v", err)
+	}
+	cfg.RuntimeParams["application_name"] = opAppName(t)
+	conn, err := pgx.ConnectConfig(lockCtx, cfg)
 	if err != nil {
 		t.Fatalf("connect as the owner: %v", err)
 	}
