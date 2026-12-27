@@ -203,6 +203,14 @@ type Config struct {
 	// nothing an operator approved (§2.9.2, B4-rollback). Configuration, not a secret.
 	BusinessDeletion bool
 
+	// BusinessErasure is TAPPA_BUSINESS_ERASURE (Q13-S5, M16-61; ADR 0051 §2.9.7): whether this process RUNS the
+	// erasure of an approved business deletion request (tenant.BusinessEraser behind the operator surface's
+	// ErasureNotice). EMPTY or unset (the shipped value) is off: an approval suspends and records, the operator's list
+	// keeps the request "approved, not completed", and nothing is erased -- the no-op notice of M16-55. "on" wires the
+	// in-process queue. Any other value stops the boot (TAPPA_BUSINESS_DELETION's closed-set rule). Switching it on in
+	// production is the user's decision, a config PR of its own. Configuration, not a secret.
+	BusinessErasure bool
+
 	// ResetDelivery names the transport that carries an admin password-reset link
 	// to the administrator's own address (M7-04 phase B, TAPPA_RESET_DELIVERY):
 	// ResetDeliveryNone or ResetDeliveryEmail. Since M10 EM-9 the same value decides
@@ -589,6 +597,9 @@ func Load() (*Config, error) {
 	if c.BusinessDeletion, err = BusinessDeletionFlag(os.Getenv(EnvBusinessDeletion)); err != nil {
 		push(err)
 	}
+	if c.BusinessErasure, err = BusinessErasureFlag(os.Getenv(EnvBusinessErasure)); err != nil {
+		push(err)
+	}
 	for _, err := range sandboxSettings(c) {
 		push(err)
 	}
@@ -780,6 +791,26 @@ func BusinessDeletionFlag(v string) (bool, error) {
 	}
 	return false, fmt.Errorf("%s: must be empty or %q (ADR 0051 §2.9.2). The value is not repeated here",
 		EnvBusinessDeletion, BusinessDeletionOn)
+}
+
+// EnvBusinessErasure is the business eraser's switch (Q13-S5; Config.BusinessErasure); BusinessErasureOn is its one
+// value besides empty.
+const (
+	EnvBusinessErasure = "TAPPA_BUSINESS_ERASURE"
+	BusinessErasureOn  = "on"
+)
+
+// BusinessErasureFlag parses TAPPA_BUSINESS_ERASURE: empty is off, "on" is on, anything else is an error that does
+// not repeat the value.
+func BusinessErasureFlag(v string) (bool, error) {
+	switch v {
+	case "":
+		return false, nil
+	case BusinessErasureOn:
+		return true, nil
+	}
+	return false, fmt.Errorf("%s: must be empty or %q (Q13-S5). The value is not repeated here",
+		EnvBusinessErasure, BusinessErasureOn)
 }
 
 // EnvStaffPasswordTenants is the staff password sign-in's list (M16-51; Config.StaffPasswordTenants).

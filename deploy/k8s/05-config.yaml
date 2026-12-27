@@ -274,6 +274,12 @@ data:
   # one an operator approved.
   TAPPA_BUSINESS_DELETION: ""
 
+  # 🟡 TAPPA_BUSINESS_ERASURE — whether the app RUNS an approved business deletion (Q13-S5, M16-61; ADR 0051
+  # §2.9.7: tenant.BusinessEraser behind the operator's ErasureNotice). EMPTY = off: an approval suspends and
+  # records, nothing is erased. "on" wires the in-process eraser queue; any other value stops the boot. Switching
+  # it on is the user's decision, a config PR of its own (after the lawyer's answer, Q13).
+  TAPPA_BUSINESS_ERASURE: ""
+
   # (Tappa's own legal texts are published by the platform operator on its own host,
   # /operator/legal -- M10 OP-10, ADR 0020 §7. The customer panel's legal screen and
   # its env allow-list were removed with it; there is no key for it here.)

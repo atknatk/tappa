@@ -1034,6 +1034,23 @@ var storeSurface = map[string]string{
 	// Q13 S6b (batch 24's third eye): every app password link of the person is deleted in the anonymisation's own
 	// transaction -- each row keeps the address it went to. The caller's own tenant; it calls no definer.
 	"DeleteStaffPasswordLinksForAnonymise": "(context.Context, DeleteStaffPasswordLinksForAnonymiseParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int64, error)",
+	// Q13-S5 (M16-61, the business eraser): businesserase.sql's ten -- the requester's id, the membership rows still to
+	// erase in the identity lock order, the membership name, the employee list (id and status), the employee row's
+	// identifiers, the live panel reset links, the live grants' ids, the webhook switch, the readback (counts only)
+	// and completed_at. Each over the caller's own business's rows, none hands back a personal value; none calls a
+	// definer (the two identity functions are the eraser's own Go, businesserase.go).
+	"GetErasureRequester":                "(context.Context, GetErasureRequesterParams{TenantID uuid.UUID; RequestID uuid.UUID}) (uuid.UUID, error)",
+	"ListAdminUsersToErase":              "(context.Context, ListAdminUsersToEraseParams{TenantID uuid.UUID; Placeholder string; RowLimit int32}) ([]uuid.UUID, error)",
+	"RenameErasedAdminUser":              "(context.Context, RenameErasedAdminUserParams{Placeholder string; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	"ListEmployeesToErase":               "(context.Context, uuid.UUID) ([]ListEmployeesToEraseRow{ID uuid.UUID; Status string}, error)",
+	"EraseEmployeeIdentifiers":           "(context.Context, EraseEmployeeIdentifiersParams{Placeholder string; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	"CancelLivePasswordResetsForErasure": "(context.Context, uuid.UUID) (int64, error)",
+	"ListLiveOAuthGrantsForErasure":      "(context.Context, uuid.UUID) ([]uuid.UUID, error)",
+	"CloseWebhookEndpointsForErasure":    "(context.Context, uuid.UUID) (int64, error)",
+	"ReadErasureLeftovers":               "(context.Context, ReadErasureLeftoversParams{TenantID uuid.UUID; Placeholder string}) (ReadErasureLeftoversRow{AdminUsers int64; AdminSessions int64; PasswordResets int64; Employees int64; PersonalDetails int64; StaffPasswords int64; StaffPasswordLinks int64; StaffSessions int64; AppDevices int64; StaffInvites int64; ActivationRequests int64; InviteRequests int64; ApiKeys int64; OauthGrants int64; WebhookEndpoints int64; StaffPasswordSignin int64}, error)",
+	"CompleteBusinessDeletionRequest":    "(context.Context, CompleteBusinessDeletionRequestParams{TenantID uuid.UUID; RequestID uuid.UUID}) (int64, error)",
+	// Q13-S5: the eraser's readback of the panel invitations (admininvites.sql): a count.
+	"CountAdminInvitesNotErased": "(context.Context, CountAdminInvitesNotErasedParams{TenantID uuid.UUID; Placeholder string}) (int64, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1638,12 +1655,16 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// half is op_*, called from internal/db/operatordeletion.go).
 	// 53 -> 54 on 2026-12-26 (Q13 S6, the panel's anonymisation): db/queries/anonymise.sql, the person's lock and the
 	// two clearing writes over employees and employee_personal_details; none calls a definer.
-	if files != 54 {
-		t.Fatalf("read %d .sql file(s) under db/queries; FIFTY-FOUR were there when this was "+
-			"pinned (2026-12-26; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 54 -> 55 on 2026-12-27 (Q13-S5, the business eraser): db/queries/businesserase.sql, ten named queries over the
+	// business's admin_users, employees, password_resets, oauth_grants, webhook_endpoints, business_deletion_requests and
+	// the readback's tables; none calls a definer (the two identity functions are called by hand from
+	// internal/domain/tenant/businesserase.go).
+	if files != 55 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FIFTY-FIVE were there when this was "+
+			"pinned (2026-12-27; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql, workhours.sql, overtime.sql, overtimepage.sql, retention.sql, manualrecords.sql, apishifts.sql, staffpasswords.sql, businessdeletion.sql and anonymise.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql, workhours.sql, overtime.sql, overtimepage.sql, retention.sql, manualrecords.sql, apishifts.sql, staffpasswords.sql, businessdeletion.sql, anonymise.sql and businesserase.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1957,15 +1978,18 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// own business's records and feed events of one person, as two bools; it calls no definer.
 	// 533 -> 534 on 2026-12-27 (Q13 S6b, batch 24's third eye): anonymise.sql's DeleteStaffPasswordLinksForAnonymise --
 	// the person's own link rows, the caller's own business; it calls no definer.
-	if named != 534 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; FIVE HUNDRED AND THIRTY-FOUR were "+
+	// 534 -> 545 on 2026-12-27 (Q13-S5, the business eraser): businesserase.sql's ten and admininvites.sql's
+	// CountAdminInvitesNotErased (the one file that names the panel invitations) -- over the caller's own business's
+	// rows; none calls a definer.
+	if named != 545 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FIVE HUNDRED AND FORTY-FIVE were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
 			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
-			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries, + M17-32's three parity reads (less M17-34's removed day cutoff read), + M17-34's two Work Hours reads, + M17-35's rejected leave read, + M17-30's located manual record and its active venues read, + M17-38's two overtime reader reads, + M17-40's three Overtime page reads, + m17-batch-bdrows' set read of the business day, + M17-38's locked-weeks read, + M16-63's two retention statements, + M17-43's five employment queries, + M17-53's manual records page and its switch, + M17-47q's queue badge read, + M17-44's shifts read, + M17-45's approved leave page, + M17-47's week lock range, + M17-47's tap week read, + M17-44b's three plan writes and its mark lock, + M17-44b's entry read, + M17-56's three request queries, + M16-51's seventeen staff password queries, + M16-55's three business deletion queries, + Q13-S2's two unarchive staff password writes, + Q13 S6's five anonymisation queries, + Q13 S6b's link deletion). "+
+			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries, + M17-32's three parity reads (less M17-34's removed day cutoff read), + M17-34's two Work Hours reads, + M17-35's rejected leave read, + M17-30's located manual record and its active venues read, + M17-38's two overtime reader reads, + M17-40's three Overtime page reads, + m17-batch-bdrows' set read of the business day, + M17-38's locked-weeks read, + M16-63's two retention statements, + M17-43's five employment queries, + M17-53's manual records page and its switch, + M17-47q's queue badge read, + M17-44's shifts read, + M17-45's approved leave page, + M17-47's week lock range, + M17-47's tap week read, + M17-44b's three plan writes and its mark lock, + M17-44b's entry read, + M17-56's three request queries, + M16-51's seventeen staff password queries, + M16-55's three business deletion queries, + Q13-S2's two unarchive staff password writes, + Q13 S6's five anonymisation queries, + Q13 S6b's link deletion, + Q13-S5's eleven business eraser queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -2233,9 +2257,12 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// No result carries bytes or a digest (confirm_to goes IN as text and is never returned); none reads tags.
 	// 54 -> 55 (2026-12-26, Q13 S6, the panel's anonymisation): db/queries/anonymise.sql adds anonymise.sql.go -- the
 	// lock and the two clearing writes (in storeSurface). No result carries bytes or a digest; none reads tags.
-	if len(out) != 55 {
-		t.Fatalf("parsed %d file(s) under %s; FIFTY-FIVE were generated when this floor was last set "+
-			"(2026-12-26). If sqlc genuinely emits a different number now, change this number "+
+	// 55 -> 56 (2026-12-27, Q13-S5, the business eraser): db/queries/businesserase.sql adds businesserase.sql.go -- the
+	// eraser's ten statements (in storeSurface). No result carries bytes or a digest (ids, a status, counts); none
+	// reads tags.
+	if len(out) != 56 {
+		t.Fatalf("parsed %d file(s) under %s; FIFTY-SIX were generated when this floor was last set "+
+			"(2026-12-27). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
 	return out, fset

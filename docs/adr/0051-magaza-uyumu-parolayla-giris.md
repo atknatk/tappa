@@ -522,3 +522,41 @@ devralınmadı; metin silinmez"*.
   adres içermeyen *"the owner was not proven"* satırı.
 - **Metin:** sayfanın, iki e-postanın, operatör ekranının ve çerez notunun bütün cümleleri *taslaktır* (kullanıcının toplu
   onayı; owner bölümü ayrıca Q13 ve hukukçu onayı) ve owner bölümü yalnız `TAPPA_BUSINESS_DELETION=on` iken çizilir.
+
+## 11. Uygulama notu — M16-61 / Q13-S5 (2026-12-27): Go silicisi
+
+`internal/domain/tenant/businesserase.go` (`BusinessEraser.Erase`) ve `erasurequeue.go` (`ErasureQueue`, operatör yüzeyinin `ErasureNotice`'i);
+sorgular `db/queries/businesserase.sql` (on) ve `admininvites.sql`'in `CountAdminInvitesNotErased`'i. **Migration yok** (00188 kullanılmadı): her
+yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı ya da GRANT yok.
+
+- **Anahtar:** `TAPPA_BUSINESS_ERASURE` — boş (gönderilen değer) kapalı: onay askıya alır ve kaydeder, silme koşmaz, operatörün no-op
+  `ErasureNotice`'i durur; `on` süreç içi kuyruğu bağlar; başka her değer açılışı durdurur. Üretimde açmak kullanıcının kararıdır (ayrı config PR'ı,
+  hukukçu cevabından sonra).
+- **İşlemler:** her biri `tappa_app`, işletmenin kendi bağlamında; ilk ifadesi `MarkErasureSource` (talebin `FOR UPDATE`'i + `'erasure'` kaynağı).
+  Talep onaylı ve açık değilse `ErrNoOpenErasure`, hiçbir şey yazılmaz. Kimlik fonksiyonları yalnız `erasingTx` üzerinden çağrılır; onu yalnız
+  `beginErasure` üretir (`TestBusinessEraser_IsTheIdentityFunctionsOnlyCaller`).
+- **Kilit sırası:** üyelik satırları `identity_id` sırasıyla (uuid bayt sırası, kimliksizler sonda, sonra `id`) — 00186'nın kimlik başına
+  advisory kilidi ve kimliğin `FOR UPDATE`'i her silicide aynı sırayla alınır. İptalle sıra: ikisi de önce talep satırı, sonra `tenants`.
+- **bcrypt kilit altında (bedel):** `identity_erase_member` çağrı başına bir cost-12 özet üretir (~250 ms) — kendi kilitlerinden önce, ama aynı
+  işlemin önceki çağrılarının kilitleri commit'e dek durur; özet çağırandan gelemez (00186). Bu yüzden bir işlem en çok **8** üyelik siler
+  (~2 sn); fazlası olan işletmede önce 8'lik partiler commit edilir, son işlem kalanı ve bütün envanteri yapar. **Adlandırılmış bedel:** iki parti
+  arasında gelen operatör iptali, commit edilmiş partilerin yönetici girişlerini silinmiş bırakır (yalnız 8'den çok üyeliği olan işletmede).
+- **Son işlem, ADR'nin sırasıyla:** çalışanlar (arşiv `DeactivateEmployee` ile — ADR 0010 istisnası —, tanımlayıcılar, K6 satırı NULL, eski bağlar,
+  uygulama parolası ve bağlantıları), kalan üyelikler (`identity_erase_member`, sonra `full_name` ve oturumlar), panel sıfırlama linkleri,
+  `identity_erase_tenant_invites`, API anahtarları, bağlı uygulama izinleri (`DisconnectOAuthGrant`, iptal eden `requested_by` — ölçüldü: mevcut
+  yol kabul eder, satır kalır, anahtar tutar), webhook kapanır, personel parola anahtarı kapanır; **geri okuma** (`ReadErasureLeftovers` +
+  `CountAdminInvitesNotErased`: her `admin_users` ve `admin_invites` satırı yer tutucuyu taşımalı, öteki kollar boş olmalı — değilse
+  `ErrErasureIncomplete`, son işlem bütünüyle geri alınır, talep tamamlanmaz), `tenant.deletion_completed` iz satırı (yalnız sayılar) ve
+  **en son** `completed_at`.
+- **Bağlı satır:** `employees.admin_user_id` temizlenmez (00135'in sahip kolu her kaynağı reddeder); bu yüzden S6'nın `AnonymiseEmployee`'si değil,
+  bağı dokunmayan `EraseEmployeeIdentifiers` kullanılır. `anonymised_at` yazılır (00181), satır kalıcı arşivde kalır.
+- **Dokunulmayanlar:** `transactions`, `punch_events`, `site_punches`, `leave_records`, `leave_steps`, `audit_log`, `billing_periods`, `tags`,
+  `tenants` satırı (`TestBusinessEraser_NamesNoRecordAndNoPlaqueTable`). İzin kayıtlarının notları bu kartta silinmez — hukukçu turunun sorusu.
+- **K6 satırı:** silinmez, değerleri NULL'a çekilir (S6'nın emsali; 00187'nin notu: silmek ya da boşaltmak hukukçunun sorusu).
+- **Yeniden deneme:** 40001 ve 40P01 işlemi geri alır; koşu en çok 5 kez, artan beklemeyle (50/200/450/800 ms) baştan başlar; log yalnız sınıfı
+  ve denemeyi taşır.
+- **Onay e-postası yapılmadı:** `Confirm` yalnız log yazar; metin hukukçu ve K-A / K-D onayını bekler. **Adlandırılmış açık:** `confirm_to` (sahibin
+  adresi) e-posta kartı gelene dek talepte kalır.
+- **Kuyruk bedeli:** bellekte (64 çift); dolu kuyruk çifti düşürür, duran süreç tuttuğunu kaybeder — talep "approved, not completed" görünür,
+  *"Run the erasure"* yeniden verir; silici talebi her seferinde kendi kilidi altında yeniden okur (iki pod, iki çağrı: bir silme).
+- **Metin:** `Deleted person` (çalışan ve üyelik satırlarının yer tutucu adı) kullanıcı onayı bekler (`docs/plan/q13-approved-texts.md`).

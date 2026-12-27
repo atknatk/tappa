@@ -63,3 +63,12 @@ const (
 
 ## S2 — operator cancel confirm label (not yet pushed; sha follows)
 - APPROVED (USER, 2026-12-26): "Cancel this deletion request" (internal/handler/operator / web/templates/operatorpages/deletions.templ)
+
+## S5 — the business eraser (branch q13-s5-business-eraser; not yet in the shared branch)
+- file: internal/domain/tenant/businesserase.go (`ErasedName`)
+- AWAITING USER APPROVAL: "Deleted person" -- the name every erased row takes: the deleted business's employee rows and
+  its membership rows (the eraser writes it), and its panel invitations (00186's identity_erase_tenant_invites already
+  writes the same literal; ADR 0051 §2.9.9's inventory names it). It is shown wherever a kept time record of the
+  deleted business is read (the business is suspended; the operator's surfaces show ids, not names).
+- No other user-visible text: the operator screens are unchanged, and the completion e-mail (ADR 0051 §2.9.7, `Confirm`)
+  is NOT built -- its text waits for the lawyer's answer and K-A / K-D's approval.
