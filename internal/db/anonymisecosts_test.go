@@ -44,8 +44,11 @@ func acConnectedArms(t *testing.T) []struct {
 		{"a revoked API key", `INSERT INTO api_keys (tenant_id, name, token_hash, prefix_hint, created_by, revoked_at)
 		                VALUES ($1, 'q13 key', $2, 'tt_live_AbCd', $3, now())`,
 			func(tenant uuid.UUID) []any { return []any{tenant, randHash(t), uuid.New()} }},
-		{"a revoked OAuth grant", `INSERT INTO oauth_grants (tenant_id, client_id, scopes, created_by, revoked_at)
-		                   VALUES ($1, $2, '{timesheets:read}', $3, now())`,
+		// Revoked the way the owner's Disconnect revokes (DisconnectOAuthGrant): the moment, the reason
+		// 'owner' and the membership, since 00104's CHECK wants the moment and the reason together.
+		{"a revoked OAuth grant", `INSERT INTO oauth_grants (tenant_id, client_id, scopes, created_by,
+		                                       revoked_at, revoked_reason, revoked_by)
+		                   VALUES ($1, $2, '{timesheets:read}', $3, now(), 'owner', $3)`,
 			func(tenant uuid.UUID) []any { return []any{tenant, uuid.New(), uuid.New()} }},
 		{"an inactive webhook endpoint", `INSERT INTO webhook_endpoints (tenant_id, url, signing_key_sealed, active)
 		                       VALUES ($1, 'https://hooks.example.test/tappa', '\x00'::bytea, false)`,
