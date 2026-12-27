@@ -256,13 +256,15 @@ type LockEmployeeForAnonymiseRow struct {
 	NameMatches bool
 }
 
-// anonymise.sql -- Q13 step S6: the owner's "anonymise this person" (internal/domain/tenant/anonymise.go). Three
-// statements, run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row locked
-// (refuseOwnLinkedRow's FOR NO KEY UPDATE). None of them reads or writes transactions, punch_events, site_punches,
-// leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id. The name is anonymised on the
+// anonymise.sql -- Q13 step S6: the owner's "anonymise this person" (internal/domain/tenant/anonymise.go). The step's
+// three statements run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row
+// locked (refuseOwnLinkedRow's FOR NO KEY UPDATE). None of them reads or writes transactions, punch_events,
+// site_punches, leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id. The file's two
+// other statements are the confirmation page's reads (GetTenantEverConnected, GetPersonAnonymiseCosts): EXISTS tests
+// only, writing nothing. The name is anonymised on the
 // employee row, which every screen of this business reads it from; it is NOT the only copy -- a holding peer's
 // site_punches keeps a snapshot (name, external_ref, employee_code; 00046) and punch_events keeps external_ref and
-// employee_code (00048), both append-only, and the confirmation page names the first and anything already sent.
+// employee_code (00048), both append-only, and the confirmation page names them where they hold for the person.
 //
 // 🔴 NO VALUE COMES BACK. The before-image each write needs (which fields held something, for the trail's list of
 // changed field NAMES -- ADR 0052 K6, CLAUDE.md section 7) is returned as booleans, computed in the statement. Go
