@@ -238,7 +238,10 @@ func identityAddressCorpus() []string {
 
 // TestIdentityAddressRule_SQLAgreesWithValidRecipient: 6b's predicate, read out of the LIVE body,
 // answers every input of identityAddressCorpus exactly as mail.ValidRecipient does -- the rule the
-// database applies is the rule Send applies, with no drift either way. The pattern in the body is
+// database applies is the rule Send applies, with no drift either way -- but for ONE named refusal the
+// database does not carry: ValidRecipient refuses a recipient at the reserved .invalid name (ADR 0051
+// §2.9.9), whose placeholder 00186's erasure writes through this predicate; the corpus holds no such
+// name (its generated labels cannot spell one). The pattern in the body is
 // identityAddressPattern byte for byte. A value PostgreSQL cannot hold as text (a NUL byte, invalid
 // UTF-8) is ValidRecipient's refusal on the Go side alone. Anti-vacuity: both answers occur, and
 // accepted IPv4 literals, IPv6 literals (with and without an IPv4 tail) and dot-atom addresses are

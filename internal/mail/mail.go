@@ -85,7 +85,8 @@ const redactedMessage = "mail.Message(redacted)"
 // fmt's reflection, fields and all (TestMessage_KnownLimitIsAnUnexportedField),
 // and a caller that logs m.Text or m.To logs them. Neither is closed here.
 type Message struct {
-	// To is one bare ASCII address (validRecipient): no display name, no list.
+	// To is one bare ASCII address (ValidRecipient): no display name, no list, not
+	// at the reserved .invalid name.
 	To string
 	// Subject is plain UTF-8 text; it is RFC 2047-encoded when it is not ASCII.
 	Subject string

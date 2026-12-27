@@ -50,11 +50,17 @@ func TestValidRecipient_AgreesWithSend(t *testing.T) {
 		long,
 		"=?utf-8?q?a=0D=0ABcc=3A_victim?=@example.test",
 		"",
+		"x@deleted.invalid", // [H61-g]
+		"deleted-0b7e4c1a-2f9d-4e1b-9a55-7d3c2b1a0f9e@deleted.invalid",
+		"X@DELETED.INVALID",
+		"x@invalid",
+		"x@deleted.invalid.",
 		// Its controls.
 		long[1:],
 		"ali+payroll@example.test",
 		"ALI@EXAMPLE.TEST",
 		"ali@[192.0.2.1]",
+		"invalid@invalid.example.test",
 		// EM-6's review shapes.
 		"\xd0\xb0li@example.test",            // U+0430 CYRILLIC SMALL LETTER A
 		"\xef\xbd\x81li@example.test",        // U+FF41 FULLWIDTH LATIN SMALL LETTER A
@@ -69,6 +75,11 @@ func TestValidRecipient_AgreesWithSend(t *testing.T) {
 		"Maria.Borg@Example.Test",            // mixed case
 		"ali@example.test\r",                 // trailing CR alone
 		"ali@example.test%0d%0aBcc:b@x.test", // percent-encoded CRLF
+		// ADR 0051 §2.9.9's reserved name around its edges.
+		"x@deleted.\xef\xbd\x89nvalid", // U+FF49 FULLWIDTH LATIN SMALL LETTER I
+		"x@deleted.InVaLiD",
+		"x@notinvalid",
+		"x@deleted.invalidx",
 	}
 
 	f := newFake(t, always(fakeConfig{}))
@@ -102,4 +113,25 @@ func TestValidRecipient_AgreesWithSend(t *testing.T) {
 		t.Fatalf("accepted %d, refused %d — the table no longer exercises both answers", accepted, refused)
 	}
 	t.Logf("%d values: %d accepted by both, %d refused by both", len(values), accepted, refused)
+}
+
+// TestNew_AcceptsAReservedDomainSender: the reserved-name refusal (ADR 0051 §2.9.9) is
+// the RECIPIENT path's alone — a From and a Reply-To at .invalid still build a sender,
+// which is what config's mailProbe (From probe@relay.invalid, host relay.invalid)
+// relies on for every e-mail setting it checks at boot ([H61-j]).
+func TestNew_AcceptsAReservedDomainSender(t *testing.T) {
+	c := mail.Config{
+		Host:     "relay.invalid",
+		Port:     587,
+		Username: mail.NewCredential("probe"),
+		Password: mail.NewCredential("probe"),
+		From:     "probe@relay.invalid",
+		ReplyTo:  "help@relay.invalid",
+	}
+	if _, err := mail.New(c); err != nil {
+		t.Fatalf("New refused a .invalid sender: %v", err)
+	}
+	if mail.ValidRecipient(c.ReplyTo) {
+		t.Fatal("PREMISE: ValidRecipient accepts the Reply-To, so this test no longer separates the two paths")
+	}
 }
