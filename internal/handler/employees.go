@@ -281,6 +281,8 @@ func (a *AdminAuth) employeesView(w http.ResponseWriter, r *http.Request, reject
 	a.directory(r, f, &v)
 	v.Done = a.confirmedRosterAction(r, v.Actions)
 	v.Add = a.rosterAdd(r, f, screen, rejected)
+	// Q13 S7: the owner's link to the retention action, "" while the switch is off (retention.go).
+	v.RetentionHref = a.retentionPeopleHref(r)
 	// THE ADD FORM IS ITS OWN LAYOUT ON THE SAME URL (M12-31): a trail back to the list,
 	// the eyebrow and the title "New person". Nothing else about the request changes.
 	if v.Add.Possible && v.Add.Open {

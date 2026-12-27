@@ -446,6 +446,12 @@ type AdminAuth struct {
 	// while the retention period is configured. Off: the routes answer 404 and the card draws nothing of the step.
 	anonymiser  panelAnonymiser
 	anonymiseOn bool
+	// retention is the owner's "anonymise people past retention" (Q13 S7, retention.go); retentionOn is its switch and
+	// retentionDays the configured period, both from config.Retention. Off: the routes answer 404 and People draws
+	// nothing of the step.
+	retention     panelRetention
+	retentionOn   bool
+	retentionDays int
 
 	// See adminratelimit.go for why there are three and what each may refuse.
 	floodLimiter   *limiter

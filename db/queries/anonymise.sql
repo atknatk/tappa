@@ -1,9 +1,10 @@
 -- anonymise.sql -- Q13 step S6: the owner's "anonymise this person" (internal/domain/tenant/anonymise.go). The step's
 -- three statements run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row
 -- locked (refuseOwnLinkedRow's FOR NO KEY UPDATE). None of them reads or writes transactions, punch_events,
--- site_punches, leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id. The file's two
--- other statements are the confirmation page's reads (GetTenantEverConnected, GetPersonAnonymiseCosts): EXISTS tests
--- only, writing nothing. The name is anonymised on the
+-- site_punches, leave_records or leave_steps (CLAUDE.md section 4.3; U4, U5): those keep employee_id. Two more
+-- statements are the confirmation page's reads (GetTenantEverConnected, GetPersonAnonymiseCosts): EXISTS tests only,
+-- writing nothing; the last two are Q13 S7's retention action (CountRetentionEligible, LockRetentionBatch -- see their
+-- block at the end), which reads and locks and writes nothing itself. The name is anonymised on the
 -- employee row, which every screen of this business reads it from; it is NOT the only copy -- a holding peer's
 -- site_punches keeps a snapshot (name, external_ref, employee_code; 00046) and punch_events keeps external_ref and
 -- employee_code (00048), both append-only, and the confirmation page names them where they hold for the person.
@@ -144,3 +145,58 @@ SELECT EXISTS (SELECT 1 FROM transactions x
        EXISTS (SELECT 1 FROM punch_events f
                WHERE f.tenant_id = @tenant_id AND f.employee_id = @employee_id::uuid
                  AND (f.employee_ref IS NOT NULL OR f.employee_code IS NOT NULL))::boolean AS in_feed;
+
+-- ------------------------------------------------------------------------------------------- Q13 S7 --
+-- THE RETENTION ACTION (Q13 step S7, internal/domain/tenant/retention.go): the owner's "anonymise people past
+-- retention" -- every archived person whose last working day is before the cutoff, in batches, each through
+-- Staff.Anonymise's own write (AnonymiseEmployee, AnonymiseEmployeePersonalDetails, cutOldBonds and the person's trail
+-- row). THE ELIGIBLE PERSON, one definition for the two statements below and for the dry run's left_people
+-- (retention.sql's CountRetentionReach): status 'deactivated', not anonymised yet (00181), termination_date set and
+-- before the cutoff. The cutoff is the caller's: the business's own date today (workweek.DateIn in tenants.timezone)
+-- minus the period's days -- "termination_date + days < today" with no date arithmetic here. An UNDATED archive
+-- (termination_date NULL, archived before 00137) is never eligible (U7): it is counted apart, for the page's sentence,
+-- and is anonymised one by one from its card. Neither statement reads or writes a value of a person.
+-- TENANT SCOPE (section 4.5): every arm carries the explicit tenant predicate beside RLS.
+
+-- name: CountRetentionEligible :one
+-- The retention page's figures, in the business's own context: how many people the period has reached (eligible),
+-- how many archived people have no last working day and are left out (undated), and the two set-wide facts behind the
+-- page's conditional costs -- GetPersonAnonymiseCosts' two arms over the eligible people (at_partner_sites: a record
+-- of one of them is a holding tap at a partner's site; in_feed: an event of one of them in the business's own punch
+-- feed carries a reference or a staff code). Reads only.
+SELECT
+    (SELECT count(*) FROM employees e
+      WHERE e.tenant_id = @tenant_id AND e.status = 'deactivated' AND e.anonymised_at IS NULL
+        AND e.termination_date IS NOT NULL AND e.termination_date < @cutoff::date)::bigint AS eligible,
+    (SELECT count(*) FROM employees e
+      WHERE e.tenant_id = @tenant_id AND e.status = 'deactivated' AND e.anonymised_at IS NULL
+        AND e.termination_date IS NULL)::bigint AS undated,
+    EXISTS (SELECT 1 FROM transactions x
+              JOIN employees e ON e.tenant_id = x.tenant_id AND e.id = x.employee_id
+             WHERE x.tenant_id = @tenant_id AND x.site_tenant_id IS NOT NULL
+               AND e.tenant_id = @tenant_id AND e.status = 'deactivated' AND e.anonymised_at IS NULL
+               AND e.termination_date IS NOT NULL AND e.termination_date < @cutoff::date)::boolean AS at_partner_sites,
+    EXISTS (SELECT 1 FROM punch_events f
+              JOIN employees e ON e.tenant_id = f.tenant_id AND e.id = f.employee_id
+             WHERE f.tenant_id = @tenant_id AND (f.employee_ref IS NOT NULL OR f.employee_code IS NOT NULL)
+               AND e.tenant_id = @tenant_id AND e.status = 'deactivated' AND e.anonymised_at IS NULL
+               AND e.termination_date IS NOT NULL AND e.termination_date < @cutoff::date)::boolean AS in_feed;
+
+-- name: LockRetentionBatch :many
+-- One batch of eligible people, locked FOR NO KEY UPDATE -- the lock refuseOwnLinkedRow and AnonymiseEmployee take on
+-- each row anyway -- in id order (uuid byte order: two batches lock in one order and cannot close a cycle), at most
+-- batch_size of them. SKIP LOCKED: a row another transaction holds (a second press, an unarchive in flight) is left
+-- for the next batch, not waited on. include_linked false leaves out every row linked to a panel sign-in
+-- (admin_user_id, ADR 0037): clearing a link needs an owner's mark (00135), so a writer without one never picks such a
+-- row. The ids only; the domain re-reads nothing else of a person.
+SELECT e.id
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.status = 'deactivated'
+  AND e.anonymised_at IS NULL
+  AND e.termination_date IS NOT NULL
+  AND e.termination_date < @cutoff::date
+  AND (sqlc.arg(include_linked)::boolean OR e.admin_user_id IS NULL)
+ORDER BY e.id
+LIMIT sqlc.arg(batch_size)::int
+FOR NO KEY UPDATE OF e SKIP LOCKED;

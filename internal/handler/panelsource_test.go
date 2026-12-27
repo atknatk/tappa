@@ -75,6 +75,7 @@ var panelTemplates = map[string]bool{
 	"pages/employees.templ":         true,
 	"pages/employeecard.templ":      true,
 	"pages/anonymise.templ":         true,
+	"pages/retention.templ":         true,
 	"pages/group.templ":             true,
 	"pages/locations.templ":         true,
 	"pages/manualentry.templ":       true,

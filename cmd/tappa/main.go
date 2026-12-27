@@ -981,6 +981,9 @@ func run() error {
 	// Q13 S6: the owner's "anonymise this person" on the card -- offered only while the retention period is
 	// configured (the Q13 legal gate; off, its routes answer 404 and the card draws nothing of it).
 	panelOptions = append(panelOptions, handler.PersonAnonymisation(staff, cfg.Retention.Set()))
+	// Q13 S7: the owner's "anonymise people past retention" on People -- the same gate, and the period it measures by.
+	retentionDays, retentionOn := cfg.Retention.Days()
+	panelOptions = append(panelOptions, handler.RetentionAction(staff, retentionDays, retentionOn))
 	// M17-55 (U9): the connection mark the Work Hours and Overtime pages, the card's Work hours and the files read.
 	// M17-54 reads the same option: it draws the connected system's fields read only and refuses their presses early
 	// (fail-open on a failed read: the domain reads the mark again in each write's own transaction).

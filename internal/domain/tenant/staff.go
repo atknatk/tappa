@@ -1449,6 +1449,11 @@ func wrap(op string, err error) error {
 		errors.Is(err, ErrAlreadyAnonymised),
 		errors.Is(err, ErrAnonymiseNameMismatch),
 		errors.Is(err, ErrAnonymiseNotPermitted),
+		// Q13 S7's retention action (retention.go).
+		errors.Is(err, ErrRetentionPeriod),
+		errors.Is(err, ErrRetentionNobody),
+		errors.Is(err, ErrRetentionCountMismatch),
+		errors.Is(err, ErrRetentionBusy),
 		// M17-54: the connected system's field (rmsowned.go).
 		errors.Is(err, ErrRMSOwned):
 		return err
