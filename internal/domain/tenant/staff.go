@@ -312,6 +312,10 @@ type Staff struct {
 	// BEFORE any lock (managerlink.go) -- a test's window to let a concurrent decision hold the person first and
 	// measure that no lock the link takes before the employee row conflicts with the decision's owner lock. nil in production.
 	afterLinkMarked func(ctx context.Context)
+	// afterRetentionLock, when set, runs inside a retention press's or job batch's transaction between the batch's lock
+	// and the count read after it (retention.go) -- a test's window to archive a person or start a second press while
+	// the first holds its rows. nil in production.
+	afterRetentionLock func(ctx context.Context)
 	// now is the server's clock the unit history's Mondays are worked out from (units.go), in the
 	// business's zone. time.Now in production; a test sets an instant.
 	now func() time.Time
@@ -1449,6 +1453,11 @@ func wrap(op string, err error) error {
 		errors.Is(err, ErrAlreadyAnonymised),
 		errors.Is(err, ErrAnonymiseNameMismatch),
 		errors.Is(err, ErrAnonymiseNotPermitted),
+		// Q13 S7's retention action (retention.go).
+		errors.Is(err, ErrRetentionPeriod),
+		errors.Is(err, ErrRetentionNobody),
+		errors.Is(err, ErrRetentionCountMismatch),
+		errors.Is(err, ErrRetentionBusy),
 		// M17-54: the connected system's field (rmsowned.go).
 		errors.Is(err, ErrRMSOwned):
 		return err

@@ -334,9 +334,14 @@ type Config struct {
 
 	// Retention is Q13's retention switch (TAPPA_RETENTION_DAYS, step S1; retention.go): the days after a person's
 	// termination_date before their personal data may be anonymised. OPTIONAL, NO DEFAULT: unset, empty or blanks is
-	// off, and while it is off nothing is erased or anonymised. Nothing reads it yet (Q13 S6/S7 will). A malformed or
+	// off, and while it is off nothing is erased or anonymised. Q13 S6's card step and S7's retention action and job read it. A malformed or
 	// out-of-range value is a start-up failure.
 	Retention Retention
+
+	// RetentionAuto is Q13 S7's automatic job's opt-in list (TAPPA_RETENTION_AUTO_TENANTS; retention.go): the
+	// businesses whose archived people past the period a daily job anonymises. OPTIONAL: empty is off, and the job runs
+	// only while Retention is set too (RetentionJob). A malformed value is a start-up failure.
+	RetentionAuto RetentionAuto
 
 	// AdminIdentity is the panel identity flag (TAPPA_ADMIN_IDENTITY, ADR 0031 §8): true when every
 	// surface where a session linked to a person's identity could look different from an unlinked
@@ -355,21 +360,6 @@ type Config struct {
 	// main deploy -- the user's decision (M14-19), never `kubectl edit` (the next deploy would
 	// silently turn it back).
 	AdminIdentity bool
-
-	// RetentionYears is a retention period for attendance records, in whole years. It is
-	// REQUIRED and range-checked at boot, with no default, and NOTHING READS IT: no screen or
-	// flow has used it since the user's decision of 2026-11-03 took the period off the
-	// activation screen (ADR 0026's note of that date). No code deletes records by it either.
-	//
-	// Retention is unresolved (Q13 / backlog B3). The value in .env / .env.example is a
-	// DEVELOPMENT PLACEHOLDER, not legal advice, and no default exists because a figure out of a
-	// Go constant would be this repo inventing a legal claim on a customer's behalf (user
-	// decision 2026-07-31). The variable stays until the user decides what to do with it.
-	//
-	// 🔴 IT IS NOT Q13'S SWITCH. Still unread; Q13's switch is TAPPA_RETENTION_DAYS (the
-	// Retention field, retention.go), which is off unless set. Removing this key is a separate
-	// decision, not taken in Q13 S1; production's manifest keeps its placeholder until then.
-	RetentionYears int
 
 	LogLevel string
 
@@ -519,11 +509,9 @@ func Load() (*Config, error) {
 	if c.RedirectHosts, err = redirectHosts(redirectHostList, c.BaseURL, c.OperatorHost, c.APIHost); err != nil {
 		push(err)
 	}
-	// RetentionYears is required (no default) and unread: see the field comment. It is not
-	// TAPPA_RETENTION_DAYS, Q13's switch, which is read below beside the parity switch.
-	if c.RetentionYears, err = intEnvRequiredRange("TAPPA_RETENTION_YEARS", retentionYearsMin, retentionYearsMax); err != nil {
-		push(err)
-	}
+	// The retention-years key is neither required nor read since Q13 S7 (2026-12-27): nothing ever read it, and Q13's
+	// switch is TAPPA_RETENTION_DAYS (retention.go), read below beside the parity switch. Production's manifest keeps
+	// the key one more release, for the rollback target that still requires it (deploy/k8s/05-config.yaml).
 	if c.TrustedProxies, err = prefixes(env("TAPPA_TRUSTED_PROXIES", "")); err != nil {
 		push(err)
 	} else {
@@ -572,6 +560,9 @@ func Load() (*Config, error) {
 		push(err)
 	}
 	if c.Retention, err = retentionFromEnv(); err != nil {
+		push(err)
+	}
+	if c.RetentionAuto, err = retentionAutoFromEnv(); err != nil {
 		push(err)
 	}
 	if c.AdminIdentity, err = adminIdentityFlag(os.Getenv(EnvAdminIdentity)); err != nil {
@@ -1167,22 +1158,6 @@ func (c *Config) RegistrationLinksOnScreen() bool {
 	}
 	return c.Env == EnvSandbox || (c.Env == EnvDev && c.EnvExplicit)
 }
-
-// retentionYearsMin / retentionYearsMax bound TAPPA_RETENTION_YEARS.
-//
-// THESE ARE SANITY BOUNDS, NOT A LEGAL RANGE — the distinction matters, because
-// encoding a legal minimum here would be the very thing the field comment
-// forbids. What they reject is a TYPO or an operator mistake: 0 (which would
-// render "kept for 0 years" on a notice an employee is asked to consent to), a
-// negative number, and a figure so large it is indistinguishable from "forever"
-// (which GDPR storage limitation, Art. 5(1)(e), does not permit as a
-// declaration). 30 is deliberately far above any employment-record retention
-// period we have seen so that a genuine legal requirement is never rejected by
-// this file.
-const (
-	retentionYearsMin = 1
-	retentionYearsMax = 30
-)
 
 // keySeparation refuses a deployment where the invite MAC key and the session
 // MAC key are the same bytes.
@@ -2039,26 +2014,6 @@ func smtpHost(name, v string, prod bool) error {
 			"address in any spelling (ADR 0022 §5; the value is not repeated here)", name)
 	}
 	return nil
-}
-
-// intEnvRequiredRange reads an integer env var that has NO DEFAULT: unset or
-// empty is a startup failure, exactly like a missing key. It is the twin of
-// floatEnvRange for a value where "the operator did not say" is not an
-// acceptable answer (package doc: never a silent default).
-//
-// The range is INCLUSIVE at both ends, matching floatEnvRange, so the two
-// helpers cannot disagree about what "within bounds" means.
-func intEnvRequiredRange(name string, min, max int) (int, error) {
-	raw := strings.TrimSpace(os.Getenv(name))
-	if raw == "" {
-		return 0, fmt.Errorf("%s is required (whole years, %d-%d; nothing reads it since 2026-11-03, but retention is unresolved (Q13) and this repo must not invent a figure)", name, min, max)
-	}
-	// strconv's error quotes its input, so it is not wrapped (backlog T206).
-	v, err := strconv.Atoi(raw)
-	if err != nil || v < min || v > max {
-		return 0, fmt.Errorf("%s: must be a whole number within [%d, %d]%s", name, min, max, valueNotRepeated)
-	}
-	return v, nil
 }
 
 // floatEnvRange reads a float env var, returning def when unset, and enforces an

@@ -1,22 +1,27 @@
 package config
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // EnvRetentionDays is Q13's switch (step S1): the number of days after a person's termination_date before their
 // personal data may be anonymised. It has NO DEFAULT and unset is OFF: no erasure and no anonymisation runs while it is
-// empty. Nothing reads it yet -- the steps that would act on it (Q13 S6/S7) come later, each behind the user's dated word
-// and Q13's legal answer (docs/plan/open-questions.md Q13). A figure out of a Go constant would be this repository
-// inventing a legal claim on a customer's behalf (the user's decision of 2026-07-31), so the period is only ever the
-// operator's value.
+// empty. Q13 S6 (the card's step) and S7 (the retention action and its job) act on it, and production leaves it unset
+// until the user's dated word and Q13's legal answer (docs/plan/open-questions.md Q13). A figure out of a Go constant
+// would be this repository inventing a legal claim on a customer's behalf (the user's decision of 2026-07-31), so the
+// period is only ever the operator's value.
 //
-// It is not TAPPA_RETENTION_YEARS: that key is required, read by nothing and carries a placeholder (config.go's field
-// comment). This one is the switch.
+// It is not TAPPA_RETENTION_YEARS: that key is neither required nor read since Q13 S7 (production's manifest keeps it one
+// more release for the rollback target). This one is the switch.
 //
 // Not a secret, so not in namedKeys(). It lives in this file, not config.go, on purpose: production does not receive it
 // (deploy/k8s/05-config.yaml names it only in a comment), and the packaging test that requires every variable config.go
@@ -92,4 +97,85 @@ func AnnounceRetention(log *slog.Logger, r Retention) {
 		return
 	}
 	log.Info("retention period is SET; its value is not logged", "variable", EnvRetentionDays, "retention", "set")
+}
+
+// EnvRetentionAutoTenants is Q13 S7's automatic job's opt-in (U6 (b)): the businesses whose archived people past the
+// period are anonymised by a daily job, without an owner's press. EMPTY IS OFF, and the job runs only while BOTH this
+// list and TAPPA_RETENTION_DAYS are set (RetentionJob). There is no "every business" spelling: each business is named
+// on purpose. Filling it in production is a separate USER word; production does not receive it (it lives in this file,
+// not config.go, for retention.go's packaging reason above).
+const EnvRetentionAutoTenants = "TAPPA_RETENTION_AUTO_TENANTS"
+
+// RetentionAuto is the job's opt-in list. The zero value is OFF. The ids are not secret but are never logged: the
+// start-up line says only "on" or "off" (AnnounceRetentionJob).
+type RetentionAuto struct {
+	on map[uuid.UUID]struct{}
+}
+
+// Enabled reports whether any business is named.
+func (a RetentionAuto) Enabled() bool { return len(a.on) > 0 }
+
+// IDs is the named businesses in uuid byte order (a fresh slice), so every replica walks them in one order.
+func (a RetentionAuto) IDs() []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(a.on))
+	for id := range a.on {
+		out = append(out, id)
+	}
+	slices.SortFunc(out, func(x, y uuid.UUID) int { return bytes.Compare(x[:], y[:]) })
+	return out
+}
+
+// ParseRetentionAutoTenants parses TAPPA_RETENTION_AUTO_TENANTS as ParseStaffPasswordTenants parses its list: empty
+// (or blanks) is off; otherwise a comma-separated list of tenant UUIDs in their canonical lower-case spelling, each
+// trimmed. An empty entry, a duplicate, the nil UUID or a non-canonical spelling is refused, and so is `*`: this list
+// starts a destructive job, so every business is named. Entries are named by position, never by value.
+func ParseRetentionAutoTenants(raw string) (RetentionAuto, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return RetentionAuto{}, nil
+	}
+	set := map[uuid.UUID]struct{}{}
+	for i, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "*" {
+			return RetentionAuto{}, fmt.Errorf("%s: entry %d is * -- this list names each business; there is no "+
+				"spelling for every business%s", EnvRetentionAutoTenants, i+1, valueNotRepeated)
+		}
+		id, err := uuid.Parse(part)
+		if err != nil || id == uuid.Nil || len(part) != 36 || id.String() != part {
+			return RetentionAuto{}, fmt.Errorf("%s: entry %d is not a tenant UUID -- the list is lower-case tenant UUIDs "+
+				"joined by commas, or empty for none%s", EnvRetentionAutoTenants, i+1, valueNotRepeated)
+		}
+		if _, dup := set[id]; dup {
+			return RetentionAuto{}, fmt.Errorf("%s: entry %d repeats an earlier entry%s", EnvRetentionAutoTenants, i+1, valueNotRepeated)
+		}
+		set[id] = struct{}{}
+	}
+	return RetentionAuto{on: set}, nil
+}
+
+func retentionAutoFromEnv() (RetentionAuto, error) {
+	return ParseRetentionAutoTenants(os.Getenv(EnvRetentionAutoTenants))
+}
+
+// RetentionJob is the automatic job's gate: the period and the businesses, and true only when BOTH keys are set. Either
+// one empty is off, and the job does not start.
+func RetentionJob(r Retention, a RetentionAuto) (days int, tenants []uuid.UUID, on bool) {
+	d, set := r.Days()
+	if !set || d < 1 || !a.Enabled() {
+		return 0, nil, false
+	}
+	return d, a.IDs(), true
+}
+
+// AnnounceRetentionJob writes the job's state at start-up, a line in both states (AnnounceRetention's rule). Only "on"
+// or "off": no business id, no count of them and no period is on the line.
+func AnnounceRetentionJob(log *slog.Logger, r Retention, a RetentionAuto) {
+	if _, _, on := RetentionJob(r, a); !on {
+		log.Info("retention job is OFF: no archived person is anonymised without an owner's press",
+			"variable", EnvRetentionAutoTenants, "retention_job", "off")
+		return
+	}
+	log.Info("retention job is ON for the listed businesses; the list is not logged",
+		"variable", EnvRetentionAutoTenants, "retention_job", "on")
 }

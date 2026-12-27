@@ -16,6 +16,10 @@ import "github.com/atknatk/tappa/web/templates/components"
 type EmployeesView struct {
 	PanelChrome
 
+	// RetentionHref is the owner's link to "anonymise people past retention" (Q13 S7), "" -- nothing drawn -- while the
+	// retention switch is off or for anyone but an owner.
+	RetentionHref string
+
 	// Directory is the People directory's stat cards (M17-06, HR-REF §1.3.1), counted from the filtered set; nil
 	// in a build without the person card's service.
 	Directory *DirectoryView

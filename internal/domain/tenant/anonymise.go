@@ -102,6 +102,9 @@ type anonymiseDetail struct {
 	InviteRequestsRemoved       int      `json:"invite_requests_removed"`
 	StaffPasswordsRemoved       int      `json:"staff_passwords_removed"`
 	StaffPasswordLinksRemoved   int      `json:"staff_password_links_removed"`
+	// Trigger names the retention action (Q13 S7: retention.go's fixed words) on a row it wrote; the card's step leaves
+	// it out, so S6's row keeps its shape.
+	Trigger string `json:"trigger,omitempty"`
 }
 
 // validPlaceholder is the name rule the placeholder must keep: present, trimmed, bounded, no control character.
@@ -196,63 +199,79 @@ func (s *Staff) anonymiseOnce(ctx context.Context, c AnonymiseCommand) (Anonymis
 		case !who.NameMatches:
 			return ErrAnonymiseNameMismatch
 		}
-		row, err := q.AnonymiseEmployee(ctx, store.AnonymiseEmployeeParams{
-			Placeholder: c.Placeholder, TenantID: c.TenantID, ID: c.EmployeeID,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			// The row is locked and was read archived and unmarked above: no row here is a broken premise.
-			return errors.New("the employee row changed under its own lock")
-		}
-		if err != nil {
-			return fmt.Errorf("anonymise the employee row: %w", err)
-		}
-		out.Fields = employeeFieldsChanged(row)
-		personal, err := q.AnonymiseEmployeePersonalDetails(ctx, store.AnonymiseEmployeePersonalDetailsParams{
-			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
-		})
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			// No personal row: nothing to clear.
-		case err != nil:
-			return fmt.Errorf("anonymise the personal details: %w", err)
-		default:
-			out.Fields = append(out.Fields, personalFieldsChanged(personal)...)
-		}
-		if out.Bonds, err = cutOldBonds(ctx, q, c.TenantID, c.EmployeeID); err != nil {
-			return err
-		}
-		// M16-51's app password and its links (Q13-S2 landed after S6 was cut): the password row keeps set_email and
-		// every link row keeps link_email, so both go -- the link rows deleted, not revoked, unlike Unarchive's.
-		passwords, err := q.DeleteEmployeePasswordForUnarchive(ctx, store.DeleteEmployeePasswordForUnarchiveParams{
-			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
-		})
-		if err != nil {
-			return fmt.Errorf("remove the app sign-in: %w", err)
-		}
-		links, err := q.DeleteStaffPasswordLinksForAnonymise(ctx, store.DeleteStaffPasswordLinksForAnonymiseParams{
-			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
-		})
-		if err != nil {
-			return fmt.Errorf("remove the app sign-in links: %w", err)
-		}
-		out.Bonds.StaffAppSignIns, out.Bonds.StaffAppLinks = int(passwords), int(links)
-		// The trail shares the whole act's fate: if it cannot be written, nothing above happened.
-		_, err = s.trail.RecordTx(ctx, tx, audit.Event{
-			TenantID: c.TenantID,
-			ActorID:  &c.ActorID,
-			Action:   ActionEmployeeAnonymised,
-			Target:   c.EmployeeID.String(),
-			Detail: anonymiseDetail{
-				Fields:          nonNilFields(out.Fields),
-				SessionsRevoked: out.Bonds.Sessions, AppDevicesRevoked: out.Bonds.AppDevices,
-				InvitesCancelled: out.Bonds.Invites, ActivationRequestsWithdrawn: out.Bonds.ActivationRequests,
-				InviteRequestsRemoved: out.Bonds.InviteRequests,
-				StaffPasswordsRemoved: out.Bonds.StaffAppSignIns, StaffPasswordLinksRemoved: out.Bonds.StaffAppLinks,
-			},
-		})
+		out, err = s.anonymisePerson(ctx, tx, q, c.TenantID, c.EmployeeID, &c.ActorID, c.Placeholder, "")
 		return err
 	})
 	return out, err
+}
+
+// anonymisePerson is ONE person's write, shared by the card's step (anonymiseOnce) and the retention action
+// (retention.go): the employee row's identifiers, the personal row, the old bonds, the app password and every password
+// link (S6b), and the person's trail row, in the
+// caller's transaction. The caller has marked the actor where there is one (00135 reads the mark when a link is
+// cleared) and holds the person's row lock (FOR NO KEY UPDATE), read archived and unmarked. actorID is the trail
+// row's actor; trigger is "" for the card's step (its row keeps S6's shape) and names the retention action otherwise.
+func (s *Staff) anonymisePerson(ctx context.Context, tx pgx.Tx, q *store.Queries, tenantID, employeeID uuid.UUID,
+	actorID *uuid.UUID, placeholder, trigger string) (Anonymised, error) {
+	var out Anonymised
+	row, err := q.AnonymiseEmployee(ctx, store.AnonymiseEmployeeParams{
+		Placeholder: placeholder, TenantID: tenantID, ID: employeeID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The row is locked and was read archived and unmarked by the caller: no row here is a broken premise.
+		return Anonymised{}, errors.New("the employee row changed under its own lock")
+	}
+	if err != nil {
+		return Anonymised{}, fmt.Errorf("anonymise the employee row: %w", err)
+	}
+	out.Fields = employeeFieldsChanged(row)
+	personal, err := q.AnonymiseEmployeePersonalDetails(ctx, store.AnonymiseEmployeePersonalDetailsParams{
+		TenantID: tenantID, EmployeeID: employeeID,
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// No personal row: nothing to clear.
+	case err != nil:
+		return Anonymised{}, fmt.Errorf("anonymise the personal details: %w", err)
+	default:
+		out.Fields = append(out.Fields, personalFieldsChanged(personal)...)
+	}
+	if out.Bonds, err = cutOldBonds(ctx, q, tenantID, employeeID); err != nil {
+		return Anonymised{}, err
+	}
+	// M16-51's app password and its links (Q13-S2 landed after S6 was cut): the password row keeps set_email and
+	// every link row keeps link_email, so both go -- the link rows deleted, not revoked, unlike Unarchive's.
+	passwords, err := q.DeleteEmployeePasswordForUnarchive(ctx, store.DeleteEmployeePasswordForUnarchiveParams{
+		TenantID: tenantID, EmployeeID: employeeID,
+	})
+	if err != nil {
+		return Anonymised{}, fmt.Errorf("remove the app sign-in: %w", err)
+	}
+	links, err := q.DeleteStaffPasswordLinksForAnonymise(ctx, store.DeleteStaffPasswordLinksForAnonymiseParams{
+		TenantID: tenantID, EmployeeID: employeeID,
+	})
+	if err != nil {
+		return Anonymised{}, fmt.Errorf("remove the app sign-in links: %w", err)
+	}
+	out.Bonds.StaffAppSignIns, out.Bonds.StaffAppLinks = int(passwords), int(links)
+	// The trail shares the whole act's fate: if it cannot be written, nothing above happened.
+	if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
+		TenantID: tenantID,
+		ActorID:  actorID,
+		Action:   ActionEmployeeAnonymised,
+		Target:   employeeID.String(),
+		Detail: anonymiseDetail{
+			Fields:          nonNilFields(out.Fields),
+			SessionsRevoked: out.Bonds.Sessions, AppDevicesRevoked: out.Bonds.AppDevices,
+			InvitesCancelled: out.Bonds.Invites, ActivationRequestsWithdrawn: out.Bonds.ActivationRequests,
+			InviteRequestsRemoved: out.Bonds.InviteRequests,
+			StaffPasswordsRemoved: out.Bonds.StaffAppSignIns, StaffPasswordLinksRemoved: out.Bonds.StaffAppLinks,
+			Trigger: trigger,
+		},
+	}); err != nil {
+		return Anonymised{}, err
+	}
+	return out, nil
 }
 
 // employeeFieldsChanged names the employee row's fields that held something before the step, in a fixed order.

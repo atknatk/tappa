@@ -231,7 +231,6 @@ func newSeedFlow(t *testing.T) *seedFlow {
 		// rule even though it does not go through Load.
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")),
 		InviteHMACKey:  config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
-		RetentionYears: 2,
 		// The loopback hop httptest gives us is TRUSTED, so X-Forwarded-For can
 		// carry the venue's address. Nothing wider: RealIP walks right to left and
 		// stops at the first untrusted hop, so a wider list would let the request
