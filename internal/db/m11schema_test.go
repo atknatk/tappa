@@ -1968,6 +1968,11 @@ var employeeLocationReaders = []string{
 	// placeholder integration reference ('deleted-<id>'), because 00037's employees_home_or_external_ref needs one of
 	// the two; a person with a home venue has the reference cleared. No venue is guessed or written (K-14).
 	"AnonymiseEmployee",
+	// Q13-S5: the business eraser's write and its readback read the home venue for the same one thing as AnonymiseEmployee
+	// -- 00037's employees_home_or_external_ref: a person with no home venue keeps the placeholder 'deleted-<id>', a
+	// person with one has the reference cleared, and the readback counts a row whose reference is not that. No venue is
+	// guessed or written (K-14).
+	"EraseEmployeeIdentifiers", "ReadErasureLeftovers",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees

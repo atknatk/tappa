@@ -22,19 +22,18 @@ WHERE r.tenant_id = @tenant_id
 
 -- name: ListAdminUsersToErase :many
 -- The business's membership rows that do not hold the erasure's placeholders yet (the address
--- 'deleted-<id>@deleted.invalid' identity_erase_member writes, the placeholder name, status 'disabled'), in the
--- erasure's LOCK ORDER: by identity_id (uuid byte order), the rows of no identity last, then by id. identity_erase_member
--- takes the identity's reset advisory lock and the identity row before the membership rows, so two transactions that
--- erase rows of the same identities take those locks in one order (ADR 0051 B5-O3; 00186). row_limit caps the members
--- one transaction erases (each call is one bcrypt at cost 12, ~250 ms, and the locks it takes stay until the commit):
--- the caller asks for one more than its batch to know whether this is the last batch.
+-- 'deleted-<id>@deleted.invalid' identity_erase_member writes, the placeholder name, status 'disabled'), by id.
+-- The eraser asks for ONE (row_limit 1): a transaction erases at most one membership row, so it holds at most one
+-- identity's locks (00186: the reset advisory key, the identity row, every membership row of it) and two erasures
+-- sharing identities cannot deadlock on them; the readable lock order is not this statement's to read (ADR 0031 §5.1,
+-- R16). None listed: the last transaction.
 SELECT a.id
 FROM admin_users a
 WHERE a.tenant_id = @tenant_id
   AND (a.email::text <> 'deleted-' || a.id::text || '@deleted.invalid'
        OR a.full_name <> sqlc.arg(placeholder)::text
        OR a.status <> 'disabled')
-ORDER BY a.identity_id NULLS LAST, a.id
+ORDER BY a.id
 LIMIT sqlc.arg(row_limit)::int;
 
 -- name: RenameErasedAdminUser :execrows

@@ -535,14 +535,21 @@ yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı y
 - **İşlemler:** her biri `tappa_app`, işletmenin kendi bağlamında; ilk ifadesi `MarkErasureSource` (talebin `FOR UPDATE`'i + `'erasure'` kaynağı).
   Talep onaylı ve açık değilse `ErrNoOpenErasure`, hiçbir şey yazılmaz. Kimlik fonksiyonları yalnız `erasingTx` üzerinden çağrılır; onu yalnız
   `beginErasure` üretir (`TestBusinessEraser_IsTheIdentityFunctionsOnlyCaller`).
-- **Kilit sırası:** üyelik satırları `identity_id` sırasıyla (uuid bayt sırası, kimliksizler sonda, sonra `id`) — 00186'nın kimlik başına
-  advisory kilidi ve kimliğin `FOR UPDATE`'i her silicide aynı sırayla alınır. İptalle sıra: ikisi de önce talep satırı, sonra `tenants`.
-- **bcrypt kilit altında (bedel):** `identity_erase_member` çağrı başına bir cost-12 özet üretir (~250 ms) — kendi kilitlerinden önce, ama aynı
-  işlemin önceki çağrılarının kilitleri commit'e dek durur; özet çağırandan gelemez (00186). Bu yüzden bir işlem en çok **8** üyelik siler
-  (~2 sn); fazlası olan işletmede önce 8'lik partiler commit edilir, son işlem kalanı ve bütün envanteri yapar. **Adlandırılmış bedel:** iki parti
-  arasında gelen operatör iptali, commit edilmiş partilerin yönetici girişlerini silinmiş bırakır (yalnız 8'den çok üyeliği olan işletmede).
+- **Kilit sırası — işlem başına tek üyelik:** kartın *"üyelikler `identity_id` sırasıyla"* önerisi uygulanamadı: o sütunu okuyan
+  uygulama sorgusu R16'nın / ADR 0031 §5.1'in kapalı listesine girer (tek okuyucu `TouchAdminSession`; genişletmek CLAUDE.md §4.5 (3)'ün
+  kullanıcı onayıdır — `TestStoreQueries_IdentityColumnsStayOutOfTheApplication` reddetti). Yerine: bir silici işlemi **en çok bir**
+  üyelik siler (`ListAdminUsersToErase` LIMIT 1, sıra `id`) ve commit eder; son işlem hiç üyelik silmez. 00186 her çağrıda tek kimliğin
+  kilitlerini alır (advisory anahtar, kimlik satırı, kimliğin bütün üyelik satırları); iki silici işleminin kimlik kilitleri ya ayrıktır ya
+  aynı anahtarda sıraya girer, son işlemin `identity_erase_tenant_invites`'i yalnız kendi işletmesinin satırlarını kilitler — döngü
+  kurulamaz. İptalle sıra: ikisi de önce talep satırı, sonra `tenants`. Ölçüm `internal/db/businesserase_external_test.go`'da (iki
+  silici aynı kimlikleri paylaşırken ilk denemede biter; kontrol: aynı işlemde iki çağrı ters sırada tam bir 40P01 verir).
+- **bcrypt kilit altında:** `identity_erase_member` çağrı başına bir cost-12 özet üretir (~250 ms), kendi kilitlerinden önce; işlemde
+  ondan önce tutulan tek kilit talep satırıdır. Özet çağırandan gelemez (00186).
+- **Adlandırılmış bedel:** üyelik işlemleri sürerken gelen operatör iptali kazanır; commit edilmiş üyeliklerin yönetici girişleri
+  silinmiş kalır (işletmenin geri kalanı — çalışanlar, davetler, anahtarlar, talebin tamamlanması — dokunulmamış;
+  `TestBusinessEraserDB_TheEraserAndACancellationOneWins`'in üçüncü alt testi).
 - **Son işlem, ADR'nin sırasıyla:** çalışanlar (arşiv `DeactivateEmployee` ile — ADR 0010 istisnası —, tanımlayıcılar, K6 satırı NULL, eski bağlar,
-  uygulama parolası ve bağlantıları), kalan üyelikler (`identity_erase_member`, sonra `full_name` ve oturumlar), panel sıfırlama linkleri,
+  uygulama parolası ve bağlantıları; üyelikler önceki işlemlerde: `identity_erase_member`, sonra `full_name` ve oturumlar), panel sıfırlama linkleri,
   `identity_erase_tenant_invites`, API anahtarları, bağlı uygulama izinleri (`DisconnectOAuthGrant`, iptal eden `requested_by` — ölçüldü: mevcut
   yol kabul eder, satır kalır, anahtar tutar), webhook kapanır, personel parola anahtarı kapanır; **geri okuma** (`ReadErasureLeftovers` +
   `CountAdminInvitesNotErased`: her `admin_users` ve `admin_invites` satırı yer tutucuyu taşımalı, öteki kollar boş olmalı — değilse

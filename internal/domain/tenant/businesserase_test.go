@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -311,7 +312,7 @@ func TestBusinessEraser_IsTheIdentityFunctionsOnlyCaller(t *testing.T) {
 	for ident, want := range map[string][]string{
 		"eraseMemberSQL":  {"internal/domain/tenant/businesserase.go:<top>", "internal/domain/tenant/businesserase.go:erasingTx.eraseMember"},
 		"eraseInvitesSQL": {"internal/domain/tenant/businesserase.go:<top>", "internal/domain/tenant/businesserase.go:erasingTx.eraseInvites"},
-		"erasingTx": {"internal/domain/tenant/businesserase.go:<top>", "internal/domain/tenant/businesserase.go:BusinessEraser.eraseMembers",
+		"erasingTx": {"internal/domain/tenant/businesserase.go:<top>", "internal/domain/tenant/businesserase.go:BusinessEraser.eraseMember",
 			"internal/domain/tenant/businesserase.go:BusinessEraser.eraseTheRest", "internal/domain/tenant/businesserase.go:beginErasure",
 			"internal/domain/tenant/businesserase.go:erasingTx.eraseInvites", "internal/domain/tenant/businesserase.go:erasingTx.eraseMember"},
 	} {
@@ -327,6 +328,82 @@ func TestBusinessEraser_IsTheIdentityFunctionsOnlyCaller(t *testing.T) {
 	files["internal/db/zz_erase.go"] = "package db\nconst q = `SELECT public.identity_erase_member($1, $2)`\n"
 	if got := callers(files); !slices.Contains(got, "internal/db/zz_erase.go") {
 		t.Errorf("CONTROL: a second caller is not named (%v)", got)
+	}
+}
+
+// TestBusinessEraser_ATransactionErasesOneMembershipRow (constraint 2, the lock order): an eraser transaction holds at
+// most ONE identity's locks -- eraseOnce asks ListAdminUsersToErase for one row (RowLimit 1) and calls eraseMember once,
+// in no loop of the transaction's function, and eraseTheRest calls it not at all (the order test). CONTROL: a mutant
+// that erases the listed rows in a loop is named.
+func TestBusinessEraser_ATransactionErasesOneMembershipRow(t *testing.T) {
+	src, err := os.ReadFile("businesserase.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings := func(src string) []string {
+		f, err := parser.ParseFile(token.NewFileSet(), "businesserase.go", src, parser.SkipObjectResolution)
+		if err != nil {
+			return []string{err.Error()}
+		}
+		var out []string
+		calls, limits := 0, 0
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Name.Name != "eraseOnce" {
+				continue
+			}
+			var stack []ast.Node
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				if n == nil {
+					stack = stack[:len(stack)-1]
+					return true
+				}
+				switch x := n.(type) {
+				case *ast.CallExpr:
+					if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "eraseMember" {
+						calls++
+						// Inside the transaction's function (the innermost FuncLit), no loop may enclose the call.
+						for i := len(stack) - 1; i >= 0; i-- {
+							if _, lit := stack[i].(*ast.FuncLit); lit {
+								break
+							}
+							switch stack[i].(type) {
+							case *ast.ForStmt, *ast.RangeStmt:
+								out = append(out, "eraseMember is called in a loop of the transaction")
+							}
+						}
+					}
+				case *ast.KeyValueExpr:
+					if k, ok := x.Key.(*ast.Ident); ok && k.Name == "RowLimit" {
+						if v, ok := x.Value.(*ast.BasicLit); ok && v.Value == "1" {
+							limits++
+						} else {
+							out = append(out, "ListAdminUsersToErase is not asked for one row")
+						}
+					}
+				}
+				stack = append(stack, n)
+				return true
+			})
+		}
+		if calls != 1 {
+			out = append(out, fmt.Sprintf("eraseOnce calls eraseMember %d times, want 1", calls))
+		}
+		if limits != 1 {
+			out = append(out, fmt.Sprintf("eraseOnce sets RowLimit %d times to 1, want once", limits))
+		}
+		return out
+	}
+	for _, f := range findings(string(src)) {
+		t.Error(f)
+	}
+	mutant := strings.Replace(string(src), "\t\t\tmember = members[0]\n\t\t\treturn e.eraseMember(ctx, et, q, member, &step)",
+		"\t\t\tfor _, m := range members {\n\t\t\t\tif err := e.eraseMember(ctx, et, q, m, &step); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\t\t\tmember = members[0]\n\t\t\treturn nil", 1)
+	if mutant == string(src) {
+		t.Fatal("PREMISE: the mutation's anchor is not in businesserase.go")
+	}
+	if len(findings(mutant)) == 0 {
+		t.Error("CONTROL: a loop over the listed rows is not named")
 	}
 }
 
@@ -379,6 +456,10 @@ func TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack(t *testing.T) {
 		}
 		if len(writes) == 0 || writes[len(writes)-1] != "CompleteBusinessDeletionRequest" {
 			out = append(out, "CompleteBusinessDeletionRequest is not the last call")
+		}
+		// The last transaction takes no identity's locks (the file's head: one identity a transaction).
+		if slices.Contains(calls, "eraseMember") {
+			out = append(out, "the last transaction erases a membership row")
 		}
 		return out
 	}

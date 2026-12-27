@@ -27,7 +27,8 @@ import (
 const (
 	// erasureQueueDepth is how many pairs wait; the next one is dropped (the operator's button hands it again).
 	erasureQueueDepth = 64
-	// erasureRunTimeout bounds one run: a business of thousands of rows, a few member batches and the retries' waits.
+	// erasureRunTimeout bounds one run: a business of thousands of rows, one transaction per membership row (~250 ms of
+	// bcrypt each) and the retries' waits.
 	erasureRunTimeout = 10 * time.Minute
 )
 
@@ -97,5 +98,5 @@ func (q *ErasureQueue) runOne(ctx context.Context, r ErasureRunner, j erasureJob
 	}
 	q.log.Error("business erasure failed; the request stays approved and not completed",
 		"tenant_id", j.tenantID, "request_id", j.requestID, "class", class, "attempts", out.Attempts,
-		"transactions", out.Transactions)
+		"commits", out.Transactions)
 }

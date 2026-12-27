@@ -3,12 +3,18 @@ package tenant
 // businesserase_db_test.go -- Q13-S5 (M16-61) against real Postgres: the business eraser runs an approved deletion
 // request to completion.
 //
-// TWO SHAPES OF FIXTURE. The inventory, the refusals, the readback, the retry and the batches run inside ONE owner
-// transaction that is rolled back (beOwnerTx): the world is seeded as the owner, the transaction becomes tappa_app in
-// the business's context (esAsApp), and every eraser transaction is a SAVEPOINT of it (beTxData) -- nothing of the
-// connected app's registry, the identities or the requests is left behind. The races need two connections to see the
-// rows, so they commit: on fresh fixture businesses (newStaffFixture, never cleaned up), with their identities removed
-// in the cleanup (beForgetIdentity) and every request ending completed or cancelled.
+// TWO SHAPES OF FIXTURE. The inventory, the refusals, the readback, the retry and the member transactions run inside ONE
+// owner transaction that is rolled back (beOwnerTx): the world is seeded as the owner, the transaction becomes
+// tappa_app in the business's context (esAsApp), and every eraser transaction is a SAVEPOINT of it (beTxData) --
+// nothing of the connected app's registry or the requests is left behind. The cancellation race needs two connections
+// to see the rows, so it commits, on fresh fixture businesses (newStaffFixture, never cleaned up), every request ending
+// completed or cancelled.
+//
+// NO IDENTITY HERE. The membership rows of this package's fixtures are plain rows of no identity (cmd/opadmin's
+// TestTablesLock_AdminRowsAreWrittenUnderTheHolder: this directory commits only plain INSERTs into admin_users). What
+// the eraser does with identities -- the lock order with a second eraser and with an acceptance [H61-n] -- is measured
+// on committed identities in internal/db, the EXCLUSIVE side (businesserase_external_test.go); 00186's own identity
+// rules are internal/db's identityerase_test.go.
 
 import (
 	"bytes"
@@ -19,7 +25,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -34,7 +39,7 @@ import (
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
-// beDigest is a bcrypt-shaped digest at cost 12 for the seeded identities and their rows.
+// beDigest is a bcrypt-shaped digest at cost 12 for the seeded rows.
 var beDigest = "$2a$12$" + strings.Repeat("q", 53)
 
 // beTxData runs each eraser transaction as a savepoint of tx (already tappa_app), in tenantID's context, the way
@@ -106,32 +111,19 @@ func beText(t *testing.T, ctx context.Context, q beQuerier, sql string, args ...
 
 func beEmail(kind string) string { return "q13s5-" + kind + "-" + uuid.NewString() + "@example.test" }
 
-func beIdentity(t *testing.T, ctx context.Context, q beQuerier, email string) uuid.UUID {
-	t.Helper()
-	var id uuid.UUID
-	if err := q.QueryRow(ctx, `INSERT INTO admin_identities (email, password_hash) VALUES ($1, $2) RETURNING id`, email, beDigest).Scan(&id); err != nil {
-		t.Fatalf("an identity: %v", err)
-	}
-	return id
-}
-
-// beMember writes one membership row (linked to identity unless it is uuid.Nil) as the owner.
-func beMember(t *testing.T, ctx context.Context, q beQuerier, tenant uuid.UUID, email, role string, identity uuid.UUID) uuid.UUID {
+// beMember writes one membership row of no identity as the owner (a plain INSERT: the file's head).
+func beMember(t *testing.T, ctx context.Context, q beQuerier, tenant uuid.UUID, email, role string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	beExec(t, ctx, q, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
 	                   VALUES ($1, $2, 'Q13-S5 Member Name', $3, $4, $5)`, id, tenant, email, beDigest, role)
-	if identity != uuid.Nil {
-		beExec(t, ctx, q, `UPDATE admin_users SET identity_id = $2, linked_via = 'backfill', linked_at = now() WHERE id = $1`, id, identity)
-	}
 	return id
 }
 
-// beWorld is one business being deleted (tenant) and one other business (other) sharing an identity with it.
+// beWorld is one business being deleted (tenant) and one other business (other) whose owner has the manager's address.
 type beWorld struct {
 	tenant, other, venue               uuid.UUID
 	ownerRow, manager, otherRow        uuid.UUID
-	identOwner, identShared            uuid.UUID
 	ownerEmail, sharedEmail            string
 	person, linked, homeless           uuid.UUID
 	personEmail, inviteEmail           string
@@ -141,8 +133,8 @@ type beWorld struct {
 
 // beSeed writes the whole inventory of ADR 0051 §2.9.9 as the owner, and a request of the business in state.
 //
-//	ownerRow  the requesting owner, linked to identOwner (its only link: the identity is anonymised)
-//	manager   a manager linked to identShared, which also holds otherRow in the other business (kept)
+//	ownerRow  the requesting owner
+//	manager   a manager; otherRow, the other business's owner, has the same address (kept as it is)
 //	person    active, every identifier, every K6 field, two browser sessions, an app device, a consented invitation
 //	          with an open approval request, an app password and a live link, and a time record
 //	linked    active and linked to manager (00129) -- archived under the 'erasure' source (00187)
@@ -160,10 +152,9 @@ func beSeed(t *testing.T, ctx context.Context, tx pgx.Tx, state string) beWorld 
 	}
 	beExec(t, ctx, tx, `UPDATE tenants SET staff_password_signin = true WHERE id = $1`, w.tenant)
 	beExec(t, ctx, tx, `INSERT INTO locations (id, tenant_id, name, gps_lat, gps_lng) VALUES ($1, $2, 'Q13-S5 venue', 35.918, 14.489)`, w.venue, w.tenant)
-	w.identOwner, w.identShared = beIdentity(t, ctx, tx, w.ownerEmail), beIdentity(t, ctx, tx, w.sharedEmail)
-	w.ownerRow = beMember(t, ctx, tx, w.tenant, w.ownerEmail, "owner", w.identOwner)
-	w.manager = beMember(t, ctx, tx, w.tenant, w.sharedEmail, "manager", w.identShared)
-	w.otherRow = beMember(t, ctx, tx, w.other, w.sharedEmail, "owner", w.identShared)
+	w.ownerRow = beMember(t, ctx, tx, w.tenant, w.ownerEmail, "owner")
+	w.manager = beMember(t, ctx, tx, w.tenant, w.sharedEmail, "manager")
+	w.otherRow = beMember(t, ctx, tx, w.other, w.sharedEmail, "owner")
 
 	beExec(t, ctx, tx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at) VALUES ($1, $2, $3, 'Erase Me Person', 'active', now())`,
 		w.person, w.tenant, w.venue)
@@ -210,6 +201,8 @@ func beSeed(t *testing.T, ctx context.Context, tx pgx.Tx, state string) beWorld 
 		w.tenant, w.person, fixtures.UnusablePasswordHash, w.personEmail)
 	beExec(t, ctx, tx, `INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
 	                    VALUES ($1, $2, $3, $4, now() + interval '30 minutes')`, w.tenant, w.person, summaryHex(t), w.personEmail)
+	// punch_feed writes the record's event in the transaction's tenant context (it refuses another).
+	beExec(t, ctx, tx, `SELECT set_config('app.tenant_id', $1, true)`, w.tenant.String())
 	beExec(t, ctx, tx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
 	                    VALUES ($1, $2, $3, now() - interval '2 days', 'ok', 'qr', 'in')`, w.tenant, w.person, w.venue)
 
@@ -264,24 +257,26 @@ func beDBEraser(t *testing.T, f *staffFixture, data Database, log *bytes.Buffer)
 }
 
 // beSnapshot is what an eraser that writes nothing must leave as it was: the business's personal values and the
-// request's state, as one text.
-func beSnapshot(t *testing.T, ctx context.Context, q beQuerier, w beWorld) string {
+// request's state, as one text. members false leaves the membership rows, their sessions and their admin.erased rows
+// out: what a refused LAST transaction must leave as it was, after the member transactions committed.
+func beSnapshot(t *testing.T, ctx context.Context, q beQuerier, w beWorld, members bool) string {
 	t.Helper()
 	return beText(t, ctx, q, `SELECT concat_ws('|',
-	    (SELECT string_agg(email::text || ',' || full_name || ',' || status, ';' ORDER BY id) FROM admin_users WHERE tenant_id = $1),
+	    (SELECT string_agg(email::text || ',' || full_name || ',' || status, ';' ORDER BY id) FROM admin_users WHERE tenant_id = $1 AND $2),
 	    (SELECT string_agg(full_name || ',' || status || ',' || coalesce(email::text, '-'), ';' ORDER BY id) FROM employees WHERE tenant_id = $1),
 	    (SELECT string_agg(coalesce(nickname, '-'), ';') FROM employee_personal_details WHERE tenant_id = $1),
 	    (SELECT count(*) FROM sessions WHERE tenant_id = $1 AND revoked_at IS NULL),
-	    (SELECT count(*) FROM admin_sessions WHERE tenant_id = $1 AND revoked_at IS NULL),
+	    (SELECT count(*) FROM admin_sessions WHERE tenant_id = $1 AND revoked_at IS NULL AND $2),
 	    (SELECT count(*) FROM api_keys WHERE tenant_id = $1 AND revoked_at IS NULL),
 	    (SELECT count(*) FROM admin_invites WHERE tenant_id = $1 AND cancelled_at IS NULL),
 	    (SELECT staff_password_signin::text FROM tenants WHERE id = $1),
 	    (SELECT string_agg(coalesce(completed_at::text, '-') || ',' || coalesce(cancelled_at::text, '-'), ';') FROM business_deletion_requests WHERE tenant_id = $1),
-	    (SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action IN ('admin.erased', 'admin.invites.erased', 'tenant.deletion_completed')))`, w.tenant)
+	    (SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND (action IN ('admin.invites.erased', 'tenant.deletion_completed') OR (action = 'admin.erased' AND $2))))`,
+		w.tenant, members)
 }
 
 // TestBusinessEraserDB_EveryRowOfTheInventoryTakesItsErasedValue [H61-a, H61-c, H61-f, H61-p]: one run over the seeded
-// inventory completes the request in one transaction, and every row of ADR 0051 §2.9.9 holds its erased value; the
+// inventory completes the request -- one transaction per membership row, then the last one -- and every row of ADR 0051 §2.9.9 holds its erased value; the
 // time record, the feed, the plaques and the other business are as they were; the trail row carries counts only and
 // the log no address or name. A second run is ErrNoOpenErasure and writes nothing.
 func TestBusinessEraserDB_EveryRowOfTheInventoryTakesItsErasedValue(t *testing.T) {
@@ -295,7 +290,7 @@ func TestBusinessEraserDB_EveryRowOfTheInventoryTakesItsErasedValue(t *testing.T
 	if err != nil {
 		t.Fatalf("Erase: %v", err)
 	}
-	if out.Attempts != 1 || out.Transactions != 1 || out.Members != 2 || out.Employees != 3 || out.Archived != 3 ||
+	if out.Attempts != 1 || out.Transactions != 3 || out.Members != 2 || out.Employees != 3 || out.Archived != 3 ||
 		out.PersonalRows != 1 || out.APIKeys != 1 || out.OAuthGrants != 1 || out.WebhookEndpoints != 1 || out.StaffPasswords != 1 ||
 		out.StaffPasswordLinks != 1 || out.PasswordResets != 1 || out.InviteRequests != 1 || out.Sessions != 2 || out.AppDevices != 1 ||
 		out.AdminSessions != 2 {
@@ -351,14 +346,8 @@ func TestBusinessEraserDB_EveryRowOfTheInventoryTakesItsErasedValue(t *testing.T
 			t.Errorf("%s: %d, want %d", c.name, c.got, c.want)
 		}
 	}
-	if e := beText(t, ctx, tx, `SELECT email::text FROM admin_identities WHERE id = $1`, w.identOwner); e != "deleted-"+w.identOwner.String()+"@deleted.invalid" {
-		t.Errorf("the owner's identity (no other link) is %q, want anonymised", e)
-	}
-	if e := beText(t, ctx, tx, `SELECT email::text FROM admin_identities WHERE id = $1`, w.identShared); e != w.sharedEmail {
-		t.Errorf("the shared identity (a link in the other business) is %q, want kept", e)
-	}
 	if n := beInt(t, ctx, tx, `SELECT count(*) FROM admin_users WHERE tenant_id = $1 AND id = $2 AND email = $3::citext AND status = 'active'
-	                            AND unlinked_at IS NULL AND identity_id = $4`, w.other, w.otherRow, w.sharedEmail, w.identShared); n != 1 {
+	                            AND full_name = 'Q13-S5 Member Name' AND password_hash = $4`, w.other, w.otherRow, w.sharedEmail, beDigest); n != 1 {
 		t.Error("the other business's membership changed")
 	}
 	// The trail row: counts only, under the request's id; the log: no address, no name.
@@ -384,12 +373,12 @@ func TestBusinessEraserDB_EveryRowOfTheInventoryTakesItsErasedValue(t *testing.T
 
 	// A second run: the request is completed -- nothing more is written.
 	esAsApp(t, ctx, tx, w.tenant)
-	before := beSnapshot(t, ctx, tx, w)
+	before := beSnapshot(t, ctx, tx, w, true)
 	again, err := beDBEraser(t, f, data, &bytes.Buffer{}).Erase(ctx, w.tenant, w.request)
 	if !errors.Is(err, ErrNoOpenErasure) || again.Transactions != 0 {
 		t.Errorf("a second run: %v, %d transactions committed, want ErrNoOpenErasure and none", err, again.Transactions)
 	}
-	if after := beSnapshot(t, ctx, tx, w); after != before {
+	if after := beSnapshot(t, ctx, tx, w, true); after != before {
 		t.Errorf("the second run changed the business:\n%s\n%s", before, after)
 	}
 }
@@ -407,14 +396,14 @@ func TestBusinessEraserDB_ARequestNotApprovedAndOpenErasesNothing(t *testing.T) 
 		ids["a request "+state] = esRequest(t, ctx, tx, w.tenant, w.ownerRow, state)
 	}
 	esAsApp(t, ctx, tx, w.tenant)
-	before := beSnapshot(t, ctx, tx, w)
+	before := beSnapshot(t, ctx, tx, w, true)
 	for name, id := range ids {
 		t.Run(name, func(t *testing.T) {
 			out, err := beDBEraser(t, f, &beTxData{tx: tx}, &bytes.Buffer{}).Erase(ctx, w.tenant, id)
 			if !errors.Is(err, ErrNoOpenErasure) || out.Transactions != 0 || out.Attempts != 1 {
 				t.Errorf("Erase: %v after %d attempts, %d committed -- want ErrNoOpenErasure, 1, 0", err, out.Attempts, out.Transactions)
 			}
-			if after := beSnapshot(t, ctx, tx, w); after != before {
+			if after := beSnapshot(t, ctx, tx, w, true); after != before {
 				t.Errorf("the business changed:\n%s\n%s", before, after)
 			}
 		})
@@ -424,8 +413,8 @@ func TestBusinessEraserDB_ARequestNotApprovedAndOpenErasesNothing(t *testing.T) 
 // TestBusinessEraserDB_TheReadbackRefusesToComplete (constraint 5): a row written between the last write and the
 // readback -- a membership's name, a panel invitation with an address, the staff password switch back on -- makes the
 // run ErrErasureIncomplete naming the arm; the whole last transaction rolls back (the request is not completed, the
-// people are as they were); the next run without the stray write completes. CONTROL: a hook that writes nothing
-// completes.
+// people, invitations, keys and switch are as they were -- the member transactions before it stay committed); the next
+// run without the stray write completes. CONTROL: a hook that writes nothing completes.
 func TestBusinessEraserDB_TheReadbackRefusesToComplete(t *testing.T) {
 	f := newStaffFixture(t)
 	for _, c := range []struct {
@@ -433,7 +422,8 @@ func TestBusinessEraserDB_TheReadbackRefusesToComplete(t *testing.T) {
 		write     func(ctx context.Context, tx pgx.Tx, w beWorld) error
 	}{
 		{"a membership row's name", "admin_users", func(ctx context.Context, tx pgx.Tx, w beWorld) error {
-			_, err := tx.Exec(ctx, `UPDATE admin_users SET full_name = 'Stray Name' WHERE tenant_id = $1 AND id = $2`, w.tenant, w.ownerRow)
+			// The product's own rename, with another name: the row no longer holds the placeholder.
+			_, err := store.New(tx).RenameErasedAdminUser(ctx, store.RenameErasedAdminUserParams{Placeholder: "Stray Name", TenantID: w.tenant, ID: w.ownerRow})
 			return err
 		}},
 		{"a panel invitation with an address", "admin_invites", func(ctx context.Context, tx pgx.Tx, w beWorld) error {
@@ -452,7 +442,7 @@ func TestBusinessEraserDB_TheReadbackRefusesToComplete(t *testing.T) {
 			ctx, tx := beOwnerTx(t, f)
 			w := beSeed(t, ctx, tx, "approved")
 			esAsApp(t, ctx, tx, w.tenant)
-			before := beSnapshot(t, ctx, tx, w)
+			before := beSnapshot(t, ctx, tx, w, false)
 			e := beDBEraser(t, f, &beTxData{tx: tx}, &bytes.Buffer{})
 			e.hooks.beforeReadback = func(ctx context.Context, tx pgx.Tx) error { return c.write(ctx, tx, w) }
 			_, err := e.Erase(ctx, w.tenant, w.request)
@@ -465,8 +455,8 @@ func TestBusinessEraserDB_TheReadbackRefusesToComplete(t *testing.T) {
 			if !errors.Is(err, ErrErasureIncomplete) || !strings.Contains(err.Error(), c.arm) {
 				t.Fatalf("Erase: %v, want ErrErasureIncomplete naming %s", err, c.arm)
 			}
-			if after := beSnapshot(t, ctx, tx, w); after != before {
-				t.Errorf("the refused run kept writes:\n%s\n%s", before, after)
+			if after := beSnapshot(t, ctx, tx, w, false); after != before {
+				t.Errorf("the refused last transaction kept writes:\n%s\n%s", before, after)
 			}
 			e.hooks.beforeReadback = nil
 			if _, err := e.Erase(ctx, w.tenant, w.request); err != nil {
@@ -495,7 +485,7 @@ func TestBusinessEraserDB_ARolledBackTransactionIsRunAgain(t *testing.T) {
 		return nil
 	}
 	out, err := e.Erase(ctx, w.tenant, w.request)
-	if err != nil || out.Attempts != 2 || out.Transactions != 1 {
+	if err != nil || out.Attempts != 2 || out.Transactions != 3 {
 		t.Fatalf("Erase: %v after %d attempts, %d committed -- want completion on the second", err, out.Attempts, out.Transactions)
 	}
 	if !strings.Contains(log.String(), "sqlstate=40001") || strings.Contains(log.String(), "canary") {
@@ -503,64 +493,48 @@ func TestBusinessEraserDB_ARolledBackTransactionIsRunAgain(t *testing.T) {
 	}
 }
 
-// TestBusinessEraserDB_MembersGoInIdentityOrderAtMostABatchATransaction (constraints 2 and 6): the membership rows are
-// erased in identity_id order (uuid byte order, the rows of no identity last), and no transaction erases more than the
-// batch -- with a batch of 1 and four rows, four transactions commit, the last one with the inventory.
-func TestBusinessEraserDB_MembersGoInIdentityOrderAtMostABatchATransaction(t *testing.T) {
+// TestBusinessEraserDB_EachMembershipRowIsErasedInATransactionOfItsOwn (constraints 2 and 6): with four membership rows,
+// each is erased in a transaction of its own (four distinct transactions, one row each), and the last transaction --
+// the inventory, the readback, completed_at -- erases none: no eraser transaction holds two identities' locks, and the
+// one bcrypt digest of a transaction runs under its request lock alone.
+func TestBusinessEraserDB_EachMembershipRowIsErasedInATransactionOfItsOwn(t *testing.T) {
 	f := newStaffFixture(t)
 	ctx, tx := beOwnerTx(t, f)
 	w := beSeed(t, ctx, tx, "approved")
-	thirdEmail := beEmail("third")
-	third := beIdentity(t, ctx, tx, thirdEmail)
-	rows := map[uuid.UUID]uuid.UUID{ // membership row -> identity
-		w.ownerRow: w.identOwner, w.manager: w.identShared,
-		beMember(t, ctx, tx, w.tenant, thirdEmail, "manager", third):             third,
-		beMember(t, ctx, tx, w.tenant, beEmail("unlinked"), "manager", uuid.Nil): uuid.Nil,
+	rows := map[uuid.UUID]bool{w.ownerRow: true, w.manager: true}
+	for _, kind := range []string{"third", "fourth"} {
+		rows[beMember(t, ctx, tx, w.tenant, beEmail(kind), "manager")] = true
 	}
-	want := make([]uuid.UUID, 0, len(rows))
-	for r := range rows {
-		want = append(want, r)
-	}
-	slices.SortFunc(want, func(a, b uuid.UUID) int {
-		ia, ib := rows[a], rows[b]
-		switch {
-		case ia == uuid.Nil && ib == uuid.Nil:
-			return bytes.Compare(a[:], b[:])
-		case ia == uuid.Nil:
-			return 1
-		case ib == uuid.Nil:
-			return -1
-		}
-		if c := bytes.Compare(ia[:], ib[:]); c != 0 {
-			return c
-		}
-		return bytes.Compare(a[:], b[:])
-	})
 	esAsApp(t, ctx, tx, w.tenant)
 	data := &beTxData{tx: tx}
 	e := beDBEraser(t, f, data, &bytes.Buffer{})
-	e.hooks.batch = 1
-	var got []uuid.UUID
-	perTx := map[int]int{}
+	perTx := map[int][]uuid.UUID{}
 	e.hooks.memberErased = func(_ context.Context, _ pgx.Tx, id uuid.UUID) error {
-		got = append(got, id)
-		perTx[data.calls]++
+		perTx[data.calls] = append(perTx[data.calls], id)
 		return nil
 	}
 	out, err := e.Erase(ctx, w.tenant, w.request)
 	if err != nil {
 		t.Fatalf("Erase: %v", err)
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("the rows went in the order %v, want %v (identity order, unlinked last)", got, want)
-	}
-	for call, n := range perTx {
-		if n > 1 {
-			t.Errorf("transaction %d erased %d membership rows, want at most the batch (1)", call, n)
+	seen := map[uuid.UUID]bool{}
+	for call, ids := range perTx {
+		if len(ids) != 1 {
+			t.Errorf("transaction %d erased %d membership rows, want 1", call, len(ids))
+		}
+		if call == data.calls {
+			t.Errorf("the last transaction (%d) erased membership rows %v, want none", call, ids)
+		}
+		for _, id := range ids {
+			if !rows[id] || seen[id] {
+				t.Errorf("transaction %d erased %v: not one of the business's rows, or a second time", call, id)
+			}
+			seen[id] = true
 		}
 	}
-	if out.Transactions != len(rows) || out.Members != len(rows) {
-		t.Errorf("%d transactions and %d members, want %d of each", out.Transactions, out.Members, len(rows))
+	if len(seen) != len(rows) || out.Members != len(rows) || out.Transactions != len(rows)+1 || data.calls != len(rows)+1 {
+		t.Errorf("%d rows erased, %d members, %d committed, %d begun -- want %d, %d, %d, %d",
+			len(seen), out.Members, out.Transactions, data.calls, len(rows), len(rows), len(rows)+1, len(rows)+1)
 	}
 }
 
@@ -582,24 +556,6 @@ func beWaitForLock(t *testing.T, watcher *pgx.Conn, fragment string) bool {
 		time.Sleep(10 * time.Millisecond)
 	}
 	return false
-}
-
-// beForgetIdentity removes committed identities at the end of a race test (internal/db's ecForget, here).
-func beForgetIdentity(t *testing.T, owner *pgx.Conn, ids ...uuid.UUID) {
-	t.Helper()
-	for _, id := range ids {
-		for _, s := range []string{
-			`UPDATE admin_users SET identity_id = NULL, linked_via = NULL, linked_at = NULL, unlinked_at = NULL WHERE identity_id = $1`,
-			`DELETE FROM admin_identity_verifications WHERE identity_id = $1`,
-			`DELETE FROM admin_identity_resets WHERE identity_id = $1`,
-			`DELETE FROM admin_identity_events WHERE identity_id = $1`,
-			`DELETE FROM admin_identities WHERE id = $1`,
-		} {
-			if _, err := owner.Exec(context.Background(), s, id); err != nil {
-				t.Errorf("cleanup %s: %v", s, err)
-			}
-		}
-	}
 }
 
 // beCloseOpenRequests cancels what a failed race leaves approved and open (00186's Down refuses over it).
@@ -641,8 +597,11 @@ func beCancelSecondHalf(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) error 
 // TestBusinessEraserDB_TheEraserAndACancellationOneWins (constraint 2's cancellation race): on two connections, the
 // operator's cancellation (its statements, in its order) and the eraser on the pool -- exactly one wins, and the loser
 // changes nothing. (a) The cancellation holds the request first: the eraser waits on it, then answers
-// ErrNoOpenErasure with nothing written (the person and the owner's row as they were, no completion). (b) The eraser
-// holds it first: the cancellation waits, then finds the request completed and writes nothing.
+// ErrNoOpenErasure with nothing written (the person and the owner's row as they were, no completion). (b) The eraser's
+// LAST transaction holds it first: the cancellation waits, then finds the request completed and writes nothing.
+// (c) The named cost (businesserase.go's head): the cancellation lands between the member transaction and the last
+// one -- it wins, the eraser answers ErrNoOpenErasure, the owner's membership already committed stays erased, and the
+// rest of the business (the person, the request's completion) is untouched.
 func TestBusinessEraserDB_TheEraserAndACancellationOneWins(t *testing.T) {
 	ctx := context.Background()
 	t.Run("the cancellation first", func(t *testing.T) {
@@ -707,9 +666,13 @@ func TestBusinessEraserDB_TheEraserAndACancellationOneWins(t *testing.T) {
 		e := beDBEraser(t, f, f.data, &bytes.Buffer{})
 		locked, release := make(chan struct{}), make(chan struct{})
 		var once sync.Once
+		calls := 0
 		e.hooks.locked = func(context.Context, pgx.Tx) error {
-			once.Do(func() { close(locked) })
-			<-release
+			// The fixture's business has one membership row: the first transaction erases it, the second is the last.
+			if calls++; calls == 2 {
+				once.Do(func() { close(locked) })
+				<-release
+			}
 			return nil
 		}
 		done := make(chan error, 1)
@@ -721,7 +684,7 @@ func TestBusinessEraserDB_TheEraserAndACancellationOneWins(t *testing.T) {
 		case <-locked:
 		case <-time.After(15 * time.Second):
 			close(release)
-			t.Fatal("the eraser did not take the request")
+			t.Fatal("the eraser's last transaction did not take the request")
 		}
 		txA, err := connA.Begin(ctx)
 		if err != nil {
@@ -741,7 +704,7 @@ func TestBusinessEraserDB_TheEraserAndACancellationOneWins(t *testing.T) {
 		waited := esAwaitLockWait(t, ctx, watcher, connA.PgConn().PID(), 15*time.Second)
 		close(release)
 		if !waited {
-			t.Fatal("the cancellation did not wait on the eraser's lock of the request")
+			t.Fatal("the cancellation did not wait on the eraser's last transaction's lock of the request")
 		}
 		if err := <-done; err != nil {
 			t.Fatalf("the eraser: %v", err)
@@ -761,285 +724,82 @@ func TestBusinessEraserDB_TheEraserAndACancellationOneWins(t *testing.T) {
 			t.Errorf("the person is not erased: %+v", r)
 		}
 	})
-}
-
-// TestBusinessEraserDB_TwoErasuresSharingIdentitiesDoNotDeadlock (constraint 2): two businesses, each with an approved
-// request, share two identities (a membership of each in both). Their erasers run at once on the pool; the first holds
-// the first identity's locks while the second starts -- the second waits for it (it takes the identities in the same
-// order) and both complete on their first attempt, no 40P01. Afterwards both identities are anonymised (no link left).
-// CONTROL: the same two calls in OPPOSITE orders on two connections deadlock -- the order is what prevents it.
-func TestBusinessEraserDB_TwoErasuresSharingIdentitiesDoNotDeadlock(t *testing.T) {
-	ctx := context.Background()
-	f1, f2 := newStaffFixture(t), newStaffFixture(t)
-	owner, watcher := f1.moveOwnerConn(t), f1.moveOwnerConn(t)
-	for _, c := range []*pgx.Conn{owner, watcher} {
-		t.Cleanup(func() { _ = c.Close(context.Background()) })
-	}
-	type shared struct {
-		ident uuid.UUID
-		email string
-	}
-	seedShared := func(t *testing.T, fs ...*staffFixture) []shared {
-		out := []shared{{email: beEmail("a")}, {email: beEmail("b")}}
-		for i := range out {
-			out[i].ident = beIdentity(t, ctx, owner, out[i].email)
-			t.Cleanup(func() { beForgetIdentity(t, owner, out[i].ident) })
-			for _, f := range fs {
-				beMember(t, ctx, owner, f.tenantID, out[i].email, "manager", out[i].ident)
-			}
-		}
-		return out
-	}
-	ids := seedShared(t, f1, f2)
-	r1, r2 := esCommittedRequest(t, ctx, f1, owner), esCommittedRequest(t, ctx, f2, owner)
-	t.Cleanup(func() { beCloseOpenRequests(t, owner, f1.tenantID, f2.tenantID) })
-
-	e1, e2 := beDBEraser(t, f1, f1.data, &bytes.Buffer{}), beDBEraser(t, f2, f2.data, &bytes.Buffer{})
-	first, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	e1.hooks.memberErased = func(context.Context, pgx.Tx, uuid.UUID) error {
-		once.Do(func() { close(first); <-release })
-		return nil
-	}
-	type result struct {
-		out BusinessErasure
-		err error
-	}
-	d1, d2 := make(chan result, 1), make(chan result, 1)
-	go func() { out, err := e1.Erase(ctx, f1.tenantID, r1); d1 <- result{out, err} }()
-	select {
-	case <-first:
-	case <-time.After(30 * time.Second):
-		close(release)
-		t.Fatal("the first eraser erased no member")
-	}
-	go func() { out, err := e2.Erase(ctx, f2.tenantID, r2); d2 <- result{out, err} }()
-	waited := beWaitForLock(t, watcher, "identity_erase_member")
-	close(release)
-	if !waited {
-		t.Error("the second eraser did not wait on the first's identity locks -- the race was not run")
-	}
-	for i, d := range []chan result{d1, d2} {
-		r := <-d
-		if r.err != nil || r.out.Attempts != 1 {
-			t.Errorf("eraser %d: %v after %d attempts, want completion on the first", i+1, r.err, r.out.Attempts)
-		}
-	}
-	for _, s := range ids {
-		if e := beText(t, ctx, owner, `SELECT email::text FROM admin_identities WHERE id = $1`, s.ident); e != "deleted-"+s.ident.String()+"@deleted.invalid" {
-			t.Errorf("identity %v is %q after both erasures, want anonymised", s.ident, e)
-		}
-	}
-
-	t.Run("CONTROL: the opposite orders deadlock", func(t *testing.T) {
-		f3, f4 := newStaffFixture(t), newStaffFixture(t)
-		cs := seedShared(t, f3, f4)
-		esCommittedRequest(t, ctx, f3, owner)
-		esCommittedRequest(t, ctx, f4, owner)
-		t.Cleanup(func() { beCloseOpenRequests(t, owner, f3.tenantID, f4.tenantID) })
-		row := func(f *staffFixture, s shared) uuid.UUID {
-			var id uuid.UUID
-			if err := owner.QueryRow(ctx, `SELECT id FROM admin_users WHERE tenant_id = $1 AND identity_id = $2`, f.tenantID, s.ident).Scan(&id); err != nil {
-				t.Fatal(err)
-			}
-			return id
-		}
-		connA, connB := f3.moveOwnerConn(t), f3.moveOwnerConn(t)
-		for _, c := range []*pgx.Conn{connA, connB} {
+	t.Run("a cancellation between the member transaction and the last", func(t *testing.T) {
+		f := newStaffFixture(t)
+		setup, connA, watcher := f.moveOwnerConn(t), f.moveOwnerConn(t), f.moveOwnerConn(t)
+		for _, c := range []*pgx.Conn{setup, connA, watcher} {
 			t.Cleanup(func() { _ = c.Close(context.Background()) })
+		}
+		request := esCommittedRequest(t, ctx, f, setup)
+		t.Cleanup(func() { beCloseOpenRequests(t, setup, f.tenantID) })
+		e := beDBEraser(t, f, f.data, &bytes.Buffer{})
+		erased, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		e.hooks.memberErased = func(context.Context, pgx.Tx, uuid.UUID) error {
+			once.Do(func() { close(erased); <-release })
+			return nil
+		}
+		type result struct {
+			out BusinessErasure
+			err error
+		}
+		done := make(chan result, 1)
+		go func() {
+			out, err := e.Erase(ctx, f.tenantID, request)
+			done <- result{out, err}
+		}()
+		select {
+		case <-erased:
+		case <-time.After(15 * time.Second):
+			close(release)
+			t.Fatal("the eraser erased no membership row")
 		}
 		txA, err := connA.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = txA.Rollback(context.Background()) }()
-		txB, err := connB.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = txB.Rollback(context.Background()) }()
 		esLockTimeout(t, ctx, txA)
-		esLockTimeout(t, ctx, txB)
-		esAsApp(t, ctx, txA, f3.tenantID)
-		esAsApp(t, ctx, txB, f4.tenantID)
-		c3, d3, c4, d4 := row(f3, cs[0]), row(f3, cs[1]), row(f4, cs[0]), row(f4, cs[1])
-		beExec(t, ctx, txA, eraseMemberSQL, f3.tenantID, c3)
-		beExec(t, ctx, txB, eraseMemberSQL, f4.tenantID, d4)
-		type res struct {
-			who string
-			err error
+		type half struct {
+			found bool
+			err   error
 		}
-		out := make(chan res, 2)
-		go func() { _, err := txA.Exec(ctx, eraseMemberSQL, f3.tenantID, d3); out <- res{"A", err} }()
-		if !esAwaitLockWait(t, ctx, watcher, connA.PgConn().PID(), 15*time.Second) {
-			t.Fatal("PREMISE: A does not wait on B's identity")
-		}
-		go func() { _, err := txB.Exec(ctx, eraseMemberSQL, f4.tenantID, c4); out <- res{"B", err} }()
-		a := <-out
-		if a.err != nil {
-			if a.who == "A" {
-				_ = txA.Rollback(ctx)
-			} else {
-				_ = txB.Rollback(ctx)
-			}
-		}
-		b := <-out
-		var dead int
-		for _, r := range []res{a, b} {
-			var pe *pgconn.PgError
-			if errors.As(r.err, &pe) && pe.Code == "40P01" {
-				dead++
-			}
-		}
-		if dead != 1 {
-			t.Errorf("the opposite orders gave %v and %v, want exactly one 40P01", a.err, b.err)
-		}
-	})
-}
-
-// TestBusinessEraserDB_AnAcceptanceAndTheEraserInEitherOrder [H61-n]: a person whose only membership is in the
-// business being deleted accepts, at the same moment, an invitation to another business. (a) The acceptance holds the
-// identity first: the eraser waits, then keeps the identity (it has a live link now) and the accepted membership stays.
-// (b) The eraser holds it first: the acceptance waits, then is refused (no row) and no membership is born on the
-// anonymised identity. Both on the pool's eraser, no deadlock.
-func TestBusinessEraserDB_AnAcceptanceAndTheEraserInEitherOrder(t *testing.T) {
-	ctx := context.Background()
-	type world struct {
-		f                    *staffFixture
-		owner, connA, watch  *pgx.Conn
-		ident, member        uuid.UUID
-		email, invite, token string
-		request              uuid.UUID
-	}
-	newWorld := func(t *testing.T) world {
-		f := newStaffFixture(t)
-		w := world{f: f, owner: f.moveOwnerConn(t), connA: f.moveOwnerConn(t), watch: f.moveOwnerConn(t), email: beEmail("accepting")}
-		for _, c := range []*pgx.Conn{w.owner, w.connA, w.watch} {
-			t.Cleanup(func() { _ = c.Close(context.Background()) })
-		}
-		w.ident = beIdentity(t, ctx, w.owner, w.email)
-		t.Cleanup(func() { beForgetIdentity(t, w.owner, w.ident) })
-		w.member = beMember(t, ctx, w.owner, f.tenantID, w.email, "manager", w.ident)
-		w.token = summaryHex(t)
-		beExec(t, ctx, w.owner, `INSERT INTO admin_sessions (tenant_id, admin_user_id, token_hash) VALUES ($1, $2, $3)`, f.tenantID, w.member, w.token)
-		w.invite = summaryHex(t)
-		beExec(t, ctx, w.owner, `INSERT INTO admin_invites (tenant_id, email, full_name, role, token_hash, invited_by, expires_at)
-		                         VALUES ($1, $2, 'Accepting Person', 'manager', $3, $4, now() + interval '1 day')`,
-			f.foreignTenant, w.email, w.invite, f.foreignActorID)
-		w.request = esCommittedRequest(t, ctx, f, w.owner)
-		t.Cleanup(func() { beCloseOpenRequests(t, w.owner, f.tenantID) })
-		return w
-	}
-	accept := func(tx pgx.Tx, w world) (int, error) {
-		rows, err := tx.Query(ctx, `SELECT * FROM identity_accept_invite($1, $2)`, w.invite, w.token)
-		if err != nil {
-			return 0, err
-		}
-		n := 0
-		for rows.Next() {
-			n++
-		}
-		rows.Close()
-		return n, rows.Err()
-	}
-	asApp := func(t *testing.T, tx pgx.Tx) {
-		esLockTimeout(t, ctx, tx)
-		beExec(t, ctx, tx, `SET LOCAL SESSION AUTHORIZATION tappa_app`)
-	}
-	inOther := func(t *testing.T, w world) int64 {
-		return beInt(t, ctx, w.owner, `SELECT count(*) FROM admin_users WHERE tenant_id = $1 AND identity_id = $2 AND unlinked_at IS NULL AND status = 'active'`,
-			w.f.foreignTenant, w.ident)
-	}
-	identityEmail := func(t *testing.T, w world) string {
-		return beText(t, ctx, w.owner, `SELECT email::text FROM admin_identities WHERE id = $1`, w.ident)
-	}
-
-	t.Run("the acceptance first", func(t *testing.T) {
-		w := newWorld(t)
-		txA, err := w.connA.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = txA.Rollback(context.Background()) }()
-		asApp(t, txA)
-		if n, err := accept(txA, w); err != nil || n != 1 {
-			t.Fatalf("PREMISE: the acceptance answered %d rows, %v", n, err)
-		}
-		e := beDBEraser(t, w.f, w.f.data, &bytes.Buffer{})
-		done := make(chan error, 1)
-		go func() { _, err := e.Erase(ctx, w.f.tenantID, w.request); done <- err }()
-		waited := beWaitForLock(t, w.watch, "identity_erase_member")
-		if err := txA.Commit(ctx); err != nil {
-			t.Fatalf("the acceptance commits: %v", err)
-		}
-		if err := <-done; err != nil {
-			t.Fatalf("the eraser: %v", err)
-		}
-		if !waited {
-			t.Error("the eraser did not wait on the acceptance's identity lock -- the race was not run")
-		}
-		if e := identityEmail(t, w); e != w.email {
-			t.Errorf("the identity was anonymised although it was just accepted elsewhere (%q)", e)
-		}
-		if n := inOther(t, w); n != 1 {
-			t.Errorf("the accepted membership: %d rows, want 1", n)
-		}
-		if n := beInt(t, ctx, w.owner, `SELECT count(*) FROM admin_users WHERE id = $1 AND status = 'disabled' AND unlinked_at IS NOT NULL
-		                                 AND email::text = 'deleted-' || id::text || '@deleted.invalid'`, w.member); n != 1 {
-			t.Error("the deleted business's membership is not erased")
-		}
-	})
-	t.Run("the eraser first", func(t *testing.T) {
-		w := newWorld(t)
-		e := beDBEraser(t, w.f, w.f.data, &bytes.Buffer{})
-		erased, release := make(chan struct{}), make(chan struct{})
-		var once sync.Once
-		e.hooks.memberErased = func(_ context.Context, _ pgx.Tx, id uuid.UUID) error {
-			if id == w.member {
-				once.Do(func() { close(erased); <-release })
-			}
-			return nil
-		}
-		done := make(chan error, 1)
-		go func() { _, err := e.Erase(ctx, w.f.tenantID, w.request); done <- err }()
-		select {
-		case <-erased:
-		case <-time.After(30 * time.Second):
-			close(release)
-			t.Fatal("the eraser did not erase the membership")
-		}
-		txA, err := w.connA.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = txA.Rollback(context.Background()) }()
-		asApp(t, txA)
-		type res struct {
-			n   int
-			err error
-		}
-		accepted := make(chan res, 1)
-		go func() { n, err := accept(txA, w); accepted <- res{n, err} }()
-		waited := esAwaitLockWait(t, ctx, w.watch, w.connA.PgConn().PID(), 15*time.Second)
+		cancelled := make(chan half, 1)
+		go func() {
+			found, err := beCancelFirstHalf(ctx, txA, f.tenantID, request)
+			cancelled <- half{found, err}
+		}()
+		// The cancellation queues on the member transaction's lock of the request, ahead of the last transaction.
+		waited := esAwaitLockWait(t, ctx, watcher, connA.PgConn().PID(), 15*time.Second)
 		close(release)
-		if err := <-done; err != nil {
-			t.Fatalf("the eraser: %v", err)
-		}
-		r := <-accepted
 		if !waited {
-			t.Error("the acceptance did not wait on the eraser's identity lock -- the race was not run")
+			t.Fatal("the cancellation did not wait on the member transaction's lock of the request")
 		}
-		if r.err != nil || r.n != 0 {
-			t.Errorf("the acceptance after the erasure: %d rows, %v -- want refused (no row)", r.n, r.err)
+		h := <-cancelled
+		if h.err != nil || !h.found {
+			t.Fatalf("the cancellation after the member transaction: found=%v, %v -- want the open request", h.found, h.err)
 		}
-		if err := txA.Commit(ctx); err != nil {
+		if err := beCancelSecondHalf(ctx, txA, f.tenantID); err != nil {
 			t.Fatal(err)
 		}
-		if e := identityEmail(t, w); e != "deleted-"+w.ident.String()+"@deleted.invalid" {
-			t.Errorf("the identity is %q, want anonymised", e)
+		if err := txA.Commit(ctx); err != nil {
+			t.Fatalf("the cancellation commits: %v", err)
 		}
-		if n := inOther(t, w); n != 0 {
-			t.Errorf("a membership was born on the erased identity (%d)", n)
+		r := <-done
+		if !errors.Is(r.err, ErrNoOpenErasure) || r.out.Transactions != 1 || r.out.Members != 1 {
+			t.Fatalf("the eraser after the cancellation: %v, %d committed, %d members -- want ErrNoOpenErasure after the one member transaction",
+				r.err, r.out.Transactions, r.out.Members)
+		}
+		if n := f.countRows(t, f.tenantID, `SELECT count(*) FROM admin_users WHERE tenant_id = $1 AND id = $2 AND status = 'disabled' AND full_name = $3`,
+			f.tenantID, f.actorID, ErasedName); n != 1 {
+			t.Error("the committed member transaction's row is not erased (the named cost)")
+		}
+		if r := f.anRowOf(t, f.tenantID, f.employeeID); r.name != "Maria Borg" || r.status != "active" || r.anonymised {
+			t.Errorf("the person changed: %+v", r)
+		}
+		if n := f.countRows(t, f.tenantID, `SELECT count(*) FROM business_deletion_requests WHERE tenant_id = $1 AND id = $2
+		                                    AND cancelled_at IS NOT NULL AND completed_at IS NULL`, f.tenantID, request); n != 1 {
+			t.Error("the request is not cancelled and open")
 		}
 	})
 }
