@@ -1527,7 +1527,12 @@ func lockRecorderIdent(c byte) bool {
 // so that a marker inside one (a quote in a comment, "--" in a literal) is not taken for another:
 //   - a literal, plain or E-string (its backslash escapes read), to '?' -- an unterminated one to the end;
 //   - a dollar-quoted body, from its opening tag (empty, or any letters, digits, _ and non-ASCII, not
-//     starting with a digit) to the END of the text, $…$ -- over-masking is fine, a body is never printed;
+//     starting with a digit) to the END of the text, $…$ -- over-masking is fine, a body is never printed.
+//     A tag right after an identifier character is not one ($1$tag$ is read as $1 and plain text): in
+//     PostgreSQL 16/17 that text is a syntax error, so a statement spelled so never ran and holds or
+//     waits on no lock of its own;
+//   - a "quoted identifier" passes through (a name, not a value; "" is its escaped quote), so a ' inside
+//     it opens no literal -- an unterminated one masks to the end;
 //   - a -- comment to the end of its line, --…;
 //   - a /* */ comment with its nested ones counted, /*…*/ -- an unterminated one to the end;
 //   - a number not inside a name (123, 1.5e10, 0x1F), ? -- a $1 parameter stays.
@@ -1557,6 +1562,27 @@ func lockRecorderMasked(q string) string {
 				}
 			}
 			b.WriteString("'?'")
+		case c == '"':
+			// A quoted identifier (U&"..." too: its U& is plain text before it) is a name, not a value: it
+			// passes through, "" read as an escaped quote, so a ' inside it opens no literal. An unterminated
+			// one is masked to the end.
+			j := i + 1
+			for j < len(q) {
+				if q[j] == '"' {
+					if j+1 < len(q) && q[j+1] == '"' {
+						j += 2
+						continue
+					}
+					break
+				}
+				j++
+			}
+			if j >= len(q) {
+				b.WriteString(`"?"`)
+				return b.String()
+			}
+			b.WriteString(q[i : j+1])
+			i = j + 1
 		case c == '$' && !prevIdent && lockRecorderDollarTag(q[i+1:]):
 			b.WriteString("$…$")
 			return b.String()
@@ -1670,6 +1696,11 @@ func TestLockRecorderStatement_PrintsOnlyTheLockShapes(t *testing.T) {
 		{"LOCK TABLE zz_t /* a /* b */ a@b.example", `"LOCK TABLE zz_t /*…*/"`},
 		// Numbers are values; digits inside a name and $n parameters are not.
 		{"SELECT id FROM zz_t1 WHERE pin = 739104 AND f = 1.5e10 AND h = 0x1F AND p = $2 FOR SHARE", `"SELECT id FROM zz_t1 WHERE pin = ? AND f = ? AND h = ? AND p = $2 FOR SHARE"`},
+		// A ' inside a quoted identifier opens no literal, so the real literal after it is masked.
+		{`LOCK TABLE "we'ird" IN SHARE MODE; SELECT 's@x'`, `"LOCK TABLE \"we'ird\" IN SHARE MODE; SELECT '?'"`},
+		{`SELECT 1 FROM t WHERE "a'" = 'secret@x' AND "b'" = 1 FOR UPDATE`, `"SELECT ? FROM t WHERE \"a'\" = '?' AND \"b'\" = ? FOR UPDATE"`},
+		{`LOCK TABLE U&"d\0061t""a'" IN SHARE MODE; SELECT 's@x'`, `"LOCK TABLE U&\"d\\0061t\"\"a'\" IN SHARE MODE; SELECT '?'"`},
+		{`LOCK TABLE "unterminated 's@x'`, `"LOCK TABLE \"?\""`},
 		// A comment cannot make a statement a lock shape.
 		{"SELECT a FROM zz_t -- FOR UPDATE a@b.example", `SELECT ...`},
 		{"INSERT INTO zz_t (email) VALUES ('a@b.example')", `INSERT ...`},
@@ -1682,7 +1713,8 @@ func TestLockRecorderStatement_PrintsOnlyTheLockShapes(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("lockRecorderStatement(%q) = %s, want %s", tc.in, got, tc.want)
 		}
-		if strings.Contains(got, "@") || strings.Contains(got, "abc") || strings.Contains(got, "739104") || strings.Contains(got, "1.5e10") {
+		if strings.Contains(got, "@") || strings.Contains(got, "abc") || strings.Contains(got, "secret") ||
+			strings.Contains(got, "739104") || strings.Contains(got, "1.5e10") {
 			t.Errorf("lockRecorderStatement(%q) prints a value: %s", tc.in, got)
 		}
 	}
