@@ -20,7 +20,7 @@ metinleri `docs/plan/q13-approved-texts.md`.
 | G3 | Üretim deploy onayı (`production` ortamının onaycısı) | **bekliyor** | KULLANICI; ajan asla onaylamaz | CLAUDE.md §10; `deploy/README.md` *"Dağıtım onayı"* |
 | G4 | Kod: S1, S2, S3, S4, S6, S6b, S7 | **hazır** (ortak dalda) | — | `docs/plan/state.md` Q13-S1 … parti 26 |
 | G5 | Kod: S5, işletme silicisi | **dalda** (`b3fb7e7d`) | S5 şeridi → iki göz → koordinatör | `q13-s5-business-eraser` |
-| G6 | Ekran metinlerinin onayı | **kısmen**: 27 onaylı, 1 çelişkili, en az 27 bekliyor (§4) | KULLANICI | `docs/plan/q13-approved-texts.md` |
+| G6 | Ekran metinlerinin onayı | **kısmen**: 28 onaylı, en az 27 bekliyor (§4) | KULLANICI | `docs/plan/q13-approved-texts.md` |
 | G7 | Kişisel veri envanteri (Q13 + M17, tablo başına) | **taslak hazır** (S8); BİLİNMİYOR hücreleri S5 ve avukatla dolar | avukat okur | `docs/legal/data-inventory-draft.md` |
 | G8 | Operatör runbook'u, ortak dalın davranışıyla hizalı | **taslak hazır** (S8); S5 bölümü dalı bekler | — | `docs/legal/erasure-runbook-draft.md` |
 | G9 | Eski binary × yeni şema (00181–00187), dosya dosya | **yazıldı** (kod okuması, ölçülmedi) | — | README *"Eski binary yeni şemada — Q13"* |
@@ -127,11 +127,11 @@ Kaynak `docs/plan/q13-approved-texts.md`. Metin onayı `main` ya da canlı için
 | Parça | Onaylı | Bekleyen | Kim |
 |---|---|---|---|
 | S6, kartın anonimleştirme sayfası (`web/templates/pages/anonymise.go`) | 26 metin, olduğu gibi (*"tappa metinleri evet"*, 2026-12-26) ve *"role"* sözcüğü (*"role evet"*) | `AnonymiseConnectedNote`'un yerine önerilen ifade (güvenlik deltası MEDIUM-1), iki seçenek: A (çıkış maskesi yok) ya da B (maske seçilirse). Seçim maske kararına bağlıdır. Bugünkü cümle onaylı ve değişmedi | KULLANICI |
-| S2, operatörün iptal kutusu | **çelişkili, sayılmadı** | *"Cancel this deletion request"*. `q13-approved-texts.md` onu *"APPROVED (USER, 2026-12-26)"* yazar (`536686f5`, 20:41Z; commit gövdesi S2'yi anmaz, bölüm başlığı *"not yet pushed; sha follows"*). `docs/plan/state.md`'nin M16-55 ve Q13-S2 satırları ise *"ortak dal için dc onayı 2026-12-26; `main`'den önce KULLANICI onayı"* der (`b4f1dbc6`, 20:48Z). Hangisinin doğru olduğu kayıtlardan çıkmıyor | KULLANICI teyit eder |
+| S2, operatörün iptal kutusu | *"Cancel this deletion request"* (*"tappa metinleri evet"*, 2026-12-26; koordinatörün o karara dair mesajı etiketi adıyla anar). `q13-approved-texts.md:65` doğru; `docs/plan/state.md`'nin M16-55 ve Q13-S2 satırları buna göre düzeltildi | — | KULLANICI (verildi) |
 | S2, kutusuz iptalin ret cümlesi (`internal/handler/operator/render.go:594`) | — | 1 cümle (`problemDeletionCancelUnconfirmed.Message`, *"Cancelling a deletion request can lift … Nothing was changed."*); başlığı var olan *"The box was not ticked"*'i kullanır. `q13-approved-texts.md`'de *"AWAITING USER APPROVAL"* satırı var | KULLANICI |
 | S7, saklama sayfası (`web/templates/pages/retention.go`) | yalnız S6'dan aynen alınanlar | 25 metin: 9 sabit, 3 açıklama cümlesi, 3 cümle, 6 biçimli cümlenin 10 biçimi. Tekil `RetentionRemaining(1)` ayrıca sunuldu | KULLANICI |
 | M16-55, sahibin silme sayfasının sahip bölümü (K-A + K-D) | — | bayrağın arkasında; Q13 ve avukat onayına bağlı. Sayısı bu listede yok: **BİLİNMİYOR** | avukat → KULLANICI |
 
-**Sayılar.** 27 onaylı (S6'nın 26 metni, *"role"*). 1 çelişkili ve onaylı sayılmadı (S2'nin iptal etiketi). En az 27 bekliyor (S7'nin 25
+**Sayılar.** 28 onaylı (S6'nın 26 metni, *"role"*, S2'nin iptal etiketi). 0 çelişkili. En az 27 bekliyor (S7'nin 25
 metni, S2'nin ret cümlesi, S6'nın MEDIUM-1 önerisi — iki seçenekten biri). M16-55'in sahip metni bunlara ek ve sayılmadı. Kural: sonradan giren her sözcük, KULLANICI cevap verene dek
 `q13-approved-texts.md`'de *"AWAITING USER APPROVAL"* olarak ayrı yazılır.
