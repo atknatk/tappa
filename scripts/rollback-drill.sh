@@ -15,7 +15,8 @@
 #      an 'api' plan slice with its log entries (00178), an employee's own leave request (00180); and a
 #      connected app's grant carrying the scopes 00167/00173/00175/00176/00177 added, which the old
 #      release's Developers section reads; and the Q13 rows (00181-00187), one of each kind: an anonymised person,
-#      an app password with its links, a 'password' invitation, an open and an approved business deletion request
+#      (the new panel's own anonymise step), an app password with its links, a 'password' invitation, an open and an
+#      approved business deletion request
 #      (the owner's /account-deletion path, the operator's op_approve_business_deletion), an erased membership and
 #      a linked row archived under the erasure source -- the README's two Q13 counts read 0 0 before and 1 1 after;
 #   5. the NEW binary stops; the README's binary-rollback preconditions are run, cut out of the README
@@ -40,7 +41,9 @@
 #      Before the writes, its own pages over the Q13 rows (E4): each card 200, the suspended business's strip, its
 #      Managers page with the erased membership, its write answered 403. After them, write (4): the ROLLBACK COST over
 #      an anonymised row (E5) -- the old tree's employee writers inventoried, the two its panel offers run, and every
-#      identifying column counted -- printed as named cost lines; it fails the drill only on a 5xx or an ERROR line.
+#      identifying column counted -- printed as named cost lines; and write (5): the old re-invitation of the
+#      'password'-invited person, its row's origin and what it does to that invitation. Both fail the drill only on a
+#      5xx or an ERROR line.
 #
 # CI ONLY: the database is the dev compose project ("tappa": the Makefile's fixed -p, docker-compose.yml's
 # container name tappa-db and host port 5432), so the drill refuses to run unless CI=true. A different
@@ -97,6 +100,7 @@ lap() { echo "rollback-drill: [$(($(date +%s) - T0)) s] $*"; }
 SERVER_PID=
 SERVER_LOG=
 SINK_PID=
+ERASER= # step 5's helper directory inside the checkout; on_exit removes it on a red run too
 stop_server() { # stop the binary this script started, and require a clean exit
 	local pid=$SERVER_PID rc=0
 	[ -n "$pid" ] || return 0
@@ -128,6 +132,7 @@ on_exit() {
 	# The old tree's worktree and the work directory (per-run keys, the panel password, the session tokens)
 	# go with the run, red or green. The pattern is mktemp's own, so an unset WORK removes nothing.
 	if [ -d "$OLD" ]; then git -C "$NEW" worktree remove --force "$OLD" >/dev/null 2>&1 || true; fi
+	case $ERASER in "$NEW"/_rollbackdrill) rm -rf -- "$ERASER" ;; esac
 	case $WORK in */tappa-rollback-drill.??????) rm -rf -- "$WORK" ;; esac
 }
 trap on_exit EXIT
@@ -568,10 +573,15 @@ E_OLD=${PEOPLE[1]}
 lap "5. the NEW binary: start, tap, the actorless rows, the Q13 rows, stop"
 # ==================================================================================================
 # The relay first: the owner's deletion request below mails its receipt through it (the old binary's reset mails too).
-# TAPPA_BUSINESS_DELETION=on for the NEW binary alone (its shipped value is off; the old release has no such setting):
-# it opens /account-deletion's owner form, the path the two deletion requests below are made through.
+# Two settings for the NEW binary alone, on its command line in this drill and nowhere else (DRILL-ONLY: never in a
+# manifest, .env.example or the env file the old binary also reads; the old release has neither setting):
+#   TAPPA_BUSINESS_DELETION=on  opens /account-deletion's owner form (its shipped value is off), the path the two
+#                               deletion requests below are made through;
+#   TAPPA_RETENTION_DAYS=30     sets the retention period (config.Retention; production keeps it unset while the Q13
+#                               legal gate is closed), which opens the person card's "anonymise" step -- the path (a)
+#                               below is made through. 30 is any period: the card's step reads only that one is set.
 smtp_sink
-start_server "$WORK/tappa-new" "$NEW_PORT" new TAPPA_BUSINESS_DELETION=on
+start_server "$WORK/tappa-new" "$NEW_PORT" new TAPPA_BUSINESS_DELETION=on TAPPA_RETENTION_DAYS=30
 tap "$NEW_PORT" new "$E_NEW"
 
 # THE ROWS THE NEW CODE WRITES WITHOUT AN ACTOR, one of each kind, in the new writers' column shape (the
@@ -657,12 +667,13 @@ say "actorless rows in place -- work_week_locks 2 (lock + unlock), planned_shift
 # README's two Q13 counts read 0 0 first (the negative control) and 1 1 once the rows stand (step 6, the positive one).
 # Each kind is made by the product's own path where the drill can drive one, otherwise in its writer's column shape as
 # the owner (the actorless rows' rule above):
-#   (a) anonymised person   an archived person of the plaque's business with personal details (00123), an app password
-#                           and two app links (00182, one spent, one live), then tenant.Staff.Anonymise's statements in
-#                           db/queries/anonymise.sql's shape -- AnonymiseEmployee, AnonymiseEmployeePersonalDetails,
-#                           DeleteEmployeePasswordForUnarchive, DeleteStaffPasswordLinksForAnonymise -- and its trail row.
-#                           Written as the owner: the panel's step marks an owner actor first, a write only the panel
-#                           itself may make (redline R5d), and the row is not linked, so no belt reads the marker.
+#   (a) anonymised person   an archived person of the plaque's business is first given what the step must cut: personal
+#                           details (00123), an app password and two app links (00182, one spent, one live), a live tap
+#                           session and a pending invitation (cutOldBonds revokes and cancels them). Then the REAL step:
+#                           the business's owner, signed in to the new panel, opens the person card's "anonymise" page
+#                           and posts it with the person's name typed (POST /admin/employees/card/anonymise;
+#                           tenant.Staff.Anonymise). Read back: the row, the cut bonds and the product's own
+#                           employee.anonymised audit row with its counts.
 #   (b) app password        the business's staff_password_signin switch on (00182, off by DEFAULT), an active person's
 #                           employee_passwords row (a bcrypt digest of discarded random bytes, pgcrypto's cost 4 --
 #                           the CHECK's floor) and two employee_password_links rows (one spent, one live), in the
@@ -708,8 +719,9 @@ P_LINK=$(one -c "SELECT id FROM employees WHERE tenant_id = '$T2' AND status = '
 [ -n "$P_ANON" ] && [ -n "$P_PW" ] && [ -n "$P_INV" ] && [ -n "$P_LINK" ] ||
 	die "the old seed lacks a person the Q13 rows need (archived '$P_ANON', active '$P_PW', invited '$P_INV', second business '$P_LINK')"
 
-# (a) the anonymised person: first what the step finds (personal details, an app password, a spent and a live link) ...
-sql >/dev/null <<SQL || die "(a) the archived person's personal details, app password and links were refused"
+# (a) the anonymised person: first what the step finds -- personal details, an app password, a spent and a live link,
+# a pending invitation (InsertInvite's columns) -- then a live tap session (mint_session, the drill's one shortcut) ...
+sql >/dev/null <<SQL || die "(a) the archived person's personal details, app password, links and invitation were refused"
 BEGIN;
 INSERT INTO employee_personal_details (tenant_id, employee_id, nickname, phone_primary)
 VALUES ('$TENANT', '$P_ANON', 'Drill', '+356 0000 0001');
@@ -721,41 +733,29 @@ RETURNING id AS spent_link \gset
 UPDATE employee_password_links SET used_at = now() WHERE tenant_id = '$TENANT' AND id = :'spent_link';
 INSERT INTO employee_password_links (tenant_id, employee_id, token_hash, link_email, expires_at)
 VALUES ('$TENANT', '$P_ANON', encode(gen_random_bytes(32), 'hex'), 'rollback-drill-anon@example.invalid', now() + interval '1 hour');
+INSERT INTO employee_invites (tenant_id, employee_id, code_hash, expires_at)
+VALUES ('$TENANT', '$P_ANON', encode(gen_random_bytes(32), 'hex'), now() + interval '1 day');
 COMMIT;
 SQL
-# ... then the step itself, in one transaction (db/queries/anonymise.sql, the statements tenant.Staff.anonymisePerson runs).
-sql >/dev/null <<SQL || die "(a) the anonymisation (anonymise.sql's statements) was refused"
-BEGIN;
-SELECT e.status FROM employees e WHERE e.tenant_id = '$TENANT' AND e.id = '$P_ANON' FOR NO KEY UPDATE;
-WITH old AS (
-    SELECT o.id FROM employees o
-    WHERE o.tenant_id = '$TENANT' AND o.id = '$P_ANON' AND o.status = 'deactivated' AND o.anonymised_at IS NULL
-    FOR NO KEY UPDATE
-)
-UPDATE employees AS e
-SET full_name     = 'Anonymised person',
-    first_name    = NULL,
-    last_name     = NULL,
-    email         = NULL,
-    employee_code = NULL,
-    role          = NULL,
-    external_ref  = CASE WHEN e.location_id IS NULL THEN 'deleted-' || e.id::text END,
-    admin_user_id = NULL,
-    anonymised_at = now()
-FROM old
-WHERE e.tenant_id = '$TENANT' AND e.id = old.id
-RETURNING e.id;
-UPDATE employee_personal_details AS p
-SET nickname = NULL, gender = NULL, birth_date = NULL, nationality = NULL, id_card_number = NULL, passport_number = NULL,
-    address = NULL, phone_primary = NULL, phone_secondary = NULL, greeting_language = NULL, greetings_enabled = DEFAULT
-WHERE p.tenant_id = '$TENANT' AND p.employee_id = '$P_ANON';
-DELETE FROM employee_passwords WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON';
-DELETE FROM employee_password_links WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON';
-INSERT INTO audit_log (tenant_id, actor_id, action, target, detail)
-VALUES ('$TENANT', '$OWNER_ID', 'employee.anonymised', '$P_ANON',
-        '{"fields": ["full_name", "nickname", "phone_primary"], "staff_passwords_removed": 1, "staff_password_links_removed": 2}');
-COMMIT;
-SQL
+mint_session anon "$P_ANON"
+A_PRE=$(one -c "SELECT (SELECT count(*) FROM sessions WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON' AND revoked_at IS NULL) || ' ' ||
+    (SELECT count(*) FROM employee_invites WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON' AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > now())")
+[ "$A_PRE" = "1 1" ] || die "(a) before the step the person holds '$A_PRE' live sessions and pending invitations, want '1 1'"
+A_NAME=$(one -c "SELECT full_name FROM employees WHERE tenant_id = '$TENANT' AND id = '$P_ANON'")
+[ -n "$A_NAME" ] || die "(a) the archived person has no name to type"
+printf '%s' "$A_NAME" >"$WORK/anon-name"
+# ... then the step itself, the owner's press on the new panel.
+NEWBASE=http://localhost:$NEW_PORT
+NJ1=$WORK/new-t1.cookies
+landing=$(panel_signin "$NEWBASE" "$NJ1" "$WORK/owner-email" "$OLD_PW" "$TENANT" new-t1)
+code=$(curl -sS -c "$NJ1" -b "$NJ1" -o "$WORK/new-anon.html" -w '%{http_code}' "$NEWBASE/admin/employees/card/anonymise?id=$P_ANON") || code=000
+[ "$code" = 200 ] || die "(a) the new panel's anonymise page answered $code, want 200 (TAPPA_RETENTION_DAYS opens it)"
+form_action "$WORK/new-anon.html" /admin/employees/card/anonymise >"$WORK/new-anon.action"
+[ -s "$WORK/new-anon.action" ] || die "(a) the new panel's anonymise page draws no bound form"
+code=$(curl -sS -c "$NJ1" -b "$NJ1" -H "Origin: $NEWBASE" -o /dev/null -D "$WORK/new-anon.h" -w '%{http_code}' -X POST \
+	"$NEWBASE$(cat "$WORK/new-anon.action")" --data-urlencode "id=$P_ANON" --data-urlencode confirm_name@"$WORK/anon-name") || code=000
+case $(location "$WORK/new-anon.h") in *done=anonymised*) ;; *) code="$code to '$(location "$WORK/new-anon.h")'" ;; esac
+[ "$code" = 303 ] || die "(a) the new panel's anonymisation answered $code, want 303 to the card with done=anonymised"
 A_STATE=$(one -c "SELECT (e.anonymised_at IS NOT NULL) || ' ' || e.status || ' ' || (e.full_name = 'Anonymised person') || ' ' ||
     (e.email IS NULL AND e.employee_code IS NULL AND e.first_name IS NULL AND e.last_name IS NULL) || ' ' ||
     (SELECT count(*) FROM employee_passwords x WHERE x.tenant_id = e.tenant_id AND x.employee_id = e.id) || ' ' ||
@@ -764,6 +764,17 @@ A_STATE=$(one -c "SELECT (e.anonymised_at IS NOT NULL) || ' ' || e.status || ' '
         AND p.nickname IS NULL AND p.phone_primary IS NULL)
   FROM employees e WHERE e.tenant_id = '$TENANT' AND e.id = '$P_ANON'")
 [ "$A_STATE" = "true deactivated true true 0 0 1" ] || die "(a) the anonymised person reads back '$A_STATE', want 'true deactivated true true 0 0 1' (marked, archived, placeholder, identifiers cleared, no app password, no app link, personal details kept and cleared)"
+# cutOldBonds' effects and the product's own trail row (anonymiseDetail's counts): one row, by the owner.
+A_BONDS=$(one -c "SELECT (SELECT count(*) FROM sessions WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON' AND revoked_at IS NULL) || ' ' ||
+    (SELECT count(*) FROM sessions WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON' AND revoked_at IS NOT NULL) || ' ' ||
+    (SELECT count(*) FROM employee_invites WHERE tenant_id = '$TENANT' AND employee_id = '$P_ANON' AND cancelled_at IS NOT NULL)")
+[ "$A_BONDS" = "0 1 1" ] || die "(a) after the step the person's sessions and invitations read '$A_BONDS', want '0 1 1' (no live session, one revoked, one invitation cancelled)"
+A_AUDIT=$(one -c "SELECT count(*) || ' ' || coalesce(min(actor_id::text), '-') || ' ' ||
+    coalesce(min((detail->>'sessions_revoked') || '/' || (detail->>'invites_cancelled') || '/' ||
+                 (detail->>'staff_passwords_removed') || '/' || (detail->>'staff_password_links_removed')), '-') || ' ' ||
+    coalesce(min((detail->'fields' ? 'full_name')::text || '/' || (detail->'fields' ? 'phone_primary')::text), '-')
+  FROM audit_log WHERE tenant_id = '$TENANT' AND action = 'employee.anonymised' AND target = '$P_ANON'")
+[ "$A_AUDIT" = "1 $OWNER_ID 1/1/1/2 true/true" ] || die "(a) the product's employee.anonymised row reads '$A_AUDIT', want '1 $OWNER_ID 1/1/1/2 true/true' (one row by the owner: 1 session revoked, 1 invitation cancelled, 1 app password and 2 links removed; full_name and phone_primary among its fields)"
 
 # (b) an app password and two links of an active person, the business's switch on.
 sql >/dev/null <<SQL || die "(b) the app password and its links (00182) were refused"
@@ -803,7 +814,6 @@ T2_MEMBER=$(one -c "SELECT id FROM admin_users WHERE tenant_id = '$T2' AND email
 
 # (f)'s link, by the new binary's own panel: the second business's owner signs in, reads the Managers page (its form
 # binding) and posts the link with the confirmation.
-NEWBASE=http://localhost:$NEW_PORT
 NJ=$WORK/new-t2.cookies
 landing=$(panel_signin "$NEWBASE" "$NJ" "$WORK/t2-owner-email" "$OLD_PW" "$T2" new-t2)
 code=$(curl -sS -c "$NJ" -b "$NJ" -o "$WORK/new-managers.html" -w '%{http_code}' "$NEWBASE/admin/account/managers") || code=000
@@ -841,7 +851,7 @@ ask_deletion() { # TAG EMAIL_FILE TENANT OWNER
 	    AND approved_at IS NULL AND completed_at IS NULL AND cancelled_at IS NULL")" -eq 1 ] ||
 		die "(d) $tag: the request answered 200 but no open request of the business is there"
 }
-ask_deletion kf "$WORK/owner-email" "$TENANT" "$OWNER_ID"
+ask_deletion t1 "$WORK/owner-email" "$TENANT" "$OWNER_ID"
 ask_deletion t2 "$WORK/t2-owner-email" "$T2" "$T2_OWNER"
 T2_REQUEST=$(one -c "SELECT id FROM business_deletion_requests WHERE tenant_id = '$T2'")
 # The operator's approval. The session's token hash is what op_touch_session matches on, so it is the session's
@@ -867,7 +877,8 @@ D_STATE=$(one -c "SELECT (SELECT count(*) FROM business_deletion_requests WHERE 
 # (f) and (e) in one transaction, the S5 eraser's order: tenant.MarkErasureSource bound to the approved request, the
 # linked row archived by store's DeactivateEmployee, identity_erase_member for the manager, then its full_name. The Go
 # file goes into the checkout (internal/ is importable from inside the module only) under a name the go tool's ./...
-# never matches, runs once with the application DSN (tappa_app, as the eraser would) and is removed after it.
+# never matches, runs once with the application DSN (tappa_app, as the eraser would) and is removed after it (on_exit
+# removes it on a red run).
 ERASER=$NEW/_rollbackdrill
 mkdir -m 700 "$ERASER"
 cat >"$ERASER/erasure.go" <<'GO'
@@ -950,6 +961,7 @@ GO
 (cd "$NEW" && go run ./_rollbackdrill/erasure.go "$T2" "$T2_REQUEST" "$P_LINK" "$T2_MEMBER") ||
 	die "(e)/(f) the eraser's transaction was refused (the line above says which write)"
 rm -rf -- "$ERASER"
+ERASER=
 E_STATE=$(one -c "SELECT (SELECT e.status || ' ' || (e.admin_user_id = '$T2_MEMBER') || ' ' || (e.termination_date IS NOT NULL)
         FROM employees e WHERE e.tenant_id = '$T2' AND e.id = '$P_LINK')
     || ' ' || (SELECT a.status || ' ' || (a.email = 'deleted-' || a.id::text || '@deleted.invalid') || ' ' || (a.full_name = 'Deleted person')
@@ -960,7 +972,7 @@ E_STATE=$(one -c "SELECT (SELECT e.status || ' ' || (e.admin_user_id = '$T2_MEMB
 [ "$E_STATE" = "deactivated true true disabled true true true true 1" ] ||
 	die "(e)/(f) the eraser's rows read back '$E_STATE', want 'deactivated true true disabled true true true true 1'"
 [ "$(q13_counts)" = "1 1" ] || die "the Q13 counts do not read 1 1 once the rows stand (positive control): $(q13_counts)"
-say "Q13 rows in place -- (a) an anonymised person, its app password and both links removed, personal details cleared; (b) an app password with a spent and a live link, the switch on; (c) a 'password' invitation; (d) an open deletion request (owner path) and an approved one (owner path + op_approve_business_deletion), that business suspended for customer_request; (e) a membership erased by identity_erase_member, its identity too; (f) a linked row (linked by the new panel) archived under the erasure source; the README's Q13 counts 0 0 before, 1 1 after"
+say "Q13 rows in place -- (a) a person anonymised by the new panel's own step (POST /admin/employees/card/anonymise, 303): its app password and both links removed, personal details cleared, its tap session revoked and its invitation cancelled, the product's employee.anonymised row by the owner; (b) an app password with a spent and a live link, the switch on; (c) a 'password' invitation; (d) an open deletion request (owner path) and an approved one (owner path + op_approve_business_deletion), that business suspended for customer_request; (e) a membership erased by identity_erase_member, its identity too; (f) a linked row (linked by the new panel) archived under the erasure source; the README's Q13 counts 0 0 before, 1 1 after"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$NEW_PORT/readyz")" = 200 ] || die "the new binary stopped answering /readyz"
 NEW_ERRORS=$(grep -c 'level=ERROR' "$SERVER_LOG" || true)
 [ "$NEW_ERRORS" -eq 0 ] || {
@@ -1005,7 +1017,7 @@ sql -c "UPDATE tenants SET staff_hours_weeks = 4 WHERE id = '$TENANT'" >/dev/nul
 # The panel, signed in as the business's owner (the seed's documented dev-only password; panel_signin).
 BASE=http://localhost:$OLD_PORT
 JAR=$WORK/panel.cookies
-LANDING=$(panel_signin "$BASE" "$JAR" "$WORK/owner-email" "$OLD_PW" "$TENANT" old-kf)
+LANDING=$(panel_signin "$BASE" "$JAR" "$WORK/owner-email" "$OLD_PW" "$TENANT" old-t1)
 say "the old panel's sign-in lands on $LANDING"
 
 # THE CRAWL: every /admin link reachable from the landing page, GET only (sign-out and sign-in pages left out).
@@ -1359,10 +1371,19 @@ grep -qF 'Anonymised person' "$WORK/q13-anon.html" || die "Q13 on the old panel:
 grep -qF 'No address on file.' "$WORK/q13-anon.html" || die "Q13 on the old panel: the anonymised person's card shows an address"
 ANON_EMAIL_FORM=$(form_action "$WORK/q13-anon.html" /admin/employees/email)
 ANON_REF_FORM=$(form_action "$WORK/q13-anon.html" /admin/employees/external-ref)
+# name_of ID: the person's full_name; an empty one would make the grep below match any page, so it stops the drill.
+name_of() {
+	local n
+	n=$(one -c "SELECT full_name FROM employees WHERE tenant_id = '$TENANT' AND id = '$1'")
+	[ -n "$n" ] || die "Q13 on the old panel: person $1 has no name to look for"
+	printf '%s' "$n"
+}
 q13_page "$JAR" "/admin/employees?manage=$P_PW" "$WORK/q13-pw.html" "(b) the staff sign-in person's card"
-grep -qF "$(one -c "SELECT full_name FROM employees WHERE id = '$P_PW'")" "$WORK/q13-pw.html" || die "Q13 on the old panel: the staff sign-in person's card does not draw the name"
+PW_NAME=$(name_of "$P_PW")
+grep -qF "$PW_NAME" "$WORK/q13-pw.html" || die "Q13 on the old panel: the staff sign-in person's card does not draw the name"
 q13_page "$JAR" "/admin/employees?manage=$P_INV" "$WORK/q13-inv.html" "(c) the staff sign-in invitee's card"
-grep -qF "$(one -c "SELECT full_name FROM employees WHERE id = '$P_INV'")" "$WORK/q13-inv.html" || die "Q13 on the old panel: the invited person's card does not draw the name"
+INV_NAME=$(name_of "$P_INV")
+grep -qF "$INV_NAME" "$WORK/q13-inv.html" || die "Q13 on the old panel: the invited person's card does not draw the name"
 q13_page "$JAR" "/admin/employees" "$WORK/q13-roster.html" "(d) the open request's business, the staff list"
 OJ=$WORK/old-t2.cookies
 T2_LANDING=$(panel_signin "$BASE" "$OJ" "$WORK/t2-owner-email" "$OLD_PW" "$T2" old-t2)
@@ -1380,7 +1401,16 @@ code=$(curl -sS -c "$OJ" -b "$OJ" -H "Origin: $BASE" -o "$WORK/q13-t2-write.html
 	die "Q13 on the old panel: the suspended business's email change answered $code, want 403 'Changes are paused'"
 [ "$(one -c "SELECT count(*) FROM employees WHERE id = '$P_LINK' AND email = 'rollback-drill-paused@example.invalid'")" -eq 0 ] ||
 	die "Q13 on the old panel: the suspended business's email change answered 403 and wrote the address anyway"
-printf '403 (d) the suspended business'"'"'s write (POST /admin/employees/email on the erasure-archived row), "Changes are paused", nothing written\n' >>"$WORK/q13-pages"
+printf '403 (d) the suspended business'"'"'s write 1 (POST /admin/employees/email on the erasure-archived row), "Changes are paused", nothing written\n' >>"$WORK/q13-pages"
+# The second write: the old Managers page's Enable on the erased membership (membersEnableHref, owner-only) -- the one
+# old write that could bring an erased row back to 'active'. The suspension gate must answer it too.
+code=$(curl -sS -c "$OJ" -b "$OJ" -H "Origin: $BASE" -o "$WORK/q13-t2-enable.html" -w '%{http_code}' -X POST \
+	"$BASE/admin/account/managers/enable?tb=$(cat "$WORK/q13-t2.tb")" --data-urlencode "member_id=$T2_MEMBER") || code=000
+[ "$code" = 403 ] && grep -qF 'Changes are paused' "$WORK/q13-t2-enable.html" ||
+	die "Q13 on the old panel: the suspended business's Enable of the erased membership answered $code, want 403 'Changes are paused'"
+[ "$(one -c "SELECT status FROM admin_users WHERE tenant_id = '$T2' AND id = '$T2_MEMBER'")" = disabled ] ||
+	die "Q13 on the old panel: the suspended business's Enable answered 403 and the erased membership is no longer disabled"
+printf '403 (e) the suspended business'"'"'s write 2 (POST /admin/account/managers/enable on the erased membership), "Changes are paused", still disabled\n' >>"$WORK/q13-pages"
 Q13_ERR=$(tail -n +"$((mark + 1))" "$SERVER_LOG" | grep 'level=ERROR' || true)
 [ -z "$Q13_ERR" ] || {
 	printf '%s\n' "$Q13_ERR" >&2
@@ -1388,10 +1418,10 @@ Q13_ERR=$(tail -n +"$((mark + 1))" "$SERVER_LOG" | grep 'level=ERROR' || true)
 }
 echo "rollback-drill: the Q13 rows on the old panel (the second business's owner landed on $T2_LANDING):"
 sed 's/^/  /' "$WORK/q13-pages"
-say "Q13 on the old panel: $(grep -c '^200 ' "$WORK/q13-pages") pages 200 over the Q13 rows (the anonymised card with its placeholder and no address, the staff sign-in person's and invitee's cards, the suspended business's home with its strip, its Managers page with the erased membership, the erasure-archived card), the suspended business's write 403 'Changes are paused', no ERROR line"
+say "Q13 on the old panel: $(grep -c '^200 ' "$WORK/q13-pages") pages 200 over the Q13 rows (the anonymised card with its placeholder and no address, the staff sign-in person's and invitee's cards, the suspended business's home with its strip, its Managers page with the erased membership, the erasure-archived card), the suspended business's two writes (an email change, the erased membership's Enable) 403 'Changes are paused', no ERROR line"
 
 # ==================================================================================================
-lap "8. the OLD binary's writes on the migrated database: an invitation accepted, a password reset, a clock-out, the rollback cost over an anonymised row"
+lap "8. the OLD binary's writes on the migrated database: an invitation accepted, a password reset, a clock-out, the rollback cost over an anonymised row, a re-invitation"
 # ==================================================================================================
 # Each write is the old binary's own path, driven through its pages as a browser would (Origin, the synchronizer
 # value read from the page, the link cookie the page set). After each: its status, the rows read back, and no ERROR
@@ -1593,9 +1623,12 @@ PD_OLD=$({ grep -rl 'employee_personal_details' "$OLD/db" "$OLD/internal" 2>/dev
 
 E5_FIELDS="full_name first_name last_name email employee_code role external_ref admin_user_id"
 e5_row() { # the anonymised row's identifying columns, one "column value" line each (<null> for NULL)
-	local f
+	local f v
 	for f in $E5_FIELDS; do
-		printf '%s %s\n' "$f" "$(one -c "SELECT coalesce($f::text, '<null>') FROM employees WHERE tenant_id = '$TENANT' AND id = '$P_ANON'")"
+		# coalesce makes NULL a word, so an empty value is a missing row: comparing two of those would count nothing.
+		v=$(one -c "SELECT coalesce($f::text, '<null>') FROM employees WHERE tenant_id = '$TENANT' AND id = '$P_ANON'")
+		[ -n "$v" ] || die "write 4: the anonymised row's $f reads empty (no row)"
+		printf '%s %s\n' "$f" "$v"
 	done
 }
 e5_row >"$WORK/e5-before"
@@ -1626,28 +1659,95 @@ sed 's/^/  /' "$WORK/e5-inventory"
 echo "rollback-drill: the old /v1's lookups before its names-and-code writer (part 2):"
 sed 's/^/  /' "$WORK/e5-lookups"
 echo "rollback-drill: the old panel's two writes on the anonymised row (part 3): the card draws the address form: $([ -n "$ANON_EMAIL_FORM" ] && echo yes || echo no), the reference form: $([ -n "$ANON_REF_FORM" ] && echo yes || echo no); POST /admin/employees/email answered $E5_EMAIL_ANSWER; POST /admin/employees/external-ref answered $E5_REF_ANSWER"
+# Every explanation below is read from the old tree (parts 1 and 2) or printed as "not shown"; none is a fixed claim.
+# stmt_test NAME: the inventory's word for one statement ("tests status", "NO status test", or "not in the old tree").
+stmt_test() { awk -v n="$1" '$2 == n ":" { sub(/.* -- /, ""); print; f = 1; exit } END { if (!f) print "not in the old tree" }' "$WORK/e5-inventory"; }
+# setters COLUMN: the old statements whose SET list names COLUMN, comma-separated ("" for none).
+setters() { awk -v c="$1" '{ line = $0; sub(/^[^ ]+ /, "", line); name = line; sub(/:.*/, "", name); set = line; sub(/^[^:]*: SET /, "", set); sub(/ -- .*/, "", set);
+	n = split(set, cols, ", "); for (i = 1; i <= n; i++) if (cols[i] == c) { out = out (out ? "," : "") name } } END { printf "%s", out }' "$WORK/e5-inventory"; }
+# The counts deploy/README.md records (run 52149782440): a column measured otherwise prints a DIFFERS line, never a failure.
+e5_expected() { case $1 in email | external_ref) echo 1 ;; *) echo 0 ;; esac; }
+E5_DIFFERS=0
 for f in $E5_FIELDS; do
 	b=$(awk -v f="$f" '$1 == f { $1 = ""; sub(/^ /, ""); print }' "$WORK/e5-before")
 	a=$(awk -v f="$f" '$1 == f { $1 = ""; sub(/^ /, ""); print }' "$WORK/e5-after")
 	n=0
 	[ "$a" = "$b" ] || n=1
 	E5_WRITTEN=$((E5_WRITTEN + n))
+	who=$(setters "$f")
 	case $f in
-	email) how="POST /admin/employees/email (owner; tenant.Staff.ChangeEmail -> SetEmployeeEmail, no status test)" ;;
-	external_ref) how="POST /admin/employees/external-ref (owner; tenant.Staff.ChangeExternalRef -> SetEmployeeExternalRef, no status test)" ;;
+	email) how="POST /admin/employees/email (owner; SetEmployeeEmail: $(stmt_test SetEmployeeEmail))" ;;
+	external_ref) how="POST /admin/employees/external-ref (owner; SetEmployeeExternalRef: $(stmt_test SetEmployeeExternalRef))" ;;
 	full_name | first_name | last_name | employee_code)
-		if [ "$API_REACH" = no ]; then how="only UpdateEmployeeNamesFromAPI (/v1), whose two lookups skip an archived row and whose lock refuses one (part 2): unreachable"; else how="UpdateEmployeeNamesFromAPI (/v1): a lookup without a status test, REACHABLE -- not run"; fi ;;
-	role) how="no old UPDATE sets it (part 1)" ;;
-	admin_user_id) how="no old UPDATE sets it (part 1)" ;;
+		if [ "$API_REACH" = no ]; then how="only ${who:-no old statement} (/v1), whose two lookups skip an archived row and whose lock refuses one (part 2): unreachable"
+		else how="${who:-no old statement} (/v1): part 2 found a way past the status tests, REACHABLE -- not run"; fi ;;
+	*) if [ -z "$who" ]; then how="no old UPDATE sets it (part 1)"; else how="old statement(s) $who set it (part 1) -- not run"; fi ;;
 	esac
 	echo "ROLLBACK COST (named, not a failure): $f -- $n row(s) written back over the anonymised row -- $how"
+	if [ "$n" != "$(e5_expected "$f")" ]; then
+		E5_DIFFERS=$((E5_DIFFERS + 1))
+		echo "ROLLBACK COST DIFFERS FROM deploy/README.md: $f -- measured $n, the README records $(e5_expected "$f") -- update the README's Q13 measurement"
+	fi
 done
-echo "ROLLBACK COST (named, not a failure): personal details (phone, address, nickname, birth date, gender, nationality, id card, passport, greeting language) -- $E5_PD row(s) with a value -- the old tree names employee_personal_details in $PD_OLD file(s): no old route writes it"
-echo "ROLLBACK COST (named, not a failure): app password and links -- $E5_PW row(s) -- the old tree has no writer of them"
-echo "ROLLBACK COST (named, not a failure): the anonymised mark and the archive -- '$E5_MARK' (00181's trigger keeps the mark; no old writer reactivates an archived row: invites.sql's activation tests status IN ('invited', 'active'))"
+if [ "$PD_OLD" -eq 0 ]; then
+	pd_how="the old tree names employee_personal_details in 0 files: no old route writes it"
+else
+	pd_how="the old tree names employee_personal_details in $PD_OLD file(s): its writers are NOT inventoried here -- not shown"
+fi
+echo "ROLLBACK COST (named, not a failure): personal details (phone, address, nickname, birth date, gender, nationality, id card, passport, greeting language) -- $E5_PD row(s) with a value -- $pd_how"
+PW_OLD=$({ grep -rlE 'employee_passwords|employee_password_links' "$OLD/db" "$OLD/internal" 2>/dev/null || true; } | wc -l | tr -d ' ')
+if [ "$PW_OLD" -eq 0 ]; then pw_how="the old tree names neither table in any file: it has no writer of them"
+else pw_how="the old tree names them in $PW_OLD file(s) -- not shown"; fi
+echo "ROLLBACK COST (named, not a failure): app password and links -- $E5_PW row(s) -- $pw_how"
+# The archive holds if every old statement that sets status tests it (part 1).
+ST_UNTESTED=$(awk '/SET ([a-z_]+, )*status(,| --)/ && /NO status test/' "$WORK/e5-inventory" | wc -l | tr -d ' ')
+if [ "$ST_UNTESTED" -eq 0 ]; then mark_how="00181's trigger keeps the mark; every old statement that sets status tests it (part 1): $(setters status | tr ',' ' ')"
+else mark_how="00181's trigger keeps the mark; $ST_UNTESTED old statement(s) set status without testing it (part 1) -- not run"; fi
+echo "ROLLBACK COST (named, not a failure): the anonymised mark and the archive -- '$E5_MARK' ($mark_how)"
 [ "$E5_MARK" = "true deactivated" ] || blocked "write 4" "$mark" "the anonymised row lost its mark or its archive: '$E5_MARK'"
 [ "$E5_PW" -eq 0 ] || blocked "write 4" "$mark" "the anonymised row holds $E5_PW app password or link rows after the old binary's writes"
-say "write 4: the rollback cost over an anonymised row, measured -- $E5_WRITTEN of the $(echo $E5_FIELDS | wc -w | tr -d ' ') identifying columns written back by the old panel (email: POST /admin/employees/email $E5_EMAIL_ANSWER; external_ref: POST /admin/employees/external-ref $E5_REF_ANSWER), names and staff code reachable via /v1: $API_REACH, personal details $E5_PD, app credentials $E5_PW, the mark kept ('$E5_MARK'); a named cost, not a failure"
+say "write 4: the rollback cost over an anonymised row, measured -- $E5_WRITTEN of the $(echo $E5_FIELDS | wc -w | tr -d ' ') identifying columns written back by the old panel (email: POST /admin/employees/email $E5_EMAIL_ANSWER; external_ref: POST /admin/employees/external-ref $E5_REF_ANSWER), names and staff code reachable via /v1: $API_REACH, personal details $E5_PD, app credentials $E5_PW, the mark kept ('$E5_MARK'); $E5_DIFFERS column(s) differ from the README; a named cost, not a failure"
+
+# WRITE 5 -- THE OLD BINARY'S RE-INVITATION OF THE 'password'-INVITED PERSON (E5 (2)). The old release issues an
+# invitation with its own InsertInvite, which names no origin: the new schema's DEFAULT (00182) writes 'employer' and
+# 00183's CHECK admits it. Its issuer also retires the person's pending invitations (95392f9e
+# internal/invite, RetiredSiblings) -- and the (c) row is one. Both are measured and printed; a cost is a named line,
+# not a failure (blocked() only on a 5xx or an ERROR line).
+mark=$(log_mark)
+W5_BEFORE=$(one -c "SELECT count(*) FROM employee_invites WHERE tenant_id = '$TENANT' AND employee_id = '$P_INV'")
+W5_PW_ID=$(one -c "SELECT id FROM employee_invites WHERE tenant_id = '$TENANT' AND employee_id = '$P_INV' AND origin = 'password'")
+[ -n "$W5_PW_ID" ] || blocked "write 5" "$mark" "the (c) 'password' invitation is not there before the re-invitation"
+code=$(curl -sS -c "$JAR" -b "$JAR" -o "$WORK/w5-card.html" -w '%{http_code}' "$BASE/admin/employees?manage=$P_INV") || code=000
+[ "$code" = 200 ] || blocked "write 5" "$mark" "the invited person's card answered $code"
+W5_FORM=$(form_action "$WORK/w5-card.html" /admin/employees/invite)
+binding "$WORK/w5-card.html" >"$WORK/w5.tb"
+[ -s "$WORK/w5.tb" ] || blocked "write 5" "$mark" "the invited person's card carries no form binding"
+code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o "$WORK/w5-done.html" -D "$WORK/w5.h" -w '%{http_code}' -X POST \
+	"$BASE/admin/employees/invite?tb=$(cat "$WORK/w5.tb")" --data-urlencode "id=$P_INV") || code=000
+case $code in 5?? | 000) blocked "write 5 (POST /admin/employees/invite)" "$mark" "the old binary answered $code" ;; esac
+W5_LOC=$(location "$WORK/w5.h")
+W5_ANSWER="$code${W5_LOC:+ ${W5_LOC%%\?*}}"
+clean_since "write 5 (POST /admin/employees/invite)" "$mark"
+W5_AFTER=$(one -c "SELECT count(*) FROM employee_invites WHERE tenant_id = '$TENANT' AND employee_id = '$P_INV'")
+W5_NEW=$(one -c "SELECT coalesce((SELECT origin || ' ' || (used_at IS NULL AND cancelled_at IS NULL AND expires_at > now())
+    FROM employee_invites WHERE tenant_id = '$TENANT' AND employee_id = '$P_INV' AND id <> '$W5_PW_ID'
+    ORDER BY created_at DESC, id DESC LIMIT 1), 'none')")
+W5_PW=$(one -c "SELECT origin || ' ' || (cancelled_at IS NOT NULL) || ' ' || (used_at IS NOT NULL) FROM employee_invites WHERE tenant_id = '$TENANT' AND id = '$W5_PW_ID'")
+echo "rollback-drill: write 5: the card draws the invite form: $([ -n "$W5_FORM" ] && echo yes || echo no); POST /admin/employees/invite answered $W5_ANSWER; the person's invitations $W5_BEFORE -> $W5_AFTER"
+case $W5_NEW in
+"employer true") echo "rollback-drill: write 5: the old binary's invitation reads origin 'employer', live (00182's DEFAULT; 00183's CHECK admits it)" ;;
+none) echo "ROLLBACK COST DIFFERS: write 5 -- the old binary answered $W5_ANSWER and wrote no invitation row" ;;
+*) echo "ROLLBACK COST DIFFERS: write 5 -- the old binary's invitation reads '$W5_NEW', want 'employer true' (origin, live)" ;;
+esac
+case $W5_PW in
+"password true false") W5_COST=1
+	echo "ROLLBACK COST (named, not a failure): the 'password' invitation -- 1 row cancelled by the old re-invitation (its pending siblings are retired); it keeps origin 'password' -- the person's staff sign-in invitation stops working and the new one is the employer's" ;;
+"password false false") W5_COST=0
+	echo "ROLLBACK COST (named, not a failure): the 'password' invitation -- 0 rows changed; it stays pending beside the old binary's invitation" ;;
+*) W5_COST=-
+	echo "ROLLBACK COST DIFFERS: the 'password' invitation reads '$W5_PW' after the old re-invitation (origin, cancelled, used)" ;;
+esac
+say "write 5: the old binary's re-invitation ($W5_ANSWER) -- new row '${W5_NEW}', the 'password' row '${W5_PW}' (origin, cancelled, used); a named cost, not a failure"
 
 sleep 5
 kill -0 "$SERVER_PID" 2>/dev/null || die "the old binary died"
@@ -1659,4 +1759,4 @@ OLD_ERRORS=$(grep 'level=ERROR' "$SERVER_LOG" || true)
 stop_server
 say "the old binary logged no ERROR line and stopped cleanly"
 
-lap "DONE: $N_FAZ migrations above $OLD_LAST applied over the old seed; the new binary and then the old one each recorded a tap on the database at $NEW_HEAD; the old one served $X of $Y pages and the Q13 rows' pages, and wrote an invitation's acceptance, a password reset with a sign-in, a clock-out, and the named rollback cost over an anonymised row ($E5_WRITTEN identifying columns written back)"
+lap "DONE: $N_FAZ migrations above $OLD_LAST applied over the old seed; the new binary and then the old one each recorded a tap on the database at $NEW_HEAD; the old one served $X of $Y pages and the Q13 rows' pages, and wrote an invitation's acceptance, a password reset with a sign-in, a clock-out, the named rollback cost over an anonymised row ($E5_WRITTEN identifying columns written back) and a re-invitation over a 'password' invitation ($W5_COST cancelled)"

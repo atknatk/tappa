@@ -8123,12 +8123,16 @@ sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ö
 
 **Q13 satırları (00181–00187) — eski binary yeni şemada (E1–E6, `docs/legal/q13-gate-draft.md` §3).** Prova dalı Q13'ü taşıyan
 paylaşılan dalı birleştirir. Yeni binary çalışırken her türden bir satır konur, mümkün olan yerde ürünün kendi yoluyla:
-- **(a) anonimleştirilmiş kişi:** seed'in arşivli bir kişisine önce kişisel alanlar (00123), bir uygulama parolası ve iki
-  link (00182; biri harcanmış, biri canlı) yazılır. Sonra `tenant.Staff.Anonymise`'ın ifadeleri tek işlemde koşulur
-  (`db/queries/anonymise.sql`'in biçimi, sahip rolüyle): `AnonymiseEmployee`, kişisel alanların boşaltılması, parolanın ve
-  linklerin silinmesi, `employee.anonymised` audit satırı. Panelin adımı önce bir sahip aktörü işaretler; o yazma yalnız
-  panelin kendisinindir (redline R5d). Satır bağlı değildir, bu yüzden hiçbir kemer işareti okumaz. Geri okuma: işaret var,
-  satır arşivli, yer tutucu ad, tanımlayıcılar boş, parola ve link **0**.
+- **(a) anonimleştirilmiş kişi:** ürünün **gerçek** yolu. Seed'in arşivli bir kişisine önce adımın kesmesi gerekenler
+  yazılır: kişisel alanlar (00123), bir uygulama parolası ve iki link (00182; biri harcanmış, biri canlı), canlı bir dokunuş
+  oturumu ve bekleyen bir davet. Son ikisi `cutOldBonds`'un iptal ettikleridir, geri okumanın dişi onlardır. Sonra sahip
+  yeni panele girer, kişi kartının *anonymise* sayfasını açar ve kişinin adını yazıp gönderir
+  (`POST /admin/employees/card/anonymise`, `tenant.Staff.Anonymise`) → **303**, kart `done=anonymised`. Sayfayı
+  `TAPPA_RETENTION_DAYS` açar. Bu ayar yalnız provanın yeni binary'sine komut satırında verilir; manifestte, `.env`
+  dosyasında ya da eski binary'nin de okuduğu ortam dosyasında yoktur. Üretim Q13 kapısı kapalıyken onu boş tutar. Geri
+  okuma: işaret var, satır arşivli, yer tutucu ad, tanımlayıcılar boş, parola ve link **0**. Canlı oturum 0, iptal edilmiş
+  1, iptal edilmiş davet 1. Ürünün kendi `employee.anonymised` satırı tektir, sahibin adıyla yazılmıştır ve sayıları
+  1/1/1/2'dir (oturum/davet/parola/link).
 - **(b) uygulama parolası:** işletmenin `staff_password_signin` anahtarı açılır; aktif bir kişinin `employee_passwords` satırı
   (atılan rastgele baytların bcrypt digest'i, pgcrypto maliyet 4) ve iki linki yazılır (biri harcanmış, biri canlı).
 - **(c) `'password'` daveti:** davetli bir kişiye `origin = 'password'` ile bir `employee_invites` satırı. Yazarı (M16-52)
@@ -8194,8 +8198,9 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
   servis etmesidir: 200, satır çizilir, logda `ERROR` yok. Plaketin işletmesinde anonim kişinin kartı (yer tutucu ad,
   *"No address on file."*), parolalı kişinin ve `'password'` davetli kişinin kartları, personel listesi. Askıdaki işletmede
   sahibin girişi, *"Changes are paused"* şeridiyle ana sayfa, silinmiş üyeliği yer tutucu adresiyle listeleyen Managers
-  sayfası, `'erasure'` ile arşivlenmiş satırın kartı. Arşivli satırda bir yazma (sahibin adres değişikliği) **403**
-  *"Changes are paused"* alır ve hiçbir şey yazmaz.
+  sayfası, `'erasure'` ile arşivlenmiş satırın kartı. Askıdaki işletmede iki yazma da **403** *"Changes are paused"* alır
+  ve hiçbir şey yazmaz: arşivli satırda sahibin adres değişikliği ve Managers sayfasında silinmiş üyeliğin *Enable*'ı.
+  *Enable*, silinmiş bir satırı yeniden `active` yapabilecek tek eski yazmadır.
 - 🔴 **Adlandırılmış bedel — eski binary anonim bir satırın üstüne yazar (E5).** Eski sürüm `anonymised_at`'i bilmez. Yeni
   şemanın hiçbir kemeri bu yazmayı durdurmaz: 00181 yalnız işareti korur. Prova bedeli ölçer; provayı yalnız her yazmanın
   düştüğü yerde düşürür (5xx, `ERROR`). Ölçtüğü üç şey:
@@ -8207,7 +8212,7 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
      (`POST /admin/employees/email`) ve entegrasyon referansı (`POST /admin/employees/external-ref`). Sonra her
      tanımlayıcı sütun yazmadan önceki değeriyle karşılaştırılır, sütun başına bir sayı (`ROLLBACK COST` satırları).
 
-  **Ölçüm (koşu `52149782440`).** Eski ağacın yedi `UPDATE employees` ifadesinin beşi `status` sınamaz: `SetEmployeeEmail`,
+  **Ölçüm (koşu `52149782440`; düzeltmeden sonraki koşu aynı sayıları okur ve farkı `DIFFERS` satırıyla basar).** Eski ağacın yedi `UPDATE employees` ifadesinin beşi `status` sınamaz: `SetEmployeeEmail`,
   `SetEmployeeExternalRef`, `UpdateEmployeeNamesFromAPI`, `MoveEmployee`, `SetEmployeeDayCutoff`. Anonim kişinin kartı iki
   formu da çizer. İki yazma **303** alır ve satıra yazar. Sütun başına sayılar şöyle:
   - **`email`: 1** — `POST /admin/employees/email` (yalnız sahip; `SetEmployeeEmail`);
@@ -8225,6 +8230,16 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
   dönümü (`SetEmployeeDayCutoff`) da `status` sınamaz. Bunlar tanımlayıcı değildir ve koşulmadı. Bedelin tek cümlesi:
   **eski sürüme dönülürse, sahip anonimleşmiş bir kişinin kartına e-posta adresi ve entegrasyon referansı yazabilir;
   veritabanı bunu durdurmaz.** Ad, personel kodu ve kişisel alanlar yazılamaz.
+
+  Açıklamalar eski ağaçtan okunur. Envanter bir sütunun yazarını bulursa, prova *"no old UPDATE sets it"* demez. Eski ağaç
+  `employee_personal_details`'i adlandırırsa *"no old route writes it"* demez; o zaman *"not shown"* basar.
+- 🔴 **Adlandırılmış bedel — eski binary'nin yeniden daveti (E5 (2), 5. yazma).** `'password'` davetli kişinin kartında eski
+  binary *davet gönder*'e basar (`POST /admin/employees/invite`). Eski `InsertInvite` `origin` adlandırmaz: 00182'nin
+  DEFAULT'u `'employer'` yazar, 00183'ün CHECK'i kabul eder. Eski davetçi kişinin bekleyen davetlerini emekliye ayırır
+  (`RetiredSiblings`); (c)'nin `'password'` daveti de onlardandır. Prova yeni satırın `origin`'ini ve `'password'`
+  satırının durumunu okur. İkisini de adlandırılmış satır olarak basar ve provayı düşürmez.
+
+  **Ölçüm: bu düzeltmenin koşusu bekleniyor.**
 - **Adlandırılmış bedel — operatör yüzeyi (E6).** Eski binary'nin operatör yüzeyi silme taleplerini bilmez. Onay, iptal ve
   silicinin işi geri alma süresince yapılamaz. Askı eski operatör ekranından kaldırılabilir; o zaman askıdaki işletmenin
   yazmaları yeniden açılır. Prova bunu koşmaz; yalnız burada adlandırılır.
@@ -8232,7 +8247,7 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
 **CI provasının kanıtlamadıkları.** Üretimin veri hacmi ve kilit süreleri (B13 ayrı); gerçek plaketler (seed anahtarları
 sahtedir); rollout penceresinde iki binary'nin aynı anda koşması; eski binary altında `/v1`, webhook ve operatör yüzeyi;
 `TAPPA_ENV=prod` (prova `dev`'de, loopback üzerinde düz http koşar); yukarıdaki 3. adım (anahtarlar açıkken geri) ve 5. adım
-(Down reddi). Eski binary'nin yukarıdaki üç yazması dışındaki **panel yazmaları** (POST'lar; örneğin yeni binary'nin bağladığı bir
+(Down reddi). Eski binary'nin yukarıdaki yazmaları dışındaki **panel yazmaları** (POST'lar; örneğin yeni binary'nin bağladığı bir
 satırda gün dönümü yazması 00132'nin kemerine takılabilir) koşulmaz; sahip dışındaki roller (merkez ve şube yöneticisi) denenmez; holding verisi yoktur
 (`/admin/group` yalnız *"No group"* durumunu çizer); `/app/v1` ve OAuth token takası (`POST /oauth/token`) denenmez; kabul edilen davet satırı eski binary'nin *davet gönder*
 yazmasıyla değil, sahip rolüyle SQL'le konur — o yazma (`InsertAdminInvite`, `POST /admin/account/managers/invite`) koşulmaz; posta
