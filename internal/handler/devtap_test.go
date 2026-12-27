@@ -39,7 +39,7 @@ func (f fakePlaqueList) Screen(context.Context, uuid.UUID, permission.View) (ten
 }
 
 func devCfg(env, base string) *config.Config {
-	return &config.Config{Env: env, BaseURL: base, RetentionYears: 2, DevTools: env == config.EnvDev,
+	return &config.Config{Env: env, BaseURL: base, DevTools: env == config.EnvDev,
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")), InviteHMACKey: config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII"))}
 }
 

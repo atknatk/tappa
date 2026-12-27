@@ -113,36 +113,39 @@ data:
   # load balancer is added here in the same edit that adds it to the cluster.
   TAPPA_WEBHOOK_BLOCKED_ADDRESSES: "144.76.158.60,2a01:4f8:200:3164::/64"
 
-  # 🟡 TAPPA_RETENTION_YEARS — REQUIRED AT BOOT, READ BY NOTHING, AND UNRESOLVED
-  # (backlog B3 / open question Q13).
+  # 🟡 TAPPA_RETENTION_YEARS — READ BY NOTHING SINCE THIS RELEASE (Q13 S7, 2026-12-27).
   #
-  # internal/config requires it and checks its range when the process starts, with no
-  # default on purpose: a figure out of a Go constant would be this repository inventing
-  # a legal claim on a customer's behalf (user decision, 2026-07-31). But no screen or
-  # flow has read it since the user's decision of 2026-11-03 took the period off the
-  # activation screen, and no code deletes records by it. The value below is the same
-  # DEVELOPMENT PLACEHOLDER .env.example carries and it has NOT been through a lawyer.
-  # It is written here because the process will not boot without one, not because two
-  # years is the answer. The variable stays until the user decides.
+  # internal/config neither requires nor reads it any more; nothing ever read the value. It
+  # stays in this manifest for ONE release only because the rollback target -- the previous
+  # release -- still requires it at boot: without it, rolling back would not start. It is
+  # removed in the release after, once the rollback target no longer requires it. The value
+  # is the old development placeholder, not a legal figure. Changing it changes nothing.
   #
   # 🔴 THE PILOT GATE STILL HOLDS. M8-06's gate lists "saklama süresi ve silme/
   # anonimleştirme akışı karara bağlı (Q13)" among the boxes that must be ticked BEFORE
-  # real employees tap, and the privacy policy must now carry the period (ADR 0026's
-  # note of 2026-11-03). Changing this number changes nothing an employee sees.
-  #
-  # IT IS NOT Q13'S SWITCH: nothing reads it, and removing it is a separate decision. The switch
-  # is TAPPA_RETENTION_DAYS, below.
+  # real employees tap. Q13's switch is TAPPA_RETENTION_DAYS, below.
   TAPPA_RETENTION_YEARS: "2"
 
   # 🔴 TAPPA_RETENTION_DAYS — Q13'S RETENTION SWITCH (Q13 S1), DELIBERATELY ABSENT: OFF.
   #
   # The days after a person's termination_date before their personal data may be anonymised.
-  # No default: unset is OFF, and while it is off nothing is erased or anonymised. Nothing reads
-  # it yet. It is named here only as a comment, with no key and no value, so production stays
-  # off. It is set only after the USER's dated word AND Q13's legal answer
+  # No default: unset is OFF, and while it is off nothing is erased or anonymised. SET, it turns
+  # on the owner's "Anonymise" on an archived person's card (Q13 S6) and the "Anonymise people
+  # past retention" page (Q13 S7); with TAPPA_RETENTION_AUTO_TENANTS also set, the daily job too.
+  # Anonymisation is IRREVERSIBLE, and filling the key is the USER's decision. It is named here
+  # only as a comment, with no key and no value, so production stays off. It is set only after the USER's dated word AND Q13's legal answer
   # (docs/plan/open-questions.md Q13; deploy/README.md, "Q13 hukuk kapısı"). ASCII digits,
   # 1-36500; a malformed value stops the boot. The start-up line says "retention":"off"|"set",
   # never the number (config.AnnounceRetention).
+  #
+  # 🔴 TAPPA_RETENTION_AUTO_TENANTS — Q13 S7'S AUTOMATIC JOB (U6 (b)), DELIBERATELY ABSENT: OFF.
+  #
+  # The businesses whose archived people past the period a daily job anonymises without an
+  # owner's press: lower-case tenant UUIDs joined by commas; no `*`. The job runs only while
+  # BOTH this list and TAPPA_RETENTION_DAYS are set, and never takes a person linked to a panel
+  # sign-in. Named here only as a comment, with no key and no value; filling it is a separate
+  # USER word. The start-up line says "retention_job":"on"|"off", never the list
+  # (config.AnnounceRetentionJob).
 
   # 🔴 TRANSACTIONAL E-MAIL (ADR 0022; M10 EM-3) — BOTH FLOWS ON SINCE 2026-10-09, BY
   # THE USER'S DECISION (M10 EM-5B; ADR 0022's EM-5B note). Each mode is a closed set

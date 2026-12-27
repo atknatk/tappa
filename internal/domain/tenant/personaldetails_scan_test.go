@@ -73,7 +73,8 @@ var personalPlaces = []personalPlace{
 	{"internal/domain/tenant/businesserase.go", "BusinessEraser.eraseTheRest", "the business erasure's readback (Q13-S5)"},
 	{"internal/domain/tenant/businesserase.go", "leftoverArms", "the readback's arm names (Q13-S5)"},
 	// Q13 S6 filled the anonymisation's reserved place: one person's row cleared inside Staff.Anonymise's transaction.
-	{"internal/domain/tenant/anonymise.go", "Staff.anonymiseOnce", "the person's anonymisation (Q13 S6)"},
+	// Q13 S7 moved the one person's write into Staff.anonymisePerson, shared by the card's step and the retention action.
+	{"internal/domain/tenant/anonymise.go", "Staff.anonymisePerson", "the person's anonymisation (Q13 S6, S7)"},
 	{"internal/domain/tenant/anonymise.go", "personalFieldsChanged", "the anonymisation's changed field names"},
 	// The directory's birthday counter (M17-06): counts upcoming birthdays, never a value.
 	{"internal/domain/tenant/employeepersonal.go", "Staff.upcomingBirthdayCount", "the directory's birthday count"},

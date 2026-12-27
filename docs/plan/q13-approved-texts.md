@@ -64,6 +64,53 @@ const (
 ## S2 — operator cancel confirm label (not yet pushed; sha follows)
 - APPROVED (USER, 2026-12-26): "Cancel this deletion request" (internal/handler/operator / web/templates/operatorpages/deletions.templ)
 
+## S7 — source (AWAITING USER APPROVAL)
+- file: web/templates/pages/retention.go (the markup: retention.templ)
+- branch: q13-s7-retention (base q13-s6-anonymise 82271ab6); the shared branch merged in three times, each a real
+  merge: 01a4c9e7 (batch 24 + S6b) at 6c7de450, d9764241 (batch 25: S3 + S4) at 8c68db80, cf3ba06a (reset lock
+  diagnostics) at dd33d36a; the strings file has not changed since its first commit 2f939b5b
+- reused from S6 as approved, unchanged: AnonymisedName ("Anonymised person", inside the second explanation sentence),
+  AnonymiseConnectedNote, AnonymiseNothingChanged, the owner-only refusal (AnonymiseOwnerTitle, AnonymiseOwnerOnly) and
+  the own-row refusal (AnonymiseOwnRowTitle, AnonymiseOwnRow)
+- the automatic job (U6 (b), option A) adds NO user-visible text: it writes trail rows and log lines only
+
+## S7 — new strings (AWAITING USER APPROVAL)
+```
+	RetentionLink         = "Anonymise people past retention"
+	RetentionKicker       = "People"
+	RetentionTitle        = "Anonymise people past retention"
+	RetentionSubmit       = "Anonymise these people"
+	RetentionBack         = "Back to People"
+	RetentionConfirmLabel = "Type the number of people to confirm"
+	RetentionDoneHeading  = "People anonymised"
+	RetentionNobodyTitle  = "Nobody to anonymise"
+	RetentionBusyTitle    = "Already in progress"
+
+	RetentionExplanation:
+	"For each of them this removes the name, email, staff code, role, integration reference and every personal detail on the card. Their phone sign-ins, open invitations and approval requests end, and their cards stop being linked to a panel sign-in."
+	"Their time records and leave records stay, as the record of the hours worked and the leave taken. They will show as \"Anonymised person\"."
+	"This cannot be undone. They cannot be brought back from the archive afterwards."
+
+	RetentionGroupNote     = "A business in your group keeps the names on the records of shifts some of these people worked at its sites."
+	RetentionCountMismatch = "That is not the number shown. Type it exactly as it is shown above. Nothing was changed."
+	RetentionBusy          = "These people are being anonymised by another request. Wait a minute, then open this page again. Nothing was changed."
+
+	RetentionCount(n, days)  "1 archived person left more than {days} days ago, by the last working day on their card."
+	                         "{n} archived people left more than {days} days ago, by the last working day on their card."
+	RetentionNobody(days)    "No archived person's last working day is more than {days} days ago."
+	RetentionUndated(n)      "1 archived person has no last working day on their card and is not included. Anonymise them from their card."
+	                         "{n} archived people have no last working day on their card and are not included. Anonymise them one by one from their card."
+	RetentionBatchNote(100)  "One press anonymises up to 100 people. Press again for the rest."
+	RetentionDone(n)         "1 person was anonymised." / "{n} people were anonymised."
+	RetentionRemaining(n)    "1 more person is past retention. Type the new number below to continue."
+	                         "{n} more people are past retention. Type the new number below to continue."
+```
+
+## S7 — marks
+- AWAITING USER APPROVAL: every S7 string above (drafted 2026-12-27; built with the draft meanwhile).
+- The singular RetentionRemaining(1) -- "1 more person is past retention. Type the new number below to continue." --
+  was missing from the coordinator's first list; sent separately on 2026-12-27. AWAITING USER APPROVAL like the rest.
+
 ## S5 — the business eraser (branch q13-s5-business-eraser; not yet in the shared branch)
 - file: internal/domain/tenant/businesserase.go (`ErasedName`)
 - AWAITING USER APPROVAL: "Deleted person" -- the name every erased row takes: the deleted business's employee rows and

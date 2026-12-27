@@ -366,9 +366,8 @@ func newHandlerWith(t *testing.T, inv *fakeInvites, sess *fakeSessions, rec *fak
 	}
 	sess.tok = sess.token(t)
 	cfg := &config.Config{
-		Env:            config.EnvDev,
-		BaseURL:        "http://localhost:8080",
-		RetentionYears: 2,
+		Env:     config.EnvDev,
+		BaseURL: "http://localhost:8080",
 	}
 	// Discard log output: these tests assert on responses and audit events, and a
 	// test that also asserted on log text would fail for cosmetic reasons.
@@ -2115,7 +2114,7 @@ func TestNoLogLineEverCarriesTheCode(t *testing.T) {
 	build := func(inv *fakeInvites, sess *fakeSessions) http.Handler {
 		t.Helper()
 		sess.tok = sess.token(t)
-		cfg := &config.Config{Env: config.EnvDev, BaseURL: "http://localhost:8080", RetentionYears: 2}
+		cfg := &config.Config{Env: config.EnvDev, BaseURL: "http://localhost:8080"}
 		a, err := NewActivation(inv, sess, &fakeVerifier{}, &fakeAudit{}, &fakeActivationBrands{}, cfg,
 			slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
 		if err != nil {
@@ -2814,7 +2813,7 @@ func TestBudgets_AnonymousRefusalsStopFillingTheLog(t *testing.T) {
 	}}
 	sess := &fakeSessions{}
 	sess.tok = sess.token(t)
-	cfg := &config.Config{Env: config.EnvDev, BaseURL: "http://localhost:8080", RetentionYears: 2}
+	cfg := &config.Config{Env: config.EnvDev, BaseURL: "http://localhost:8080"}
 	a, err := NewActivation(inv, sess, &fakeVerifier{}, &fakeAudit{}, &fakeActivationBrands{}, cfg,
 		slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if err != nil {

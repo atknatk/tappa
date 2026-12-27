@@ -182,7 +182,6 @@ func tapCfg() *config.Config {
 		BaseURL:        "http://localhost:8080",
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")),
 		InviteHMACKey:  config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
-		RetentionYears: 2,
 	}
 }
 

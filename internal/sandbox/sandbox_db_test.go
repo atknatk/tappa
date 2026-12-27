@@ -79,7 +79,7 @@ func newRigOn(t *testing.T, poolMax int, opts ...func(*config.Config)) *rig {
 	kek, mac := random(t, 32), random(t, 32)
 	cfg := &config.Config{
 		Env: config.EnvSandbox, DatabaseURL: config.NewDSN(appDSN), BaseURL: "https://sandbox.test", TagKEK: config.NewKey(kek),
-		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second, RetentionYears: 2,
+		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
 		BusinessDayFrom: fixtures.BusinessDaySwitchOn(),
 	}
 	for _, o := range opts {

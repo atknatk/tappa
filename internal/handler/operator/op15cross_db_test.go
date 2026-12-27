@@ -94,7 +94,7 @@ func newCrossSurfaces(t *testing.T, l *legalE2E) *crossSurfaces {
 		DatabaseURL:    config.NewDSN(os.Getenv("DATABASE_URL")),
 		SessionHMACKey: config.NewKey(randBytes(t, 32)), InviteHMACKey: config.NewKey(randBytes(t, 32)), TagKEK: config.NewKey(randBytes(t, 32)),
 		APIKeyHMACKey:   config.NewKey(randBytes(t, 32)),
-		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second, RetentionYears: 2,
+		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
 		BusinessDayFrom: fixtures.BusinessDaySwitchOn(),
 	}
 	data, err := db.New(ctx, cfg)

@@ -280,7 +280,6 @@ func setEnvForLoad(t *testing.T, env, trustedProxies string) {
 	// Required outside dev since M11 API-9 (config's webhookSettings).
 	t.Setenv("TAPPA_WEBHOOK_KEK", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32)))
 	t.Setenv("TAPPA_WEBHOOK_BLOCKED_ADDRESSES", "203.0.113.10")
-	t.Setenv("TAPPA_RETENTION_YEARS", "2")
 	t.Setenv("TAPPA_GPS_RADIUS_M", "")
 	t.Setenv("TAPPA_DEBOUNCE_SECONDS", "")
 	t.Setenv("TAPPA_ENV", env)

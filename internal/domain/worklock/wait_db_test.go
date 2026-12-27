@@ -68,7 +68,7 @@ func waitCfg() *config.Config {
 	return &config.Config{
 		Env: config.EnvDev, BaseURL: "http://localhost:8080", DatabaseURL: config.NewDSN(os.Getenv("DATABASE_URL")),
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")), InviteHMACKey: config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
-		TagKEK: config.NewKey(make([]byte, 32)), RetentionYears: 2, GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
+		TagKEK: config.NewKey(make([]byte, 32)), GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
 	}
 }
 
