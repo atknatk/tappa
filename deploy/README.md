@@ -7540,7 +7540,8 @@ paralel Q13-S6'ya ayrılı). 00169–00172 kullanılmadı.
 ### Migration numarası ayırma tablosu
 
 > Yazıldı 2026-12-24. Henüz dosyası olmayan ya da yeniden numaralanacak migration'ların **tek** ayırma kaydı; kartlar ve plan notları
-> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00180'dir (Faz F, M17-56; parti 22'den beri ortak dalda, `5def2ecf`).
+> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00185'tir (Faz H, M16-55; Q13-S2 ile parti 24'te gelir). 00180 (Faz F,
+> M17-56) parti 22'den beri ortak dalda (`5def2ecf`).
 
 | Aralık | Sahibi | Durum |
 |---|---|---|
@@ -7738,12 +7739,12 @@ en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, g
 ### Migration'lar — sıra ve biçim
 
 **Sıra.** `main` 00117'dedir (`git ls-tree --name-only origin/main db/migrations/ | tail -1`). Faz F'nin ağacı 00122–00180 arasında 41
-dosya taşır; 00145–00146 ve 00148–00159 boştur, 00169–00172 M16 Faz H'ye ayrılmıştır ve ağaçta yoktur (*"Migration numarası ayırma
+dosya taşır; 00145–00146 ve 00148–00159 boştur, 00169–00172 M16 Faz H'ye ayrılmıştı, bırakıldı ve ağaçta yoktur (*"Migration numarası ayırma
 tablosu"*). **Q13-S2 (2026-12-26):** 00169–00172 bırakıldı; Faz H'nin dört dosyası 00180'in üstüne **00182–00185** olarak gelir
 (00181 Q13-S6'ya ayrılı) ve bu sıranın sonunda koşar; satırları aşağıdaki tabloda. Bağımlılık: 00185, 00167'nin `op_begin_read` /
 `op_read_audit` gövdelerinden ve 31 türlük `operator_audit_log_kind_check`'inden başlar ve Up onları özetle doğrular
-(`00185:88-118`); 00183, 00182'nin `NOT VALID` CHECK'ini doğrular (`00183:21`). goose dosyaları tek tek koşar, her dosya kendi işlemindedir — 00173–00180 dahil, hiçbirinde `NO TRANSACTION`
-yok; tek istisna 00131'dir (aşağıda). Sıra goose'un sırasıdır ve dokuz bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from`
+(`00185:88-118`); 00183, 00182'nin `NOT VALID` CHECK'ini doğrular (`00183:21`). goose dosyaları tek tek koşar, her dosya kendi işlemindedir — 00173–00183 ve 00185 dahil, hiçbirinde `NO TRANSACTION`
+yok; iki istisna 00131 (aşağıda) ve 00184'tür (00131'in biçimi; aşağıdaki tabloda). Sıra goose'un sırasıdır ve dokuz bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from`
 sütununu okur (`00168:18-21`); 00167, 00166'nın operatör gövdelerinden başlar (`TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`);
 00173, 00167'nin dört kapsam CHECK'inden ve iki `op_*` gövdesinden başlar ve Up onları özetle doğrular (`00173:14-18`, `:29-30`);
 00175 de aynı biçimde 00173'ünkilerden başlar (`00175:14-18`, `:39-41`). 00174 bu altı yerin hiçbirine dokunmaz (`00175:15`).
@@ -8026,9 +8027,10 @@ bir değer yazılır (deploy). `TAPPA_RETENTION_YEARS` bu anahtar değildir: oku
 
 **Panelden anonimleştirme (Q13 S6, 2026-12-26).** Sahip, arşivlenmiş bir kişinin kartında *"Anonymise"* ile kişinin adını, e-postasını, personel kodunu, rolünü, entegrasyon referansını (mekânsız satırda `deleted-<id>`), panel bağını ve K6 alanlarının tamamını tek işlemde siler; satır `anonymised_at` ile işaretlenir ve arşivden dönemez (00181'in CHECK'i). Kayıtlar (`transactions`, `punch_events`, `site_punches`, `leave_records`, `leave_steps`) ve `admin_users` dokunulmaz; `audit_log`'a tek satır, yalnız alan adları ve sayılar. Rotalar `TAPPA_RETENTION_DAYS` kapalıyken 404'tür ve kart düğmeyi çizmez; anahtar üretimde kapalı olduğu için bu adım üretimde görünmez. Silme kodu yoktur. **Adlı bedel — ad yalnız çalışan satırında durmaz:** eş işletmenin `site_punches` izdüşümü (00046) adı, `punch_events` (00048) ref ve kodu taşır; ikisi ekleme-yalnızdır ve adım onlara dokunmaz; `/v1`, webhook ya da RMS'e zaten gitmiş olan da orada kalır. Onay sayfası bunu kişi başına, koşullu iki cümleyle söyler (`GetPersonAnonymiseCosts`, `GetTenantEverConnected`): kişinin bir kaydı eş işletmenin sahasında bir holding dokunuşuysa (`transactions.site_tenant_id` dolu — üyelik bitse de eşin izdüşümü adı tutar) grup cümlesi; kişinin akış olayları referansını ya da kodunu taşıyorsa (bağlı olsun olmasın her `ok` dokunuşta yazılır) ya da işletmede bir bağlı sistem bugün ya da geçmişte varsa (her `api_keys`, `oauth_grants`, `webhook_endpoints` satırı — iptalliler dahil —, `tenants.rms_connected_at` ya da `audit_log`'daki `tenant.rms_connected_set`) bağlı sistem cümlesi; hiçbiri yoksa cümle yoktur. Anonimleştirilmiş satıra panel yazması yoktur: ad, kişisel alanlar, istihdam, ödeme tipi, e-posta ve entegrasyon referansı `tenant.ErrAlreadyAnonymised` ile reddedilir (kilit altındaki okumayla), düzenleme sayfası 409'dur; arşivden dönüş işareti entegrasyon kuralından önce okur. `/v1`'in istihdam yazarı işareti okumaz, okuması da gerekmez: arşivli (`deactivated`) satırı reddeder (`employmentapi.go`'nun durum denetimi) ve 00181'in CHECK'i anonim satırı arşivde tutar. İşaret bir kez yazılınca silinemez ve değiştirilemez (00181'in `employees_anonymised_mark_stays` tetikleyicisi, her rol için). **Main kapısı (koordinatör kararı, 2026-12-26):** S6 iki göz ONAY'ıyla ortak dala iner. **Ekran metinleri KULLANICI tarafından 2026-12-26'da onaylandı** (*"tappa metinleri evet"*, *"role evet"*; liste `docs/plan/q13-approved-texts.md`); bu metin onayıdır: `main` hâlâ avukatın cevabını **ve** ayrı bir KULLANICI sözünü bekler. Açık kalan tek ifade sorusu: bağlı sistem cümlesi için önerilen yeni ifade (güvenlik deltası MEDIUM-1) koordinatördedir ve onay bekler; bugünkü cümle onaylıdır ve değişmedi. Ekran, saklama anahtarı boşken zaten kapalıdır. **isimsiz mesai kaydının süre sonunda silinmesi avukat cevabına bağlı; bu adım onu kapatmaz.**
 
-### Ayrılmış numaralar 00169–00180 — durum (2026-12-26, bütün uzak dallar)
+### Ayrılmış numaralar 00169–00185 — durum (2026-12-26, bütün uzak dallar)
 
-Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168, 00169–00172, 00173–00177, 00178, 00179 ve 00180'i taşır. Bu
+Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168, 00169–00172, 00173–00177, 00178, 00179, 00180, 00181,
+00182–00184 ve 00185'i taşır. Bu
 bölüm tabloyu değiştirmez, dosyaların durumunu söyler. 00173–00178'in sahipleri koordinatörün 2026-12-25 numaralamasıdır (00178: M17-44b
 K-e, plan kısmı): M17-44'ün indeks dosyası 00177'den 00174'e
 yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `git ls-tree --name-only <dal> db/migrations/` ile okundu:
