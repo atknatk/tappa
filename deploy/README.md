@@ -8012,8 +8012,8 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 ve yalnız `m17-rollback-drill` dalına push'ta koşar; `scripts/rollback-drill.sh`'ı çağırır. `environment:`, secret, kayıt defteri ya
 da küme yok; iki binary'nin anahtarları her koşuda `openssl rand` ile üretilir ve basılmaz. Betik yalnız CI'da koşar (`CI=true`
 değilse durur): veritabanı dev compose projesidir (`tappa`, `tappa-db`, 5432) ve geliştiricinin makinesinde dev veritabanını
-ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: yeşil — koşu `52149782440`
-(`71a2bae3`, 2026-12-27; Q13 satırlarıyla — aşağıda).** Eski binary'nin üç yazması geçti (davet kabulü, gerçek sıfırlama ve yeni parolayla giriş,
+ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: yeşil — prova koşusu `52157292074`,
+ci koşusu `52157292047` (`1ed0030b`, 2026-12-27; Q13 satırlarıyla — aşağıda).** Eski binary'nin üç yazması geçti (davet kabulü, gerçek sıfırlama ve yeni parolayla giriş,
 `in out` çifti; bekleme 54 sn); sayfa listesinin 32'sinin 32'si 200 (posta linklerinin altı sayfası dahil;
 4 adres gerekçesiyle dışarıda ve 5xx'siz yoklandı), tarama 17 ayrı yolda 32 istek, `/me/hours` haftayı çizer. Prova CI'nın
 sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ölçülür. Sırası:
@@ -8212,14 +8212,15 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
      (`POST /admin/employees/email`) ve entegrasyon referansı (`POST /admin/employees/external-ref`). Sonra her
      tanımlayıcı sütun yazmadan önceki değeriyle karşılaştırılır, sütun başına bir sayı (`ROLLBACK COST` satırları).
 
-  **Ölçüm (koşu `52149782440`; düzeltmeden sonraki koşu aynı sayıları okur ve farkı `DIFFERS` satırıyla basar).** Eski ağacın yedi `UPDATE employees` ifadesinin beşi `status` sınamaz: `SetEmployeeEmail`,
+  **Ölçüm (koşu `52157292074`; ilk kez `52149782440`'ta ölçüldü, aynı sayılar; farklı bir sayı `DIFFERS` satırıyla basılır).** Eski ağacın yedi `UPDATE employees` ifadesinin beşi `status` sınamaz: `SetEmployeeEmail`,
   `SetEmployeeExternalRef`, `UpdateEmployeeNamesFromAPI`, `MoveEmployee`, `SetEmployeeDayCutoff`. Anonim kişinin kartı iki
   formu da çizer. İki yazma **303** alır ve satıra yazar. Sütun başına sayılar şöyle:
   - **`email`: 1** — `POST /admin/employees/email` (yalnız sahip; `SetEmployeeEmail`);
   - **`external_ref`: 1** — `POST /admin/employees/external-ref` (yalnız sahip; `SetEmployeeExternalRef`);
   - `full_name`, `first_name`, `last_name`, `employee_code`: **0**. Tek yazarları `/v1`'dir ve arşivli satıra ulaşamaz:
     iki arama `status <> 'deactivated'` taşır, kilitten sonraki Go satırı `ErrEmployeeChangedConcurrently` ile reddeder.
-    Bu koşu kilidin yalnız SQL'ini okuyup yazarı yanlışlıkla *"reachable"* diye bastı; sayı 0'dı. Sonraki koşu Go'yu da okur;
+    `52149782440` kilidin yalnız SQL'ini okuyup yazarı yanlışlıkla *"reachable"* diye bastı; sayı 0'dı. Prova artık Go'yu
+    da okur;
   - `role`, `admin_user_id`: **0** — eski hiçbir ifade yazmaz;
   - kişisel alanlar (telefon, adres, takma ad, doğum tarihi, cinsiyet, uyruk, kimlik, pasaport, tebrik dili): **0** — eski
     ağaç `employee_personal_details`'i hiç adlandırmaz;
@@ -8229,7 +8230,7 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
   `status IN ('invited', 'active')` sınar, kart davet düğmesini çizmez. Şube ve departman (`MoveEmployee`) ile kişinin gün
   dönümü (`SetEmployeeDayCutoff`) da `status` sınamaz. Bunlar tanımlayıcı değildir ve koşulmadı. Bedelin tek cümlesi:
   **eski sürüme dönülürse, sahip anonimleşmiş bir kişinin kartına e-posta adresi ve entegrasyon referansı yazabilir;
-  veritabanı bunu durdurmaz.** Ad, personel kodu ve kişisel alanlar yazılamaz.
+  veritabanı bunu durdurmaz.** Ad, personel kodu ve kişisel alanlar yazılamaz. (5. yazmanın bedeli aşağıdadır.)
 
   Açıklamalar eski ağaçtan okunur. Envanter bir sütunun yazarını bulursa, prova *"no old UPDATE sets it"* demez. Eski ağaç
   `employee_personal_details`'i adlandırırsa *"no old route writes it"* demez; o zaman *"not shown"* basar.
@@ -8239,7 +8240,10 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
   (`RetiredSiblings`); (c)'nin `'password'` daveti de onlardandır. Prova yeni satırın `origin`'ini ve `'password'`
   satırının durumunu okur. İkisini de adlandırılmış satır olarak basar ve provayı düşürmez.
 
-  **Ölçüm: bu düzeltmenin koşusu bekleniyor.**
+  **Ölçüm (koşu `52157292074`).** Kart davet formunu çizer. `POST /admin/employees/invite` **200** alır; kişinin davetleri
+  1 → 2. Yeni satır `origin = 'employer'`dır ve canlıdır. `'password'` daveti **iptal edilir** (1 satır); `origin`'i
+  `'password'` kalır. Kişinin kendi parolasıyla giriş daveti çalışmaz olur, yerine işverenin daveti geçer. Bedel
+  adlandırılmıştır, provayı düşürmez.
 - **Adlandırılmış bedel — operatör yüzeyi (E6).** Eski binary'nin operatör yüzeyi silme taleplerini bilmez. Onay, iptal ve
   silicinin işi geri alma süresince yapılamaz. Askı eski operatör ekranından kaldırılabilir; o zaman askıdaki işletmenin
   yazmaları yeniden açılır. Prova bunu koşmaz; yalnız burada adlandırılır.
