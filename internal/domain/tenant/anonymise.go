@@ -152,7 +152,7 @@ func (s *Staff) Anonymise(ctx context.Context, c AnonymiseCommand) (Anonymised, 
 		"sessions_revoked", out.Bonds.Sessions, "app_devices_revoked", out.Bonds.AppDevices,
 		"invites_cancelled", out.Bonds.Invites, "activation_requests_withdrawn", out.Bonds.ActivationRequests,
 		"invite_requests_removed", out.Bonds.InviteRequests,
-		"staff_passwords_removed", out.Bonds.StaffAppSignIns, "staff_password_links_removed", out.Bonds.StaffAppLinks)
+		"staff_app_signins_removed", out.Bonds.StaffAppSignIns, "staff_app_links_removed", out.Bonds.StaffAppLinks)
 	return out, nil
 }
 
@@ -227,13 +227,13 @@ func (s *Staff) anonymiseOnce(ctx context.Context, c AnonymiseCommand) (Anonymis
 			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
 		})
 		if err != nil {
-			return fmt.Errorf("remove the app password: %w", err)
+			return fmt.Errorf("remove the app sign-in: %w", err)
 		}
 		links, err := q.DeleteStaffPasswordLinksForAnonymise(ctx, store.DeleteStaffPasswordLinksForAnonymiseParams{
 			TenantID: c.TenantID, EmployeeID: c.EmployeeID,
 		})
 		if err != nil {
-			return fmt.Errorf("remove the app password links: %w", err)
+			return fmt.Errorf("remove the app sign-in links: %w", err)
 		}
 		out.Bonds.StaffAppSignIns, out.Bonds.StaffAppLinks = int(passwords), int(links)
 		// The trail shares the whole act's fate: if it cannot be written, nothing above happened.
