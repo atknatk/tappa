@@ -50,6 +50,10 @@ func oracleAccepts(to, subject, text, html, ref string) (ok bool, class Class) {
 		a, err := mail.ParseAddress(to)
 		toOK = err == nil && a.Address == to && a.Name == ""
 	}
+	if toOK { // ADR 0051 §2.9.9: no recipient at the reserved .invalid name
+		labels := strings.Split(strings.TrimRight(strings.ToLower(to[strings.LastIndex(to, "@")+1:]), "."), ".")
+		toOK = labels[len(labels)-1] != "invalid"
+	}
 	if !toOK {
 		return false, ClassInvalidAddress
 	}
@@ -97,6 +101,7 @@ func FuzzCompose(f *testing.F) {
 		{"a@example.test", strings.Repeat("a", 989), "t", "h", ""},
 		{"a@example.test", "=?utf-8?q?a=0D=0ABcc:_b?=", "t", "h", ""},
 		{"=?utf-8?q?a=0D=0ABcc=3A_victim?=@example.test", "x", "t", "h", ""}, // the third eye's B4
+		{"x@deleted.INVALID", "x", "t", "h", ""},                             // ADR 0051 §2.9.9
 		{"a@example.test", "x", "line\x00nul\x7f", "\xff", ""},
 		{"a@example.test", "x", strings.Repeat("y", 2000), strings.Repeat("<b>", 700), ""},
 		{"0@0", "0", "0", "\t0", "0"},                // found by -fuzz: QP keeps an inner TAB
@@ -314,5 +319,47 @@ func TestHeaderBlock_RefusesWhatItCannotWriteVerbatim(t *testing.T) {
 	m, err := mail.ReadMessage(r)
 	if err != nil || len(m.Header) != 1 {
 		t.Fatalf("read back: %v, %v", m, err)
+	}
+}
+
+// TestRefusesReservedDomain: the helper behind ValidRecipient's one refusal beyond
+// validRecipient (ADR 0051 §2.9.9) — the last label of the domain, any letter case,
+// trailing dots ignored; nothing else.
+func TestRefusesReservedDomain(t *testing.T) {
+	tests := []struct {
+		addr string
+		want bool
+	}{
+		{"x@deleted.invalid", true},
+		{"deleted-0b7e4c1a-2f9d-4e1b-9a55-7d3c2b1a0f9e@deleted.invalid", true},
+		{"x@invalid", true},
+		{"x@INVALID", true},
+		{"x@Deleted.InVaLiD", true},
+		{"x@deleted.invalid.", true},
+		{"x@deleted.invalid..", true},
+		{"x@invalid.", true},
+		{"a@b@deleted.invalid", true},
+		{"x@invalid.example.test", false},
+		{"invalid@example.test", false},
+		{"x@notinvalid", false},
+		{"x@deleted.invalidx", false},
+		{"x@deleted.xinvalid", false},
+		{"x@[192.0.2.1]", false},
+		{"x@", false},
+		{"x", false},
+		{"", false},
+		{"invalid", false},
+	}
+	for _, tt := range tests {
+		if got := refusesReservedDomain(tt.addr); got != tt.want {
+			t.Errorf("refusesReservedDomain(%q) = %v, want %v", tt.addr, got, tt.want)
+		}
+	}
+	// The sender side is unchanged: validRecipient alone still accepts the name.
+	if !validRecipient("probe@relay.invalid") {
+		t.Fatal("validRecipient refuses probe@relay.invalid — config's mailProbe sender would not build")
+	}
+	if ValidRecipient("probe@relay.invalid") {
+		t.Fatal("ValidRecipient accepts probe@relay.invalid")
 	}
 }

@@ -394,6 +394,13 @@ func TestSend_RefusesBadInputBeforeAnyDial(t *testing.T) {
 		{"To of 255 bytes", func(m *mail.Message) { m.To = long }, mail.ClassInvalidAddress},
 		{"To shaped like an encoded word", func(m *mail.Message) { m.To = "=?utf-8?q?a=0D=0ABcc=3A_victim?=@example.test" }, mail.ClassInvalidAddress},
 		{"To empty", func(m *mail.Message) { m.To = "" }, mail.ClassInvalidAddress},
+		// [H61-g] (ADR 0051 §2.9.9): the erasure's placeholder domain, and the reserved
+		// name in upper case, bare and with a trailing dot.
+		{"To at deleted.invalid", func(m *mail.Message) { m.To = "x@deleted.invalid" }, mail.ClassInvalidAddress},
+		{"To the erasure's placeholder", func(m *mail.Message) { m.To = "deleted-0b7e4c1a-2f9d-4e1b-9a55-7d3c2b1a0f9e@deleted.invalid" }, mail.ClassInvalidAddress},
+		{"To at .INVALID", func(m *mail.Message) { m.To = "X@DELETED.INVALID" }, mail.ClassInvalidAddress},
+		{"To at the bare name", func(m *mail.Message) { m.To = "x@invalid" }, mail.ClassInvalidAddress},
+		{"To at .invalid with a trailing dot", func(m *mail.Message) { m.To = "x@deleted.invalid." }, mail.ClassInvalidAddress},
 		{"Subject with CRLF and a Bcc", func(m *mail.Message) { m.Subject = "Hi\r\nBcc: b@example.test" }, mail.ClassInvalidMessage},
 		{"Subject with LF", func(m *mail.Message) { m.Subject = "Hi\nBcc: b@example.test" }, mail.ClassInvalidMessage},
 		{"Subject with CR", func(m *mail.Message) { m.Subject = "Hi\rthere" }, mail.ClassInvalidMessage},
@@ -439,13 +446,16 @@ func TestSend_RefusesBadInputBeforeAnyDial(t *testing.T) {
 	// Controls, sent after every refusal: the longest legal address and a subject
 	// just inside the line limit (so the two size rows fail on size, not shape),
 	// and the shapes the rule ACCEPTS (ADR 0022 S8): plus-addressing, upper case,
-	// and a domain literal — the last a counted limit of the rule, not an oversight.
+	// and a domain literal — the last a counted limit of the rule, not an oversight —
+	// and "invalid" as a local part and as an inner label (only the LAST label is the
+	// reserved name's refusal).
 	controls := []func(*mail.Message){
 		func(m *mail.Message) { m.To = long[1:] }, // 254 bytes
 		func(m *mail.Message) { m.Subject = strings.Repeat("a", 998-len("Subject: ")) },
 		func(m *mail.Message) { m.To = "ali+payroll@example.test" },
 		func(m *mail.Message) { m.To = "ALI@EXAMPLE.TEST" },
 		func(m *mail.Message) { m.To = "ali@[192.0.2.1]" },
+		func(m *mail.Message) { m.To = "invalid@invalid.example.test" },
 	}
 	for i, edit := range controls {
 		m := validMessage()
