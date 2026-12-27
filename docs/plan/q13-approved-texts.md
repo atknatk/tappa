@@ -61,8 +61,20 @@ const (
 - Text approval is not main or live approval: those wait for the lawyer answer and a separate USER word.
 - Rule: any word that enters these texts later is listed here the same way, awaiting approval, until the USER answers.
 
+## S6 — proposed replacement of AnonymiseConnectedNote (AWAITING USER APPROVAL)
+- source: security delta MEDIUM-1; sent to the coordinator on 2026-12-27. The approved current sentence above
+  ("Anything already sent to a connected system stays there.") is unchanged and stays in the code until the USER answers.
+- the choice between A and B depends on the output-mask decision (whether the staff code and integration reference keep
+  going to connected systems).
+- option A (no output mask): "Their time records keep their staff code and integration reference for connected systems, and a connected system can still read them there, now or later. Anything already sent to one stays there."
+- option B (if the output mask is chosen): "Their staff code and integration reference stay on the stored time records but are no longer sent to your connected systems. Anything already sent to one stays there."
+- AWAITING USER APPROVAL: both options, as written.
+
 ## S2 — operator cancel confirm label (not yet pushed; sha follows)
 - APPROVED (USER, 2026-12-26): "Cancel this deletion request" (internal/handler/operator / web/templates/operatorpages/deletions.templ)
+- AWAITING USER APPROVAL: problemDeletionCancelUnconfirmed.Message (internal/handler/operator/render.go:594), verbatim from
+  the code: "Cancelling a deletion request can lift the business's suspension, so it needs the box beside the button ticked: a wrong click changes nothing. Nothing was changed."
+  Its title reuses the existing "The box was not ticked" (the coordinator reports it approved).
 
 ## S7 — source (AWAITING USER APPROVAL)
 - file: web/templates/pages/retention.go (the markup: retention.templ)

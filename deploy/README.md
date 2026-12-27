@@ -7943,11 +7943,12 @@ ve Faz D (kilitli haftalar: önce aç, ölçüm 0) bölümlerindedir.
 
 **Geri dönüş hedefi.** Üretimde koşmuş tek binary `main`'inkidir (`95392f9e`, son dosyası 00117). Ortak dal hiç yayımlanmadı ve Q13,
 M17 ile aynı `main` birleştirmesine girer (Q13-S2, parti 24). Bu yüzden 00181–00187'nin geri dönüş hedefi de bugün `main`'dir. M17
-Q13'ten önce ayrı yayımlanırsa (bu bir karar değildir) hedef 00180'li ağaç olur (`cb45e35f`), ve aşağıdaki okuma ona da uyar. İki ağaç
-da 00181–00187'nin hiçbir nesnesini adlandırmaz. Ölçüm `git grep -w` ile, `docs/` dışında, 2026-12-27'de yapıldı ve her ad için 0 dosya
+Q13'ten önce ayrı yayımlanırsa (bu bir karar değildir) hedef 00180'li ağaç olur (`cb45e35f`). Aşağıdaki okuma ona **yalnız kısmen** uyar; farklar her maddede *"`cb45e35f` hedefinde"* diye
+ayrıca yazılıdır (00181 ve 00187). İki ağaç da 00181–00187'nin hiçbir nesnesini adlandırmaz. Ölçüm `git grep -w` ile, `docs/` dışında, 2026-12-27'de yapıldı ve her ad için 0 dosya
 verdi: `anonymised_at`, `employee_passwords`, `employee_password_links`, `app_signin_revoked_at`, `staff_password_signin`,
 `business_deletion_requests`, `identity_erase_member`, `identity_erase_tenant_invites`, `employees_email_idx`. `main` aktör kaynağı
-işaretini (ADR 0037; yazarları R5d'nin iki dosyası) de adlandırmaz. İki ağaç da açılışta `TAPPA_RETENTION_YEARS` ister (`main:internal/config/config.go:500`).
+işaretini (ADR 0037; yazarları R5d'nin iki dosyası) de adlandırmaz. `cb45e35f` onu `/v1` yazma koşucusunda `'api'` olarak yazar
+(`cb45e35f:internal/apikey/writes.go:114`), `'erasure'` olarak hiç yazmaz. İki ağaç da açılışta `TAPPA_RETENTION_YEARS` ister (`main:internal/config/config.go:500`).
 Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, aşağıda).
 
 **Durum: kod okumasıdır, ölçülmedi.** `rollback-drill`'in her koşusu 00180'li bir ağaçta koştu: `m17-rollback-drill`'in tabanı
@@ -7958,9 +7959,16 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
   (`:56`) ve yalnız işaretli bir satırın `anonymised_at` güncellemesinde koşan tetikleyiciyi (`:81`) koyar. Eski binary sütunu yazmaz, bu
   yüzden tetikleyici onda hiç koşmaz. CHECK yalnız işaretli bir satırı arşivden çıkaran yazmayı reddeder. `main`'de arşivden dönüş yoktur
   (00139 M17'nindir) ve etkinleştirme yalnız `invited` ya da `active` satırı alır (`main:db/queries/invites.sql:251-258`).
-  **Adlı bedel:** eski binary işareti bilmez. Panelinin e-posta ve entegrasyon referansı yazmaları (`main:db/queries/employees.sql:1026`,
-  `:1068`) ve `/v1`'in ad yazması (`:1180`) durum yüklemi taşımaz. Yeni binary'nin `ErrAlreadyAnonymised` reddi ise Go'dadır. Bu yüzden
-  geri dönüş süresince anonim bir satıra yeniden bir ad ya da adres yazılabilir ve veritabanı bunu reddetmez. Bu ölçülmedi.
+  **Adlı bedel (`main` hedefinde):** eski binary işareti bilmez. Panelin iki yazması durum denetimi taşımaz: e-posta
+  (`main:internal/domain/tenant/staffemail.go:197` → `SetEmployeeEmail`, `main:db/queries/employees.sql:1026`) ve entegrasyon
+  referansı (`main:internal/domain/tenant/externalref.go:143` → `SetEmployeeExternalRef`, `:1068`). Yeni şema ikisini de reddetmez;
+  yeni binary'nin `ErrAlreadyAnonymised` reddi ise Go'dadır. Bu yüzden geri dönüş süresince anonim bir satıra yeniden bir **adres** ya da
+  **entegrasyon referansı** yazılabilir. **Ad yazılamaz:** `main`'in tek `full_name` yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir
+  (`:1180`), ve `changeAPIEmployee` arşivli satırı Go'da reddeder (`main:internal/domain/tenant/staffapi.go:620-631`); anonim satır hep
+  arşivlidir (00181'in CHECK'i). Bu kod okumasıdır, ölçülmedi.
+  **`cb45e35f` hedefinde** iki fark vardır. Arşivden dönüş vardır (00139), ve anonim bir satırın dönüşünü 00181'in CHECK'i reddeder
+  (23514). Panelin `Rename`'i (`cb45e35f:internal/domain/tenant/card.go:322`, `SetEmployeeFullName`) durum denetimi taşımaz, yani orada
+  **ad da** yazılabilir. O ağacın öteki kart yazmaları bu turda taranmadı.
 - **00182** üç sütun ekler:
   - `employees.app_signin_revoked_at` değersizdir. Ortak dalda yazarı yoktur (M16-52 inmedi).
   - `employee_invites.origin` `NOT NULL DEFAULT 'employer'`dir (`00182:122`). `main`'in davet yazması dört sütunu adlandırır
@@ -7974,7 +7982,7 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
 - **00185** yeni bir tablo ve dört `op_*` fonksiyonu ekler. `op_begin_read` ve `op_read_audit` aynı imzayla yeniden kurulur. Eski binary'nin
   operatör okuması bilmediği türü *"unknown"* olarak okur (`main:internal/db/operator.go:980-981`). `op_reinstate_tenant` da aynı imzayla
   yeniden kurulur, ama adlandırılmış bir sapma taşır: işletmenin onaylı ve iptal edilmemiş bir silme talebi varken (tamamlanmış olsa da)
-  çağrı sessizce hiçbir şey yapmaz (`00185:1089`; `TestBusinessDeletion_ReinstateIsASilentNoOpWhileApproved`,
+  çağrı sessizce hiçbir şey yapmaz (yüklem `00185:1126-1130`; `TestBusinessDeletion_ReinstateIsASilentNoOpWhileApproved`,
   `TestBusinessDeletion_ReinstateStaysANoOpOnceCompleted`). **Adlı bedel:** böyle bir işletmede eski binary'nin operatör ekranı işletmeyi
   geri açtığını sanır, ama işletme askıda kalır. Eski binary'de silme talepleri ekranı ve silici yoktur. Onaylı bir talebin ADR 0051 §2.9'daki
   30 günü geri dönüş süresince de işler. `requested_by` `admin_users`'a `RESTRICT` ile bağlanır (`:140-141`); `main` `admin_users`'tan satır
@@ -7984,8 +7992,8 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
   `.invalid` alıcı kuralı (`refusesReservedDomain`) ne `main`'de ne ortak dalda vardır (`git grep`, 0). Eski binary'nin böyle bir adrese
   posta deneyip denemediği ölçülmedi.
 - **00187** yalnız iki tetikleyici gövdesini `CREATE OR REPLACE` ile yeniden kurar: 00132'nin öz-kart kemerini ve 00137'nin arşiv ağını.
-  `'erasure'` kolunun dışındaki her kol harfi harfine aynıdır (`00187:5-7`; Up eski iki özeti denetler). Eski binary
-  aktör kaynağı işaretini hiç yazmaz, bu yüzden yeni kol onda hiç açılmaz. Bağlı satırın arşivi 00137'den beri olduğu gibi reddedilir.
+  `'erasure'` kolunun dışındaki her kol harfi harfine aynıdır (`00187:5-7`; Up eski iki özeti denetler). `main` aktör
+  kaynağı işaretini hiç yazmaz; `cb45e35f` yalnız `'api'` yazar. İkisi de `'erasure'` yazmaz, bu yüzden yeni kol hiçbirinde açılmaz. Bağlı satırın arşivi 00137'den beri olduğu gibi reddedilir.
 - **Down'lar.** Dört Down kendi koşulunda reddeder:
   - 00181, işaretli bir satır varken (`TestAnonymise00181_TheDown`);
   - 00182, bir parola, bir link, `password` kökenli bir davet ya da iptal edilmiş bir uygulama girişi varken

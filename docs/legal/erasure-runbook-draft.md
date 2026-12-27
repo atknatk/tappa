@@ -76,8 +76,10 @@ retention_owner`); basışın ayrıca bir özet satırı vardır, yalnız sayıl
 **Talep ve operatör onayı (M16-55, Q13-S2; 00185) — ortak dalda.**
 - Sahip `/account-deletion`'da işletmesinin silinmesini ister. Form yalnız `TAPPA_BUSINESS_DELETION` açıkken çizilir.
 - Operatör, *"Deletion requests"* listesinden onaylar ya da iptal eder (`op_approve_business_deletion`, `op_cancel_business_deletion`).
-  İki eylem de düğmenin yanındaki kutunun işaretlenmesini ister. Onay, işletme zaten askıda değilse, onu `customer_request` gerekçesiyle askıya alır. İptal o
-  askıyı yalnız gerekçe hâlâ `customer_request`'ken kaldırır.
+  İki eylem de düğmenin yanındaki kutunun işaretlenmesini ister. Onay, işletme zaten askıda değilse, onu `customer_request` gerekçesiyle askıya alır. İptal
+  yalnız talep **onaylanmışsa** askıyı kaldırır, ve yalnız gerekçe hâlâ `customer_request`'ken. 00185'in iki adlı bedeli
+  (`00185:953-955`): onaydan **önce** `customer_request` ile askıya alınmış bir işletmenin askısı da kalkar; operatörün onaydan sonra
+  **ayrıca** koyduğu bir `customer_request` askısı da kalkar.
 - Onaylı ve iptal edilmemiş bir talep varken `op_reinstate_tenant` sessizce hiçbir şey yapmaz (00185'in adlı sapması).
 - *"Run the erasure"* (`op_renotify_business_deletion`) uygulamaya yalnız bir id çifti verir. Ortak dalda bu çiftin karşısında silici
   **yoktur** (`noErasure`, `internal/handler/operator/deletions.go`). Onaylı talep listede *"approved, not completed"* olarak bekler.
@@ -86,7 +88,7 @@ retention_owner`); basışın ayrıca bir özet satırı vardır, yalnız sayıl
 `identity_erase_member`, `identity_erase_tenant_invites` ve `MarkErasureSource` yalnız onaylı ve açık bir talebin işleminde bir şey
 yazar. Öteki her durumda sessizce hiçbir şey yapmazlar. Çağıranları S5'in silicisidir.
 
-**Silici (S5) — dalda, ortak dala inmedi.** Bkz. dal `q13-s5-business-eraser` (`17ecc7de`, tek işleme yeniden yazılıyor). Bu bölüm,
+**Silici (S5) — dalda, ortak dala inmedi.** Bkz. dal `q13-s5-business-eraser` (`b3fb7e7d`). Bu bölüm,
 dal inene dek silicinin davranışını anlatmaz. Hedef envanter ADR 0051 §2.9 madde 9'dadır. Sıra (onay → bildirim → silici →
 `completed_at` → onay e-postası) madde 10'dadır.
 
@@ -104,7 +106,8 @@ dal inene dek silicinin davranışını anlatmaz. Hedef envanter ADR 0051 §2.9 
 - Şema geri alınmaz, geri alınan binary'dir. 00181, 00182, 00185 ve 00186'nın Down'ları kendi verisi varken reddeder
   (`deploy/README.md`, *"Eski binary yeni şemada — Q13 (00181–00187)"*).
 - `main`'in binary'sine dönmenin adlı bedelleri aynı bölümdedir. Üç tanedir:
-  1. Eski binary anonim satıra yeniden ad ya da adres yazabilir.
+  1. Eski binary anonim satıra yeniden bir adres ya da entegrasyon referansı yazabilir; adı yazamaz. `cb45e35f` hedefinde panelin
+     `Rename`'i adı da yazabilir.
   2. Eski binary'nin operatör ekranı, onaylı talebi olan işletmeyi geri açamaz ama açtığını sanır.
   3. Onaylı bir talebin 30 günü işlemeye devam eder.
 
