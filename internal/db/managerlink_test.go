@@ -1358,6 +1358,9 @@ func TestManagerLink_TheDownsWalkBackAndTheUpsComeBack(t *testing.T) {
 	ctx, tx := opTx(t)
 	lockForDowns(t, ctx, tx, mlDownTables)
 	head := mlCatalogue(t, ctx, tx)
+	// Q13-S4's 00187 redefines 00132's belt body (and 00137's net): its Down first, its Up last.
+	up187, d187 := opMigrationSections(t, erFile)
+	opRunSection(t, ctx, tx, d187, "00187 Down")
 	// M17-29's 00147 redefines 00134's review body: its Down first (its voids set aside), its Up last.
 	aiExec(t, ctx, tx, voidSetAsideSQL)
 	up147, d147 := opMigrationSections(t, voidFile)
@@ -1437,6 +1440,7 @@ func TestManagerLink_TheDownsWalkBackAndTheUpsComeBack(t *testing.T) {
 	up135, _ := opMigrationSections(t, mlOwnerArmFile)
 	opRunSection(t, ctx, tx, up135, "00135 Up")
 	opRunSection(t, ctx, tx, up147, "00147 Up")
+	opRunSection(t, ctx, tx, up187, "00187 Up")
 	if got := mlCatalogue(t, ctx, tx); got != head {
 		t.Errorf("after the Downs and the Ups the catalogue is\n%s\nwant HEAD's\n%s", got, head)
 	}

@@ -1368,15 +1368,15 @@ yazıcısı"*; (2) maddesinin sonundaki parantezden sonra şu madde eklenir:
 > (`tappa_resolver`, ADR 0031 §5.2'nin M14-16b notu) olur. Kimliği yazan
 > her fonksiyon kimliği bir **sırdan** bulur (canlı oturum, sıfırlama/davet/kayıt/doğrulama token'ı; e-posta değişikliğinin geri alma linki;
 > `identity_link_by_email` doğrulama token'ı **ve** aynı kimliğin canlı oturumuyla);
-> adlandırılmış dört istisna `identity_open_session` (Go tipiyle bağlı, 00011 YÜKÜMLÜLÜK 5'in
+> adlandırılmış beş istisna `identity_open_session` (Go tipiyle bağlı, 00011 YÜKÜMLÜLÜK 5'in
 > karşılığı), geçici `identity_create_for_signup` (kendi transaction'ında yazılmış tek satır; M14-17'den
 > sonra kalkar), `identity_record_failed_login` (yalnız `admin_identity_events`, kimlik kovasıyla
-> sınırlı) ve `identity_claim_signup`'ın parola koludur (Go tipiyle bağlı — parolayı Go doğrular; yalnız
-> aktif üyeliği olmayan kimliğe, kayıt taslağının token'ıyla ve taslağın adresindeki kimliğe yazar). Bu kuralın dışında kalan üç bakım yazarının uygulama yolu yoktur: `identity_reconcile()`
+> sınırlı), `identity_claim_signup`'ın parola kolu (Go tipiyle bağlı — parolayı Go doğrular; yalnız
+> aktif üyeliği olmayan kimliğe, kayıt taslağının token'ıyla ve taslağın adresindeki kimliğe yazar) ve `identity_erase_member` ve `identity_erase_tenant_invites` (yalnız işletmenin kendi bağlamında, o işletmede onaylanmış ve açık bir silme talebi varken ve yalnız o işletmenin satırları için; Go tipiyle bağlı silici çağırır). Bu kuralın dışında kalan üç bakım yazarının uygulama yolu yoktur: `identity_reconcile()`
 > (`EXECUTE` yalnız `tappa_owner`'da; M14-06b'nin migration'ı ve M14-19'dan önce runbook çağırır,
 > contract B'de düşer), M14-06'nın backfill migration'ı (`tappa_owner`, ADR 0031 §5.8) ve M14-19'un
 > migration'ı (`tappa_owner`; yalnız bayrak kapalıyken açılmış onay pencerelerinin `confirm_open_until`'i,
-> ADR 0031 §5.8, §8 adım 5); bunların ve adlandırılmış dört istisnanın dışında kimliği ya da
+> ADR 0031 §5.8, §8 adım 5); bunların ve adlandırılmış beş istisnanın dışında kimliği ya da
 > `admin_users`'ın bağ sütunlarını (`identity_id`, `linked_via`, `linked_at`, `unlinked_at`) sırsız yazan
 > yoktur. Kimlik yazmayan ama sırra da
 > anahtarlı olmayan yazarlar adıyla şunlardır:
@@ -1619,3 +1619,7 @@ metne geri döner; yeni kullanıcı sorusu yoktur. Aşağıda her karar, seçile
   `SELECT (id, tenant_id, approved_at, completed_at, cancelled_at) ON business_deletion_requests` (yapısal yüklemin kilitsiz okuması).
 - **§6.1 bu notla DEĞİŞMEZ:** `claudemdidentity_test.go` CLAUDE.md §4.5(3)'ü §6.1'le bayt bayt karşılaştırır; iki metin, test dizgeleri ve fonksiyonlar **aynı commit'te**,
   M16-61'de değişir.
+- **Uygulandı — 00186 (Q13-S3, M16-61'in migration'ı):** §6.1'in metni yukarıdaki farkla değişti (*"adlandırılmış beş istisna"*, ADR 0051 §2.9.8'in birebir cümlesi,
+  *"beş istisnanın dışında"*; listenin son bağlacı mekanik olarak yeni son öğeye kaydı — *"`identity_claim_signup`'ın parola kolu (…) ve `identity_erase_member` ve
+  `identity_erase_tenant_invites` (…)"*). İki fonksiyon §5.2'nin kapalı listesine (`tappa_identitydefiner`'ın, `EXECUTE` yalnız `tappa_app`) ve tanımcının matrisine (4) ve (5)
+  hücreleriyle girdi; başka yetki yok. §5.2'nin *"dört adlandırılmış istisna"* paragrafı M14-17b'nin listesini anlatır ve bu notla birlikte okunur.

@@ -174,7 +174,9 @@ var m11Tables = map[string]map[string]m11TableACL{
 		"tappa_resolver": {Select: "id,tenant_id,role,token_hash,expires_at,used_at,cancelled_at"},
 		"tappa_identitydefiner": {
 			Select: "id,tenant_id,email,full_name,role,token_hash,expires_at,used_at,cancelled_at",
-			Update: "used_at",
+			// 00186 (Q13-S3, ADR 0051 §2.9.8): + email, full_name, cancelled_at -- identity_erase_tenant_invites'
+			// placeholders and the pending rows' cancellation.
+			Update: "email,full_name,used_at,cancelled_at",
 		},
 	},
 	// 00078 (M14-17, ADR 0031 §5.1, §5.10): the registration drafts -- TENANT-SCOPE-LESS
@@ -643,6 +645,9 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Select: "id,tenant_id,requested_by,requested_at,approved_at,completed_at,cancelled_at,confirm_to,confirm_attempts",
 			Update: "approved_at,cancelled_at",
 		},
+		// 00186 (Q13-S3, ADR 0051 §2.9.8): the identity erasure's predicate 2 -- an approved, open request, read
+		// without a lock (never the owner, the time or the address).
+		"tappa_identitydefiner": {Select: "id,tenant_id,approved_at,completed_at,cancelled_at"},
 	},
 	"oauth_clients": {
 		"tappa_resolver": {Select: "id,name,redirect_uris,allowed_scopes,secret_hash,disabled_at"},
@@ -1096,6 +1101,10 @@ var m11Functions = map[string]m11FunctionACL{
 	"op_approve_business_deletion(text,uuid,uuid)":  {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_cancel_business_deletion(text,uuid,uuid)":   {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_renotify_business_deletion(text,uuid,uuid)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	// 00186 (Q13-S3, ADR 0051 §2.9.8): the identity side of a business's erasure -- CLAUDE.md §4.5 (3)'s fifth
+	// named exception, EXECUTE tappa_app alone (and the owner).
+	"identity_erase_member(uuid,uuid)":    {owner: "tappa_identitydefiner", definer: true, execute: "tappa_app,tappa_identitydefiner"},
+	"identity_erase_tenant_invites(uuid)": {owner: "tappa_identitydefiner", definer: true, execute: "tappa_app,tappa_identitydefiner"},
 	// 00071 (M14-04, ADR 0031 §5.2): the identity resolver (md.7's shape, tappa_resolver's) and the
 	// first four of the closed identity_* list -- EXECUTE to tappa_app alone
 	// (identitycatalog_test.go pins the signatures; identity_reconcile, M14-06b, is the one whose
