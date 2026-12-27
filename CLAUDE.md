@@ -144,7 +144,10 @@ internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; d�
                       sahibin Link/Unlink'i, bağlı yöneticinin kendi satırını arşivleme/geri getirme/taşıma reddi
                       (`refuseOwnLinkedRow`), yönetici adresiyle ekleme reddi; arşivden dönüş `unarchive.go` (M17-07) —
                       yalnız merkez, tek işlemde `invited`'a dönüş, eski bağların (oturum, cihaz, davet, onay isteği)
-                      iptali ve kalıcı `returned_at` işareti (00139); tarihli iş günü yazarları (M17-28)
+                      iptali ve kalıcı `returned_at` işareti (00139); işletme silicisinin kaynağı `erasuresource.go`
+                      (Q13-S4, U3; 00187) — `MarkErasureSource(ctx, tx, talep id)`: talebi işlemin tenant'ında `FOR UPDATE`
+                      ile yeniden okur, yalnız onaylanmış ve açık talepte `'erasure'` kaynağını işlem yerel kurar;
+                      tarihli iş günü yazarları (M17-28)
                       `daycutoffhistory.go` — kişinin *"bu günden itibaren"* geçmişi (bugün ya da geçmiş bir gün),
                       tek günlük istisna ve geri çekilmesi, her kademe `Set`'inin bugünden tarihli satırı; sıra:
                       `Actor.Mark` → kişi kilidi → öz-satır kuralı (ADR 0037) → kilit kancası (`LockCheck`) → satır +
@@ -437,7 +440,10 @@ internal/adminauth/   panel yöneticisinin kimliği ve oturumu (ADR 0031); kimli
                       Korunan kart alanlarının (`fixed_hours`, `standard_hours_per_day`, `employment_type`,
                       `registration_status`, `hire_date`, `termination_date`, kişinin `day_cutoff`'u, ödeme dönemleri)
                       her yazarı işlemin ilk ifadesi olarak `Actor.Mark`'ı çağırır; 00132'nin öz-kart kemeri işaretsiz
-                      yazmayı reddeder ve bağlı yöneticinin kendi satırını korur (M17-49).
+                      yazmayı reddeder ve bağlı yöneticinin kendi satırını korur (M17-49). Aktörsüz adlı yazarlar `/v1`
+                      koşucusu (`'api'`), migration'lar ve işletme silicisidir (`'erasure'`; Q13-S4, 00187): silici
+                      yalnız bağlı satırın arşivini (`termination_date` dahil) yazar, yalnız satırın işletmesinin
+                      onaylanmış, açık silme talebi varken; kemer talebi kendisi okur.
                       `preferences.go`: üyeliğin kendi tercihleri (M17-10, 00128) — seçili birim, seçili şube, sütun
                       görünürlüğü; saklı birim yalnız izin matrisi bugün izin verirse sunulur, değilse varsayılan (tek
                       lokasyon → o; çok lokasyon → seçim yok; merkez/sahip → ilk birim). Tercih yetki değildir; üyelik
@@ -483,8 +489,9 @@ internal/apikey/      dış API anahtarı (M11 API-3): üretim, biçim kontrolü
                       Anahtar her yazdırma yolunda yer tutucu basar; log yok (ADR 0028 §3).
                       Idempotency çalıştırıcısı da buradadır (`Writes`: tek işlem — talep → iş →
                       sonuç; ADR 0028 §8). `/v1` yazma koşucusu (`Writes`) ürün kodunda `tappa.admin_actor_source`'u
-                      (`'api'`, işlem yerel) kuran tek yazardır; migration'lar dışında başka yazarı yoktur (M17-05,
-                      redline R5d).
+                      `'api'` olarak (işlem yerel) kuran tek yazardır; ikinci ve son ürün yazarı işletme silicisinin
+                      `tenant.MarkErasureSource`'udur (`'erasure'`; Q13-S4, 00187); migration'lar dışında başka yazarı
+                      yoktur (M17-05, redline R5d).
 internal/handler/api/ /v1 yüzeyi (M11 API-4), ayrı host `TAPPA_API_HOST` — isteğe bağlı, yoksa
                       `/v1` her host'ta 404: iki yönlü host kapısı, kimlik zinciri, JSON hata,
                       64 KiB sınırı, askı kontrol noktası, openapi.yaml. Müşteri paneli import
