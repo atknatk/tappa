@@ -27,8 +27,8 @@ import (
 const (
 	// erasureQueueDepth is how many pairs wait; the next one is dropped (the operator's button hands it again).
 	erasureQueueDepth = 64
-	// erasureRunTimeout bounds one run: a business of thousands of rows, one transaction per membership row (~250 ms of
-	// bcrypt each) and the retries' waits.
+	// erasureRunTimeout bounds one run: a business of thousands of rows in one transaction, at most erasureMemberCap
+	// membership rows (~250 ms of bcrypt each), erasureAttempts attempts and the retries' waits.
 	erasureRunTimeout = 10 * time.Minute
 )
 
@@ -94,6 +94,13 @@ func (q *ErasureQueue) runOne(ctx context.Context, r ErasureRunner, j erasureJob
 	if class == "no_open_request" {
 		q.log.Info("business erasure: no approved, open request (cancelled, completed or not approved); nothing more was written",
 			"tenant_id", j.tenantID, "request_id", j.requestID)
+		return
+	}
+	if class == "member_cap" {
+		// Not silent: the operator's deletions list keeps the request "approved, not completed", the business's trail
+		// has tenant.deletion_refused, and this line names the escalation (runbook §4).
+		q.log.Error("business erasure refused: more membership rows than one erasure erases; nothing was erased, escalate",
+			"tenant_id", j.tenantID, "request_id", j.requestID, "class", class, "cap", erasureMemberCap)
 		return
 	}
 	q.log.Error("business erasure failed; the request stays approved and not completed",

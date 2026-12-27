@@ -4772,11 +4772,11 @@ type Querier interface {
 	// live in a list -- the same answer resolve_admin_session_by_token_hash gives for its cookie.
 	ListAdminSessionsForAdmin(ctx context.Context, arg ListAdminSessionsForAdminParams) ([]ListAdminSessionsForAdminRow, error)
 	// The business's membership rows that do not hold the erasure's placeholders yet (the address
-	// 'deleted-<id>@deleted.invalid' identity_erase_member writes, the placeholder name, status 'disabled'), by id.
-	// The eraser asks for ONE (row_limit 1): a transaction erases at most one membership row, so it holds at most one
-	// identity's locks (00186: the reset advisory key, the identity row, every membership row of it) and two erasures
-	// sharing identities cannot deadlock on them; the readable lock order is not this statement's to read (ADR 0031 §5.1,
-	// R16). None listed: the last transaction.
+	// 'deleted-<id>@deleted.invalid' identity_erase_member writes, the placeholder name, status 'disabled'), by id -- the
+	// order the erasure's one transaction erases them in. The readable identity lock order is not this statement's to read
+	// (ADR 0031 §5.1, R16): two erasures sharing identities can deadlock, Postgres refuses one with 40P01, and the eraser
+	// runs it again (bounded). row_limit is the member cap + 1: more rows than the cap and the erasure is refused before
+	// its first write (each identity_erase_member is one bcrypt at cost 12 under the locks of the calls before it).
 	ListAdminUsersToErase(ctx context.Context, arg ListAdminUsersToEraseParams) ([]uuid.UUID, error)
 	// One row per employee who carries at least one signal in the window.
 	//
@@ -8282,7 +8282,8 @@ type Querier interface {
 	// A soft removal: deleted_by is the transaction's actor (00144's actor belt); deleted_at is the trigger's.
 	RemovePublicHoliday(ctx context.Context, arg RemovePublicHolidayParams) (int64, error)
 	// The membership row's name, AFTER identity_erase_member in the same transaction (ADR 0051 B6-M2: the other order
-	// deadlocked on PG17 -- the definer has no full_name grant, tappa_app has).
+	// deadlocked on PG17 -- the definer has no full_name grant, tappa_app has). Exact: only a row identity_erase_member
+	// has just erased (disabled, its placeholder address); the eraser requires one row and rolls back otherwise.
 	RenameErasedAdminUser(ctx context.Context, arg RenameErasedAdminUserParams) (int64, error)
 	// Change a customer policy's NAME, and only a customer's.
 	//
@@ -9160,6 +9161,11 @@ type Querier interface {
 	// Spends the link -- ONE statement whose WHERE carries the state test (§4.4's shape): two requests with
 	// one token, one spends it.
 	UseStaffPasswordLink(ctx context.Context, arg UseStaffPasswordLinkParams) (uuid.UUID, error)
+	// Every open approval request of the business (no decision, not withdrawn) is withdrawn -- whatever its invitation's
+	// state: expired, the invitation used (activated by NFC), cancelled or expired. cutOldBonds withdraws only the requests
+	// of the invitations it cancels; one left open would block the readback's activation_requests arm for good. 00115's
+	// trigger stamps the withdrawal now() (allowed on an expired request); tappa_app has UPDATE (withdrawn_at).
+	WithdrawActivationRequestsForErasure(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	// Opening a new request withdraws the invitation's open one first, in the same transaction
 	// (00115's one-open UNIQUE): the newest request is the one the panel shows.
 	WithdrawOpenActivationRequests(ctx context.Context, arg WithdrawOpenActivationRequestsParams) (int64, error)

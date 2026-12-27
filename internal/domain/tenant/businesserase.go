@@ -11,41 +11,45 @@ package tenant
 // no statement of this file names them. The time records keep their employee ids; the people are anonymised on their
 // rows. A plaque key is never deleted: a deleted key bricks the chip for good.
 //
-// THE TRANSACTIONS. Each one is tappa_app in the business's own context (WithTenant: SET LOCAL app.tenant_id), and its
-// FIRST statement is MarkErasureSource (erasuresource.go): it locks the approved, open request FOR UPDATE -- the lock
-// that orders the eraser with the operator's cancellation (op_cancel_business_deletion takes the same row first, then
-// tenants; the eraser takes tenants last) and with a second eraser on the same notice (two pods: the second finds the
-// request completed and writes nothing) -- and names 'erasure' as the source of the transaction's writes (00187: the
-// one archive of a linked row the two belts let through). No request, or one cancelled, completed or not approved:
-// ErrNoOpenErasure, nothing written.
+// ONE TRANSACTION (ADR 0051 §2.9.7: "tek transaction"). The whole erasure is one WithTenant call -- tappa_app in the
+// business's own context (SET LOCAL app.tenant_id) -- and either all of it commits or none of it: a cancellation that
+// wins the request's lock first finds nothing changed, one that comes after finds the request completed. Its FIRST
+// statement is MarkErasureSource (erasuresource.go): it locks the approved, open request FOR UPDATE -- the lock that
+// orders the eraser with the operator's cancellation (op_cancel_business_deletion takes the same row first, then
+// tenants; the eraser never takes tenants) and with a second eraser on the same notice (two pods: the second waits,
+// then finds the request completed and writes nothing) -- and names 'erasure' as the source of the transaction's
+// writes (00187: the one archive of a linked row the two belts let through). No request, or one cancelled, completed or
+// not approved: ErrNoOpenErasure, nothing written.
 //
-// THE MEMBERS FIRST, ONE A TRANSACTION. While a membership row of the business is not erased, a transaction erases ONE
-// (ListAdminUsersToErase, LIMIT 1) and commits; the request stays approved and open. Per member: identity_erase_member,
-// THEN tappa_app's full_name and RevokeAdminSessionsForAdmin (ADR 0051 B6-M2: the reverse order deadlocked on PG17).
-// Why one: identity_erase_member locks its identity (00186's advisory key, then the identity row, then EVERY membership
-// row of it, in any business). A transaction holding two identities' locks can deadlock with another eraser holding
-// them in the other order (the DB test's CONTROL), and the readable order -- identity_id -- is not the application's to
-// read (ADR 0031 §5.1, R16: TouchAdminSession is its one reader; widening that is CLAUDE.md §4.5 (3)'s user approval).
-// With one identity a transaction, two eraser transactions' identity locks are disjoint or the same key (they queue on
-// 00186's advisory lock), and the last transaction takes no identity lock at all, so no cycle is possible. It also
-// bounds the bcrypt cost under locks: the one digest (cost 12, ~250 ms, computed before 00186's own locks) runs under
-// this transaction's request lock alone. A named cost: a cancellation that lands while the members are being erased
-// leaves the memberships already committed erased (their sign-ins gone); the rest of the inventory is untouched.
+// IN ADR 0051's ORDER: the membership rows, by id (identity_erase_member, THEN tappa_app's full_name and
+// RevokeAdminSessionsForAdmin -- ADR 0051 B6-M2: the reverse order deadlocked on PG17); the employees (archived through
+// DeactivateEmployee under the 'erasure' source -- the ADR 0010 exception: their sessions and app devices are revoked
+// too; the identifiers, the K6 row, the pending invitations and approval requests, the queued invitation request, the
+// app password and every password link); every approval request still open (whatever its invitation's state); the live
+// panel reset links; identity_erase_tenant_invites (after every member, ADR 0051 B7-M3a; it locks every membership row
+// of the business -- no identity); the API keys; every connected-app grant (DisconnectOAuthGrant with the requester as
+// revoked_by: the row stays, anonymised, so the key holds -- no new definer or grant); the webhook endpoint; the staff
+// password switch; then THE READBACK (ReadErasureLeftovers: every admin_users and admin_invites row of the business
+// must hold the placeholders, and every other arm be empty -- otherwise ErrErasureIncomplete and the transaction rolls
+// back), the trail row, and completed_at LAST.
 //
-// THE LAST TRANSACTION, in ADR 0051's order: the employees (archived through DeactivateEmployee under the 'erasure'
-// source -- the ADR 0010 exception: their sessions and app devices are revoked too; the identifiers, the K6 row, the
-// pending invitations and approval requests, the queued invitation request, the app password and every password
-// link), the live panel reset links, identity_erase_tenant_invites (after every member, ADR 0051 B7-M3a; it locks
-// every membership row of the business -- no identity), the API keys, every connected-app grant (DisconnectOAuthGrant with the requester as revoked_by: the row
-// stays, anonymised, so the key holds -- no new definer or grant), the webhook endpoint, the staff password switch;
-// then THE READBACK (ReadErasureLeftovers: every admin_users and admin_invites row of the business must hold the
-// placeholders, and every other arm be empty -- otherwise ErrErasureIncomplete and the whole transaction rolls back),
-// the trail row, and completed_at LAST.
+// THE IDENTITY LOCKS. identity_erase_member locks its identity (00186's advisory key, then the identity row, then EVERY
+// membership row of it, in any business), and the transaction holds them to its end. The readable identity order --
+// identity_id -- is not the application's to read (ADR 0031 §5.1, R16: TouchAdminSession is its one reader), so the
+// rows go by id: two erasures of businesses sharing identities can take them in opposite orders and deadlock. Postgres
+// refuses one with 40P01, it rolls back whole, and the retry runs it again after the other committed (the named cost,
+// coordinator decision; TestBusinessEraserDB_TwoErasuresSharingIdentitiesBothComplete).
+//
+// THE MEMBER CAP. Each identity_erase_member computes one bcrypt digest at cost 12 (~250 ms) before its own locks, but
+// after the calls before it: N rows hold the request's lock and the earlier identities' locks for ~N x 250 ms. More
+// than erasureMemberCap rows and the erasure is refused before its first write (ErrErasureMemberCap): the transaction
+// writes only the business's trail row tenant.deletion_refused (class member_cap) and commits; the request stays
+// approved and not completed -- the operator's deletions list keeps showing it -- and the operator escalates (the
+// runbook, §4).
 //
 // RETRIES. 40001 (identity_erase_member's guard: a membership moved between its two reads) and 40P01 roll the
-// transaction back; the run is tried again from the start, at most erasureAttempts times, with a growing wait. What
-// committed stays committed and is skipped (a member already erased is not listed again). The log carries the class
-// and the attempt -- never the error's text.
+// transaction back; it is run again, at most erasureAttempts times, with a growing wait. Each retry is a log line
+// (class and attempt, never the error's text) and the completion's trail row carries the attempts.
 //
 // SECRETS (CLAUDE.md §7, ADR 0052 K6): no statement hands a personal value back to Go; the log and the trail carry ids
 // and counts only.
@@ -68,6 +72,10 @@ import (
 // ActionTenantDeletionCompleted is the business's trail row of a completed erasure: counts only.
 const ActionTenantDeletionCompleted = "tenant.deletion_completed"
 
+// ActionTenantDeletionRefused is the business's trail row of an erasure refused before its first write: a closed class
+// and the cap, nothing else.
+const ActionTenantDeletionRefused = "tenant.deletion_refused"
+
 // ErasedName is the name every erased row takes: the employee rows, the membership rows (tappa_app, after
 // identity_erase_member) and the invitations (00186's identity_erase_tenant_invites writes the same literal). The
 // readback compares all three with it.
@@ -76,6 +84,10 @@ const ErasedName = "Deleted person"
 const (
 	// erasureAttempts bounds the retry of a 40001 or a 40P01.
 	erasureAttempts = 5
+	// erasureMemberCap bounds the membership rows one erasure erases (the file's head: ~250 ms of bcrypt each under
+	// the locks held). The assumed N (not measured in production): a business has one to a handful (the owner, a few
+	// managers); 20 is several times that. Raising it is an ADR 0051 §11 change.
+	erasureMemberCap = 20
 	// eraseMemberSQL and eraseInvitesSQL are the fifth named exception's two calls (CLAUDE.md §4.5 (3); 00186). They
 	// are made only through an erasingTx -- a transaction MarkErasureSource has locked the request in -- and this
 	// file is the only Go that names them (TestBusinessEraser_IsTheIdentityFunctionsOnlyCaller).
@@ -84,8 +96,12 @@ const (
 )
 
 // ErrErasureIncomplete: the readback found a row of the business that does not hold the erasure's state. Nothing of
-// the last transaction was kept and the request is not completed; "Run the erasure" runs it again.
+// the transaction was kept and the request is not completed; "Run the erasure" runs it again.
 var ErrErasureIncomplete = errors.New("tenant: the erasure's readback found personal data left; the request was not completed")
+
+// ErrErasureMemberCap: the business has more membership rows than one erasure erases (erasureMemberCap). Nothing was
+// erased; the request stays approved and not completed, and the operator escalates (runbook §4).
+var ErrErasureMemberCap = errors.New("tenant: the business has more membership rows than an erasure erases; nothing was erased")
 
 // erasureIncomplete names the readback's arms that were not empty -- names only, never a value.
 type erasureIncomplete struct{ arms []string }
@@ -96,16 +112,16 @@ func (e erasureIncomplete) Error() string {
 
 func (e erasureIncomplete) Unwrap() error { return ErrErasureIncomplete }
 
-// BusinessErasure is what a run did, summed over its committed transactions: counts only (§7).
+// BusinessErasure is what a run's committed transaction did: counts only (§7).
 type BusinessErasure struct {
-	// Attempts is how many times the run was started (1 + the retries of a 40001 or 40P01).
+	// Attempts is how many times the transaction was started (1 + the retries of a 40001 or 40P01).
 	Attempts int
-	// Transactions is how many eraser transactions committed: one per membership row and the last one.
+	// Transactions is how many eraser transactions committed: 1 on a completion, 0 otherwise.
 	Transactions int
 	// Members is the membership rows erased (identity_erase_member + the name + the sessions).
 	Members       int
 	AdminSessions int
-	// Employees is the employee rows the last transaction wrote; Archived the ones it archived first.
+	// Employees is the employee rows the transaction wrote; Archived the ones it archived first.
 	Employees          int
 	Archived           int
 	PersonalRows       int
@@ -122,29 +138,10 @@ type BusinessErasure struct {
 	WebhookEndpoints   int
 }
 
-func (b *BusinessErasure) add(o BusinessErasure) {
-	b.Transactions += o.Transactions
-	b.Members += o.Members
-	b.AdminSessions += o.AdminSessions
-	b.Employees += o.Employees
-	b.Archived += o.Archived
-	b.PersonalRows += o.PersonalRows
-	b.Sessions += o.Sessions
-	b.AppDevices += o.AppDevices
-	b.StaffInvites += o.StaffInvites
-	b.ActivationRequests += o.ActivationRequests
-	b.InviteRequests += o.InviteRequests
-	b.StaffPasswords += o.StaffPasswords
-	b.StaffPasswordLinks += o.StaffPasswordLinks
-	b.PasswordResets += o.PasswordResets
-	b.APIKeys += o.APIKeys
-	b.OAuthGrants += o.OAuthGrants
-	b.WebhookEndpoints += o.WebhookEndpoints
-}
-
 // erasureDetail is tenant.deletion_completed's payload: counts only -- no name, address, id of a person, session,
 // device, invitation, key or grant (CLAUDE.md §7).
 type erasureDetail struct {
+	Attempts                    int `json:"attempts"`
 	Transactions                int `json:"commits"`
 	Members                     int `json:"members"`
 	AdminSessionsRevoked        int `json:"admin_sessions_revoked"`
@@ -166,7 +163,7 @@ type erasureDetail struct {
 
 func erasureDetailOf(b BusinessErasure) erasureDetail {
 	return erasureDetail{
-		Transactions: b.Transactions, Members: b.Members, AdminSessionsRevoked: b.AdminSessions,
+		Attempts: b.Attempts, Transactions: b.Transactions, Members: b.Members, AdminSessionsRevoked: b.AdminSessions,
 		Employees: b.Employees, Archived: b.Archived, PersonalRowsCleared: b.PersonalRows,
 		SessionsRevoked: b.Sessions, AppDevicesRevoked: b.AppDevices, InvitesCancelled: b.StaffInvites,
 		ActivationRequestsWithdrawn: b.ActivationRequests, InviteRequestsRemoved: b.InviteRequests,
@@ -179,11 +176,11 @@ func erasureDetailOf(b BusinessErasure) erasureDetail {
 // erasureHooks are a test's meeting points inside the eraser's transactions; the zero value is production's (each nil
 // hook is skipped, wait nil is erasureWait).
 type erasureHooks struct {
-	// locked runs right after MarkErasureSource, in every eraser transaction.
+	// locked runs right after MarkErasureSource, in every attempt's transaction.
 	locked func(ctx context.Context, tx pgx.Tx) error
 	// memberErased runs after each member's three statements.
 	memberErased func(ctx context.Context, tx pgx.Tx, adminUserID uuid.UUID) error
-	// beforeReadback runs in the last transaction after every write and before ReadErasureLeftovers.
+	// beforeReadback runs after every write and before ReadErasureLeftovers.
 	beforeReadback func(ctx context.Context, tx pgx.Tx) error
 	wait           func(attempt int) time.Duration
 }
@@ -226,7 +223,8 @@ func erasureRetryClass(err error) string {
 }
 
 // erasureErrorClass is the closed word a log line may carry for a failed run: a SQLSTATE, "no_open_request",
-// "incomplete", "cancelled" or "error" -- never the error's text, which can carry a row (a CHECK's DETAIL).
+// "member_cap", "incomplete", "cancelled" or "error" -- never the error's text, which can carry a row (a CHECK's
+// DETAIL).
 func erasureErrorClass(err error) string {
 	var pe *pgconn.PgError
 	switch {
@@ -234,6 +232,8 @@ func erasureErrorClass(err error) string {
 		return ""
 	case errors.Is(err, ErrNoOpenErasure):
 		return "no_open_request"
+	case errors.Is(err, ErrErasureMemberCap):
+		return "member_cap"
 	case errors.Is(err, ErrErasureIncomplete):
 		return "incomplete"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -244,9 +244,10 @@ func erasureErrorClass(err error) string {
 	return "error"
 }
 
-// Erase runs the request requestID of the business tenantID to completion (the file's head). ErrNoOpenErasure: the
-// request is not approved, or cancelled, or completed, or not this business's -- nothing was written by this run's
-// first transaction. ErrErasureIncomplete: the readback refused; the request stays approved and not completed.
+// Erase runs the request requestID of the business tenantID to completion in one transaction (the file's head).
+// ErrNoOpenErasure: the request is not approved, or cancelled, or completed, or not this business's -- nothing was
+// written. ErrErasureMemberCap: more membership rows than the cap -- only the refusal's trail row was written.
+// ErrErasureIncomplete: the readback refused; nothing was kept and the request stays approved and not completed.
 func (e *BusinessEraser) Erase(ctx context.Context, tenantID, requestID uuid.UUID) (BusinessErasure, error) {
 	var total BusinessErasure
 	if tenantID == uuid.Nil || requestID == uuid.Nil {
@@ -257,7 +258,7 @@ func (e *BusinessEraser) Erase(ctx context.Context, tenantID, requestID uuid.UUI
 		wait = erasureWait
 	}
 	for attempt := 1; ; attempt++ {
-		total.Attempts = attempt
+		total = BusinessErasure{Attempts: attempt}
 		err := e.eraseOnce(ctx, tenantID, requestID, &total)
 		class := erasureRetryClass(err)
 		if class == "" {
@@ -272,8 +273,8 @@ func (e *BusinessEraser) Erase(ctx context.Context, tenantID, requestID uuid.UUI
 		if attempt >= erasureAttempts {
 			return total, fmt.Errorf("tenant: erase a business: gave up after %d attempts: %w", attempt, err)
 		}
-		// The class and the attempt only (constraint 1, CLAUDE.md §7).
-		e.log.Warn("business erasure: transaction rolled back; retrying", "request_id", requestID,
+		// Each retry's record: the class and the attempt only (CLAUDE.md §7).
+		e.log.Warn("business erasure: transaction rolled back; retrying", "tenant_id", tenantID, "request_id", requestID,
 			"attempt", attempt, "sqlstate", class)
 		t := time.NewTimer(wait(attempt))
 		select {
@@ -285,55 +286,65 @@ func (e *BusinessEraser) Erase(ctx context.Context, tenantID, requestID uuid.UUI
 	}
 }
 
-// eraseOnce runs the member transactions (one membership row each) and the last transaction; total gains each
-// committed transaction's counts.
-func (e *BusinessEraser) eraseOnce(ctx context.Context, tenantID, requestID uuid.UUID, total *BusinessErasure) error {
-	erased := map[uuid.UUID]bool{}
-	for {
-		var (
-			step   BusinessErasure
-			member uuid.UUID
-		)
-		err := e.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-			step, member = BusinessErasure{}, uuid.Nil
-			et, err := beginErasure(ctx, tx, tenantID, requestID)
-			if err != nil {
-				return err
-			}
-			if h := e.hooks.locked; h != nil {
-				if err := h(ctx, tx); err != nil {
-					return err
-				}
-			}
-			q := store.New(tx)
-			members, err := q.ListAdminUsersToErase(ctx, store.ListAdminUsersToEraseParams{
-				TenantID: tenantID, Placeholder: ErasedName, RowLimit: 1,
-			})
-			if err != nil {
-				return fmt.Errorf("list the memberships: %w", err)
-			}
-			step.Transactions = 1
-			if len(members) == 0 {
-				return e.eraseTheRest(ctx, et, q, *total, &step)
-			}
-			// A row an earlier transaction of this run erased and committed is listed again: identity_erase_member
-			// wrote nothing for it. Never loop on it -- the readback's refusal is the answer.
-			if erased[members[0]] {
-				return erasureIncomplete{arms: []string{"admin_users"}}
-			}
-			member = members[0]
-			return e.eraseMember(ctx, et, q, member, &step)
-		})
+// eraseOnce is one attempt: the erasure's ONE transaction (the file's head). step is reset at each start of the
+// callback, so a rolled-back attempt leaves no count behind.
+func (e *BusinessEraser) eraseOnce(ctx context.Context, tenantID, requestID uuid.UUID, step *BusinessErasure) error {
+	attempts := step.Attempts
+	refused := false
+	err := e.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		*step, refused = BusinessErasure{Attempts: attempts}, false
+		et, err := beginErasure(ctx, tx, tenantID, requestID)
 		if err != nil {
 			return err
 		}
-		total.add(step)
-		if member == uuid.Nil {
+		if h := e.hooks.locked; h != nil {
+			if err := h(ctx, tx); err != nil {
+				return err
+			}
+		}
+		q := store.New(tx)
+		members, err := q.ListAdminUsersToErase(ctx, store.ListAdminUsersToEraseParams{
+			TenantID: tenantID, Placeholder: ErasedName, RowLimit: erasureMemberCap + 1,
+		})
+		if err != nil {
+			return fmt.Errorf("list the memberships: %w", err)
+		}
+		if len(members) > erasureMemberCap {
+			// Before the first write: the refusal's trail row, and this transaction commits only it.
+			refused = true
+			if _, err := e.trail.RecordTx(ctx, tx, audit.Event{
+				TenantID: tenantID,
+				Action:   ActionTenantDeletionRefused,
+				Target:   requestID.String(),
+				Detail:   erasureRefusal{Class: "member_cap", Cap: erasureMemberCap},
+			}); err != nil {
+				return fmt.Errorf("write the refusal's trail row: %w", err)
+			}
 			return nil
 		}
-		// Only now -- the transaction committed -- is the row "erased by this run".
-		erased[member] = true
+		for _, id := range members {
+			if err := e.eraseMember(ctx, et, q, id, step); err != nil {
+				return err
+			}
+		}
+		step.Transactions = 1
+		return e.eraseTheRest(ctx, et, q, step)
+	})
+	switch {
+	case err != nil:
+		*step = BusinessErasure{Attempts: attempts}
+		return err
+	case refused:
+		*step = BusinessErasure{Attempts: attempts}
+		return ErrErasureMemberCap
 	}
+	return nil
+}
+
+// erasureRefusal is tenant.deletion_refused's payload: the closed class and the cap -- no count of people, no id.
+type erasureRefusal struct {
+	Class string `json:"class"`
+	Cap   int    `json:"cap"`
 }
 
 // erasingTx is a transaction in which MarkErasureSource has locked the business's approved, open request: the only
@@ -366,8 +377,8 @@ func (et erasingTx) eraseInvites(ctx context.Context) error {
 	return nil
 }
 
-// eraseMember erases one membership row -- a transaction's only identity_erase_member (the file's head):
-// identity_erase_member, THEN the name and the row's panel sessions (ADR 0051 B6-M2).
+// eraseMember erases one membership row: identity_erase_member, THEN the name and the row's panel sessions (ADR 0051
+// B6-M2). The name's statement is exact -- only the row identity_erase_member has just erased -- and must hit one row.
 func (e *BusinessEraser) eraseMember(ctx context.Context, et erasingTx, q *store.Queries, id uuid.UUID, step *BusinessErasure) error {
 	if err := et.eraseMember(ctx, id); err != nil {
 		return err
@@ -391,10 +402,10 @@ func (e *BusinessEraser) eraseMember(ctx context.Context, et erasingTx, q *store
 	return nil
 }
 
-// eraseTheRest is the last transaction (the file's head), entered with no membership row left to erase: the employees,
-// the business's links, invitations, keys, grants and endpoint, the switch, the readback, the trail row, and
-// completed_at LAST. before is what the committed member transactions of this run did (the trail row sums the run).
-func (e *BusinessEraser) eraseTheRest(ctx context.Context, et erasingTx, q *store.Queries, before BusinessErasure, step *BusinessErasure) error {
+// eraseTheRest is the transaction's part after the membership rows (the file's head): the employees, the open approval
+// requests, the business's links, invitations, keys, grants and endpoint, the switch, the readback, the trail row, and
+// completed_at LAST.
+func (e *BusinessEraser) eraseTheRest(ctx context.Context, et erasingTx, q *store.Queries, step *BusinessErasure) error {
 	tenantID := et.tenantID
 	requester, err := q.GetErasureRequester(ctx, store.GetErasureRequesterParams{TenantID: tenantID, RequestID: et.requestID})
 	if err != nil {
@@ -403,6 +414,13 @@ func (e *BusinessEraser) eraseTheRest(ctx context.Context, et erasingTx, q *stor
 	if err := eraseEmployees(ctx, q, tenantID, step); err != nil {
 		return err
 	}
+	// Every approval request still open -- cutOldBonds withdrew only those of the invitations it cancelled; one of an
+	// expired, used or cancelled invitation would block the readback for good.
+	withdrawn, err := q.WithdrawActivationRequestsForErasure(ctx, tenantID)
+	if err != nil {
+		return fmt.Errorf("withdraw the approval requests: %w", err)
+	}
+	step.ActivationRequests += int(withdrawn)
 	resets, err := q.CancelLivePasswordResetsForErasure(ctx, tenantID)
 	if err != nil {
 		return fmt.Errorf("cancel the panel reset links: %w", err)
@@ -455,13 +473,11 @@ func (e *BusinessEraser) eraseTheRest(ctx context.Context, et erasingTx, q *stor
 	if arms := leftoverArms(left, invites); len(arms) > 0 {
 		return erasureIncomplete{arms: arms}
 	}
-	run := before
-	run.add(*step)
 	if _, err := e.trail.RecordTx(ctx, et.tx, audit.Event{
 		TenantID: tenantID,
 		Action:   ActionTenantDeletionCompleted,
 		Target:   et.requestID.String(),
-		Detail:   erasureDetailOf(run),
+		Detail:   erasureDetailOf(*step),
 	}); err != nil {
 		return fmt.Errorf("write the trail row: %w", err)
 	}

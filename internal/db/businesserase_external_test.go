@@ -11,8 +11,8 @@ package db_test
 // NO HOOK, NO SLEEP DECIDES. The eraser is held at a known point by a lock the test holds: an owner transaction keeps a
 // membership row's panel session FOR UPDATE, so the eraser's RevokeAdminSessionsForAdmin -- the statement right after
 // identity_erase_member in the same transaction -- waits there, still holding that identity's locks (00186: its
-// advisory key, the identity row, every membership row of it). The waits are read from pg_stat_activity and pg_locks,
-// bounded.
+// advisory key, the identity row, every membership row of it) and every lock the erasure's one transaction took
+// before. The waits are read from pg_stat_activity and pg_locks, bounded.
 
 import (
 	"context"
@@ -168,11 +168,17 @@ func bxIdentity(t *testing.T, ctx context.Context, owner *pgx.Conn, email string
 // the session's id and token hash.
 func bxMember(t *testing.T, ctx context.Context, owner *pgx.Conn, business uuid.UUID, email string, identity uuid.UUID) (row, session uuid.UUID, token string) {
 	t.Helper()
-	row = uuid.New()
+	return bxMemberAs(t, ctx, owner, uuid.New(), business, email, identity)
+}
+
+// bxMemberAs is bxMember with the row's id chosen (the erasure erases a business's rows by id).
+func bxMemberAs(t *testing.T, ctx context.Context, owner *pgx.Conn, row, business uuid.UUID, email string, identity uuid.UUID) (uuid.UUID, uuid.UUID, string) {
+	t.Helper()
+	var session uuid.UUID
 	bxExec(t, ctx, owner, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'Q13-S5 Member', $3, $4, 'manager')`,
 		row, business, email, bxDigest)
 	bxExec(t, ctx, owner, `UPDATE admin_users SET identity_id = $2, linked_via = 'backfill', linked_at = now() WHERE id = $1`, row, identity)
-	token = bxHex(t)
+	token := bxHex(t)
 	if err := owner.QueryRow(ctx, `INSERT INTO admin_sessions (tenant_id, admin_user_id, token_hash) VALUES ($1, $2, $3) RETURNING id`,
 		business, row, token).Scan(&session); err != nil {
 		t.Fatalf("a panel session: %v", err)
@@ -241,54 +247,68 @@ type bxRun struct {
 	err error
 }
 
-// TestBusinessEraserDB_TwoErasuresSharingIdentitiesDoNotDeadlock (constraint 2): businesses A and B, each with an
-// approved request, share identities X and Y (a membership of each in both). A's eraser is held while it holds one
-// identity's locks (bxHoldSessions); B's eraser starts and waits on that identity (00186's advisory key) -- never the
-// other way round, because an eraser transaction holds at most one identity. Released, both complete on their first
-// attempt (no 40P01), and both identities end anonymised (no live link left).
-// CONTROL: two member calls in ONE transaction each, in opposite orders, on two connections -- exactly one 40P01: what
-// the one-identity-a-transaction rule prevents.
-func TestBusinessEraserDB_TwoErasuresSharingIdentitiesDoNotDeadlock(t *testing.T) {
+// bxOrdered is two fresh uuids, the smaller first (uuid byte order, Postgres's).
+func bxOrdered() (lo, hi uuid.UUID) {
+	lo, hi = uuid.New(), uuid.New()
+	if string(lo[:]) > string(hi[:]) {
+		lo, hi = hi, lo
+	}
+	return lo, hi
+}
+
+// TestBusinessEraserDB_TwoErasuresSharingIdentitiesBothComplete (constraint 2, coordinator decision: the erasure is ONE
+// transaction, its membership rows by id): businesses A and B, each with an approved request, share identities X and Y
+// (a membership of each in both), and the row ids are chosen so A erases X first and B erases Y first -- the opposite
+// orders. A's eraser is held after X (bxHoldSessions), B's takes Y and waits on X; released, A asks for Y: a cycle,
+// and Postgres refuses one with 40P01. That one rolls back whole and its retry runs after the other committed. Both
+// complete -- one retry allowed, never more -- and both identities end anonymised (no live link left).
+// CONTROL: the same opposite orders without the retry -- two member calls in one transaction each, on two connections
+// -- give exactly one 40P01: the deadlock the retry absorbs is real.
+func TestBusinessEraserDB_TwoErasuresSharingIdentitiesBothComplete(t *testing.T) {
 	ctx := context.Background()
 	owner, blocker, watcher := bxOwnerConn(t), bxOwnerConn(t), bxOwnerConn(t)
 	a, _, ra := bxBusiness(t, ctx, owner, true)
 	b, _, rb := bxBusiness(t, ctx, owner, true)
-	var shared []uuid.UUID
-	var heldA []uuid.UUID
-	for _, kind := range []string{"x", "y"} {
-		email := bxEmail(kind)
-		id := bxIdentity(t, ctx, owner, email)
-		shared = append(shared, id)
-		_, sa, _ := bxMember(t, ctx, owner, a, email, id)
-		bxMember(t, ctx, owner, b, email, id)
-		heldA = append(heldA, sa)
-	}
+	emailX, emailY := bxEmail("x"), bxEmail("y")
+	x, y := bxIdentity(t, ctx, owner, emailX), bxIdentity(t, ctx, owner, emailY)
+	aX, aY := bxOrdered() // A: X before Y
+	bY, bX := bxOrdered() // B: Y before X
+	_, heldAX, _ := bxMemberAs(t, ctx, owner, aX, a, emailX, x)
+	bxMemberAs(t, ctx, owner, aY, a, emailY, y)
+	bxMemberAs(t, ctx, owner, bY, b, emailY, y)
+	bxMemberAs(t, ctx, owner, bX, b, emailX, x)
+	// The owner rows (no identity) are erased too; whatever their place in the order, they take no identity lock.
 	e1, e2 := bxEraser(t), bxEraser(t)
-	release := bxHoldSessions(t, ctx, blocker, heldA...)
+	release := bxHoldSessions(t, ctx, blocker, heldAX)
 	d1, d2 := make(chan bxRun, 1), make(chan bxRun, 1)
 	go func() { out, err := e1.Erase(ctx, a, ra); d1 <- bxRun{out, err} }()
 	first, held := bxWaitsBehind(t, ctx, watcher, "RevokeAdminSessionsForAdmin", blocker.PgConn().PID())
 	if !held {
 		release()
-		t.Fatal("PREMISE: A's eraser is not held after a member call")
+		t.Fatal("PREMISE: A's eraser is not held after X")
 	}
 	go func() { out, err := e2.Erase(ctx, b, rb); d2 <- bxRun{out, err} }()
 	_, waited := bxWaitsBehind(t, ctx, watcher, "identity_erase_member", first)
 	release()
 	if !waited {
-		t.Error("B's eraser did not wait on the identity A's eraser holds -- the race was not run")
+		t.Error("B's eraser did not wait on X, which A's eraser holds -- the race was not run")
 	}
+	attempts := 0
 	for i, d := range []chan bxRun{d1, d2} {
 		select {
 		case r := <-d:
-			if r.err != nil || r.out.Attempts != 1 {
-				t.Errorf("eraser %d: %v after %d attempts, want completion on the first", i+1, r.err, r.out.Attempts)
+			if r.err != nil || r.out.Attempts > 2 || r.out.Transactions != 1 {
+				t.Errorf("eraser %d: %v after %d attempts, %d committed -- want completion, at most one retry", i+1, r.err, r.out.Attempts, r.out.Transactions)
 			}
+			attempts += r.out.Attempts
 		case <-time.After(60 * time.Second):
 			t.Fatalf("eraser %d did not finish", i+1)
 		}
 	}
-	for _, id := range shared {
+	if attempts > 3 {
+		t.Errorf("%d attempts in all, want at most one retry", attempts)
+	}
+	for _, id := range []uuid.UUID{x, y} {
 		if e := bxText(t, ctx, owner, `SELECT email::text FROM admin_identities WHERE id = $1`, id); e != "deleted-"+id.String()+"@deleted.invalid" {
 			t.Errorf("identity %v is %q after both erasures, want anonymised", id, e)
 		}
@@ -302,7 +322,7 @@ func TestBusinessEraserDB_TwoErasuresSharingIdentitiesDoNotDeadlock(t *testing.T
 		}
 	}
 
-	t.Run("CONTROL: two member calls a transaction, in opposite orders, deadlock", func(t *testing.T) {
+	t.Run("CONTROL: without the retry, the opposite orders give one 40P01", func(t *testing.T) {
 		c, _, _ := bxBusiness(t, ctx, owner, true)
 		d, _, _ := bxBusiness(t, ctx, owner, true)
 		var cRows, dRows []uuid.UUID

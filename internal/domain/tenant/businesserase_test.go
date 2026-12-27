@@ -1,7 +1,7 @@
 package tenant
 
 // businesserase_test.go -- Q13-S5 (M16-61): the business eraser's rules that need no database -- the retry's bounds and
-// its log, the closed error class, the queue, the order of the last transaction's statements, and the source and caller
+// its log, the closed error class, the queue, the one transaction and the order of its statements, and the source and caller
 // inventories over the repository's product Go. The behaviour on real Postgres is businesserase_db_test.go.
 
 import (
@@ -13,6 +13,7 @@ import (
 	"go/parser"
 	"go/token"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -87,6 +88,7 @@ func TestBusinessEraser_RetriesTheTwoClassesBoundedAndLogsOnlyTheClass(t *testin
 		{"a unique violation is not retried", []error{bePgErr("23505")}, 1, 0, "23505"},
 		{"a plain error is not retried", []error{other}, 1, 0, "error"},
 		{"no open request is not retried", []error{ErrNoOpenErasure}, 1, 0, "no_open_request"},
+		{"the member cap is not retried", []error{ErrErasureMemberCap}, 1, 0, "member_cap"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var log bytes.Buffer
@@ -152,6 +154,43 @@ func TestBusinessEraser_TheBackoffGrows(t *testing.T) {
 	}
 	if total <= 0 || total > 1500*time.Millisecond {
 		t.Errorf("the retries wait %v in all", total)
+	}
+}
+
+// TestBusinessEraser_TheDefaultWaitIsTheBackoff: with no test hook, a retry waits erasureWait(attempt) -- the wiring
+// of the default is pinned, not only the function (TheBackoffGrows). A mutant that waits 0 (in the function or in the
+// default's wiring) returns in microseconds and is named here.
+func TestBusinessEraser_TheDefaultWaitIsTheBackoff(t *testing.T) {
+	e, err := NewBusinessEraser(&beFailingData{errs: []error{bePgErr("40P01"), errors.New("tenant test: stop")}}, beNoTrail{}, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	out, err := e.Erase(context.Background(), uuid.New(), uuid.New())
+	took := time.Since(start)
+	if err == nil || out.Attempts != 2 {
+		t.Fatalf("Erase: %v after %d attempts, want an error after 2", err, out.Attempts)
+	}
+	if want := erasureWait(1); want < 50*time.Millisecond || took < want {
+		t.Errorf("one retry waited %v, want at least erasureWait(1) = %v (>= 50ms)", took, want)
+	}
+}
+
+// TestErasureQueue_TheMemberCapIsAnEscalationLine: a refusal by the member cap is an error line of its own -- the class,
+// the cap and the escalation -- never silent, never the error's text.
+func TestErasureQueue_TheMemberCapIsAnEscalationLine(t *testing.T) {
+	var log bytes.Buffer
+	q := NewErasureQueue(slog.New(slog.NewTextHandler(&log, nil)))
+	r := &beQueueRunner{err: fmt.Errorf("tenant: erase a business: %w", ErrErasureMemberCap), done: make(chan struct{}, 1)}
+	q.runOne(context.Background(), r, erasureJob{tenantID: uuid.New(), requestID: uuid.New()})
+	out := log.String()
+	for _, want := range []string{"level=ERROR", "escalate", "class=member_cap", fmt.Sprintf("cap=%d", erasureMemberCap)} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the line lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "more membership rows than an erasure erases") {
+		t.Errorf("the line carries the error's text:\n%s", out)
 	}
 }
 
@@ -331,11 +370,11 @@ func TestBusinessEraser_IsTheIdentityFunctionsOnlyCaller(t *testing.T) {
 	}
 }
 
-// TestBusinessEraser_ATransactionErasesOneMembershipRow (constraint 2, the lock order): an eraser transaction holds at
-// most ONE identity's locks -- eraseOnce asks ListAdminUsersToErase for one row (RowLimit 1) and calls eraseMember once,
-// in no loop of the transaction's function, and eraseTheRest calls it not at all (the order test). CONTROL: a mutant
-// that erases the listed rows in a loop is named.
-func TestBusinessEraser_ATransactionErasesOneMembershipRow(t *testing.T) {
+// TestBusinessEraser_TheWholeErasureIsOneWithTenantCall (ADR 0051 §2.9.7, "tek transaction"): businesserase.go calls
+// WithTenant once -- in eraseOnce, in no loop of it -- and every membership row, the rest of the inventory and the
+// completion are written inside that one call's function. CONTROL: a second WithTenant (the rest of the inventory in a
+// transaction of its own) is named.
+func TestBusinessEraser_TheWholeErasureIsOneWithTenantCall(t *testing.T) {
 	src, err := os.ReadFile("businesserase.go")
 	if err != nil {
 		t.Fatal(err)
@@ -346,10 +385,10 @@ func TestBusinessEraser_ATransactionErasesOneMembershipRow(t *testing.T) {
 			return []string{err.Error()}
 		}
 		var out []string
-		calls, limits := 0, 0
+		calls := 0
 		for _, d := range f.Decls {
 			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Name.Name != "eraseOnce" {
+			if !ok {
 				continue
 			}
 			var stack []ast.Node
@@ -358,27 +397,39 @@ func TestBusinessEraser_ATransactionErasesOneMembershipRow(t *testing.T) {
 					stack = stack[:len(stack)-1]
 					return true
 				}
-				switch x := n.(type) {
-				case *ast.CallExpr:
-					if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "eraseMember" {
+				if c, ok := n.(*ast.CallExpr); ok {
+					if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "WithTenant" {
 						calls++
-						// Inside the transaction's function (the innermost FuncLit), no loop may enclose the call.
-						for i := len(stack) - 1; i >= 0; i-- {
-							if _, lit := stack[i].(*ast.FuncLit); lit {
-								break
-							}
-							switch stack[i].(type) {
+						if fd.Name.Name != "eraseOnce" {
+							out = append(out, "WithTenant is called in "+fd.Name.Name)
+						}
+						for _, up := range stack {
+							switch up.(type) {
 							case *ast.ForStmt, *ast.RangeStmt:
-								out = append(out, "eraseMember is called in a loop of the transaction")
+								out = append(out, "WithTenant is called in a loop of "+fd.Name.Name)
 							}
 						}
-					}
-				case *ast.KeyValueExpr:
-					if k, ok := x.Key.(*ast.Ident); ok && k.Name == "RowLimit" {
-						if v, ok := x.Value.(*ast.BasicLit); ok && v.Value == "1" {
-							limits++
-						} else {
-							out = append(out, "ListAdminUsersToErase is not asked for one row")
+						// The one call's function holds the members, the rest and (through eraseTheRest) the completion.
+						var inside []string
+						for _, arg := range c.Args {
+							if lit, ok := arg.(*ast.FuncLit); ok {
+								ast.Inspect(lit, func(n ast.Node) bool {
+									if c, ok := n.(*ast.CallExpr); ok {
+										switch f := c.Fun.(type) {
+										case *ast.SelectorExpr:
+											inside = append(inside, f.Sel.Name)
+										case *ast.Ident:
+											inside = append(inside, f.Name)
+										}
+									}
+									return true
+								})
+							}
+						}
+						for _, want := range []string{"beginErasure", "ListAdminUsersToErase", "eraseMember", "eraseTheRest"} {
+							if !slices.Contains(inside, want) {
+								out = append(out, "the transaction's function does not call "+want)
+							}
 						}
 					}
 				}
@@ -387,30 +438,27 @@ func TestBusinessEraser_ATransactionErasesOneMembershipRow(t *testing.T) {
 			})
 		}
 		if calls != 1 {
-			out = append(out, fmt.Sprintf("eraseOnce calls eraseMember %d times, want 1", calls))
-		}
-		if limits != 1 {
-			out = append(out, fmt.Sprintf("eraseOnce sets RowLimit %d times to 1, want once", limits))
+			out = append(out, fmt.Sprintf("businesserase.go calls WithTenant %d times, want 1", calls))
 		}
 		return out
 	}
 	for _, f := range findings(string(src)) {
 		t.Error(f)
 	}
-	mutant := strings.Replace(string(src), "\t\t\tmember = members[0]\n\t\t\treturn e.eraseMember(ctx, et, q, member, &step)",
-		"\t\t\tfor _, m := range members {\n\t\t\t\tif err := e.eraseMember(ctx, et, q, m, &step); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\t\t\tmember = members[0]\n\t\t\treturn nil", 1)
+	anchor := "\t\tstep.Transactions = 1\n\t\treturn e.eraseTheRest(ctx, et, q, step)\n\t})"
+	mutant := strings.Replace(string(src), anchor, "\t\treturn nil\n\t})\n\tif err == nil {\n\t\terr = e.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {\n\t\t\treturn e.eraseTheRest(ctx, erasingTx{tx: tx}, store.New(tx), step)\n\t\t})\n\t}", 1)
 	if mutant == string(src) {
 		t.Fatal("PREMISE: the mutation's anchor is not in businesserase.go")
 	}
 	if len(findings(mutant)) == 0 {
-		t.Error("CONTROL: a loop over the listed rows is not named")
+		t.Error("CONTROL: the rest of the inventory in a second transaction is not named")
 	}
 }
 
-// TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack (constraint 5): in the last transaction's function the
-// statements run in this order -- the identity invitations' function, the readback (ReadErasureLeftovers, then
-// CountAdminInvitesNotErased), the trail row, and CompleteBusinessDeletionRequest as the LAST call of the function;
-// nothing else writes completed_at. CONTROL: the order check names a body with the completion moved before the readback.
+// TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack (constraint 5): in the transaction's tail (eraseTheRest) the
+// statements run in this order -- the open approval requests' withdrawal and the identity invitations' function, the
+// readback (ReadErasureLeftovers, then CountAdminInvitesNotErased), the trail row, and CompleteBusinessDeletionRequest
+// as the LAST call of the function; nothing else writes completed_at. CONTROL: the order check names a body with the completion moved before the readback.
 func TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack(t *testing.T) {
 	src, err := os.ReadFile("businesserase.go")
 	if err != nil {
@@ -441,6 +489,7 @@ func TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack(t *testing.T) {
 		var out []string
 		idx := func(name string) int { return slices.Index(calls, name) }
 		for _, pair := range [][2]string{
+			{"WithdrawActivationRequestsForErasure", "ReadErasureLeftovers"},
 			{"eraseInvites", "ReadErasureLeftovers"}, {"ReadErasureLeftovers", "CountAdminInvitesNotErased"},
 			{"CountAdminInvitesNotErased", "RecordTx"}, {"RecordTx", "CompleteBusinessDeletionRequest"},
 		} {
@@ -450,16 +499,12 @@ func TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack(t *testing.T) {
 		}
 		var writes []string
 		for _, c := range calls {
-			if c != "Errorf" && c != "New" && c != "String" && c != "add" {
+			if c != "Errorf" && c != "New" && c != "String" {
 				writes = append(writes, c)
 			}
 		}
 		if len(writes) == 0 || writes[len(writes)-1] != "CompleteBusinessDeletionRequest" {
 			out = append(out, "CompleteBusinessDeletionRequest is not the last call")
-		}
-		// The last transaction takes no identity's locks (the file's head: one identity a transaction).
-		if slices.Contains(calls, "eraseMember") {
-			out = append(out, "the last transaction erases a membership row")
 		}
 		return out
 	}
@@ -484,27 +529,97 @@ func TestBusinessEraser_CompletedAtIsWrittenLastOverAReadBack(t *testing.T) {
 	}
 }
 
+// beQueriesDir is db/queries from this package.
+var beQueriesDir = filepath.Join("..", "..", "..", "db", "queries")
+
+// beAllStatements is every named statement of db/queries, comment lines dropped.
+func beAllStatements(t *testing.T) map[string]string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(beQueriesDir, "*.sql"))
+	if err != nil || len(paths) < 10 {
+		t.Fatalf("ANTI-VACUITY: %d query files (%v)", len(paths), err)
+	}
+	out := map[string]string{}
+	for _, p := range paths {
+		src, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range sqlcStatements(string(src)) {
+			out[name] = body
+		}
+	}
+	return out
+}
+
+// beStoreCalls is every store method the erasure's transaction calls: the q.X(...) calls of businesserase.go and of
+// unarchive.go's cutOldBonds (the employees' old bonds, reused).
+func beStoreCalls(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for file, fn := range map[string]string{"businesserase.go": "", "unarchive.go": "cutOldBonds"} {
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.FuncDecl); !ok || (fn != "" && fd.Name.Name != fn) {
+				continue
+			}
+			ast.Inspect(d, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok {
+					if s, ok := c.Fun.(*ast.SelectorExpr); ok {
+						if x, ok := s.X.(*ast.Ident); ok && x.Name == "q" {
+							out = append(out, s.Sel.Name)
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
+}
+
 // TestBusinessEraser_NamesNoRecordAndNoPlaqueTable (CLAUDE.md §4.3, K-D; plaque keys are never deleted): the eraser's
-// statements -- businesserase.sql's bodies and every string of businesserase.go -- name none of transactions,
-// punch_events, site_punches, leave_records, leave_steps, audit_log or tags. CONTROL: a planted statement is named.
+// statements -- every statement its transaction runs, its own (businesserase.sql) and the reused ones of other query
+// files (DeactivateEmployee, cutOldBonds' five, DisconnectOAuthGrant, ...), and every string of businesserase.go -- name
+// none of transactions, punch_events, site_punches, leave_records, leave_steps, audit_log, tags or billing_periods (the
+// trail row goes through internal/audit, not a statement of the eraser's). The behaviour test
+// (TestBusinessEraserDB_EveryRowOfTheInventoryTakesItsErasedValue) counts the same tables before and after. CONTROL: a
+// planted statement in businesserase.sql and a reused statement's body rewritten are named.
 func TestBusinessEraser_NamesNoRecordAndNoPlaqueTable(t *testing.T) {
 	never := regexp.MustCompile(`(?i)\b(transactions|punch_events|site_punches|leave_records|leave_steps|audit_log|tags|billing_periods)\b`)
-	sqlSrc, err := os.ReadFile(filepath.Join("..", "..", "..", "db", "queries", "businesserase.sql"))
+	all := beAllStatements(t)
+	calls := beStoreCalls(t)
+	if len(calls) < 20 {
+		t.Fatalf("ANTI-VACUITY: %d store calls read from the eraser (%v)", len(calls), calls)
+	}
+	for _, c := range []string{"DeactivateEmployee", "RevokeSessionsForEmployee", "DisconnectOAuthGrant", "WithdrawActivationRequestsForErasure"} {
+		if !slices.Contains(calls, c) {
+			t.Fatalf("PREMISE: %s is not among the eraser's store calls (%v)", c, calls)
+		}
+	}
+	sqlSrc, err := os.ReadFile(filepath.Join(beQueriesDir, "businesserase.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	statements := func(src string) []string {
+	scan := func(own string, all map[string]string, goSrc string) []string {
 		var out []string
-		for _, body := range sqlcStatements(src) {
-			out = append(out, body)
-		}
-		return out
-	}
-	scan := func(sqlSrc, goSrc string) []string {
-		var out []string
-		for _, b := range statements(sqlSrc) {
+		for name, b := range sqlcStatements(own) {
 			if m := never.FindString(b); m != "" {
-				out = append(out, "businesserase.sql names "+m)
+				out = append(out, "businesserase.sql's "+name+" names "+m)
+			}
+		}
+		for _, name := range calls {
+			b, ok := all[name]
+			if !ok {
+				out = append(out, "the eraser's store call "+name+" has no statement in db/queries")
+				continue
+			}
+			if m := never.FindString(b); m != "" {
+				out = append(out, "the reused statement "+name+" names "+m)
 			}
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), "businesserase.go", goSrc, parser.SkipObjectResolution)
@@ -525,14 +640,91 @@ func TestBusinessEraser_NamesNoRecordAndNoPlaqueTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len(statements(string(sqlSrc))); n < 10 {
+	if n := len(sqlcStatements(string(sqlSrc))); n < 10 {
 		t.Fatalf("ANTI-VACUITY: %d statements read from businesserase.sql", n)
 	}
-	for _, f := range scan(string(sqlSrc), string(goSrc)) {
+	for _, f := range scan(string(sqlSrc), all, string(goSrc)) {
 		t.Error(f)
 	}
 	planted := string(sqlSrc) + "\n-- name: Sneak :exec\nDELETE FROM tags WHERE tenant_id = @tenant_id;\n"
-	if got := scan(planted, string(goSrc)); len(got) == 0 {
+	if got := scan(planted, all, string(goSrc)); len(got) == 0 {
 		t.Error("CONTROL: a planted DELETE FROM tags is not named")
+	}
+	rewritten := maps.Clone(all)
+	rewritten["DeactivateEmployee"] = "DELETE FROM transactions WHERE tenant_id = @tenant_id"
+	if got := scan(string(sqlSrc), rewritten, string(goSrc)); len(got) == 0 {
+		t.Error("CONTROL: a reused statement rewritten to name transactions is not named")
+	}
+}
+
+// TestBusinessEraser_NoQueryNamesTheIdentityFunctionsOrTheSource (M3): no db/queries statement and no Go string of
+// internal/store names identity_erase_member, identity_erase_tenant_invites or MarkErasureSource's statement (the
+// 'erasure' source, tappa.admin_actor_source) -- comments left out, statements and generated strings read. The two
+// functions and the source are businesserase.go's and erasuresource.go's alone, never a store method a second caller
+// could reach. CONTROL: a planted statement and a planted generated string are named.
+func TestBusinessEraser_NoQueryNamesTheIdentityFunctionsOrTheSource(t *testing.T) {
+	forbidden := regexp.MustCompile(`identity_erase_member|identity_erase_tenant_invites|admin_actor_source|'erasure'`)
+	if !forbidden.MatchString(markErasureSourceSQL) || !forbidden.MatchString(eraseMemberSQL) || !forbidden.MatchString(eraseInvitesSQL) {
+		t.Fatal("PREMISE: the pattern does not match the eraser's own three statements")
+	}
+	storeDir := filepath.Join("..", "..", "store")
+	storeStrings := func() map[string][]string {
+		paths, err := filepath.Glob(filepath.Join(storeDir, "*.go"))
+		if err != nil || len(paths) < 10 {
+			t.Fatalf("ANTI-VACUITY: %d store files (%v)", len(paths), err)
+		}
+		out := map[string][]string{}
+		for _, p := range paths {
+			f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				if l, ok := n.(*ast.BasicLit); ok && l.Kind == token.STRING {
+					var body []string
+					for _, line := range strings.Split(l.Value, "\n") {
+						if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+							body = append(body, line)
+						}
+					}
+					out[filepath.Base(p)] = append(out[filepath.Base(p)], strings.Join(body, "\n"))
+				}
+				return true
+			})
+		}
+		return out
+	}
+	scan := func(statements map[string]string, strs map[string][]string) []string {
+		var out []string
+		for name, b := range statements {
+			if m := forbidden.FindString(b); m != "" {
+				out = append(out, "db/queries' "+name+" names "+m)
+			}
+		}
+		for file, ss := range strs {
+			for _, s := range ss {
+				if m := forbidden.FindString(s); m != "" {
+					out = append(out, "internal/store/"+file+" names "+m)
+				}
+			}
+		}
+		return out
+	}
+	all, strs := beAllStatements(t), storeStrings()
+	if n := len(strs["businesserase.sql.go"]); n < 10 {
+		t.Fatalf("ANTI-VACUITY: %d strings read from internal/store/businesserase.sql.go", n)
+	}
+	for _, f := range scan(all, strs) {
+		t.Error(f)
+	}
+	planted := maps.Clone(all)
+	planted["Sneak"] = "SELECT public.identity_erase_member(@tenant_id, @id)"
+	if got := scan(planted, strs); len(got) == 0 {
+		t.Error("CONTROL: a planted statement calling identity_erase_member is not named")
+	}
+	plantedStore := maps.Clone(strs)
+	plantedStore["zz_sneak.sql.go"] = []string{"`SELECT set_config('tappa.admin_actor_source', 'erasure', true)`"}
+	if got := scan(all, plantedStore); len(got) == 0 {
+		t.Error("CONTROL: a planted generated string setting the erasure source is not named")
 	}
 }

@@ -150,9 +150,9 @@ const listAdminUsersToErase = `-- name: ListAdminUsersToErase :many
 SELECT a.id
 FROM admin_users a
 WHERE a.tenant_id = $1
-  AND (a.email::text <> 'deleted-' || a.id::text || '@deleted.invalid'
-       OR a.full_name <> $2::text
-       OR a.status <> 'disabled')
+  AND ((a.email::text) IS DISTINCT FROM ('deleted-' || a.id::text || '@deleted.invalid')
+       OR a.full_name IS DISTINCT FROM $2::text
+       OR a.status IS DISTINCT FROM 'disabled')
 ORDER BY a.id
 LIMIT $3::int
 `
@@ -164,11 +164,11 @@ type ListAdminUsersToEraseParams struct {
 }
 
 // The business's membership rows that do not hold the erasure's placeholders yet (the address
-// 'deleted-<id>@deleted.invalid' identity_erase_member writes, the placeholder name, status 'disabled'), by id.
-// The eraser asks for ONE (row_limit 1): a transaction erases at most one membership row, so it holds at most one
-// identity's locks (00186: the reset advisory key, the identity row, every membership row of it) and two erasures
-// sharing identities cannot deadlock on them; the readable lock order is not this statement's to read (ADR 0031 §5.1,
-// R16). None listed: the last transaction.
+// 'deleted-<id>@deleted.invalid' identity_erase_member writes, the placeholder name, status 'disabled'), by id -- the
+// order the erasure's one transaction erases them in. The readable identity lock order is not this statement's to read
+// (ADR 0031 §5.1, R16): two erasures sharing identities can deadlock, Postgres refuses one with 40P01, and the eraser
+// runs it again (bounded). row_limit is the member cap + 1: more rows than the cap and the erasure is refused before
+// its first write (each identity_erase_member is one bcrypt at cost 12 under the locks of the calls before it).
 func (q *Queries) ListAdminUsersToErase(ctx context.Context, arg ListAdminUsersToEraseParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listAdminUsersToErase, arg.TenantID, arg.Placeholder, arg.RowLimit)
 	if err != nil {
@@ -257,9 +257,9 @@ const readErasureLeftovers = `-- name: ReadErasureLeftovers :one
 SELECT
     (SELECT count(*) FROM admin_users a
       WHERE a.tenant_id = $1
-        AND (a.email::text <> 'deleted-' || a.id::text || '@deleted.invalid'
-             OR a.full_name <> $2::text
-             OR a.status <> 'disabled'))::bigint AS admin_users,
+        AND ((a.email::text) IS DISTINCT FROM ('deleted-' || a.id::text || '@deleted.invalid')
+             OR a.full_name IS DISTINCT FROM $2::text
+             OR a.status IS DISTINCT FROM 'disabled'))::bigint AS admin_users,
     (SELECT count(*) FROM admin_sessions s
       WHERE s.tenant_id = $1 AND s.revoked_at IS NULL)::bigint AS admin_sessions,
     (SELECT count(*) FROM password_resets p
@@ -374,6 +374,8 @@ UPDATE admin_users
 SET full_name = $1::text
 WHERE tenant_id = $2
   AND id = $3
+  AND status = 'disabled'
+  AND email::text = 'deleted-' || id::text || '@deleted.invalid'
 `
 
 type RenameErasedAdminUserParams struct {
@@ -383,9 +385,30 @@ type RenameErasedAdminUserParams struct {
 }
 
 // The membership row's name, AFTER identity_erase_member in the same transaction (ADR 0051 B6-M2: the other order
-// deadlocked on PG17 -- the definer has no full_name grant, tappa_app has).
+// deadlocked on PG17 -- the definer has no full_name grant, tappa_app has). Exact: only a row identity_erase_member
+// has just erased (disabled, its placeholder address); the eraser requires one row and rolls back otherwise.
 func (q *Queries) RenameErasedAdminUser(ctx context.Context, arg RenameErasedAdminUserParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renameErasedAdminUser, arg.Placeholder, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const withdrawActivationRequestsForErasure = `-- name: WithdrawActivationRequestsForErasure :execrows
+UPDATE activation_requests AS r
+SET withdrawn_at = now()
+WHERE r.tenant_id = $1
+  AND r.decision IS NULL
+  AND r.withdrawn_at IS NULL
+`
+
+// Every open approval request of the business (no decision, not withdrawn) is withdrawn -- whatever its invitation's
+// state: expired, the invitation used (activated by NFC), cancelled or expired. cutOldBonds withdraws only the requests
+// of the invitations it cancels; one left open would block the readback's activation_requests arm for good. 00115's
+// trigger stamps the withdrawal now() (allowed on an expired request); tappa_app has UPDATE (withdrawn_at).
+func (q *Queries) WithdrawActivationRequestsForErasure(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, withdrawActivationRequestsForErasure, tenantID)
 	if err != nil {
 		return 0, err
 	}

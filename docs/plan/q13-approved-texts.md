@@ -119,3 +119,7 @@ const (
   deleted business is read (the business is suspended; the operator's surfaces show ids, not names).
 - No other user-visible text: the operator screens are unchanged, and the completion e-mail (ADR 0051 §2.9.7, `Confirm`)
   is NOT built -- its text waits for the lawyer's answer and K-A / K-D's approval.
+- The member cap (more than 20 membership rows: nothing erased) adds NO user-visible text: the operator's deletions list
+  keeps the request in its existing state "Approved, not completed — N days left" with its existing "Run the erasure"
+  button; the refusal is a trail row (`tenant.deletion_refused`, class `member_cap`) and an error log line, neither
+  shown to a user.
