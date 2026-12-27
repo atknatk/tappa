@@ -7603,8 +7603,9 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 ve yalnız `m17-rollback-drill` dalına push'ta koşar; `scripts/rollback-drill.sh`'ı çağırır. `environment:`, secret, kayıt defteri ya
 da küme yok; iki binary'nin anahtarları her koşuda `openssl rand` ile üretilir ve basılmaz. Betik yalnız CI'da koşar (`CI=true`
 değilse durur): veritabanı dev compose projesidir (`tappa`, `tappa-db`, 5432) ve geliştiricinin makinesinde dev veritabanını
-ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: eski binary'nin üç yazması eklendi, koşusu
-bekleniyor; son yeşil koşu `52006438030` (`e700573b`, 2026-12-26, yazmalardan önce).** O koşuda eski binary'de sayfa listesinin 32'sinin 32'si 200 (posta linklerinin altı sayfası dahil;
+ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: yeşil — koşu `52088560392`
+(`6ac961f4`, 2026-12-27).** Eski binary'nin üç yazması geçti (davet kabulü, gerçek sıfırlama ve yeni parolayla giriş,
+`in out` çifti; bekleme 54 sn); sayfa listesinin 32'sinin 32'si 200 (posta linklerinin altı sayfası dahil;
 4 adres gerekçesiyle dışarıda ve 5xx'siz yoklandı), tarama 17 ayrı yolda 32 istek, `/me/hours` haftayı çizer. Prova CI'nın
 sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ölçülür. Sırası:
 - `main`'in ağacı (`95392f9e`, son migration 00117) taze bir compose veritabanını kendi migration'larıyla 00117'ye getirir ve
@@ -7691,6 +7692,13 @@ sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla ayrıca ö
     Yeni şemanın bir kuralı (00118+'nın bir NOT NULL, CHECK, tetikleyici ya da kemeri) bir yazmayı reddederse etrafından
     dolaşılmaz: prova `ROLLBACK BLOCKER` ile durur, log satırlarını, SQLSTATE'i ve adı geçen kısıtı/tetikleyiciyi basar; yol
     ve kural burada *"dönüş şu durumda yapılamaz: …"* diye yazılır. **Bugün böyle bir kayıt yoktur.**
+
+    ⚠️ **Yeniden ileri alırken (ret değil, ölçülen bir sonuç):** eski binary'nin davetle doğurduğu yönetici
+    `scope_mode = 'locations'` ve boş kapsamla doğar (koşu `52088560392`) — 00122'nin `admin_users.scope_mode` varsayılanı;
+    tetikleyici yalnız sahibi `'all'`'a çeker. Eski binary kapsamı okumaz, geri alma süresince o yönetici her şeyi görür;
+    yeni binary'ye dönüldüğünde **hiçbir şubeyi görmez** (boş liste "hiçbir şey"dir) ve Faz A'nın 1. adımı onu `'locations'`
+    yönetici olarak sayar. İleri almadan önce geri alma süresince doğan yöneticiler sayılır ve sahip kapsamlarını
+    (`all` ya da şubeler) yazar.
   - Logunda `ERROR` satırı yoktur. Eski ağaç plan, izin ve kilit tablolarının hiçbirini adlandırmaz (`git grep` 0 dosya);
     aktörsüz satırlar onun hiçbir okumasına girmez.
 
