@@ -66,8 +66,9 @@ const (
 
 ## S7 — source (AWAITING USER APPROVAL)
 - file: web/templates/pages/retention.go (the markup: retention.templ)
-- branch: q13-s7-retention (base q13-s6-anonymise 82271ab6; the shared branch 01a4c9e7 merged in at 6c7de450); the strings
-  file has not changed since its first commit 2f939b5b
+- branch: q13-s7-retention (base q13-s6-anonymise 82271ab6); the shared branch merged in three times, each a real
+  merge: 01a4c9e7 (batch 24 + S6b) at 6c7de450, d9764241 (batch 25: S3 + S4) at 8c68db80, cf3ba06a (reset lock
+  diagnostics) at dd33d36a; the strings file has not changed since its first commit 2f939b5b
 - reused from S6 as approved, unchanged: AnonymisedName ("Anonymised person", inside the second explanation sentence),
   AnonymiseConnectedNote, AnonymiseNothingChanged, the owner-only refusal (AnonymiseOwnerTitle, AnonymiseOwnerOnly) and
   the own-row refusal (AnonymiseOwnRowTitle, AnonymiseOwnRow)
