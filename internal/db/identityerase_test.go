@@ -521,6 +521,15 @@ func TestIdentityErase00186_TheLockOrderIsTheCards(t *testing.T) {
 	if order(swapped, memberSteps...) == "" {
 		t.Error("CONTROL: the order checker does not name a body with the identity and membership locks swapped")
 	}
+	// The sentinel moved under the locks (after the membership lock): the bcrypt would run with the identity held.
+	const sentinelLine = "v_sentinel := public.crypt(pg_catalog.encode(public.gen_random_bytes(32), 'hex'), public.gen_salt('bf', 12));"
+	if strings.Count(member, sentinelLine) != 1 || strings.Count(member, membersLock) != 1 {
+		t.Fatal("PREMISE: the body holds the sentinel line and the membership lock once each")
+	}
+	late := strings.Replace(strings.Replace(member, sentinelLine, "", 1), membersLock, membersLock+"\n"+sentinelLine, 1)
+	if order(late, memberSteps...) == "" {
+		t.Error("CONTROL: the order checker does not name a body whose sentinel is made after the membership lock")
+	}
 	if order(strings.Replace(member, resetLock, "", 1), memberSteps...) == "" {
 		t.Error("CONTROL: the order checker does not name a body without the reset advisory lock")
 	}
@@ -705,18 +714,29 @@ func ieConn(t *testing.T) *pgx.Conn {
 }
 
 // ieEraseCommitted is the eraser's call on conn, as tappa_app in tenant's context, in a transaction of its own that
-// commits -- safe to run from a goroutine (it touches no *testing.T).
-func ieEraseCommitted(ctx context.Context, conn *pgx.Conn, tenant, row uuid.UUID) error {
+// commits -- safe to run from a goroutine (it touches no *testing.T). pre (owner statements, e.g. a mutated body)
+// runs first in the same transaction, post (e.g. the body restored) after the call and before the commit, so a
+// mutation never commits.
+func ieEraseCommitted(ctx context.Context, conn *pgx.Conn, tenant, row uuid.UUID, pre, post []string) error {
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	for _, s := range []struct {
+	type stmt struct {
 		sql  string
 		args []any
-	}{{`SET LOCAL SESSION AUTHORIZATION tappa_app`, nil}, {`SELECT set_config('app.tenant_id', $1, true)`, []any{tenant.String()}},
-		{ieEraseMemberSQL, []any{tenant, row}}} {
+	}
+	var steps []stmt
+	for _, p := range pre {
+		steps = append(steps, stmt{p, nil})
+	}
+	steps = append(steps, stmt{`SET LOCAL SESSION AUTHORIZATION tappa_app`, nil}, stmt{`SELECT set_config('app.tenant_id', $1, true)`, []any{tenant.String()}},
+		stmt{ieEraseMemberSQL, []any{tenant, row}}, stmt{`SET LOCAL SESSION AUTHORIZATION DEFAULT`, nil})
+	for _, p := range post {
+		steps = append(steps, stmt{p, nil})
+	}
+	for _, s := range steps {
 		if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
 			return err
 		}
@@ -798,7 +818,7 @@ func TestIdentityErase00186_AResetOpenedWhileTheIdentityIsErasedLeavesNoLiveLink
 			t.Fatalf("PREMISE: the open answered %d rows", n)
 		}
 		conn, done := ieConn(t), make(chan error, 1)
-		go func() { done <- ieEraseCommitted(ctx, conn, w.d, w.md) }()
+		go func() { done <- ieEraseCommitted(ctx, conn, w.d, w.md, nil, nil) }()
 		if !ecWaitFor(t, owner, "identity_erase_member") {
 			h.rollback(t)
 			<-done
@@ -839,12 +859,48 @@ func TestIdentityErase00186_AResetOpenedWhileTheIdentityIsErasedLeavesNoLiveLink
 
 // TestIdentityErase00186_AMembershipThatMovesUnderTheEraserIsRefused (the 40001 guard): the row's identity_id is
 // read once without a lock and again under the row's lock. A link committed in between (the row was linked to
-// nobody) or an unlink that clears identity_id (00072's refused shape: identity_id NULL, unlinked_at set; the row was linked) -- each held open by a second connection until
-// the eraser waits on the row, with ecWaitFor's deadline -- makes the call exactly 40001, and nothing is written:
-// the row keeps its address and status, the identity its address, the business no admin.erased row.
+// nobody) or an unlink that clears identity_id (00072's refused shape: identity_id NULL, unlinked_at set; the row
+// was linked) -- each held open by a second connection until the eraser waits on the row, with ecWaitFor's
+// deadline -- makes the call exactly 40001, and nothing is written: the row keeps its address and status, the
+// identity its address, the business no admin.erased row. MUTATION: the gate cut (in the eraser's own transaction,
+// the body restored before it commits) -> the call completes and the row is written -- red.
 func TestIdentityErase00186_AMembershipThatMovesUnderTheEraserIsRefused(t *testing.T) {
 	owner := ecOwner(t)
 	ctx := context.Background()
+	const (
+		fn   = "public.identity_erase_member(uuid,uuid)"
+		gate = "    IF coalesce(v_locked = v_identity, v_locked IS NULL AND v_identity IS NULL) IS NOT TRUE THEN\n" +
+			"        RAISE EXCEPTION 'identity_erase_member: the membership changed while it was being erased; run the erasure again'\n" +
+			"            USING ERRCODE = 'serialization_failure';\n" +
+			"    END IF;\n"
+	)
+	// race moves the row in a held transaction, lets the eraser (pre and post around its call) wait on it, commits
+	// the move and returns the eraser's answer and whether the row, the identity and the audit were left alone.
+	race := func(t *testing.T, linked bool, move string, withID bool, pre, post []string) (rowKept, identityKept bool, erased int64, err error) {
+		w := newIELive(t, owner, linked)
+		args := []any{w.md}
+		if withID {
+			args = append(args, w.ident)
+		}
+		h := ecBegin(t)
+		if _, err := h.tx.Exec(ctx, move, args...); err != nil {
+			h.rollback(t)
+			t.Fatalf("PREMISE: the move: %v", err)
+		}
+		conn, done := ieConn(t), make(chan error, 1)
+		go func() { done <- ieEraseCommitted(ctx, conn, w.d, w.md, pre, post) }()
+		if !ecWaitFor(t, owner, "identity_erase_member") {
+			h.rollback(t)
+			<-done
+			t.Fatal("the erasure never waited on the moving row")
+		}
+		h.commit(t)
+		err = <-done
+		rowKept = ecInt(t, owner, `SELECT count(*) FROM admin_users WHERE id = $1 AND email::text = $2 AND status = 'active'`, w.md, w.email) == 1
+		identityKept = ecInt(t, owner, `SELECT count(*) FROM admin_identities WHERE id = $1 AND email::text = $2`, w.ident, w.email) == 1
+		erased = ecInt(t, owner, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = 'admin.erased'`, w.d)
+		return rowKept, identityKept, erased, err
+	}
 	for _, c := range []struct {
 		name   string
 		linked bool
@@ -855,36 +911,25 @@ func TestIdentityErase00186_AMembershipThatMovesUnderTheEraserIsRefused(t *testi
 		{"unlinked meanwhile", true, `UPDATE admin_users SET identity_id = NULL, unlinked_at = now() WHERE id = $1`, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w := newIELive(t, owner, c.linked)
-			args := []any{w.md}
-			if c.withID {
-				args = append(args, w.ident)
-			}
-			h := ecBegin(t)
-			if _, err := h.tx.Exec(ctx, c.move, args...); err != nil {
-				h.rollback(t)
-				t.Fatalf("PREMISE: the move: %v", err)
-			}
-			conn, done := ieConn(t), make(chan error, 1)
-			go func() { done <- ieEraseCommitted(ctx, conn, w.d, w.md) }()
-			if !ecWaitFor(t, owner, "identity_erase_member") {
-				h.rollback(t)
-				<-done
-				t.Fatal("the erasure never waited on the moving row")
-			}
-			h.commit(t)
-			err := <-done
+			rowKept, identityKept, erased, err := race(t, c.linked, c.move, c.withID, nil, nil)
 			if code, _ := opCode(err); code != "40001" {
 				t.Fatalf("the erasure over a row that moved answered %v, want SQLSTATE 40001", err)
 			}
-			if n := ecInt(t, owner, `SELECT count(*) FROM admin_users WHERE id = $1 AND email::text = $2 AND status = 'active'`, w.md, w.email); n != 1 {
+			if !rowKept {
 				t.Error("the row was written")
 			}
-			if n := ecInt(t, owner, `SELECT count(*) FROM admin_identities WHERE id = $1 AND email::text = $2`, w.ident, w.email); n != 1 {
+			if !identityKept {
 				t.Error("the identity was written")
 			}
-			if n := ecInt(t, owner, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = 'admin.erased'`, w.d); n != 0 {
-				t.Errorf("%d admin.erased rows were written", n)
+			if erased != 0 {
+				t.Errorf("%d admin.erased rows were written", erased)
+			}
+		})
+		t.Run(c.name+"/mutation: no gate", func(t *testing.T) {
+			orig, mutated := ecDef(t, owner, fn, gate, "")
+			rowKept, _, _, err := race(t, c.linked, c.move, c.withID, []string{mutated}, []string{orig})
+			if err != nil || rowKept {
+				t.Errorf("MUTATION: without the gate the erasure answered %v and the row was kept %v -- want the row written, the gate is what held the case", err, rowKept)
 			}
 		})
 	}

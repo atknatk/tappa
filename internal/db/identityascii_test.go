@@ -630,8 +630,12 @@ var (
 	// RETURN | CONTINUE | RAISE EXCEPTION -- the predicate without a statement end inside it, so the match
 	// cannot run from one block into the next. RAISE EXCEPTION (Q13-S3, 00186): the erasure refuses LOUDLY -- a
 	// silent return would let its caller complete over an un-erased row; the exception writes nothing either.
-	// The level is spelled out: a RAISE NOTICE (or WARNING, INFO ...) refuses nothing and is no match.
+	// The level is spelled out: a RAISE NOTICE (or WARNING, INFO ...) refuses nothing and is no match. And a
+	// RAISE EXCEPTION counts only in a body with no exception handler (iaExceptionHandler): a handler could
+	// swallow the refusal and let the write after it run.
 	iaRefusalBlock = regexp.MustCompile(`(?is)\bIF\s*\(([^;]*?)\)\s*IS\s+NOT\s+TRUE\s+THEN\s+(RETURN|CONTINUE|RAISE\s+EXCEPTION)\b`)
+	// iaExceptionHandler is a PL/pgSQL block's handler clause.
+	iaExceptionHandler = regexp.MustCompile(`(?i)\bEXCEPTION\s+WHEN\b`)
 	// iaIdentityWrite is an INSERT, a MERGE or (the third test-infra card) a COPY whose TARGET is
 	// admin_identities, bare or quoted, behind any chain of qualifiers -- public., tappa.public. (comments
 	// are stripped before it runs; a U&-escaped name is iaEscapedName).
@@ -648,6 +652,9 @@ var (
 func iaCarriesTheRule(body string) bool {
 	literal := `~ '` + strings.ReplaceAll(identityAddressPattern(), "'", "''") + `'`
 	for _, m := range iaRefusalBlock.FindAllStringSubmatch(body, -1) {
+		if strings.HasPrefix(strings.ToUpper(m[2]), "RAISE") && iaExceptionHandler.MatchString(body) {
+			continue
+		}
 		p := m[1]
 		if strings.Contains(p, literal) && strings.Contains(p, "octet_length(") && strings.Contains(p, "<= 254") &&
 			strings.Contains(p, "strpos(") && strings.Contains(p, "'=?') = 0") {
@@ -733,7 +740,8 @@ func iaIdentityWriterFindings(t *testing.T, ctx context.Context, q pgx.Tx) (find
 // that forgot the rule would birth squattable identities silently -- this is where that turns red.
 // The guard (iaIdentityWriterFindings) FAILS CLOSED: a function whose owner may insert there and
 // whose body names the table or runs dynamic SQL is a finding unless it carries the rule as an
-// `IF (...) IS NOT TRUE THEN RETURN | CONTINUE | RAISE EXCEPTION` refusal (comments stripped first) or is a listed
+// `IF (...) IS NOT TRUE THEN RETURN | CONTINUE | RAISE EXCEPTION` refusal (comments stripped first; a RAISE only
+// in a body with no exception handler) or is a listed
 // non-writer that indeed writes nothing there. It is a STRUCTURAL guard: that the refusal is on the
 // value inserted is each writer's behaviour test (this file's for identity_create_for_signup;
 // M14-06b's for identity_reconcile). The writers are identityAddressRuleWriters -- identity_reconcile
@@ -898,8 +906,9 @@ func TestIdentityAddressRule_EveryIdentityInsertDecidesIt(t *testing.T) {
 		})
 	}
 	// Q13-S3 (00186): the erasure with its address refusal cut is named, and so is the same refusal turned into a
-	// RAISE NOTICE -- a notice refuses nothing.
-	for _, c := range []struct{ name, put string }{{"without its address refusal", ""}, {"with its refusal a notice", "notice"}} {
+	// RAISE NOTICE -- a notice refuses nothing -- or wrapped in a block whose handler swallows it.
+	for _, c := range []struct{ name, put string }{{"without its address refusal", ""}, {"with its refusal a notice", "notice"},
+		{"with its refusal swallowed by a handler", "handler"}} {
 		t.Run("control/identity_erase_member "+c.name, func(t *testing.T) {
 			aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 				var def string
@@ -911,8 +920,11 @@ func TestIdentityAddressRule_EveryIdentityInsertDecidesIt(t *testing.T) {
 					t.Fatalf("PREMISE: identity_erase_member holds %d address refusals, want 1", n)
 				}
 				mutated := refusal.ReplaceAllString(def, "")
-				if c.put == "notice" {
+				switch c.put {
+				case "notice":
 					mutated = refusal.ReplaceAllStringFunc(def, func(m string) string { return strings.Replace(m, "RAISE EXCEPTION", "RAISE NOTICE", 1) })
+				case "handler":
+					mutated = refusal.ReplaceAllStringFunc(def, func(m string) string { return "\nBEGIN" + m + "\nEXCEPTION WHEN OTHERS THEN NULL; END;" })
 				}
 				aiExec(t, ctx, sp, mutated)
 				if f, _ := iaIdentityWriterFindings(t, ctx, sp); !slices.ContainsFunc(f, func(s string) bool { return strings.HasPrefix(s, "identity_erase_member(") }) {
