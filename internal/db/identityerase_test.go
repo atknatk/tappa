@@ -4,14 +4,19 @@ package db
 // named exception): the identity side of completing a business deletion, against real Postgres, in opTx's
 // transaction (rolled back). The functions are called as tappa_app -- their one caller -- in the business's own
 // context, the way the Go eraser of internal/domain/tenant (S5) will; the eraser, its mail and its runbook are
-// not this file's. The card's tests here: [H61-b], [H61-e], [H61-k], [H61-n] (the interleavings run one after the
-// other in one transaction, and the lock order is read from the bodies), [H61-p], and the Down.
+// not this file's. The card's tests here: [H61-b], [H61-e], [H61-k], [H61-n] PARTIAL -- the interleavings with an
+// acceptance run one after the other in one transaction, the lock order is read from the bodies, and two
+// two-connection cases are committed (a reset opened while the erasure runs; a membership that moves under the
+// eraser); gerçek eşzamanlı yarış ve kilitlenme ölçümü S5'te (the eraser's transaction is S5's) --, [H61-p], and
+// the Down.
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -453,8 +458,9 @@ func TestIdentityErase00186_AnAcceptanceAndTheErasureInEitherOrder(t *testing.T)
 
 // TestIdentityErase00186_TheLockOrderIsTheCards [H61-n, B5-O1, B5-O3, B7-M3a]: read from the live bodies (comments
 // dropped). identity_erase_member: the request is read with no row lock (FOR UPDATE / FOR SHARE would need UPDATE
-// -- the definer holds a column SELECT), then the identity FOR UPDATE, every membership of it FOR UPDATE, the row
-// FOR UPDATE, and only then the first write. identity_erase_tenant_invites: every membership of the business FOR
+// -- the definer holds a column SELECT), the sentinel digest is made before any lock (bcrypt is ~250 ms), then the
+// identity's reset advisory lock (00102's S-1 order), the identity FOR UPDATE, every membership of it FOR UPDATE,
+// the row FOR UPDATE, and only then the first write. identity_erase_tenant_invites: every membership of the business FOR
 // UPDATE before the first invitation write. CONTROL: the order checker names a body with the two identity locks
 // swapped.
 func TestIdentityErase00186_TheLockOrderIsTheCards(t *testing.T) {
@@ -478,16 +484,22 @@ func TestIdentityErase00186_TheLockOrderIsTheCards(t *testing.T) {
 		return ""
 	}
 	const (
+		sentinel     = "v_sentinel := public.crypt("
+		resetLock    = "PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('admin-identity-reset:' || v_identity::text, 0));"
 		identityLock = "PERFORM 1 FROM public.admin_identities AS i WHERE i.id = v_identity FOR UPDATE;"
 		membersLock  = "PERFORM 1 FROM public.admin_users AS m WHERE m.identity_id = v_identity FOR UPDATE;"
 		request      = `(?s)SELECT r\.id INTO v_request\s+FROM public\.business_deletion_requests AS r[^;]*;`
 		row          = `(?s)SELECT a\.identity_id, a\.unlinked_at INTO v_locked, v_unlinked\s+FROM public\.admin_users AS a\s+WHERE a\.id = p_admin_user_id\s+AND a\.tenant_id = p_tenant_id\s+FOR UPDATE;`
 		firstWrite   = `UPDATE public\.`
 	)
-	memberSteps := []string{request, regexp.QuoteMeta(identityLock), regexp.QuoteMeta(membersLock), row, firstWrite}
+	memberSteps := []string{request, regexp.QuoteMeta(sentinel), regexp.QuoteMeta(resetLock), regexp.QuoteMeta(identityLock),
+		regexp.QuoteMeta(membersLock), row, firstWrite}
 	member := body("public.identity_erase_member(uuid,uuid)")
 	if f := order(member, memberSteps...); f != "" {
 		t.Errorf("identity_erase_member: %s", f)
+	}
+	if n := strings.Count(member, sentinel); n != 1 {
+		t.Errorf("identity_erase_member makes the sentinel %d times, want once (before the locks)", n)
 	}
 	if n := strings.Count(member, "UPDATE public."); n != 4 {
 		t.Errorf("identity_erase_member holds %d writes, want 4 (the row, the identity, its two link tables)", n)
@@ -508,6 +520,9 @@ func TestIdentityErase00186_TheLockOrderIsTheCards(t *testing.T) {
 	swapped = strings.Replace(swapped, "@@", membersLock, 1)
 	if order(swapped, memberSteps...) == "" {
 		t.Error("CONTROL: the order checker does not name a body with the identity and membership locks swapped")
+	}
+	if order(strings.Replace(member, resetLock, "", 1), memberSteps...) == "" {
+		t.Error("CONTROL: the order checker does not name a body without the reset advisory lock")
 	}
 }
 
@@ -635,4 +650,242 @@ func TestIdentityErase00186_DownRefusesAnApprovedOpenRequestAndOtherwiseWalksBac
 			t.Errorf("after the Up again:\n%s\nwant\n%s", got, head)
 		}
 	})
+}
+
+// ieLive is a COMMITTED world for the two-connection cases: business D with an owner row and an approved, open
+// deletion request, an identity, and D's row of its address (md) -- linked to it, or not. t.Cleanup removes the
+// request and what the identity left (ecForget); the tenant, its rows and its audit rows stay, as
+// identityemailchange_race_test.go's do.
+type ieLive struct {
+	d, md, ident uuid.UUID
+	email        string
+}
+
+func newIELive(t *testing.T, owner *pgx.Conn, linked bool) ieLive {
+	t.Helper()
+	w := ieLive{d: uuid.New(), md: uuid.New(), email: ecNew()}
+	if err := owner.QueryRow(context.Background(), `INSERT INTO admin_identities (email, password_hash) VALUES ($1, $2) RETURNING id`,
+		w.email, ecDigest()).Scan(&w.ident); err != nil {
+		t.Fatalf("commit the identity: %v", err)
+	}
+	t.Cleanup(func() { ecForget(t, owner, w.ident) })
+	ownerRow := uuid.New()
+	ecExec(t, owner, `INSERT INTO tenants (id, name, vat_number, business_type, structure) VALUES ($1, $2, $3, 'bar', 'single')`,
+		w.d, "Q13-S3 race "+w.d.String()[:8], "VAT-Q13S3-"+w.d.String())
+	ecExec(t, owner, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'Q13-S3 Owner', $3, $4, 'owner')`,
+		ownerRow, w.d, aiEmail(), ecDigest())
+	ecExec(t, owner, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'Q13-S3 Member', $3, $4, 'manager')`,
+		w.md, w.d, w.email, ecDigest())
+	if linked {
+		ecExec(t, owner, `UPDATE admin_users SET identity_id = $2, linked_via = 'backfill', linked_at = now() - interval '2 days' WHERE id = $1`, w.md, w.ident)
+	}
+	t.Cleanup(func() {
+		if _, err := owner.Exec(context.Background(), `DELETE FROM business_deletion_requests WHERE tenant_id = $1`, w.d); err != nil {
+			t.Errorf("cleanup the deletion request: %v", err)
+		}
+	})
+	var request uuid.UUID
+	if err := owner.QueryRow(context.Background(), `INSERT INTO business_deletion_requests (tenant_id, requested_by, confirm_to) VALUES ($1, $2, $3) RETURNING id`,
+		w.d, ownerRow, "q13-s3-race@example.test").Scan(&request); err != nil {
+		t.Fatalf("commit the deletion request: %v", err)
+	}
+	ecExec(t, owner, `UPDATE business_deletion_requests SET approved_at = clock_timestamp() WHERE id = $1`, request)
+	return w
+}
+
+// ieConn is an owner connection of its own (an eraser's), closed with the test.
+func ieConn(t *testing.T) *pgx.Conn {
+	t.Helper()
+	conn, err := pgx.Connect(context.Background(), opOwnerDSN(t))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
+
+// ieEraseCommitted is the eraser's call on conn, as tappa_app in tenant's context, in a transaction of its own that
+// commits -- safe to run from a goroutine (it touches no *testing.T).
+func ieEraseCommitted(ctx context.Context, conn *pgx.Conn, tenant, row uuid.UUID) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, s := range []struct {
+		sql  string
+		args []any
+	}{{`SET LOCAL SESSION AUTHORIZATION tappa_app`, nil}, {`SELECT set_config('app.tenant_id', $1, true)`, []any{tenant.String()}},
+		{ieEraseMemberSQL, []any{tenant, row}}} {
+		if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// ieHeldErase runs the erasure as tappa_app in tenant's context inside h's open transaction.
+func ieHeldErase(t *testing.T, h *ecHold, tenant, row uuid.UUID) int {
+	t.Helper()
+	if _, err := h.tx.Exec(context.Background(), `SELECT set_config('app.tenant_id', $1, true)`, tenant.String()); err != nil {
+		t.Fatal(err)
+	}
+	return h.app(t, ieEraseMemberSQL, tenant, row)
+}
+
+// TestIdentityErase00186_AResetOpenedWhileTheIdentityIsErasedLeavesNoLiveLink (00102's S-1 for the erasure): a reset
+// opened for the identity's address and the erasure of its last membership, each order made deterministic by a
+// transaction held open (the waits are bounded by ecWaitFor's deadline): the open after the erasure answers 0 rows
+// (its recipient is gone); the open before it is cancelled by it. Either way the anonymised identity keeps no live
+// reset link. MUTATION: the erasure's reset advisory lock cut (inside the held transaction, the body restored before
+// it commits) -> the open reads the old address before the erasure commits, waits on the identity's row, and its link
+// outlives the erasure on the anonymised identity -- red.
+func TestIdentityErase00186_AResetOpenedWhileTheIdentityIsErasedLeavesNoLiveLink(t *testing.T) {
+	d, owner := appDB(t), ecOwner(t)
+	ctx := context.Background()
+	const (
+		fn        = "public.identity_erase_member(uuid,uuid)"
+		resetLock = "        PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('admin-identity-reset:' || v_identity::text, 0));\n"
+	)
+	live := func(w ieLive) int64 {
+		return ecInt(t, owner, `SELECT count(*) FROM admin_identity_resets WHERE identity_id = $1 AND used_at IS NULL AND cancelled_at IS NULL`, w.ident)
+	}
+	anonymised := func(w ieLive) bool {
+		return ecInt(t, owner, `SELECT count(*) FROM admin_identities WHERE id = $1 AND email::text = $2`, w.ident, "deleted-"+w.ident.String()+"@deleted.invalid") == 1
+	}
+	type opened struct {
+		o   OpenedIdentityReset
+		err error
+	}
+	open := func(w ieLive) chan opened {
+		hash, done := opRandHex(t), make(chan opened, 1)
+		go func() {
+			o, err := d.OpenIdentityReset(ctx, w.ident, hash, time.Now().Add(time.Hour), w.email, 10*time.Second)
+			done <- opened{o, err}
+		}()
+		return done
+	}
+
+	t.Run("erased first", func(t *testing.T) {
+		w := newIELive(t, owner, true)
+		h := ecBegin(t)
+		if n := ieHeldErase(t, h, w.d, w.md); n != 1 {
+			h.rollback(t)
+			t.Fatalf("PREMISE: the erasure answered %d rows", n)
+		}
+		done := open(w)
+		if !ecWaitFor(t, owner, "identity_open_reset") {
+			h.rollback(t)
+			<-done
+			t.Fatal("the open never waited on the erasure")
+		}
+		h.commit(t)
+		if r := <-done; !errors.Is(r.err, pgx.ErrNoRows) {
+			t.Errorf("the open after the erasure answered %+v, %v; want pgx.ErrNoRows", r.o, r.err)
+		}
+		if !anonymised(w) {
+			t.Fatal("PREMISE: the identity was not anonymised")
+		}
+		if n := live(w); n != 0 {
+			t.Errorf("%d live reset links on the anonymised identity", n)
+		}
+	})
+	t.Run("opened first", func(t *testing.T) {
+		w := newIELive(t, owner, true)
+		h := ecBegin(t)
+		if n := h.app(t, `SELECT * FROM identity_open_reset($1, $2, now() + interval '1 hour', $3) WHERE issued`, w.ident, opRandHex(t), w.email); n != 1 {
+			h.rollback(t)
+			t.Fatalf("PREMISE: the open answered %d rows", n)
+		}
+		conn, done := ieConn(t), make(chan error, 1)
+		go func() { done <- ieEraseCommitted(ctx, conn, w.d, w.md) }()
+		if !ecWaitFor(t, owner, "identity_erase_member") {
+			h.rollback(t)
+			<-done
+			t.Fatal("the erasure never waited on the open")
+		}
+		h.commit(t)
+		if err := <-done; err != nil {
+			t.Fatalf("the erasure after the open: %v", err)
+		}
+		if !anonymised(w) {
+			t.Fatal("PREMISE: the identity was not anonymised")
+		}
+		if n := live(w); n != 0 {
+			t.Errorf("%d live reset links on the anonymised identity (the open's link was not cancelled)", n)
+		}
+	})
+	t.Run("mutation: no reset lock", func(t *testing.T) {
+		w := newIELive(t, owner, true)
+		orig, mutated := ecDef(t, owner, fn, resetLock, "")
+		h := ecBegin(t, mutated)
+		if n := ieHeldErase(t, h, w.d, w.md); n != 1 {
+			h.rollback(t)
+			t.Fatalf("PREMISE: the mutated erasure answered %d rows", n)
+		}
+		done := open(w)
+		if !ecWaitFor(t, owner, "identity_open_reset") {
+			h.rollback(t)
+			<-done
+			t.Fatal("PREMISE: without the lock the open did not even wait on the identity's row")
+		}
+		h.commit(t, orig) // the body restored in the same transaction: the mutation never commits
+		r := <-done
+		if r.err != nil || !r.o.Issued || live(w) != 1 {
+			t.Errorf("MUTATION: without the reset lock the open answered %+v, %v and %d links live -- the lock is not what held the case", r.o, r.err, live(w))
+		}
+	})
+}
+
+// TestIdentityErase00186_AMembershipThatMovesUnderTheEraserIsRefused (the 40001 guard): the row's identity_id is
+// read once without a lock and again under the row's lock. A link committed in between (the row was linked to
+// nobody) or an unlink that clears identity_id (00072's refused shape: identity_id NULL, unlinked_at set; the row was linked) -- each held open by a second connection until
+// the eraser waits on the row, with ecWaitFor's deadline -- makes the call exactly 40001, and nothing is written:
+// the row keeps its address and status, the identity its address, the business no admin.erased row.
+func TestIdentityErase00186_AMembershipThatMovesUnderTheEraserIsRefused(t *testing.T) {
+	owner := ecOwner(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		name   string
+		linked bool
+		move   string
+		withID bool
+	}{
+		{"linked meanwhile", false, `UPDATE admin_users SET identity_id = $2, linked_via = 'backfill', linked_at = now() WHERE id = $1`, true},
+		{"unlinked meanwhile", true, `UPDATE admin_users SET identity_id = NULL, unlinked_at = now() WHERE id = $1`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newIELive(t, owner, c.linked)
+			args := []any{w.md}
+			if c.withID {
+				args = append(args, w.ident)
+			}
+			h := ecBegin(t)
+			if _, err := h.tx.Exec(ctx, c.move, args...); err != nil {
+				h.rollback(t)
+				t.Fatalf("PREMISE: the move: %v", err)
+			}
+			conn, done := ieConn(t), make(chan error, 1)
+			go func() { done <- ieEraseCommitted(ctx, conn, w.d, w.md) }()
+			if !ecWaitFor(t, owner, "identity_erase_member") {
+				h.rollback(t)
+				<-done
+				t.Fatal("the erasure never waited on the moving row")
+			}
+			h.commit(t)
+			err := <-done
+			if code, _ := opCode(err); code != "40001" {
+				t.Fatalf("the erasure over a row that moved answered %v, want SQLSTATE 40001", err)
+			}
+			if n := ecInt(t, owner, `SELECT count(*) FROM admin_users WHERE id = $1 AND email::text = $2 AND status = 'active'`, w.md, w.email); n != 1 {
+				t.Error("the row was written")
+			}
+			if n := ecInt(t, owner, `SELECT count(*) FROM admin_identities WHERE id = $1 AND email::text = $2`, w.ident, w.email); n != 1 {
+				t.Error("the identity was written")
+			}
+			if n := ecInt(t, owner, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = 'admin.erased'`, w.d); n != 0 {
+				t.Errorf("%d admin.erased rows were written", n)
+			}
+		})
+	}
 }

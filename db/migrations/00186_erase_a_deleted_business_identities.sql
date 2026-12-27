@@ -34,9 +34,12 @@
 --       00185's one-way trigger (completed_at only once approved and not cancelled);
 --   (3) identity_erase_member only: the membership row is the business's (id AND tenant_id).
 --
--- LOCK ORDER (ADR 0051 B5-O3, B7-M3a; 00072:985-990), the card's and no other: per member, the identity row
--- FOR UPDATE -> EVERY membership row of the identity FOR UPDATE -> the row itself FOR UPDATE (already among
--- them when it is linked) -> the decision -> the writes. The
+-- LOCK ORDER (ADR 0051 B5-O3, B7-M3a; 00072:985-990): per member, the identity's RESET advisory lock
+-- ('admin-identity-reset:' || id -- identity_open_reset's, 00072/00102: it reads its recipient under that lock, so a
+-- reset opened while the erasure runs either commits first and is cancelled by it, or runs after it and finds the
+-- address gone -- 0 rows; 00102's S-1, in identity_change_email's order) -> the identity row FOR UPDATE -> EVERY
+-- membership row of the identity FOR UPDATE -> the row itself FOR UPDATE (already among them when it is linked)
+-- -> the decision -> the writes. The sentinel digest is made BEFORE the locks. The
 -- row's identity_id is read once without a lock (to know which identity to lock first) and again under the
 -- row's lock; if it moved in between (a link or an unlink committed), the call raises serialization_failure
 -- (40001) and writes nothing -- the eraser's transaction is retried; the order is never inverted. Business
@@ -157,8 +160,13 @@ BEGIN
         RETURN;
     END IF;
 
-    -- The lock order: the identity, every membership of it, then the row.
+    -- The sentinel BEFORE the locks: bcrypt at cost 12 takes ~250 ms, and no sign-in of the person in another
+    -- business should wait for it behind the identity's row. Random per call, used only if the call writes.
+    v_sentinel := public.crypt(pg_catalog.encode(public.gen_random_bytes(32), 'hex'), public.gen_salt('bf', 12));
+
+    -- The lock order: the identity's reset lock, the identity, every membership of it, then the row.
     IF v_identity IS NOT NULL THEN
+        PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('admin-identity-reset:' || v_identity::text, 0));
         PERFORM 1 FROM public.admin_identities AS i WHERE i.id = v_identity FOR UPDATE;
         PERFORM 1 FROM public.admin_users AS m WHERE m.identity_id = v_identity FOR UPDATE;
     END IF;
@@ -186,15 +194,15 @@ BEGIN
     IF v_alone THEN
         v_address := 'deleted-' || v_identity::text || '@deleted.invalid';
         -- 6b. THE ADDRESS RULE (M14-08a, 00076's predicate) on the placeholder the identity takes -- held like
-        -- every other write of an identity's address (00102); a uuid's text always passes. NULL fails closed.
+        -- every other write of an identity's address (00102); a uuid's text always passes. NULL fails closed, and
+        -- LOUDLY: a silent return would let the eraser complete over a row it did not erase.
         IF (pg_catalog.octet_length(v_address) <= 254
             AND pg_catalog.strpos(v_address, '=?') = 0
             AND v_address ~ '^[-A-Za-z0-9!#$%&''*+/=?^_`{|}~]+(\.[-A-Za-z0-9!#$%&''*+/=?^_`{|}~]+)*@([-A-Za-z0-9!#$%&''*+/=?^_`{|}~]+(\.[-A-Za-z0-9!#$%&''*+/=?^_`{|}~]+)*|\[((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])|(([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])|::([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,6})?|[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,5})?|[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,4})?|([0-9A-Fa-f]{1,4}:){2}[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3})?|([0-9A-Fa-f]{1,4}:){3}[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,2})?|([0-9A-Fa-f]{1,4}:){4}[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,1})?|([0-9A-Fa-f]{1,4}:){5}[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4})?|([0-9A-Fa-f]{1,4}:){6}[0-9A-Fa-f]{1,4}::|::([0-9A-Fa-f]{1,4}:){0,5}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])|[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4}:){0,4}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])|[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4}:){0,3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])|([0-9A-Fa-f]{1,4}:){2}[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4}:){0,2}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])|([0-9A-Fa-f]{1,4}:){3}[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{1,4}:){0,1}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])|([0-9A-Fa-f]{1,4}:){4}[0-9A-Fa-f]{1,4}::(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])))\])$') IS NOT TRUE THEN
-            RETURN;
+            RAISE EXCEPTION 'identity_erase_member: the placeholder address breaks the address rule, and nothing was written'
+                USING ERRCODE = 'check_violation';
         END IF;
     END IF;
-
-    v_sentinel := public.crypt(pg_catalog.encode(public.gen_random_bytes(32), 'hex'), public.gen_salt('bf', 12));
 
     UPDATE public.admin_users AS a
        SET email = 'deleted-' || p_admin_user_id::text || '@deleted.invalid',
