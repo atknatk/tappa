@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # Taptime iOS staff app (ADR 0045, M16-15) -- build, unit-test and measure the BUILT bundle.
 #
-# Three steps, in this order, and any failure stops the run:
-#   1. `xcodebuild test` on a throwaway simulator this script creates and deletes;
+# Four steps, in this order, and any failure stops the run:
+#   1. `xcodebuild test` on a throwaway simulator this script creates and deletes -- Debug, then
+#      Release (the Release run adds ENABLE_TESTABILITY=YES, which `@testable import` needs; it
+#      changes no compilation condition, so DEBUG stays undefined there);
 #   2. an UNSIGNED Release build for a generic iOS device (CODE_SIGNING_ALLOWED=NO);
-#   3. the compiled Info.plist of BOTH builds, and the entitlements, against allow-lists.
+#   3. the compiled Info.plist of BOTH builds, and the entitlements, against allow-lists;
+#   4. the DEBUG-only screenshot mode is absent from the Release device binary (and, as the
+#      control that the search can see it, present in the Debug simulator build).
+#
+# BUILD EVIDENCE. The run starts by printing the commit, the Xcode and SDK versions and the
+# DerivedData path, so `scripts/mobile-ios-test.sh 2>&1 | tee <file>` is the evidence by itself.
 #
 # WHY STEP 3 READS BUILD OUTPUT. redline R2 reads source text; an xcconfig, an
 # INFOPLIST_KEY_ build setting or a generator can merge a key the source plist never shows
@@ -59,6 +66,10 @@ ALLOWED_WIDGET_SOURCE_ENTITLEMENTS=com.apple.security.application-groups
 ALLOWED_WIDGET_BUILT_ENTITLEMENTS=$'application-identifier\ncom.apple.developer.team-identifier\ncom.apple.security.application-groups\nget-task-allow'
 
 fail() { echo "mobile-ios-test: FAIL: $*" >&2; exit 1; }
+
+echo "mobile-ios-test: commit $(git rev-parse HEAD 2>/dev/null || echo unknown)$(git diff --quiet HEAD -- mobile/ios 2>/dev/null || echo ' (mobile/ios has uncommitted changes)')"
+echo "mobile-ios-test: $(xcodebuild -version 2>/dev/null | tr '\n' ' '); iOS SDK $(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo unknown)"
+echo "mobile-ios-test: DerivedData $DD"
 
 # The app reads the plaque's NDEF URL and nothing below it (CLAUDE.md 4.7): the TAG entitlement
 # would allow a raw tag session (ISO 7816, MIFARE), so no Swift source may open one.
@@ -224,8 +235,17 @@ echo "mobile-ios-test: simulator $udid ($devtype, $runtime)"
 
 xcodebuild test -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
   -destination "id=$udid" -derivedDataPath "$DD" \
-  || fail "xcodebuild test"
-echo "  unit tests: passed"
+  || fail "xcodebuild test (Debug)"
+echo "  unit tests (Debug): passed"
+
+# The configuration App Store Connect receives, under the same tests. Its own DerivedData, so the
+# testable Release products never stand in for the plain Release build that step 4 measures. Not
+# signed at all: the simulator runs it without, and the Debug run above already carries the one
+# locally signed build whose processed entitlements step 3 reads.
+xcodebuild test -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+  -destination "id=$udid" -derivedDataPath "$DD/release-tests" ENABLE_TESTABILITY=YES CODE_SIGNING_ALLOWED=NO \
+  || fail "xcodebuild test (Release)"
+echo "  unit tests (Release, ENABLE_TESTABILITY=YES, unsigned): passed"
 
 # --- 2. unsigned device build ------------------------------------------------------------
 xcodebuild build -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
@@ -246,5 +266,32 @@ check_entitlements simulator-built \
 check_widget_entitlements widget-simulator-built \
   "$DD/Build/Intermediates.noindex/Taptime.build/Debug-iphonesimulator/TaptimeWidgets.build/TaptimeWidgets.appex-Simulated.xcent" \
   "$ALLOWED_WIDGET_BUILT_ENTITLEMENTS"
+
+# --- 4. the screenshot mode and the review fixture are Debug-only ---------------------------
+# ScreenshotMode.swift and ReviewFixture.swift (the UI test's in-memory server) are wholly inside
+# `#if DEBUG`, and TaptimeApp reaches them only from its own `#if DEBUG` branch. The proof is the built bytes, not the source: every Mach-O file of the app
+# bundle (an Xcode Debug build splits the code into Taptime.debug.dylib), read by `nm` for the
+# symbols and by `strings` for the launch argument and the demo's strings. The Debug simulator
+# build is the control: the same search must FIND them there, or it proves nothing.
+SHOT_SYMBOLS='ScreenshotMode|ScreenshotDriver|DemoServer|DemoData|ReviewFixture|FixtureServer|FixtureCamera'
+SHOT_STRINGS='-screenshotMode|ScreenshotMode\.swift|mt\.taptime\.app\.screenshot|screenshot-demo|-reviewFixture|review\.fixture\.invalid|mt\.taptime\.app\.reviewfixture'
+shot_hits() { # shot_hits <app bundle> -> "<symbol hits> <string hits>"
+  local app=$1 f syms=0 strs=0 n
+  while IFS= read -r f; do
+    file -b "$f" | grep -q 'Mach-O' || continue
+    n=$(nm -a "$f" 2>/dev/null | grep -c -E "$SHOT_SYMBOLS" || true)
+    syms=$((syms + n))
+    n=$(strings -a "$f" | grep -c -E -e "$SHOT_STRINGS" || true)
+    strs=$((strs + n))
+  done < <(find "$app" -type f)
+  echo "$syms $strs"
+}
+read -r dsyms dstrs <<<"$(shot_hits "$DD/Build/Products/Debug-iphonesimulator/Taptime.app")"
+(( dsyms > 0 && dstrs > 0 )) \
+  || fail "control: the Debug simulator build shows neither mode (symbols $dsyms, strings $dstrs) -- the search is blind"
+read -r rsyms rstrs <<<"$(shot_hits "$DD/Build/Products/Release-iphoneos/Taptime.app")"
+(( rsyms == 0 && rstrs == 0 )) \
+  || fail "the Release device build carries a Debug-only mode (symbols $rsyms, strings $rstrs)"
+echo "  screenshot mode + review fixture: Release device binary 0 symbols, 0 strings (control: Debug simulator $dsyms symbols, $dstrs strings)"
 
 echo "mobile-ios-test: OK"
