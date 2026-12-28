@@ -96,7 +96,7 @@ func TestAnonymiseFeedPlan_TheInFeedArmsPlans(t *testing.T) {
 				}); err != nil {
 					t.Fatalf("%s/%s: %v", q.name, mode, err)
 				}
-				t.Logf("in_feed plan: %s, %s, as tappa_app:\n%s", q.name, mode, strings.Join(plan, "\n"))
+				t.Errorf("in_feed plan: %s, %s, as tappa_app:\n%s", q.name, mode, strings.Join(plan, "\n"))
 			}
 		}
 	})
