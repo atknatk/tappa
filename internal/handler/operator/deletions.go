@@ -308,10 +308,15 @@ func deletionsView(rows []db.DeletionRequestRow, notice string) operatorpages.De
 			out.RenotifyPath, out.RenotifyLabel = base+"/renotify", "Run the erasure"
 		case row.ConfirmationFailed():
 			out.Status = "Completed, confirmation failed"
+		case row.CompletedWithoutAddress():
+			out.Status = "Completed, no confirmation sent (no address)"
 		case row.CompletedAt != nil:
 			out.Status = "Completed " + row.CompletedAt.UTC().Format("2 January 2006")
 		default:
 			out.Status = "Cancelled"
+		}
+		if row.NoAddressOnFile() {
+			out.AddressNote = "No email address on file"
 		}
 		v.Rows = append(v.Rows, out)
 	}

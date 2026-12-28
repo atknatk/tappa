@@ -84,6 +84,26 @@ func (r DeletionRequestRow) ConfirmationFailed() bool {
 	return r.CompletedAt != nil && !r.ConfirmPending && r.ConfirmAttempts >= MaxDeletionConfirmAttempts
 }
 
+// NoAddressOnFile is the list's "No email address on file": an open request (waiting or approved) that holds no
+// confirmation address -- one born with confirm_to NULL (coordinator decision for the user, 2026-12-28). An open
+// request's address is never cleared: 00185's one-way trigger clears it only on the cancellation, which closes the
+// request (00185 state_is_one_way, "A cancelled request is sent nothing"), and the send that clears it runs only
+// once the request is completed (ADR 0051 §2.9.10's order: completed_at, then the e-mail). The one writer that births
+// a request without an address today is tappa_readwrite's copied INSERT, which loses confirm_to
+// (deploy/db/scoped-access.sql); the owner's own request always names an address (tenant.BusinessDeletions.Request
+// refuses an owner with none).
+func (r DeletionRequestRow) NoAddressOnFile() bool { return r.Open() && !r.ConfirmPending }
+
+// CompletedWithoutAddress is the list's "Completed, no confirmation sent (no address)": a completed request that
+// holds no address and counts no send. A completed request is never cancelled (00185's trigger), so its address can
+// go only through a send, and §2.9.10's sends are counted in confirm_attempts: a cleared address with 0 sends is an
+// address the request never held. 🔴 THIS RESTS ON THE SENDER, NOT BUILT YET (internal/domain/tenant/erasurequeue.go,
+// ADR 0051 bedel 21): its successful send must count itself in confirm_attempts in the same UPDATE that clears
+// confirm_to, or a first-try success reads as "no address" here.
+func (r DeletionRequestRow) CompletedWithoutAddress() bool {
+	return r.CompletedAt != nil && !r.ConfirmPending && r.ConfirmAttempts == 0
+}
+
 // DeletionRequests is the two-phase read of ADR 0021 §2 v for the business deletion requests:
 // op_begin_read writes the read's 'read' row (target_scope 'deletion_requests', no page, no tenant,
 // detail {}) and a ticket bound to the session and {}; op_read_deletion_requests consumes it, writes the

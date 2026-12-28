@@ -15,7 +15,10 @@ type DeletionRequestRow struct {
 	RequestedOn              string
 	// Status is the row's state in words: waiting (with the days left), approved and not completed,
 	// completed with its confirmation not sent or failed, completed, cancelled.
-	Status                                string
+	Status string
+	// AddressNote is a line beside an open request's status: "No email address on file" when the request holds no
+	// confirmation address, or "".
+	AddressNote                           string
 	Overdue                               bool
 	ApprovePath, CancelPath, RenotifyPath string
 	RenotifyLabel                         string
@@ -55,6 +58,9 @@ templ deletionRequestRow(row DeletionRequestRow) {
 			<p class="text-[17px] font-bold"><bdi>{ row.TenantName }</bdi></p>
 			<p class="font-display text-xs text-ink/70">{ row.TenantID } · asked { row.RequestedOn }</p>
 			<p class={ "text-sm", templ.KV("text-tomato", row.Overdue) }>{ row.Status }</p>
+			if row.AddressNote != "" {
+				<p class="text-sm text-ink/70">{ row.AddressNote }</p>
+			}
 		</div>
 		<div class="flex flex-wrap gap-2">
 			if row.ApprovePath != "" {

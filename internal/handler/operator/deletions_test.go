@@ -102,7 +102,7 @@ func deletionRows(now time.Time) (pending, approved, confirming, done db.Deletio
 		ApprovedAt: at(-48 * time.Hour), CompletedAt: at(-time.Hour), ConfirmPending: true, ConfirmAttempts: 2}
 	id, tenant = mk(4)
 	done = db.DeletionRequestRow{ID: id, TenantID: tenant, TenantName: "Done Ltd", RequestedAt: now.Add(-25 * 24 * time.Hour),
-		ApprovedAt: at(-72 * time.Hour), CompletedAt: at(-2 * time.Hour)}
+		ApprovedAt: at(-72 * time.Hour), CompletedAt: at(-2 * time.Hour), ConfirmAttempts: 1}
 	return
 }
 

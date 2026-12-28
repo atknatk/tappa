@@ -19,7 +19,8 @@ import (
 // back through the ticketed read. A request born without an address reads confirm_pending false and
 // confirm_attempts 0 while open and once completed; a completed request whose address a successful send cleared
 // reads confirm_pending false with its send counted; a pending, a failed and a cancelled request read as 00185
-// says. The ticket comes from a committed transaction; the read and its fixtures are rolled back.
+// says; and the list's two predicates name the address-less request and no other. The ticket comes from a
+// committed transaction; the read and its fixtures are rolled back.
 func TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart(t *testing.T) {
 	lctx, live := opLiveFixture(t)
 	c := live.connect(t, lctx)
@@ -55,22 +56,26 @@ func TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart(t *testing.T) {
 		open, completed, cancelled, pending bool
 		attempts                            int16
 	}
+	// onFile and done are the list's two predicates: NoAddressOnFile ("No email address on file") and
+	// CompletedWithoutAddress ("Completed, no confirmation sent (no address)").
 	cases := []struct {
-		name    string
-		address bool
-		steps   []step
-		want    want
+		name         string
+		address      bool
+		steps        []step
+		want         want
+		onFile, done bool
 	}{
-		{"open, no address", false, nil, want{open: true}},
-		{"approved, no address", false, []step{{false, approve}}, want{open: true}},
-		{"completed, no address", false, []step{{false, approve}, {true, complete}}, want{completed: true}},
+		{"open, no address", false, nil, want{open: true}, true, false},
+		{"approved, no address", false, []step{{false, approve}}, want{open: true}, true, false},
+		{"open, an address held", true, nil, want{open: true, pending: true}, false, false},
+		{"completed, no address", false, []step{{false, approve}, {true, complete}}, want{completed: true}, false, true},
 		{"completed after a successful send", true, []step{{false, approve}, {true, complete}, {true, sentSend}},
-			want{completed: true, attempts: 1}},
+			want{completed: true, attempts: 1}, false, false},
 		{"completed, the confirmation pending", true, []step{{false, approve}, {true, complete}, {true, failedSend}, {true, failedSend}},
-			want{completed: true, pending: true, attempts: 2}},
+			want{completed: true, pending: true, attempts: 2}, false, false},
 		{"completed, the confirmation failed at 5 tries", true, []step{{false, approve}, {true, complete}, {true, giveUp}},
-			want{completed: true, attempts: 5}},
-		{"cancelled", true, []step{{false, cancel}}, want{cancelled: true}},
+			want{completed: true, attempts: 5}, false, false},
+		{"cancelled", true, []step{{false, cancel}}, want{cancelled: true}, false, false},
 	}
 	ids := make(map[uuid.UUID]int, len(cases))
 	for i, cs := range cases {
@@ -134,6 +139,10 @@ func TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart(t *testing.T) {
 			pending: r.ConfirmPending, attempts: r.ConfirmAttempts}
 		if g != cs.want {
 			t.Errorf("%s: the read says %+v, want %+v", cs.name, g, cs.want)
+		}
+		if r.NoAddressOnFile() != cs.onFile || r.CompletedWithoutAddress() != cs.done {
+			t.Errorf("%s: NoAddressOnFile %v, CompletedWithoutAddress %v; want %v, %v", cs.name,
+				r.NoAddressOnFile(), r.CompletedWithoutAddress(), cs.onFile, cs.done)
 		}
 	}
 }
