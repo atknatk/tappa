@@ -46,8 +46,11 @@ func TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart(t *testing.T) {
 		// The operator's two writes, as tappa_operator: ($1 session, $2 tenant, $3 request).
 		approve = approveBusinessDeletionSQL
 		cancel  = cancelBusinessDeletionSQL
-		// The eraser's last write (db/queries/businesserase.sql CompleteBusinessDeletionRequest), as tappa_app.
-		complete = `UPDATE business_deletion_requests SET completed_at = now() WHERE id = $1`
+		// The eraser's last write (db/queries/businesserase.sql CompleteBusinessDeletionRequest), as tappa_app -- with
+		// clock_timestamp() for its now(): in this one transaction now() is the transaction's start, earlier than the
+		// approval's clock_timestamp(), and business_deletion_requests_completed_approved refuses a completion before
+		// its approval. The eraser's own transaction always comes after the approval's.
+		complete = `UPDATE business_deletion_requests SET completed_at = clock_timestamp() WHERE id = $1`
 		// §2.9.10's sends, as tappa_app: a failed send counts; a successful one counts and clears the address.
 		failedSend = `UPDATE business_deletion_requests SET confirm_attempts = confirm_attempts + 1 WHERE id = $1`
 		sentSend   = `UPDATE business_deletion_requests SET confirm_attempts = confirm_attempts + 1, confirm_to = NULL WHERE id = $1`
