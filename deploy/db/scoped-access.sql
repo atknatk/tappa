@@ -112,7 +112,8 @@
 --     CHANGE BY ITSELF: the user deferred narrowing the live grants; if this part reaches a live run
 --     of this file, that run is asked as a line of its own (deploy/README.md).
 --     The column list is written in three places, each a VALUES row: the withheld check (which
---     skips a table here, as it skips tags), the REVOKE block and postcondition (11).
+--     skips the table's table-level SELECT, as for tags, and reads its other columns one by one),
+--     the REVOKE block and postcondition (11).
 --     The list is written ONCE, at the top of the file, into the transaction-local setting
 --     scoped_access.withheld, next to scoped_access.txid = txid_current() of the writing
 --     transaction; the withheld check, the REVOKE block and postcondition (9) read it, and each
@@ -275,13 +276,29 @@ BEGIN
       FROM pg_catalog.pg_class c
      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
        AND c.oid <> 'public.tags'::regclass
-       -- THE FREE-TEXT COLUMNS (header): their table's SELECT is a column list on purpose, like tags'.
+       -- THE FREE-TEXT COLUMNS (header): their table's SELECT is a column list on purpose, like tags'; the two
+       -- tables are checked column by column below instead.
        AND c.relname NOT IN (SELECT v.tab FROM (VALUES ('transaction_voids'), ('business_deletion_requests')) AS v(tab))
        AND NOT EXISTS (SELECT 1 FROM unnest(withheld) AS w(name) WHERE pg_catalog.to_regclass(w.name) = c.oid)
        AND NOT (EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readonly'::regrole AND x.privilege_type = 'SELECT')
             AND EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readwrite'::regrole AND x.privilege_type = 'SELECT'));
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'scoped-access: a migration (or a hand) withheld these from the ops roles: %. Add each to the withheld list (deploy/db/scoped-access.sql, scoped_access.withheld at the top), or GRANT SELECT on it to tappa_readonly and tappa_readwrite deliberately, then run again', bad;
+    END IF;
+    -- The free-text columns' tables (header), skipped above: an earlier run left both roles SELECT on every
+    -- column but the withheld one, column-level (attacl) -- or table-level (relacl), where the table came after
+    -- that run. A column either role lacks it on was withheld by a migration or a hand (a REVOKE, or a column
+    -- added after the run): the GRANT below would hand it back. Read from the ACLs themselves, as above.
+    SELECT string_agg(format('%s.%s (%s)', c.relname, a.attname, r.n), ', ' ORDER BY c.relname, a.attnum, r.n)
+      INTO bad
+      FROM (VALUES ('transaction_voids', 'reason'), ('business_deletion_requests', 'confirm_to')) AS f(tab, col)
+      JOIN pg_catalog.pg_class c ON c.relname = f.tab AND c.relnamespace = 'public'::regnamespace
+      JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname <> f.col AND a.attnum > 0 AND NOT a.attisdropped
+     CROSS JOIN (VALUES ('tappa_readonly'), ('tappa_readwrite')) AS r(n)
+     WHERE NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = r.n::regrole AND x.privilege_type = 'SELECT')
+       AND NOT EXISTS (SELECT 1 FROM aclexplode(a.attacl) x WHERE x.grantee = r.n::regrole AND x.privilege_type = 'SELECT');
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'scoped-access: a migration (or a hand) withheld these columns from the ops roles: %. Add each to the free-text column list (the VALUES rows of deploy/db/scoped-access.sql, header "THE FREE-TEXT COLUMNS"), or GRANT SELECT on it to tappa_readonly and tappa_readwrite deliberately, then run again', bad;
     END IF;
 END
 $$;

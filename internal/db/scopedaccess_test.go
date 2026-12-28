@@ -139,7 +139,8 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 // throwaway databases at goose 144 and 117, psql): the personal-table REVOKE emptied -> postcondition
 // (9) aborts the run; the Q84 column REVOKE emptied -> (10) aborts it; a table created as a migration
 // would and then REVOKEd from both roles -> the withheld check aborts it before anything changes; (k)
-// pins all three, the personal case only where 00123 has run.
+// pins all three, the personal case only where 00123 has run, and the free-text columns' tables column by
+// column (a column taken back from one role; the table taken back whole), each only where its table exists.
 func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing.T) {
 	ctx, tx := opTx(t)
 	sql := scopedAccessSQL(t)
@@ -504,6 +505,15 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 		{"a table created after the first run and then withheld from both roles", "",
 			[]string{`CREATE TABLE public.zz_scoped_access_withheld (x int)`,
 				`REVOKE ALL ON public.zz_scoped_access_withheld FROM tappa_readonly, tappa_readwrite`}, "withheld these from the ops roles"},
+		// THE FREE-TEXT COLUMNS' tables (sec LOW-1 of 40f4f205): their table-level SELECT is skipped on purpose, so
+		// the check reads every other column -- one column taken back from one role, or the whole table from both,
+		// is refused instead of handed back by the file's column GRANT.
+		{"a column besides transaction_voids.reason taken back from one role", "public.transaction_voids",
+			[]string{`REVOKE SELECT (voided_by) ON public.transaction_voids FROM tappa_readonly`},
+			"withheld these columns from the ops roles: transaction_voids.voided_by (tappa_readonly)"},
+		{"business_deletion_requests taken back whole from both roles", "public.business_deletion_requests",
+			[]string{`REVOKE ALL ON public.business_deletion_requests FROM tappa_readonly, tappa_readwrite`},
+			"withheld these columns from the ops roles: business_deletion_requests.id (tappa_readonly)"},
 		{"PUBLIC granted SELECT on a personal table (the file revokes from the two roles only)", "public.employee_personal_details",
 			[]string{`GRANT SELECT ON public.employee_personal_details TO PUBLIC`}, "reaches an M17 personal table"},
 		// The first-run boundary: the same withheld table, but without an earlier run's mark (tappa_owner's
