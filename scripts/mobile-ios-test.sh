@@ -271,15 +271,16 @@ xcodebuild test -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Debu
 echo "  unit tests (Debug): passed"
 
 # The configuration App Store Connect receives, under the same tests. Its own DerivedData, so the
-# testable Release products never stand in for the plain Release build that step 4 measures. Not
-# signed at all: the simulator runs it without, and the Debug run above already carries the one
-# locally signed build whose processed entitlements step 3 reads.
+# testable Release products never stand in for the plain Release build that step 4 measures.
+# Signed "to run locally" like the Debug run (no certificate, no profile): unsigned, the app
+# carries no entitlements and the simulator keychain answers -34018 (measured, ios-ui run
+# 52282068190: testTheRecordRoundTripsAndClears). Step 3 still reads the Debug build's entitlements.
 rm -rf "$RESULTS/unit-release.xcresult"
 xcodebuild test -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
   -destination "id=$udid" -derivedDataPath "$DD/release-tests" -resultBundlePath "$RESULTS/unit-release.xcresult" \
-  ENABLE_TESTABILITY=YES CODE_SIGNING_ALLOWED=NO \
+  ENABLE_TESTABILITY=YES \
   || { explain "$RESULTS/unit-release.xcresult"; fail "xcodebuild test (Release)"; }
-echo "  unit tests (Release, ENABLE_TESTABILITY=YES, unsigned): passed"
+echo "  unit tests (Release, ENABLE_TESTABILITY=YES, signed to run locally): passed"
 
 # --- 2. unsigned device build ------------------------------------------------------------
 xcodebuild build -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
