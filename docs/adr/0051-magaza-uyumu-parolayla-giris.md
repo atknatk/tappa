@@ -342,7 +342,7 @@ böylece ADR 0021'in `tenants` *"ASLA"* hücresi ve `opDefinerTenantsUpd63` prem
    gerekmez) *[A5-N2]*. **Yönetici davetleri ayrı bir adımdır** *[B7-M3a]*: üye başına fonksiyon davetlere **dokunmaz**; bütün `admin_users` satırları işlendikten sonra
    **ikinci tanımcı fonksiyon `identity_erase_tenant_invites(p_tenant_id uuid) RETURNS void`** (aynı beşinci istisnanın sözleşmesi, aynı yüklemler 1–2) tenant'ın **her**
    `admin_invites` satırını (kullanılmış, iptal edilmiş, bekleyen) `email` → `deleted-<invite id>@deleted.invalid`, `full_name` → `Deleted person` yapar (`email_ascii`,
-   `filled`, `≤ 120` — `00077:154-163`), bekleyenleri `cancelled_at` ile kapatır *[B5-Y1]*; tanımcıya **`UPDATE (email, full_name, cancelled_at) ON admin_invites`** (bugün yalnız
+   `filled`, `≤ 120` — `00077:154-163`), bekleyenleri `cancelled_at` ile kapatır ve tenant'ın `audit_log`'una tek `admin.invites.erased` satırı yazar (`detail` `{}`) *[B5-Y1]*; tanımcıya **`UPDATE (email, full_name, cancelled_at) ON admin_invites`** (bugün yalnız
    `used_at` — `privcatalog_test.go:305`); **`tappa_app`'a verilmez** (`identity_accept_invite` davet adresini kimlik adresiyle eşler — `00085:676`, `:712`).
    `identity_erase_member(p_tenant_id uuid, p_admin_user_id uuid) RETURNS void`. Fonksiyon tenant'ın `audit_log`'una `admin.erased` yazar; `detail` kimliğin anonimleşip anonimleşmediğini söylemez *[B5-low3]*.
    **Fonksiyondan SONRA, aynı transaction'da, `tappa_app`** *[B6-M2]*: satırın `full_name` → `Deleted person` (tanımcının `full_name` yetkisi yok — `privcatalog_test.go:321`;
@@ -408,7 +408,7 @@ ve **owner panelden açar** (M16-57 adım 7). İnceleyici *"Create a business ac
   CHECK'i, `op_reinstate_tenant`'ın yeni tanımı) → commit anındaki ilk serbest: M16-61 (`identity_erase_member` ve `identity_erase_tenant_invites`), M16-56 (koşullu). goose `-allow-missing`'siz.
 - **Q13-S2 (2026-12-26):** dosyalar ortak dala alınırken aynı sırayla **00182, 00183, 00184** (M16-51) ve **00185** (M16-55) oldu
   (00181 paralel Q13-S6'ya ayrılı); 00185 `op_begin_read` / `op_read_audit`'i ve tür CHECK'ini 00167'nin tanımları üstüne kurar.
-- `Down`: 00185 açık ya da tamamlanmış talep varken reddeder ve `op_*`'ların önceki tanımlarını birebir geri koyar; **M16-61'inki onaylanmış ve tamamlanmamış bir talep varken
+- `Down`: 00185 açık ya da tamamlanmış talep varken reddeder ve `op_*`'ların önceki tanımlarını birebir geri koyar; **M16-61'inki (00186) onaylanmış ve açık — tamamlanmamış, iptal edilmemiş — bir talep varken
   reddeder**, yoksa iki fonksiyonu ve yetkileri düşürür *[B4-rollback]*; M16-56'nınki **açık bir bayrak** (`store_review_flags`, `disabled_at IS NULL`) varken reddeder ve
   `op_read_tenant_detail`'in önceki tanımını geri koyar.
 - **Taban ölçümü** ayrı bir kart (M16-62), Faz H birleştirmesinden **önce**; SigNoz kurallarının sahibi de M16-62'dir.

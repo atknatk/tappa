@@ -4003,11 +4003,11 @@ INSERT tutmaz.
   - **Sözleşme:** `identity_erase_member(p_tenant_id uuid, p_admin_user_id uuid) RETURNS void` — satırın `email`, `password_hash`, `status`, `unlinked_at`; başka bağlı üyelik yoksa
     kimliğin e-postası ve özeti, `admin_identity_resets` ve `admin_identity_verifications` → **`cancelled_at`** (DELETE yok) *[A5-N2]*; `admin.erased` audit satırı (`detail`
     anonimleşmeyi söylemez) *[B5-low3]*. **`full_name` ve davetler sözleşmede değildir** — `full_name`'i `tappa_app`, davetleri **ikinci fonksiyon
-    `identity_erase_tenant_invites(p_tenant_id uuid) RETURNS void`** yazar (aynı beşinci istisna, aynı yüklemler; bütün üyelerden sonra) *[B7-M3a]*.
+    `identity_erase_tenant_invites(p_tenant_id uuid) RETURNS void`** yazar (aynı beşinci istisna, aynı yüklemler; bütün üyelerden sonra; tek `admin.invites.erased` audit satırı, `detail` `{}`) *[B7-M3a]*.
   - **Yetkiler:** `tappa_identitydefiner`'a `business_deletion_requests (id, tenant_id, approved_at, completed_at, cancelled_at)` sütun `SELECT`'i ve `admin_invites` üzerinde
     `UPDATE (email, full_name, cancelled_at)`; `privCatalogAllowed`; kimlik fonksiyonları test listesi (`tappa_app` true); operatör rollerinin kontrolleri **değişmeden** yeşil.
     CLAUDE.md §4.5(3) ve ADR 0031 §6.1 (M16-50'de onaylı metin) ve `claudemdidentity_test.go` dizgeleri **aynı commit'te**.
-  - `Down`: onaylanmış ve tamamlanmamış talep varken reddeder, yoksa **iki** fonksiyonu ve yetkileri düşürür.
+  - `Down`: onaylanmış ve açık (tamamlanmamış, iptal edilmemiş) talep varken reddeder, yoksa **iki** fonksiyonu ve yetkileri düşürür.
 - **Silici** (`internal/domain/tenant`): `ErasureNotice`'tan `(tenant_id, request_id)` alır (süreç içi kuyruk, `cmd/tappa` bağlar; operatör yüzeyine havuz geçmez —
   `TestOperatorWiring_ThePoolReachesOnlyTheAuthenticator` değişmez) *[B4-O5, B4-D8]*. Tek transaction, `SET LOCAL app.tenant_id`:
   1. talep satırına `FOR UPDATE` (satır yoksa geri al) — **kilit budur** *[B5-O1]*;
