@@ -116,7 +116,7 @@ yazar. Öteki her durumda sessizce hiçbir şey yapmazlar. Çağıranları S5'in
 - Anonimleştirme geri alınmaz. Bunun yolu yedekten geri yükleme değildir: yedek 30 günde düşer ve geri yükleme bütün işletmeleri geri
   alır.
 - Şema geri alınmaz, geri alınan binary'dir. 00181, 00182, 00185 ve 00186'nın Down'ları kendi verisi varken reddeder
-  (`deploy/README.md`, *"Eski binary yeni şemada — Q13 (00181–00187)"*).
+  (`deploy/README.md`, *"Eski binary yeni şemada — Q13 (00181–00189)"*).
 - `main`'in binary'sine dönmenin adlı bedelleri aynı bölümdedir. Üç tanedir:
   1. Eski binary anonim satıra yeniden bir adres ya da entegrasyon referansı yazabilir; adı yazamaz. `cb45e35f` hedefinde panelin
      `Rename`'i adı da yazabilir.

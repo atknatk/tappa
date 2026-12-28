@@ -7,7 +7,9 @@
 #      own migrations bring a fresh compose database to its version; the OLD release's own demo seed is
 #      loaded there -- data written in the old shape, as production's is;
 #   2. the NEW tree (this checkout) migrates that database to its head: every file above the old version,
-#      each one counted against the files on disk;
+#      each one counted against the files on disk -- over production's ops-role default ACL (scoped-access.sql's
+#      ALTER DEFAULT PRIVILEGES), and 00189's result is measured: neither ops role reaches transaction_voids.reason or
+#      business_deletion_requests.confirm_to, both read every other column (Q13 Parti 28);
 #   3. the NEW binary starts, answers /readyz and records one NFC tap through the real path (GET /t ->
 #      POST /api/checkin: sun.Verify, the atomic counter, tap.Decide, one transactions row);
 #   4. while it runs, the rows the new code writes with NO actor are put in place, one of each kind, in
@@ -341,6 +343,16 @@ TENANT=$(one -c "SELECT tenant_id FROM tags WHERE uid = '$TAG_UID' AND status = 
 [ -n "$TENANT" ] || die "the seed has no active, mounted plaque $TAG_UID"
 LOCATION=$(one -c "SELECT location_id FROM tags WHERE uid = '$TAG_UID'")
 say "database at $OLD_LAST with the old seed: $(one -c "SELECT count(*) FROM transactions") transactions, $(one -c "SELECT count(*) FROM employees") employees"
+# PRODUCTION'S OPS-ROLE DEFAULT ACL (00189; ADR 0048, deploy/db/scoped-access.sql). Production carries the file's default
+# privileges since 2026-11-17, so every table the new tree's migrations create is born with table-level SELECT for the two human
+# ops roles -- 00147's transaction_voids and 00185's business_deletion_requests included. The compose database has the roles
+# (scripts/db-init/01-roles.sql) and none of their grants, so the drill puts back the file's own line, here, before step 4:
+# without it 00189 would meet roles that hold nothing and the drill would prove nothing about it.
+one -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('tappa_readonly', 'tappa_readwrite')" | grep -qx 2 ||
+	die "the compose database lacks tappa_readonly or tappa_readwrite (scripts/db-init/01-roles.sql creates both)"
+sql -c "ALTER DEFAULT PRIVILEGES FOR ROLE tappa_owner IN SCHEMA public GRANT SELECT ON TABLES TO tappa_readonly, tappa_readwrite" >/dev/null ||
+	die "could not put production's ops-role default privileges in place"
+say "production's ops-role default ACL in place (SELECT on new tables for tappa_readonly, tappa_readwrite), as before 00189's deploy"
 
 # ==================================================================================================
 lap "4. the new tree's migrations: every file above $OLD_LAST"
@@ -361,6 +373,39 @@ NEW_HEAD=$(tail -1 "$WORK/files.txt")
 N_FAZ=$(wc -l <"$WORK/files.txt" | tr -d ' ')
 [ "$(one -c "SELECT max(version_id) FROM goose_db_version WHERE is_applied")" -eq "$NEW_HEAD" ] || die "the database is not at the new head $NEW_HEAD"
 say "applied $N_FAZ migrations above $OLD_LAST ($(head -1 "$WORK/files.txt")..$NEW_HEAD), each one a file on disk"
+# 00189 over that default ACL: neither ops role holds any verb on transaction_voids.reason or business_deletion_requests.confirm_to,
+# both read every other column of the two tables, and -- the anti-vacuity -- the default ACL did reach a new table 00189 leaves
+# alone (work_week_locks, 00161: table-level SELECT for both). Asked as the owner from the catalogue, then as each role.
+if [ -n "$(sed -n '/^189$/p' "$WORK/files.txt")" ]; then
+	OPS_REACH=$(one -c "SELECT count(*) FROM (VALUES ('tappa_readonly'), ('tappa_readwrite')) r(n)
+		CROSS JOIN (VALUES ('public.transaction_voids', 'reason'), ('public.business_deletion_requests', 'confirm_to')) f(tab, col)
+		CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) v(p)
+		WHERE has_column_privilege(r.n, f.tab::regclass, f.col, v.p)")
+	OPS_OTHER=$(one -c "SELECT count(*) FROM (VALUES ('tappa_readonly'), ('tappa_readwrite')) r(n)
+		CROSS JOIN (VALUES ('public.transaction_voids', 'reason'), ('public.business_deletion_requests', 'confirm_to')) f(tab, col)
+		JOIN pg_attribute a ON a.attrelid = f.tab::regclass AND a.attname <> f.col AND a.attnum > 0 AND NOT a.attisdropped
+		WHERE NOT has_column_privilege(r.n, a.attrelid, a.attnum, 'SELECT')")
+	OPS_CONTROL=$(one -c "SELECT count(*) FROM (VALUES ('tappa_readonly'), ('tappa_readwrite')) r(n)
+		WHERE EXISTS (SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) x
+		               WHERE c.oid = 'public.work_week_locks'::regclass AND x.grantee = r.n::regrole AND x.privilege_type = 'SELECT')")
+	[ "$OPS_CONTROL" = 2 ] || die "00189: the default ACL reached work_week_locks for $OPS_CONTROL of the two ops roles, want 2 -- the drill did not build production's shape"
+	[ "$OPS_REACH" = 0 ] || die "00189: $OPS_REACH privileges of the two ops roles reach transaction_voids.reason or business_deletion_requests.confirm_to, want 0"
+	[ "$OPS_OTHER" = 0 ] || die "00189: the two ops roles cannot read $OPS_OTHER other column(s) of the two tables, want 0"
+	for role in tappa_readonly tappa_readwrite; do
+		if sql -c "BEGIN; SET LOCAL ROLE $role; SELECT reason FROM public.transaction_voids LIMIT 0; ROLLBACK" >/dev/null 2>&1; then
+			die "00189: $role read transaction_voids.reason"
+		fi
+		if sql -c "BEGIN; SET LOCAL ROLE $role; SELECT confirm_to FROM public.business_deletion_requests LIMIT 0; ROLLBACK" >/dev/null 2>&1; then
+			die "00189: $role read business_deletion_requests.confirm_to"
+		fi
+		sql -c "BEGIN; SET LOCAL ROLE $role; SELECT id, voided_by, created_at FROM public.transaction_voids LIMIT 0;
+			SELECT id, requested_at, completed_at FROM public.business_deletion_requests LIMIT 0; ROLLBACK" >/dev/null ||
+			die "00189: $role cannot read the two tables' other columns"
+	done
+	say "00189: over production's default ACL the two ops roles hold 0 privileges on reason and confirm_to, read every other column of both tables, and the default ACL reached work_week_locks for both (control)"
+else
+	die "the new tree has no 00189 (Q13 Parti 28): the drill's ops-role step has nothing to measure"
+fi
 
 # ==================================================================================================
 # the servers and the tap

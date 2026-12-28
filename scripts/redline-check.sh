@@ -1410,6 +1410,16 @@ done
 # (dort op_*, tetikleyici fonksiyonu, 00167/00063'ten birebir kopyalanan op_begin_read / op_read_audit /
 # op_reinstate_tenant ve tanik DO bloklari dahil) ozetidir. Pin 2026-12-26'da yenilendi (M16-55'in son denetimi, Q13-S2): onay
 # tenants satirini suzgecsiz kilitler; alter sayisi (8) degismedi, 00185 kalici hicbir yerde uygulanmadi.
+# 00189 (Q13 Parti 28, koordinator karari kullanici adina, 2026-12-28; yalniz yeni iki tablo -- 00147, 00185 -- ve iki ops
+# rolu): 00182'nin sekli, iki farkla -- Up'ta iki DO blogu; ilkinin govdesinde 8 `revoke` ve 4 `grant`, ikincisi (oz denetim,
+# 55000) DDL'siz. Her rol kendi `IF EXISTS (rolname = ...)` dalinda (rol yoksa hicbir sey yapmaz); her tabloda once,
+# YALNIZ rol tabloyu TABLO duzeyinde SELECT ile tutuyorsa (`aclexplode(relacl)`; uretimde ADR 0048'in varsayilan yetkisi),
+# `REVOKE SELECT ON public.<tablo> FROM <rol>` ve hemen ardindan `GRANT SELECT (<obur sutunlar>) ON public.<tablo> TO
+# <rol>` -- dort `grant`in dordu bu cevirmedir: sutun listesi statik, bir ifade once tutulan tablo SELECT'inin kati alt
+# kumesi, hicbir sey tutmayan role hicbir sey vermez (gelistirmede ve CI'da iki rol hicbir sey tutmaz, privCatalogAllowed
+# onlara tablo satiri tanimaz); sonra `REVOKE SELECT/INSERT/UPDATE/REFERENCES (<sutun>)`. Tablo ve rol adlari yazili, yetkiyi
+# yalniz DARALTIR; RLS/politika/sahiplik degistirmiyor; EXECUTE kodu yok. Down DDL'siz (sutunlari geri vermez, 00061'in
+# emsali). Pin dosyanin butun govdelerinin (oz denetim ve Down'un DO'su dahil) ozetidir.
 R5B_BODY_DDL='
 00027_move_legal_publishing_to_the_operator.sql ff642e7342eea75e9bd9e5a1f565ed86236a67bce4df45224a1f076ba82d6515
 00029_read_tenants_from_the_operator.sql 40dfbcc6552251d0262e558bafe6b232c9002f5aafa380ffd11dc05310258d1b
@@ -1430,6 +1440,7 @@ R5B_BODY_DDL='
 00167_write_employment_from_the_api.sql 89644e7cd7b81e906e516c621dbe5f78329d0cd502da2c2c98fa07913927da3f
 00182_add_staff_passwords.sql 41ce83449823d3101a94c3c6eb31d842b18b18ffda5dde9004e059b3f5d6c61d
 00185_create_business_deletion_requests.sql 278d8892b7da0633460d051237e5ae58e1ae4c1be5a82a021500d06167bd75c7
+00189_keep_two_free_text_columns_from_the_ops_roles.sql ca343e82f3132a26427a68fda95f7192c5624e5c77b3d37589e0a33569419d51
 '
 
 # R5B_SET_CONFIG -- bir migration'in `set_config` ile kurabilecegi ayarlar (fix1, 2026-10-19). Sevk

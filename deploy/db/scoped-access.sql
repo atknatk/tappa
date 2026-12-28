@@ -108,6 +108,13 @@
 --     the erasure job's role does, today tappa_app's UPDATE (completed_at, ...) grant; the copy would
 --     hand it to tappa_readwrite, so that one column UPDATE is revoked after the copy (the rest of
 --     the copied UPDATE, confirm_attempts, stays). Postcondition (12) refuses it back.
+--     THE MIGRATION'S HALF (00189, Q13 Parti 28; coordinator decision for the user, 2026-12-28 -- the two new tables
+--     and the two roles only): the default privileges below give a migration's new table TABLE-level SELECT for both
+--     roles the moment it is created, so 00147's and 00185's tables would reach the two columns from the deploy until
+--     this file runs again. 00189 closes that in the deploy's own `goose up`, as 00123, 00144 and 00182 did for their
+--     tables: where a role holds a table's SELECT table-level it becomes the column list this file leaves, and no verb
+--     is left on the column. This file stays the permanent half (a re-run's GRANT SELECT ON ALL TABLES would hand the columns back);
+--     its withheld check passes on 00189's shape, and internal/db opscolumns00189_test.go (f) runs it after 00189.
 --     Coordinator decisions for the shared branch, acting for the user, 2026-12-26. ⚠️ NOT A LIVE
 --     CHANGE BY ITSELF: the user deferred narrowing the live grants; if this part reaches a live run
 --     of this file, that run is asked as a line of its own (deploy/README.md).

@@ -655,3 +655,30 @@ Koordinatör onayı, kullanıcının yetkisiyle (2026-12-28); `docs/legal/q13-ga
   betiğin *"no belt of the new schema stops it"*'i — değiştirildi (yeni metin: *"00188'den beri şemanın kemeri bu yazmayı durdurur"*,
   *"00188 … refuses an address and a reference on a marked row for every role"*). Davet iptali bedeli (betikte *"WRITE 5"*) adlı bedel
   olarak kalır.
+
+## 13. Uygulama notu — Q13, 00189 (2026-12-28): iki serbest metin sütunu ops rollerinden geri tutulur
+
+Koordinatör kararı, kullanıcı adına (2026-12-28); parti 28 (dal `q13-batch-28b`).
+
+- **Kapsam:** yalnız iki **yeni** tablonun iki sütunu — `transaction_voids.reason` (00147) ve `business_deletion_requests.confirm_to`
+  (00185; §2.9.4'ün tamamlanma onayının düz adresi) — ve yalnız ADR 0048'in iki ops rolü (`tappa_readonly`, `tappa_readwrite`). Var olan
+  hiçbir yetki değişmez (kullanıcı, 2026-12-27: *"yetkileri şimdi daraltma"*): üretim 00117'dedir, iki tablo orada yoktur; 00189'un
+  dokunduğu tek yetkiler aynı deploy'un 00147 ve 00185'inin varsayılan yetkiyle doğurduklarıdır. `scoped-access.sql`'in canlı yeniden
+  koşusu (Q13 kapısı G14) ertelenmiş kalır.
+- **Neden migration:** `deploy/db/scoped-access.sql`'in varsayılan yetkisi (`ALTER DEFAULT PRIVILEGES … GRANT SELECT ON TABLES TO
+  tappa_readonly, tappa_readwrite`, üretimde 2026-11-17'den beri) `tappa_owner`'ın yarattığı her tabloya iki role tablo düzeyi SELECT
+  verir; 00147 ve 00185 iki rolü anmaz. 00123/00144/00182'nin deseni: migration kendi `goose up`'ında geri alır, betik kalıcı istisnayı
+  taşır (betiğin başlığı, *"THE FREE-TEXT COLUMNS"*).
+- **Kural:** rol tabloyu tablo düzeyinde tutuyorsa SELECT öteki sütunların statik listesine çevrilir (bir ifade önce tutulanın alt
+  kümesi; hiçbir şey tutmayan role hiçbir şey verilmez); sütunda SELECT, INSERT, UPDATE, REFERENCES kalmaz. Öz denetim (55000) üyelik
+  zinciri dahil sütuna ulaşan bir yetkiyi ve öteki sütunlardan birini okuyamayan bir rolü reddeder.
+- **Sıra:** goose her dosyayı ayrı işlemde koşar; 00147/00185'in commit'iyle 00189'unki arasında yetki vardır, satır yoktur — hiçbir
+  migration iki tabloya yazmaz, `main` iki tabloyu adlandırmaz, tek yazarları yeni binary'dir (`db/queries/voids.sql`,
+  `db/queries/businessdeletion.sql`) ve migration Job'ı başarıyla bitmeden açılmaz (`.github/workflows/deploy.yml`, *"Migrate … before any
+  new binary serves"* → *"Roll out the server"*).
+- **Geri dönüş:** Down sütunları geri **vermez** (00061'in emsali; yalnız iki tablonun varlığını sınar). Binary geri alımında şema kalır;
+  eski binary ops rolleriyle bağlanmaz ve iki tabloyu okumaz — sütunlar geri tutulmuş kalır, zararsızdır (`deploy/README.md`, *"Eski
+  binary yeni şemada — Q13 (00181–00189)"*). Geri alma provası 4. adımdan önce varsayılan yetkiyi koyar ve sonucu ölçer.
+- **Testler:** `TestOpsColumns00189_NeitherOpsRoleReadsTheTwoFreeTextColumns` (`internal/db/opscolumns00189_test.go`): rol olarak
+  42501, öteki sütunlar okunur, idempotent, betiğin sonraki koşusu yakınsar, Down geri vermez, öz denetim ve dalsız Up reddeder, rolsüz
+  küme. RED adımı bu testin iskelet 00189'la koşusudur.

@@ -3474,6 +3474,21 @@ kez koşup aynı sonucu ölçer).
   saat, dakika, sayı, `level`/`source`/`action` sözcüğü, `home`, `tx_id`). 🔴 **Bu canlı bir yetki değişikliği DEĞİLDİR:**
   kullanıcı canlı yetkileri daraltmayı erteledi; betiğin bu kısmı canlı bir koşuya girerse o koşu kullanıcıya **ayrı bir satır**
   olarak sorulur (`transaction_voids.reason` ve `business_deletion_requests`'in iki sütunu birlikte).
+  - 🔴 **Migration'ın yarısı — 00189 (Q13 Parti 28; koordinatör kararı, kullanıcı adına, 2026-12-28).** Kapsam yalnız iki
+    **yeni** tablonun iki sütunu ve iki ops rolüdür; var olan hiçbir yetki değişmez (kullanıcı, 2026-12-27: *"yetkileri şimdi
+    daraltma"*): üretim 00117'dedir ve iki tablo orada yoktur, yani 00189'un dokunduğu tek yetkiler aynı deploy'un 00147 ve
+    00185'inin doğurduklarıdır. Neden gerekir: betiğin `ALTER DEFAULT PRIVILEGES … GRANT SELECT ON TABLES TO tappa_readonly,
+    tappa_readwrite`'i (2026-11-17'den beri üretimde) bir migration'ın yarattığı her tabloya iki role de **tablo düzeyi** SELECT
+    verir; 00147 ve 00185 iki rolü anmaz, yani 00189 olmadan iki tablo deploy anından betik yeniden koşulana dek iki sütunla
+    birlikte okunurdu. 00189 bunu aynı `goose up` içinde kapatır (00123/00144/00182'nin deseni): bir rol tabloyu tablo düzeyinde
+    tutuyorsa SELECT öteki sütunların listesine çevrilir, sütunda hiçbir fiil kalmaz; hiçbir şey tutmayan role (geliştirme, CI)
+    hiçbir şey verilmez. **Sıra:** goose her dosyayı kendi işleminde koşar; 00147/00185'in commit'iyle 00189'unki arasında
+    yetki vardır ama satır yoktur — hiçbir migration iki tabloya yazmaz, eski binary (`main`) iki tabloyu adlandırmaz, tek
+    yazarları yeni binary'dir ve o migration Job'ı başarıyla bitince açılır (`.github/workflows/deploy.yml`, *"Migrate (its own
+    step, its own role, before any new binary serves)"* → *"Roll out the server"*). **Geri dönüş:** Down sütunları geri
+    **vermez** (00061'in emsali); binary geri alımında şema kalır ve eski binary iki tabloyu hiç okumaz — sütunlar geri tutulmuş
+    kalır, zararsızdır. Betik kalıcı yarıdır; 00189'un bıraktığı şekilde geri tutma kontrolü geçer ve koşu yakınsar
+    (`internal/db/opscolumns00189_test.go` (f)). Deploy'dan sonra betik yine yeniden koşulur (yeni tablo kuralı).
 - **(b) Q84'ün sekiz kapsam yazması**, iki grup:
   - *kullanıcı kararı (a), 2026-12-14 — dört:* `admin_user_scopes` INSERT, `admin_user_scopes` DELETE,
     `admin_users (scope_mode)` UPDATE, `employees (admin_user_id)` UPDATE;
@@ -7557,6 +7572,7 @@ paralel Q13-S6'ya ayrılı). 00169–00172 kullanılmadı.
 | 00186 | Q13-S3 (M16-61'in migration'ı; işletme silmenin kimlik tarafı): `identity_erase_member` ve `identity_erase_tenant_invites` (CLAUDE.md §4.5(3)'ün beşinci adlandırılmış istisnası, `tappa_identitydefiner`'ın, `EXECUTE` yalnız `tappa_app`), tanımcıya `GRANT SELECT (id, tenant_id, approved_at, completed_at, cancelled_at) ON business_deletion_requests` ve `GRANT UPDATE (email, full_name, cancelled_at) ON admin_invites` (`00186:110-111`). Koordinatör ayırdı (Q13-S3; 00187 Q13-S4'ündür). **İniş sırası:** 00181 → 00182–00185 → 00186 → 00187 (Q13-S4), ya da birlikte — goose `-allow-missing`'siz koştuğu için 00186'yı uygulamış kalıcı bir veritabanı sonradan gelen daha küçük bir numarayı reddeder | ortak dalda olacak (dal `q13-s3-identity-erase`), `main`'de değil, üretime uygulanmadı |
 | 00187 | Q13-S4 (kullanıcı kararı U3, 2026-12-26): işletme silicisinin `'erasure'` kaynağı — 00132'nin `employees_belt_the_own_card`'ı ve 00137'nin `employees_archive_safety_net`'i `CREATE OR REPLACE` ile, bağlı satırın arşivi için ve yalnız işletmenin onaylanmış, açık `business_deletion_requests` satırı varken. 00185'ten sonra iner (Up'ı tabloyu ve iki gövdenin özetini ister); 00186 Q13-S3'ündür. İniş sırası: 00181 → 00182–00185 → 00186 (Q13-S3) → 00187, ya da birlikte; S3 gecikirse 00187 yeniden numaralanır (goose -allow-missing yok) | ortak dalda olacak (parti 25, dal `q13-s4-erasure-source`), `main`'de değil, üretime uygulanmadı |
 | 00188 | Q13 (koordinatör onayı, kullanıcının yetkisiyle, 2026-12-28; `docs/legal/q13-gate-draft.md` §2 soru 11 (b)): anonim satırın adres ve referans kemeri — `employees`'e `BEFORE UPDATE OF email, external_ref` tetikleyicisi, INVOKER `employees_keep_the_anonymised_identifiers_cleared()`, EXECUTE yalnız sahipte; GRANT yok. 00181'in sütununu ister (Up denetler); 00187'den sonra iner | ayrı küçük dal `q13-anon-belt-00188` (taban parti 27, `df393555`), `main`'de değil, üretime uygulanmadı |
+| 00189 | Q13 Parti 28 (koordinatör kararı, kullanıcı adına, 2026-12-28): ADR 0048'in iki ops rolü (`tappa_readonly`, `tappa_readwrite`) `transaction_voids.reason`'ı ve `business_deletion_requests.confirm_to`'yu okumaz — yalnız bu iki yeni tablo ve bu iki rol; tablo düzeyi SELECT'i (üretimin varsayılan yetkisi) öteki sütunların listesine çevirir, sütunda fiil bırakmaz, hiçbir şey tutmayan role (geliştirme, CI) hiçbir şey vermez; öz denetim 55000. Down sütunları geri vermez. 00147'den ve 00185'ten sonra iner (*"Kapsamlı erişim (ADR 0048)"*, (a′)) | dal `q13-batch-28b` (parti 28), `main`'de değil, üretime uygulanmadı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
 bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz
@@ -7835,6 +7851,7 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00186 | Q13-S3 / M16-61 | sıcak değil; tablo DDL'i yok: iki `CREATE FUNCTION` ve tanımcının iki sütun `GRANT`'ı — `business_deletion_requests` `SELECT` (beş sütun) ve `admin_invites` `UPDATE (email, full_name, cancelled_at)` (`00186:110-111`); `lock_timeout` 1 sn (`:62`). Süre **ölçülmedi** | reddeder: onaylanmış, tamamlanmamış ve iptal edilmemiş silme talebi (`00186:313-317`); önce `LOCK TABLE public.business_deletion_requests IN SHARE MODE` (`:308`) — o tabloya **yazan** her istek (panelin silme talebi, operatörün onayı ve iptali) Down süresince bekler, okumalar beklemez; sonra iki `DROP FUNCTION` ve iki sütun `REVOKE` (`:322-325`) |
 | 00187 | Q13-S4 | tablo kilidi yok: yalnız iki tetikleyici fonksiyonunun `CREATE OR REPLACE`'i (`pg_proc` satırları); dosya yine ilk ifade olarak `lock_timeout` 1 sn koyar (`employees` kemerlerine dokunan her dosyanın kuralı) | reddetmez; iki gövdeyi 00132'nin ve 00137'ninkiyle birebir geri koyar — sonra çalışan silici 42501 alır, hiçbir şey yazmaz |
 | 00188 | Q13 | `employees` SRE (tek `CREATE TRIGGER`), commit'e dek; `lock_timeout` 1 sn ilk ifade — `employees`'in her panel yazması ve aktivasyonu bekler, dokunuşun okuması ve `FOR KEY SHARE`'i beklemez. Süre **ölçülmedi** | reddetmez (satır yazmaz); `DROP TRIGGER` `employees`'e AE alır, commit'e dek — dokunuşun okuması da bekler |
+| 00189 | Q13 Parti 28 | tablo kilidi yok: yalnız `GRANT`/`REVOKE` (`pg_class`/`pg_attribute` satırları) iki tabloda; `lock_timeout` 1 sn ilk ifade. Süre **ölçülmedi** | reddetmez; Down yalnız iki tablonun varlığını sınar, yetkiye dokunmaz (sütunlar geri tutulmuş kalır) |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7941,12 +7958,12 @@ bir izin isteğinden (`00180:379`) sonra reddeder. 00179'un Down'ı reddetmez. B
 binary'yi geri almaktır, şema kalır; `goose down` koşulmaz. Binary geri almanın ön koşulları Faz A (00136'nın kapsam satırları)
 ve Faz D (kilitli haftalar: önce aç, ölçüm 0) bölümlerindedir.
 
-### Eski binary yeni şemada — Q13 (00181–00188)
+### Eski binary yeni şemada — Q13 (00181–00189)
 
 **Geri dönüş hedefi.** Üretimde koşmuş tek binary `main`'inkidir (`95392f9e`, son dosyası 00117). Ortak dal hiç yayımlanmadı ve Q13,
-M17 ile aynı `main` birleştirmesine girer (Q13-S2, parti 24). Bu yüzden 00181–00188'in geri dönüş hedefi de bugün `main`'dir. M17
+M17 ile aynı `main` birleştirmesine girer (Q13-S2, parti 24). Bu yüzden 00181–00189'un geri dönüş hedefi de bugün `main`'dir. M17
 Q13'ten önce ayrı yayımlanırsa (bu bir karar değildir) hedef 00180'li ağaç olur (`cb45e35f`). Aşağıdaki okuma ona **yalnız kısmen** uyar; farklar her maddede *"`cb45e35f` hedefinde"* diye
-ayrıca yazılıdır (00181 ve 00187). İki ağaç da 00181–00188'in hiçbir nesnesini adlandırmaz. Ölçüm `git grep -w` ile, `docs/` dışında, 2026-12-27'de (00188'in iki adı
+ayrıca yazılıdır (00181 ve 00187). İki ağaç da 00181–00189'un hiçbir nesnesini adlandırmaz (00189 nesne yaratmaz, yalnız iki tablonun yetkisine dokunur: `business_deletion_requests`'i iki ağaç da adlandırmaz, `transaction_voids`'i `cb45e35f` `tappa_app` olarak kullanır — aşağıda). Ölçüm `git grep -w` ile, `docs/` dışında, 2026-12-27'de (00188'in iki adı
 2026-12-28'de) yapıldı ve her ad için 0 dosya verdi: `anonymised_at`, `employee_passwords`, `employee_password_links`, `app_signin_revoked_at`, `staff_password_signin`,
 `business_deletion_requests`, `identity_erase_member`, `identity_erase_tenant_invites`, `employees_email_idx`,
 `employees_anonymised_identifiers_stay_cleared`, `employees_keep_the_anonymised_identifiers_cleared`. `main` aktör kaynağı
@@ -7961,6 +7978,11 @@ yazdığını ölçtü; ad, personel kodu ve kişisel alanlarda **0** değişikl
 (aşağıda). **00188** parti 28'de prova betiğine girdi ve 00181–00188'i uygulayan ağaçta ölçüldü: koşu `52286322500` (`1712f76e`). E5(3): iki eski panel
 yazması **500**, logda SQLSTATE 23514 ve kemerin cümlesi (gönderilen değer yok), veritabanının verdiği ad
 `employees_anonymised_identifiers_stay_cleared`; 8 tanımlayıcı sütunun **0**'ı değişti, kişisel alanlar ve uygulama kimlik bilgileri **0**.
+**00189** parti 28'de provaya girdi: prova, yeni ağacın migration'larından önce eski veritabanına üretimin ops rolü varsayılan
+yetkisini koyar (`deploy/db/scoped-access.sql`'in `ALTER DEFAULT PRIVILEGES` satırı) ve migration'lardan sonra iki rolün iki
+sütunda hiçbir yetkisi olmadığını, öteki sütunları okuduğunu ve varsayılan yetkinin başka bir yeni tabloya ulaştığını (anti-vakum)
+ölçer; eski binary'nin ardından gelen bütün adımları 00189 uygulanmış şemada koşar. Ölçüldüğü koşu bu adımı taşıyan ilk prova
+koşusudur (`docs/legal/q13-gate-draft.md` G10).
 Aşağıda bu koşunun ölçmediği her şey ayrıca *ölçülmedi* diye yazılıdır. Bundan önceki koşular 00180'li ağaçtaydı
 (`m17-rollback-drill`'in tabanı `5def2ecf`, son yeşil koşu `52095381362`, `f92db592`).
 
@@ -8024,6 +8046,10 @@ Aşağıda bu koşunun ölçmediği her şey ayrıca *ölçülmedi* diye yazıl�
   (`TestAnonymise00188_TheProductsWritesPass`). Eski binary'nin reddedilen iki yazması: `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`
   (`main`'in iki ifadesi kelimesi kelimesine). **Adlı bedel:** sahibin elle düzeltmesi de reddedilir; tetikleyiciyi kapatan süper kullanıcı
   kemerin dışındadır. **`cb45e35f` hedefinde** panelin `Rename`'i (ad) bu kemerin dışında kalır; kemer yalnız adres ve referanstır.
+- **00189** yalnız iki yeni tablonun (`transaction_voids`, `business_deletion_requests`) yetkisine dokunur ve yalnız ADR 0048'in iki ops
+  rolünde: tablo düzeyi SELECT öteki sütunların listesine döner, `reason` ve `confirm_to`'da hiçbir fiil kalmaz. Eski binary bu rollerle
+  bağlanmaz (yalnız `tappa_app`) ve iki tabloyu adlandırmaz (`git grep`, `main`, `*.go`/`*.sql`/`*.templ`, 0); `cb45e35f` hedefinde
+  `transaction_voids`'i `tappa_app` olarak okur ve yazar, o rolün yetkisi değişmez. Geri dönüşte sütunlar geri tutulmuş kalır, zararsızdır.
 - **Down'lar.** Dört Down kendi koşulunda reddeder:
   - 00181, işaretli bir satır varken (`TestAnonymise00181_TheDown`);
   - 00182, bir parola, bir link, `password` kökenli bir davet ya da iptal edilmiş bir uygulama girişi varken
@@ -8031,7 +8057,7 @@ Aşağıda bu koşunun ölçmediği her şey ayrıca *ölçülmedi* diye yazıl�
   - 00185, açık ya da tamamlanmış bir talep varken (`00185:1185-1186`);
   - 00186, onaylı ve açık bir talep varken (`TestIdentityErase00186_DownRefusesAnApprovedOpenRequestAndOtherwiseWalksBackAndUp`).
 
-  00183, 00184, 00187 ve 00188'in Down'ları reddetmez. Kural Faz A–F'ninkiyle aynıdır: geri alma binary'yi geri almaktır, şema kalır ve
+  00183, 00184, 00187, 00188 ve 00189'un Down'ları reddetmez (00189'unki yetkiye dokunmaz: sütunları geri vermez). Kural Faz A–F'ninkiyle aynıdır: geri alma binary'yi geri almaktır, şema kalır ve
   `goose down` koşulmaz.
 
 ### Anahtarlar — deploy hepsini kapalı bırakır
@@ -8090,9 +8116,10 @@ Hiçbir adım bugün koşulmadı: ne üretimde ne bir üretim kopyasında. Şema
 DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 - [ ] **1. İleri.** Kopya 00117'de ve eski binary'dedir. Yeni binary ile 00122–00180 uygulanır. Her dosyanın süresi Job logundan
       okunur; B13'ün ölçümü bu adımla birlikte alınabilir.
-      **Q13 (00181–00188) bu altı adımda yoktur.** CI provası 00181–00187'yi uyguladı (koşular `52149782440`, `52150964192`,
+      **Q13 (00181–00189) bu altı adımda yoktur.** CI provası 00181–00187'yi uyguladı (koşular `52149782440`, `52150964192`,
       `52157292074`, `52162298996`; E5(3): e-posta 1, referans 1; ad, personel kodu ve kişisel alanlarda 0 değişiklik). 00188 parti 28'de
-      provaya girdi ve ölçüldü (koşu `52286322500` (`1712f76e`); E5(3): iki yazma 500, 23514, 0 değişiklik). Kapsam ve izleme işi
+      provaya girdi ve ölçüldü (koşu `52286322500` (`1712f76e`); E5(3): iki yazma 500, 23514, 0 değişiklik). 00189 parti 28'de
+      provaya girdi (varsayılan yetkiyle iki sütunun geri tutulması; koşu G10'da). Kapsam ve izleme işi
       `docs/legal/q13-gate-draft.md` §3'tedir (*"Eski binary yeni şemada — Q13"*, yukarıda).
 - [ ] **2. Anahtarlar kapalıyken geri.** Binary `main`'in imajına döner, şema kalır. Eski binary'de dokunuş, panel, `/v1/punches`,
       webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.
@@ -8395,8 +8422,8 @@ tablosu `TEMP`'tir), bu yüzden kapıya madde eklemez. Hazırlık olarak
 *"Q13 kuru sayımı"* (aşağıda, M16-63) yalnız sayar; süre seçmez, anonimleştirmez.
 
 **Kapının belgesi (Q13 S8, 2026-12-27):** `docs/legal/q13-gate-draft.md`. Kapının maddelerini ve sayılarını, avukatın ve KULLANICI'nın
-açık sorularını (her biri kimin kararı olduğuyla), metin onaylarının durumunu ve geri alma provasının 00181–00188 kapsamını (2026-12-27'nin eksikleri, 2026-12-28'in ölçümü, 00188'in
-izleme işi) taşır.
+açık sorularını (her biri kimin kararı olduğuyla), metin onaylarının durumunu ve geri alma provasının 00181–00189 kapsamını (2026-12-27'nin eksikleri, 2026-12-28'in ölçümü, 00188'in
+izleme işi, 00189'un varsayılan yetki ölçümü) taşır.
 Kişisel veri envanteri `docs/legal/data-inventory-draft.md`, operatör runbook'u `docs/legal/erasure-runbook-draft.md`. Q13 Faz F'den
 ayrı olarak kişisel veri taşıyan üç tablo ekler: `employee_passwords` ve `employee_password_links` (00182), `business_deletion_requests`
 (00185). Belge kapıyı açmaz ve hiçbir şeyi onaylamaz.

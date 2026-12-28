@@ -368,7 +368,12 @@ SELECT line FROM (
 // source, bound to an approved, open business_deletion_requests row it reads with tappa_app's existing SELECT)
 // and REVOKEs them again: their lines do not move, no line is added, no other role -- 00188 -- Q13, the anonymised
 // row's address and reference belt -- adds one INVOKER trigger function (employees_keep_the_anonymised_identifiers_cleared,
-// execute=-); no grant moves; no other role -- and READ line by line before
+// execute=-); no grant moves; no other role -- 00189 -- Q13 Parti 28 -- takes transaction_voids.reason and
+// business_deletion_requests.confirm_to from tappa_readonly and tappa_readwrite where either holds the table (production's
+// default ACL): table-level SELECT becomes a column list of every other column, and no verb is left on the column. Here
+// neither role holds anything on either table, so every branch is skipped: no line is added, none moves, no other role --
+// deliberately no line for either ops role (the note below), and opscolumns00189_test.go's (a) reads that the Up granted
+// nothing -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,

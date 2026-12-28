@@ -9,7 +9,7 @@
 > alıcı kuralını (`q13-mail-invalid-recipient` @ `a26e19da`) ve bu belgeyi ortak dala alır; migration eklemez.
 
 Eşlik eden belgeler: kişisel veri envanteri `docs/legal/data-inventory-draft.md`, operatör runbook'u
-`docs/legal/erasure-runbook-draft.md`, eski binary okuması `deploy/README.md` *"Eski binary yeni şemada — Q13 (00181–00187)"*, ekran
+`docs/legal/erasure-runbook-draft.md`, eski binary okuması `deploy/README.md` *"Eski binary yeni şemada — Q13 (00181–00189)"*, ekran
 metinleri `docs/plan/q13-approved-texts.md`.
 
 ## 1. Kapının maddeleri
@@ -25,11 +25,11 @@ metinleri `docs/plan/q13-approved-texts.md`.
 | G7 | Kişisel veri envanteri (Q13 + M17, tablo başına) | **taslak hazır** (S8); BİLİNMİYOR hücreleri S5 ve avukatla dolar | avukat okur | `docs/legal/data-inventory-draft.md` |
 | G8 | Operatör runbook'u, ortak dalın davranışıyla hizalı | **taslak hazır** (S8); S5 bölümü parti 27'de yazıldı | — | `docs/legal/erasure-runbook-draft.md` |
 | G9 | Eski binary × yeni şema (00181–00187), dosya dosya | **yazıldı** (kod okuması, ölçülmedi) | — | README *"Eski binary yeni şemada — Q13"* |
-| G10 | Geri alma provası 00181–00188'i kapsıyor | **hazır** (prova dalında): 00181–00188 provada uygulandı; 00188'in E5(3)'ü koşu `52286322500`'de (`1712f76e`) ölçüldü, `eb4615e8`'de koşu `52292919737` yine yeşil. Operatör yüzeyi (E6) provanın dışında, adlı bedel | koordinatör (prova dalı; onay 2026-12-28) | §3; README *"Eski binary yeni şemada — Q13"* |
+| G10 | Geri alma provası 00181–00189'u kapsıyor | **00181–00188 hazır** (prova dalında): 00181–00188 provada uygulandı; 00188'in E5(3)'ü koşu `52286322500`'de (`1712f76e`) ölçüldü, `eb4615e8`'de koşu `52292919737` yine yeşil. **00189** (parti 28) provaya girdi: 4. adımdan önce üretimin ops rolü varsayılan yetkisi konur, sonra iki sütunun geri tutulması ve öteki sütunların okunması ölçülür; ölçüldüğü koşu `q13-batch-28b`'nin ucunun `m17-rollback-drill`'deki ilk koşusudur (kimliği parti 28 raporunda). Operatör yüzeyi (E6) provanın dışında, adlı bedel | koordinatör (prova dalı; onay 2026-12-28) | §3; README *"Eski binary yeni şemada — Q13"* |
 | G11 | Reset ailesinin zamanlama testleri `main`'e gidecek uçta 3 ayrı koşuda yeşil | **bekliyor** (parti 25'in `main` koşulu) | koordinatör ölçer | `docs/plan/state.md` parti 25 |
 | G12 | Gizlilik politikası yayımlanmış ve saklama süresiyle hakları söylüyor (GDPR md. 13(2)(a), (b)) | **bekliyor**: üretimde *"not published yet"* (son ölçüm 2026-11-04; sonra yeniden ölçülmedi) | avukat → KULLANICI (operatörün yasal yayını) | `docs/plan/state.md`, aktivasyon 1. adım notu; `docs/legal/privacy-draft.md` |
 | G13 | `TAPPA_RETENTION_DAYS`'in değeri | **boş** (kapalı) | avukat süreyi verir, KULLANICI yazar (§2 soru 4) | README *"Q13 hukuk kapısı"* |
-| G14 | Ops rollerinin canlı daraltması (`scoped-access.sql`'in yeniden koşusu: `confirm_to`, `transaction_voids.reason`) | **ertelendi** | KULLANICI | `docs/plan/state.md` Q13-S2 satırı; envanterin ops notu |
+| G14 | Ops rollerinin canlı daraltması (`scoped-access.sql`'in yeniden koşusu: `confirm_to`, `transaction_voids.reason`) | **ertelendi** (betiğin koşusu); parti 28'in 00189'u yalnız aynı deploy'un iki **yeni** tablosunda iki sütunu iki ops rolünden geri tutar, var olan hiçbir yetkiyi değiştirmez (koordinatör kararı, 2026-12-28) | KULLANICI | `docs/plan/state.md` Q13-S2 satırı; envanterin ops notu |
 | G15 | ADR 0051 §2.9'un `.invalid` alıcı kuralı | **hazır** (parti 27, `q13-mail-invalid-recipient` @ `a26e19da`; CI 52146350761 yeşil, güvenlik gözü ONAY) | — | ADR 0051 §2.9 m. 9 sonu; `internal/mail/compose.go` |
 
 **Sayılar (2026-12-28, parti 28 ile).** 15 madde: 8'i hazır ya da yazıldı (G4, G5, G6, G7, G8, G9, G10, G15), 7'si bekliyor,
@@ -83,13 +83,16 @@ Repoda zaten açık olan, aynı hukuk turundaki sorular:
     Q13"*). `cb45e35f` hedefinde `Rename`'in yazdığı **ad** bu kemerin dışındadır. Eski binary'nin iki yazmaya 500 verdiği ve sayfa başlığını
     (*"We could not save that"*) çizdiği provada ölçüldü (koşu `52286322500` (`1712f76e`)); sayfanın öteki satırları okunmadı.
 
-## 3. Geri alma provası — 00181–00188 kapsamı
+## 3. Geri alma provası — 00181–00189 kapsamı
 
 **Güncelleme (2026-12-28):** genişletme sonradan koştu ve 00181–00187'yi uyguladı: koşular `52149782440` (`71a2bae3`), `52150964192` (`144888f6`), `52157292074` (`1ed0030b`), `52162298996` (`618a3d13`)
 (çiftler `gh run view <id> --json headSha` ile okundu). E5(3) (betiğin numarası) eski binary'nin anonim satıra yazmasını ölçtü: e-posta 1,
 referans 1; ad, personel kodu ve kişisel alanlarda 0 değişiklik (`/v1`'in ad yolu koşulmadı; ulaşılamazlığı eski ağaç okumasıdır,
 `52150964192`'den beri). **00188** parti 28'de provaya girdi ve ölçüldü: koşu `52286322500` (`1712f76e`) — E5(3)'ün iki yazması 500, 23514
-`employees_anonymised_identifiers_stay_cleared`, 0 yazılan sütun. Aşağıdaki bulgu 2026-12-27'nin ölçümüdür ve tarihî kayıt olarak durur.
+`employees_anonymised_identifiers_stay_cleared`, 0 yazılan sütun. **00189** parti 28'de provaya girdi (G10): betik eski veritabanına
+`deploy/db/scoped-access.sql`'in `ALTER DEFAULT PRIVILEGES` satırını koyar, yeni ağacın migration'larından sonra iki ops rolünün
+`transaction_voids.reason` ve `business_deletion_requests.confirm_to`'da yetkisiz olduğunu, öteki sütunları okuduğunu ve varsayılan
+yetkinin başka bir yeni tabloya ulaştığını sorar. Aşağıdaki bulgu 2026-12-27'nin ölçümüdür ve tarihî kayıt olarak durur.
 
 **Bulgu (2026-12-27): kapsamıyor.** Ölçüm 2026-12-27'de yapıldı: workflow ve betik `m17-rollback-drill` dalından okundu.
 
