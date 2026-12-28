@@ -334,18 +334,89 @@ func TestUnitAssignments00127_TheChecksAndTheKeys(t *testing.T) {
 		t.Fatalf("the owner's backfill row (no writer): %v", err)
 	}
 
-	// The keys, as tappa_app: the actor check passes (the marker is the writer named), the key refuses.
-	unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, other.owner, unitPanelInsert, w.tenant, w.employee, w.venue, nil, "2026-12-21", other.owner),
+	// The keys, as tappa_app: the actor check passes (the marker is the writer named), the key refuses. These are
+	// the person's rows after the first, so 00161's belt (tappa_hr_unit_assignment_week_is_open) refuses any that
+	// starts before this week's Monday in the business's zone -- and it runs before the keys. The day is therefore
+	// the product's own Move day on the transaction's clock (the now() the belt reads), never a fixed date: a fixed
+	// Monday ages into the past and the belt's 23514 masks the key's 23503 (CI, Monday 2026-12-28).
+	var txNow time.Time
+	if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&txNow); err != nil {
+		t.Fatal(err)
+	}
+	later := unitMoveMonday(txNow, planMalta(t)).String()
+	unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, other.owner, unitPanelInsert, w.tenant, w.employee, w.venue, nil, later, other.owner),
 		sqlstateForeignKeyViolation, "employee_unit_assignments_created_by_fk", "a writer of another business")
-	unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, other.venue, nil, "2026-12-21", w.owner),
+	unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, other.venue, nil, later, w.owner),
 		sqlstateForeignKeyViolation, "employee_unit_assignments_location_fk", "a venue of another business")
-	unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, w.venue2, other.department, "2026-12-21", w.owner),
+	unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, w.venue2, other.department, later, w.owner),
 		sqlstateForeignKeyViolation, "employee_unit_assignments_department_fk", "a department of another business")
-	unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, other.employee, w.venue, nil, "2026-12-21", w.owner),
+	unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, other.employee, w.venue, nil, later, w.owner),
 		sqlstateForeignKeyViolation, "employee_unit_assignments_employee_fk", "an employee of another business")
 	// The positive control for the four: the same row with this business's own ids.
-	if err := unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, w.venue2, w.department, "2026-12-21", w.owner); err != nil {
+	if err := unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, w.venue2, w.department, later, w.owner); err != nil {
 		t.Fatalf("the control (this business's writer, employee, venue and department): %v", err)
+	}
+}
+
+// unitMoveMonday is the Monday a panel row after the person's first starts from, worked out as the product
+// works it out (Staff.Move: workweek.TransferWeek of today, today being now in the business's zone). It is
+// always after this week's Monday in that zone, so 00161's not-backdated belt passes it on every weekday.
+func unitMoveMonday(now time.Time, zone *time.Location) workweek.Date {
+	return workweek.TransferWeek(workweek.DateIn(now, zone)).Monday()
+}
+
+// TestUnitAssignments00127_TheMoveMondayClearsTheBelt pins unitMoveMonday on an injected clock (no database):
+// on a Sunday, on a Monday, and on both sides of the Sunday->Monday midnight in Europe/Malta -- the first hour of
+// a Maltese Monday is still Sunday in UTC. The Move day is the next Monday after the business's today and is
+// strictly after this week's Monday as 00161's belt counts it (today - (ISODOW - 1), in the business's zone);
+// 2026-12-21, the date the keys case once fixed, is refused from Malta's Monday 2026-12-28 on.
+func TestUnitAssignments00127_TheMoveMondayClearsTheBelt(t *testing.T) {
+	malta := planMalta(t)
+	at := func(s string) time.Time {
+		v, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	// beltMonday is the belt's "this week's Monday": today - (ISODOW - 1), Sunday being ISODOW 7.
+	beltMonday := func(now time.Time) workweek.Date {
+		today := workweek.DateIn(now, malta)
+		isodow := int(today.Weekday())
+		if isodow == 0 {
+			isodow = 7
+		}
+		return today.AddDays(-(isodow - 1))
+	}
+	stale, err := workweek.ParseDate("2026-12-21")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, now, belt, move string
+		staleRefused          bool
+	}{
+		{"a Sunday afternoon", "2026-12-27T13:00:00Z", "2026-12-21", "2026-12-28", false},
+		{"the last second of Sunday in Malta", "2026-12-27T22:59:59Z", "2026-12-21", "2026-12-28", false},
+		{"Malta's Monday midnight, still Sunday in UTC", "2026-12-27T23:00:00Z", "2026-12-28", "2027-01-04", true},
+		{"a Monday afternoon", "2026-12-28T13:00:00Z", "2026-12-28", "2027-01-04", true},
+		{"the last second of Monday in Malta", "2026-12-28T22:59:59Z", "2026-12-28", "2027-01-04", true},
+		{"a summer Sunday->Monday midnight (CEST)", "2026-06-28T22:00:00Z", "2026-06-29", "2026-07-06", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			now := at(tc.now)
+			move, belt := unitMoveMonday(now, malta), beltMonday(now)
+			if belt.String() != tc.belt || move.String() != tc.move {
+				t.Fatalf("at %s: belt Monday %s, Move Monday %s; want %s, %s", tc.now, belt, move, tc.belt, tc.move)
+			}
+			if move.Weekday() != time.Monday || !move.After(belt) {
+				t.Errorf("at %s: the Move day %s (%s) is not a Monday after the belt's %s", tc.now, move, move.Weekday(), belt)
+			}
+			if refused := stale.Before(belt); refused != tc.staleRefused {
+				t.Errorf("at %s: the belt refuses 2026-12-21 = %v, want %v", tc.now, refused, tc.staleRefused)
+			}
+		})
 	}
 }
 
