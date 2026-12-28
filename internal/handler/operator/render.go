@@ -589,7 +589,7 @@ var (
 	problemDeletionUnconfirmed = operatorpages.ProblemView{Title: "The box was not ticked",
 		Message: "Approving a deletion suspends the business, so it needs the box beside the button ticked: a wrong click changes nothing. Nothing was changed.",
 		Back:    pathDeletions, BackLabel: "Back to the deletion requests", SignedIn: true}
-	// The cancellation's box (M16-55's final review, Q13-S2); the sentence awaits the user's text approval.
+	// The cancellation's box (M16-55's final review, Q13-S2); the sentence was approved by the USER on 2026-12-27.
 	problemDeletionCancelUnconfirmed = operatorpages.ProblemView{Title: "The box was not ticked",
 		Message: "Cancelling a deletion request can lift the business's suspension, so it needs the box beside the button ticked: a wrong click changes nothing. Nothing was changed.",
 		Back:    pathDeletions, BackLabel: "Back to the deletion requests", SignedIn: true}

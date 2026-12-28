@@ -1661,7 +1661,7 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// half is op_*, called from internal/db/operatordeletion.go).
 	// 53 -> 54 on 2026-12-26 (Q13 S6, the panel's anonymisation): db/queries/anonymise.sql, the person's lock and the
 	// two clearing writes over employees and employee_personal_details; none calls a definer.
-	// 54 -> 55 on 2026-12-27 (Q13-S5, the business eraser): db/queries/businesserase.sql, ten named queries over the
+	// 54 -> 55 on 2026-12-27 (Q13-S5, the business eraser): db/queries/businesserase.sql, eleven named queries over the
 	// business's admin_users, employees, password_resets, oauth_grants, webhook_endpoints, business_deletion_requests and
 	// the readback's tables; none calls a definer (the two identity functions are called by hand from
 	// internal/domain/tenant/businesserase.go).
@@ -2267,7 +2267,7 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// 54 -> 55 (2026-12-26, Q13 S6, the panel's anonymisation): db/queries/anonymise.sql adds anonymise.sql.go -- the
 	// lock and the two clearing writes (in storeSurface). No result carries bytes or a digest; none reads tags.
 	// 55 -> 56 (2026-12-27, Q13-S5, the business eraser): db/queries/businesserase.sql adds businesserase.sql.go -- the
-	// eraser's ten statements (in storeSurface). No result carries bytes or a digest (ids, a status, counts); none
+	// eraser's eleven statements (in storeSurface). No result carries bytes or a digest (ids, a status, counts); none
 	// reads tags.
 	if len(out) != 56 {
 		t.Fatalf("parsed %d file(s) under %s; FIFTY-SIX were generated when this floor was last set "+

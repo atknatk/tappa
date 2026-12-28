@@ -7989,7 +7989,8 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
   silmez.
 - **00186** tablo DDL'i taşımaz. Yalnız iki tanımcı fonksiyonu ve tanımcının iki sütun yetkisini ekler. Eski binary ikisini de çağırmaz.
   Silinmiş bir işletmenin yönetici satırları (`disabled`, adres `deleted-…@deleted.invalid`) eski binary'de yalnız okunur. ADR 0051 §2.9'un
-  `.invalid` alıcı kuralı (`refusesReservedDomain`) ne `main`'de ne ortak dalda vardır (`git grep`, 0). Eski binary'nin böyle bir adrese
+  `.invalid` alıcı kuralı (`refusesReservedDomain`) `main`'in kodunda yoktur (`git grep`, `*.go`, 0); ortak dala parti 27'yle indi
+  (`internal/mail/compose.go:85`). Eski binary'nin böyle bir adrese
   posta deneyip denemediği ölçülmedi.
 - **00187** yalnız iki tetikleyici gövdesini `CREATE OR REPLACE` ile yeniden kurar: 00132'nin öz-kart kemerini ve 00137'nin arşiv ağını.
   `'erasure'` kolunun dışındaki her kol harfi harfine aynıdır (`00187:5-7`; Up eski iki özeti denetler). `main` aktör
