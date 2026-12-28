@@ -223,6 +223,37 @@ func TestAccountDeletion_TheFlagOffDrawsTheEmployeeSectionAlone(t *testing.T) {
 	}
 }
 
+// TestAccountDeletion_TheOwnerSentenceIsDrawnOnlyWithTheOwnerSection (Q13 triage #9, coordinator decision
+// 2026-12-28): the intro sentence "…or own one" speaks of the owner's way, so it is drawn only where that way is --
+// the flag on, where the page draws the owner section (the view's Owner) -- and never with the flag off, where
+// the page is the employee section alone. The page is public and reads no session: "the viewer is an owner" is
+// the owner section being drawn, not a signed-in owner. CONTROL: the employee heading is drawn either way.
+func TestAccountDeletion_TheOwnerSentenceIsDrawnOnlyWithTheOwnerSection(t *testing.T) {
+	const sentence = "How you delete your account depends on whether you work at a business that uses Taptime or own one."
+	for _, c := range []struct {
+		name string
+		on   bool
+		want bool
+	}{
+		{"the flag off: the employee section alone, no owner", false, false},
+		{"the flag on: the owner section is drawn", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, _ := newADRig(t, c.on).get(t, accountDeletionPath)
+			body := w.Body.String()
+			if w.Code != http.StatusOK || !strings.Contains(body, "If you work at a business that uses Taptime") {
+				t.Fatalf("CONTROL: GET = %d, or the employee section is not drawn", w.Code)
+			}
+			if got := strings.Contains(body, sentence); got != c.want {
+				t.Errorf("the owner sentence drawn = %v, want %v", got, c.want)
+			}
+			if got := strings.Contains(body, "If you own a business on Taptime"); got != c.want {
+				t.Errorf("PREMISE: the owner section drawn = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 // TestAccountDeletion_TheOwnerFlowSendsTheReceiptAndTheOwnersNotice [H55-h]: step 1 proves, step 2 names a
 // business of the proof and types its name; the request carries the proven pair; the receipt goes to the
 // requester (an administrator's notice) and the owners' notice excludes them.
