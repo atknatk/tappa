@@ -90,8 +90,8 @@
 --     hr_settings, annual_leave_entitlements, public_holidays (every CREATE TABLE of 00122-00144,
 --     read 2026-12-22); 00160 employee_day_cutoff_history, employee_day_cutoff_exceptions,
 --     day_cutoff_tier_history and 00161 work_week_locks, work_week_lock_days, work_week_lock_people
---     (ids, dates, times, minutes, counts, a level/source/action word, home, tx_id -- read column by
---     column, no later ALTER; coordinator decision for the shared branch, 2026-12-26).
+--     (ids, dates, times, minutes, counts, figures_version, overtime_applies, a level/source/action word, home,
+--     tx_id -- read column by column, 00163/00164/00176's later ALTERs included; coordinator decision for the shared branch, 2026-12-26).
 --   * THE FREE-TEXT COLUMNS: a column, not a table, withheld from both roles -- every privilege on
 --     it; the table's SELECT becomes a column list of every OTHER column, so the row itself stays
 --     readable. Today two:
