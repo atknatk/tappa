@@ -17,7 +17,6 @@ package db
 // whole fixture is rolled back with the owner's transaction.
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
