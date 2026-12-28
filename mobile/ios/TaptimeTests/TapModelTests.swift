@@ -458,7 +458,8 @@ final class TapModelTests: XCTestCase {
         XCTAssertEqual(mePaths, 3)
         app.scenePhase(.background)
         app.scenePhase(.active)
-        try await waitFor { mePaths == 4 }
+        // The view settles after the /me call returns, a race on slow runners: wait on the state too.
+        try await waitFor { mePaths == 4 && view?.source != nil }
         XCTAssertEqual(view?.source, .home, "the next return goes home; the result is not shown again")
         XCTAssertEqual(server.taps.count, 1, "nothing was sent again")
     }
@@ -485,7 +486,8 @@ final class TapModelTests: XCTestCase {
         XCTAssertFalse(tap.showUnseenResult(), "nothing is left to show")
         app.scenePhase(.background)
         app.scenePhase(.active)
-        try await waitFor { mePaths == 5 }
+        // The view settles after the /me call returns, a race on slow runners: wait on the state too.
+        try await waitFor { mePaths == 5 && view?.source != nil }
         XCTAssertEqual(view?.source, .home)
     }
 
