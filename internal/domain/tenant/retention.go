@@ -32,12 +32,12 @@ package tenant
 // guess its day.
 //
 // THE CONFIRMATION is the owner typing the number of people the page showed. It is compared, in the transaction, with
-// the count read there: a page gone stale (someone archived, unarchived or anonymised meanwhile) is refused and
-// nothing is written. 🔴 THE COUNT IS READ AFTER THE LOCK, never before it (security review, 2026-12-27): under READ
-// COMMITTED a count read first and a lock taken by a second statement could take a row that became eligible between
-// the two -- a person the owner's number never counted. Locked first, every taken row is in the count that follows
-// (it cannot change under the lock), so a row that turned eligible meanwhile raises the count and the press is
-// refused.
+// the count read there: a page whose number changed (someone archived, unarchived or anonymised meanwhile) is refused
+// and nothing is written; a swap that keeps the number (one archived, another unarchived) is not seen -- the owner
+// confirms a number, not people. 🔴 THE COUNT IS READ AFTER THE LOCK, never before it (security review, 2026-12-27):
+// under READ COMMITTED a count read first and a lock taken by a second statement could take a row that became eligible
+// between the two, outside the count compared. Locked first, every taken row is in the count that follows (it cannot
+// change under the lock), so the press takes no row the compared count left out.
 //
 // BATCHES AND LOCKS: one press is one transaction of at most RetentionBatch people (LockRetentionBatch: id order, FOR
 // NO KEY UPDATE, SKIP LOCKED), then the page says how many remain. "Remaining" is the count after the lock minus the
