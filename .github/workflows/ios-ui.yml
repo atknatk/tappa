@@ -64,6 +64,7 @@ jobs:
         if: always()
         env:
           IOS_DERIVED_DATA: ${{ runner.temp }}/ios-evidence-dd
+          IOS_RESULTS_DIR: ${{ runner.temp }}/ios-ui/unit-tests
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/ios-ui"
@@ -99,5 +100,6 @@ jobs:
             ${{ runner.temp }}/ios-ui/ReviewPath.xcresult
             ${{ runner.temp }}/ios-ui/uitest.log
             ${{ runner.temp }}/ios-ui/build-evidence.log
+            ${{ runner.temp }}/ios-ui/unit-tests/*.xcresult
           retention-days: 14
           if-no-files-found: warn

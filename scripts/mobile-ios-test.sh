@@ -31,6 +31,7 @@
 #
 # Knobs (environment):
 #   IOS_DERIVED_DATA     DerivedData directory (default mobile/ios/build, git-ignored)
+#   IOS_RESULTS_DIR      where the unit-test result bundles go (default $IOS_DERIVED_DATA/results)
 #   IOS_SIM_RUNTIME      simulator runtime identifier (default: the newest available iOS)
 #   IOS_SIM_DEVICE_TYPE  device type identifier (default: the runtime's first iPhone)
 set -euo pipefail
@@ -233,18 +234,51 @@ cleanup() {
 trap cleanup EXIT
 echo "mobile-ios-test: simulator $udid ($devtype, $runtime)"
 
+# Each test run writes a result bundle. `-quiet` prints no reason when a run fails (the first
+# hosted Release run, 2026-12-28, printed only "** TEST FAILED **"), so a failure prints the
+# bundle's own summary: the failed tests with their messages, and any build errors.
+RESULTS=${IOS_RESULTS_DIR:-$DD/results}
+mkdir -p "$RESULTS"
+explain() {
+  echo "mobile-ios-test: result bundle $1" >&2
+  { xcrun xcresulttool get test-results summary --path "$1" --compact 2>&1 || true; } | python3 -c '
+import json, sys
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw)
+except ValueError:
+    print(raw[:4000]); sys.exit()
+print("  result:", d.get("result"), "passed:", d.get("passedTests"), "failed:", d.get("failedTests"))
+for f in d.get("testFailures", []):
+    print("  FAILED", f.get("targetName"), f.get("testName"), "--", f.get("failureText"))
+for i in d.get("topInsights", []):
+    print("  insight:", i.get("text"))' >&2
+  { xcrun xcresulttool get build-results --path "$1" --compact 2>&1 || true; } | python3 -c '
+import json, sys
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw)
+except ValueError:
+    print(raw[:4000]); sys.exit()
+for e in d.get("errors", []):
+    print("  build error:", e.get("message"), e.get("sourceURL", ""))' >&2
+}
+
+rm -rf "$RESULTS/unit-debug.xcresult"
 xcodebuild test -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
-  -destination "id=$udid" -derivedDataPath "$DD" \
-  || fail "xcodebuild test (Debug)"
+  -destination "id=$udid" -derivedDataPath "$DD" -resultBundlePath "$RESULTS/unit-debug.xcresult" \
+  || { explain "$RESULTS/unit-debug.xcresult"; fail "xcodebuild test (Debug)"; }
 echo "  unit tests (Debug): passed"
 
 # The configuration App Store Connect receives, under the same tests. Its own DerivedData, so the
 # testable Release products never stand in for the plain Release build that step 4 measures. Not
 # signed at all: the simulator runs it without, and the Debug run above already carries the one
 # locally signed build whose processed entitlements step 3 reads.
+rm -rf "$RESULTS/unit-release.xcresult"
 xcodebuild test -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
-  -destination "id=$udid" -derivedDataPath "$DD/release-tests" ENABLE_TESTABILITY=YES CODE_SIGNING_ALLOWED=NO \
-  || fail "xcodebuild test (Release)"
+  -destination "id=$udid" -derivedDataPath "$DD/release-tests" -resultBundlePath "$RESULTS/unit-release.xcresult" \
+  ENABLE_TESTABILITY=YES CODE_SIGNING_ALLOWED=NO \
+  || { explain "$RESULTS/unit-release.xcresult"; fail "xcodebuild test (Release)"; }
 echo "  unit tests (Release, ENABLE_TESTABILITY=YES, unsigned): passed"
 
 # --- 2. unsigned device build ------------------------------------------------------------
