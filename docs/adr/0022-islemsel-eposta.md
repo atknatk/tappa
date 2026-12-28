@@ -686,6 +686,13 @@ var; değerleri yukarıda sınırlandı).
   - **Öneri (yeni dış adım):** yerelden SES denemesi için ayrı, sandbox'ta kalan, kısıtlı bir
     IAM kimliği (sandbox yalnız doğrulanmış alıcılara gönderir — SES belgesi, ölçülmedi —, bu
     da seed adreslerini korur). Sayılı sınır 25.
+- **Adlandırılmış istisna — geri alma provasının loopback alıcısı (2026-12-27, M17 Faz F).**
+  `scripts/rollback-drill.sh` (yalnız CI, `CI=true`) eski binary'nin gerçek sıfırlama isteğini ölçmek için loopback'te
+  (`localhost`, yalnız STARTTLS) bir SMTP alıcısı ve **her koşuda üretilen bir CA** kurar. CA ortam dosyasının
+  `SSL_CERT_FILE`'ıyla yalnız provanın iki binary'sine ve `seedkeys`'e tanıtılır, iş dizininde (`$WORK`) durur ve
+  çıkışta silinir. Docker-compose'a servis eklenmez; EM-K9'un *"yerel yakalayıcı yok"* kararı ve §2'nin prod yasağı
+  değişmez. `TestPackaging_NothingMovesTheSystemRoots` yalnız Dockerfile'ı ve `deploy/k8s` manifestlerini tarar,
+  `scripts/`'i **taramaz**: bu istisnanın sınırını betikteki 🔴 yorum tutar.
 - EM-2…EM-4 davranış değiştirmez (`none`/`panel`). Davranış iki ConfigMap değişikliğiyle
   açılır: sıfırlama EM-5 sevk edilip kullanıcının dış adımları (1–10 ve geri bildirim adımı)
   bitince, davet EM-7 sevk edilince. Her ikisi bir **deploy kararıdır** (`main`'e birleştirme —
