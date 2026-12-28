@@ -1032,6 +1032,8 @@ var m11Functions = map[string]m11FunctionACL{
 	"employees_require_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00181 (Q13 S6, security delta LOW-1): the anonymisation's mark is never cleared or changed -- 00139's shape.
 	"employees_keep_the_anonymised_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00188 (Q13): an anonymised row's address and reference only move toward the anonymised state -- 00181's shape.
+	"employees_keep_the_anonymised_identifiers_cleared()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00142 (M17-12): the shift plan's belts -- SECURITY INVOKER trigger functions (the actor reads the marker; the
 	// lock reads the row, the business's zone and calls tappa_local_day_start as the writer; the child's fit and the
 	// created entry read the log and the plan as the writer), EXECUTE in their owner alone, bodies asserting TG_RELID.

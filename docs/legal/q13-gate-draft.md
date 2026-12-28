@@ -77,10 +77,19 @@ Repoda zaten açık olan, aynı hukuk turundaki sorular:
     **adres** ya da **entegrasyon referansı** yazabilir; adı yazamaz (`/v1`'in ad yazması arşivli satırı reddeder). `cb45e35f` hedefinde
     panelin `Rename`'i **adı da** yazabilir. Seçenekler: (a) adlı bedel olarak kabul et, geri dönmeden önce işaretli satırları say; (b) her rol için bu yazmayı
     reddeden ileri bir migration yaz (şema değişikliği, ADR ister). — KULLANICI.
+    **Karar: (b) seçildi** (koordinatör onayı, kullanıcının yetkisiyle, 2026-12-28). **00188** (dal `q13-anon-belt-00188`; `main`'de değil,
+    üretime uygulanmadı) anonim satırda adres ve referans yazmasını her rolde 23514 `employees_anonymised_identifiers_stay_cleared` ile
+    reddeder; temizleme, aynı değer ve satırın kendi `'deleted-<id>'` yer tutucusu geçer (ADR 0051 §12, README *"Eski binary yeni şemada —
+    Q13"*). `cb45e35f` hedefinde `Rename`'in yazdığı **ad** bu kemerin dışındadır. Eski binary'nin göstereceği 500 sayfası kod okumasıdır,
+    ölçülmedi.
 
-## 3. Geri alma provası — 00181–00187 kapsamı
+## 3. Geri alma provası — 00181–00188 kapsamı
 
-**Bulgu: kapsamıyor.** Ölçüm 2026-12-27'de yapıldı: workflow ve betik `m17-rollback-drill` dalından okundu.
+**Güncelleme (2026-12-28):** genişletme sonradan koştu ve 00181–00187'yi uyguladı: koşu `52149782440` (commit `144888f6`), koşular
+`52157292074` ve `52162298996` (commit `618a3d13`). E5 eski binary'nin anonim satıra yazmasını ölçtü: e-posta 1, referans 1; ad, personel
+kodu ve kişisel alanlar 0. **00188 hiçbir koşuda uygulanmadı.** Aşağıdaki bulgu 2026-12-27'nin ölçümüdür ve tarihî kayıt olarak durur.
+
+**Bulgu (2026-12-27): kapsamıyor.** Ölçüm 2026-12-27'de yapıldı: workflow ve betik `m17-rollback-drill` dalından okundu.
 
 - **Ağaç.** `.github/workflows/rollback-drill.yml` yalnız `workflow_dispatch` ile ve `m17-rollback-drill` dalına push'ta koşar. Betik
   (`scripts/rollback-drill.sh`) ve workflow ortak dalda **yoktur**. Prova dalının tabanı `5def2ecf`'tir; dalın son migration'ı 00180'dir
@@ -118,8 +127,11 @@ tetikleyicisi ve adımları yeter. Onay bekler.
 - **E4.** 7. adımın sayfa listesi şunları ister: anonim kişinin kartı (200, `ERROR` yok), askıdaki işletmenin panel cevabı (eski
   sürümün askı sayfası) ve silinmiş üyenin yönetici listesindeki satırı (E2 (e)'den sonra).
 - **E5.** 8. adıma eski binary'nin iki yazması eklenir:
-  - (1) anonim satıra e-posta yazmak. Bugünkü beklenen sonuç 200 ve satırın yeniden adreslenmesidir; prova bunu bir **ROLLBACK
-    BEDELİ** olarak basar ve sayar. §2 soru 11 (b) seçilirse beklenti ret olur ve prova ona döner.
+  - (1) anonim satıra e-posta yazmak. 00188'siz ağaçta sonuç 200 ve satırın yeniden adreslenmesidir; prova bunu bir **ROLLBACK
+    BEDELİ** olarak basar ve sayar (ölçüldü: e-posta 1, referans 1; koşular yukarıda). §2 soru 11 (b) seçildi (00188): 00188 prova dalına
+    girince beklenti *"500 + 23514 `employees_anonymised_identifiers_stay_cleared`, 0 yazma"* olur; betiğin 5xx'i `blocked` sayan çağrısı
+    (`scripts/rollback-drill.sh:1643`, `:1647`) bunu beklenen sonuç sayar ve prova README'sinin *"no belt stops this write"* cümlesi
+    düşer (adlı izleme işi, prova dalında; koordinatörün). Davet iptali bedeli adlı bedel olarak kalır.
   - (2) yeni bir davet. Satır `origin = 'employer'` okumalıdır.
 - **E6.** Operatör yüzeyi provanın dışında kalır ve README'de adlı bedel olarak durur. İstenirse ayrı bir iş olarak eklenir.
 

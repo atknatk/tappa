@@ -7556,6 +7556,7 @@ paralel Q13-S6'ya ayrılı). 00169–00172 kullanılmadı.
 | 00185 | M16-55 (Faz H; işletme silme talebi): `business_deletion_requests`, dört `op_*`, `op_begin_read` / `op_read_audit` / `op_reinstate_tenant`'ın yeni tanımları, dört `operator_audit_log` türü. 2026-11-30'da 00121 olarak yazıldı; Q13-S2 dosyayı 00167'nin operatör gövdeleri ve 31 türlük CHECK'i üstüne yeniden kurdu | ortak dalda olacak (dal `q13-s2-fazh`), `main`'de değil, üretime uygulanmadı |
 | 00186 | Q13-S3 (M16-61'in migration'ı; işletme silmenin kimlik tarafı): `identity_erase_member` ve `identity_erase_tenant_invites` (CLAUDE.md §4.5(3)'ün beşinci adlandırılmış istisnası, `tappa_identitydefiner`'ın, `EXECUTE` yalnız `tappa_app`), tanımcıya `GRANT SELECT (id, tenant_id, approved_at, completed_at, cancelled_at) ON business_deletion_requests` ve `GRANT UPDATE (email, full_name, cancelled_at) ON admin_invites` (`00186:110-111`). Koordinatör ayırdı (Q13-S3; 00187 Q13-S4'ündür). **İniş sırası:** 00181 → 00182–00185 → 00186 → 00187 (Q13-S4), ya da birlikte — goose `-allow-missing`'siz koştuğu için 00186'yı uygulamış kalıcı bir veritabanı sonradan gelen daha küçük bir numarayı reddeder | ortak dalda olacak (dal `q13-s3-identity-erase`), `main`'de değil, üretime uygulanmadı |
 | 00187 | Q13-S4 (kullanıcı kararı U3, 2026-12-26): işletme silicisinin `'erasure'` kaynağı — 00132'nin `employees_belt_the_own_card`'ı ve 00137'nin `employees_archive_safety_net`'i `CREATE OR REPLACE` ile, bağlı satırın arşivi için ve yalnız işletmenin onaylanmış, açık `business_deletion_requests` satırı varken. 00185'ten sonra iner (Up'ı tabloyu ve iki gövdenin özetini ister); 00186 Q13-S3'ündür. İniş sırası: 00181 → 00182–00185 → 00186 (Q13-S3) → 00187, ya da birlikte; S3 gecikirse 00187 yeniden numaralanır (goose -allow-missing yok) | ortak dalda olacak (parti 25, dal `q13-s4-erasure-source`), `main`'de değil, üretime uygulanmadı |
+| 00188 | Q13 (koordinatör onayı, kullanıcının yetkisiyle, 2026-12-28; `docs/legal/q13-gate-draft.md` §2 soru 11 (b)): anonim satırın adres ve referans kemeri — `employees`'e `BEFORE UPDATE OF email, external_ref` tetikleyicisi, INVOKER `employees_keep_the_anonymised_identifiers_cleared()`, EXECUTE yalnız sahipte; GRANT yok. 00181'in sütununu ister (Up denetler); 00187'den sonra iner | ayrı küçük dal `q13-anon-belt-00188` (taban parti 27, `df393555`), `main`'de değil, üretime uygulanmadı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
 bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz
@@ -7833,6 +7834,7 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00185 | M16-55 | `operator_audit_log` ve `operator_read_tickets` AE (`00185:307`, `:370`) — operatör okuması ve yazması dosya süresince bekler; ayrıca `CREATE TABLE`'ın iki yabancı anahtarı `tenants`'a ve `admin_users`'a commit'e dek **SHARE ROW EXCLUSIVE** alır (`00185:130`, `:140-141`): o iki tabloya **yazan** her istek (hesap ayarı, yönetici daveti, oturum açan girişin `admin_users` güncellemesi) dosya süresince bekler; okumalar ve dokunuşun INSERT'i beklemez. Süre **ölçülmedi** | reddeder: açık ya da tamamlanmış silme talebi (`00185:1176-1182`); **beş** tabloya AE alır (`:1172-1174`), aralarında `tenants` ve `admin_users` — Down süresince **her istek** bekler (00166'nın sınıfı) |
 | 00186 | Q13-S3 / M16-61 | sıcak değil; tablo DDL'i yok: iki `CREATE FUNCTION` ve tanımcının iki sütun `GRANT`'ı — `business_deletion_requests` `SELECT` (beş sütun) ve `admin_invites` `UPDATE (email, full_name, cancelled_at)` (`00186:110-111`); `lock_timeout` 1 sn (`:62`). Süre **ölçülmedi** | reddeder: onaylanmış, tamamlanmamış ve iptal edilmemiş silme talebi (`00186:313-317`); önce `LOCK TABLE public.business_deletion_requests IN SHARE MODE` (`:308`) — o tabloya **yazan** her istek (panelin silme talebi, operatörün onayı ve iptali) Down süresince bekler, okumalar beklemez; sonra iki `DROP FUNCTION` ve iki sütun `REVOKE` (`:322-325`) |
 | 00187 | Q13-S4 | tablo kilidi yok: yalnız iki tetikleyici fonksiyonunun `CREATE OR REPLACE`'i (`pg_proc` satırları); dosya yine ilk ifade olarak `lock_timeout` 1 sn koyar (`employees` kemerlerine dokunan her dosyanın kuralı) | reddetmez; iki gövdeyi 00132'nin ve 00137'ninkiyle birebir geri koyar — sonra çalışan silici 42501 alır, hiçbir şey yazmaz |
+| 00188 | Q13 | `employees` SRE (tek `CREATE TRIGGER`), commit'e dek; `lock_timeout` 1 sn ilk ifade — `employees`'in her panel yazması ve aktivasyonu bekler, dokunuşun okuması ve `FOR KEY SHARE`'i beklemez. Süre **ölçülmedi** | reddetmez (satır yazmaz); `DROP TRIGGER` `employees`'e AE alır, commit'e dek — dokunuşun okuması da bekler |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7939,21 +7941,24 @@ bir izin isteğinden (`00180:379`) sonra reddeder. 00179'un Down'ı reddetmez. B
 binary'yi geri almaktır, şema kalır; `goose down` koşulmaz. Binary geri almanın ön koşulları Faz A (00136'nın kapsam satırları)
 ve Faz D (kilitli haftalar: önce aç, ölçüm 0) bölümlerindedir.
 
-### Eski binary yeni şemada — Q13 (00181–00187)
+### Eski binary yeni şemada — Q13 (00181–00188)
 
 **Geri dönüş hedefi.** Üretimde koşmuş tek binary `main`'inkidir (`95392f9e`, son dosyası 00117). Ortak dal hiç yayımlanmadı ve Q13,
-M17 ile aynı `main` birleştirmesine girer (Q13-S2, parti 24). Bu yüzden 00181–00187'nin geri dönüş hedefi de bugün `main`'dir. M17
+M17 ile aynı `main` birleştirmesine girer (Q13-S2, parti 24). Bu yüzden 00181–00188'in geri dönüş hedefi de bugün `main`'dir. M17
 Q13'ten önce ayrı yayımlanırsa (bu bir karar değildir) hedef 00180'li ağaç olur (`cb45e35f`). Aşağıdaki okuma ona **yalnız kısmen** uyar; farklar her maddede *"`cb45e35f` hedefinde"* diye
-ayrıca yazılıdır (00181 ve 00187). İki ağaç da 00181–00187'nin hiçbir nesnesini adlandırmaz. Ölçüm `git grep -w` ile, `docs/` dışında, 2026-12-27'de yapıldı ve her ad için 0 dosya
-verdi: `anonymised_at`, `employee_passwords`, `employee_password_links`, `app_signin_revoked_at`, `staff_password_signin`,
-`business_deletion_requests`, `identity_erase_member`, `identity_erase_tenant_invites`, `employees_email_idx`. `main` aktör kaynağı
+ayrıca yazılıdır (00181 ve 00187). İki ağaç da 00181–00188'in hiçbir nesnesini adlandırmaz. Ölçüm `git grep -w` ile, `docs/` dışında, 2026-12-27'de (00188'in iki adı
+2026-12-28'de) yapıldı ve her ad için 0 dosya verdi: `anonymised_at`, `employee_passwords`, `employee_password_links`, `app_signin_revoked_at`, `staff_password_signin`,
+`business_deletion_requests`, `identity_erase_member`, `identity_erase_tenant_invites`, `employees_email_idx`,
+`employees_anonymised_identifiers_stay_cleared`, `employees_keep_the_anonymised_identifiers_cleared`. `main` aktör kaynağı
 işaretini (ADR 0037; yazarları R5d'nin iki dosyası) de adlandırmaz. `cb45e35f` onu `/v1` yazma koşucusunda `'api'` olarak yazar
 (`cb45e35f:internal/apikey/writes.go:114`), `'erasure'` olarak hiç yazmaz. İki ağaç da açılışta `TAPPA_RETENTION_YEARS` ister (`main:internal/config/config.go:500`).
 Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, aşağıda).
 
-**Durum: kod okumasıdır, ölçülmedi.** `rollback-drill`'in her koşusu 00180'li bir ağaçta koştu: `m17-rollback-drill`'in tabanı
-`5def2ecf`'tir, son yeşil koşu `52095381362`'dir (`f92db592`). 00181–00187 hiçbir provada uygulanmadı. Eksikler ve önerilen genişletme
-`docs/legal/q13-gate-draft.md` §3'tedir.
+**Durum: 00181–00187 provada ölçüldü, 00188 ölçülmedi.** `rollback-drill`'in Q13 genişletmesi (`docs/legal/q13-gate-draft.md` §3)
+00181–00187'yi uygulayan ağaçta koştu: koşu `52149782440` (commit `144888f6`), koşular `52157292074` ve `52162298996` (commit
+`618a3d13`). E5'in ölçtüğü: eski binary anonim satıra **e-posta 1**, **referans 1** yazdı; ad, personel kodu ve kişisel alanlar **0**.
+00188 hiçbir provada uygulanmadı; aşağıda 00188 için yazılanlar **kod okumasıdır, ölçülmedi**. Bundan önceki koşular 00180'li ağaçtaydı
+(`m17-rollback-drill`'in tabanı `5def2ecf`, son yeşil koşu `52095381362`, `f92db592`).
 
 - **00181** `employees`'e değersiz bir `anonymised_at` sütunu ekler (`00181:54`). Yanına `employees_anonymised_stays_archived` CHECK'ini
   (`:56`) ve yalnız işaretli bir satırın `anonymised_at` güncellemesinde koşan tetikleyiciyi (`:81`) koyar. Eski binary sütunu yazmaz, bu
@@ -7961,11 +7966,17 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
   (00139 M17'nindir) ve etkinleştirme yalnız `invited` ya da `active` satırı alır (`main:db/queries/invites.sql:251-258`).
   **Adlı bedel (`main` hedefinde):** eski binary işareti bilmez. Panelin iki yazması durum denetimi taşımaz: e-posta
   (`main:internal/domain/tenant/staffemail.go:197` → `SetEmployeeEmail`, `main:db/queries/employees.sql:1026`) ve entegrasyon
-  referansı (`main:internal/domain/tenant/externalref.go:143` → `SetEmployeeExternalRef`, `:1068`). Yeni şema ikisini de reddetmez;
-  yeni binary'nin `ErrAlreadyAnonymised` reddi ise Go'dadır. Bu yüzden geri dönüş süresince anonim bir satıra yeniden bir **adres** ya da
-  **entegrasyon referansı** yazılabilir. **Ad yazılamaz:** `main`'in tek `full_name` yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir
+  referansı (`main:internal/domain/tenant/externalref.go:143` → `SetEmployeeExternalRef`, `:1068`). Geri alma provası ikisini de ölçtü
+  (E5; koşular yukarıda): anonim bir satıra e-posta 1, referans 1 yazma. **00188 ikisini de reddeder** (aşağıda): eski binary'nin bu iki
+  yazması anonim satırda 23514 `employees_anonymised_identifiers_stay_cleared` alır, işlem geri alınır, hiçbir şey yazılmaz (DB testi:
+  `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`). Eski binary bu adı tanımaz; iki formun da `default` dalı 500 sayfasını
+  basar (*"We could not save that"*; `main:internal/handler/employeeemail.go:157`, `main:internal/handler/employeeexternalref.go:99`). **Bu kod okumasıdır, ölçülmedi.** Yeni binary'nin `ErrAlreadyAnonymised` reddi Go'da, kemerden önce durur.
+  **Adlı izleme işi (prova dalında, koordinatör):** 00188 prova dalına girince E5(3)'ün beklentisi *"500 + 23514
+  `employees_anonymised_identifiers_stay_cleared`, 0 yazma"* olur; provanın 5xx'i `blocked` sayan çağrısı
+  (`scripts/rollback-drill.sh:1643`, `:1647`, prova dalında) bunu beklenen sonuç saymalıdır ve prova README'sinin *"no belt stops this
+  write"* cümlesi yanlış olur. Davet iptali bedeli adlı bedel olarak kalır. **Ad yazılamaz:** `main`'in tek `full_name` yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir
   (`:1180`), ve `changeAPIEmployee` arşivli satırı Go'da reddeder (`main:internal/domain/tenant/staffapi.go:620-631`); anonim satır hep
-  arşivlidir (00181'in CHECK'i). Bu kod okumasıdır, ölçülmedi.
+  arşivlidir (00181'in CHECK'i). Prova bunu ölçtü: ad, personel kodu ve kişisel alanlar 0 yazma (E5).
   **`cb45e35f` hedefinde** iki fark vardır. Arşivden dönüş vardır (00139), ve anonim bir satırın dönüşünü 00181'in CHECK'i reddeder
   (23514). Panelin `Rename`'i (`cb45e35f:internal/domain/tenant/card.go:322`, `SetEmployeeFullName`) durum denetimi taşımaz, yani orada
   **ad da** yazılabilir. O ağacın öteki kart yazmaları bu turda taranmadı.
@@ -7995,6 +8006,14 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
 - **00187** yalnız iki tetikleyici gövdesini `CREATE OR REPLACE` ile yeniden kurar: 00132'nin öz-kart kemerini ve 00137'nin arşiv ağını.
   `'erasure'` kolunun dışındaki her kol harfi harfine aynıdır (`00187:5-7`; Up eski iki özeti denetler). `main` aktör
   kaynağı işaretini hiç yazmaz; `cb45e35f` yalnız `'api'` yazar. İkisi de `'erasure'` yazmaz, bu yüzden yeni kol hiçbirinde açılmaz. Bağlı satırın arşivi 00137'den beri olduğu gibi reddedilir.
+- **00188** `employees`'e tek bir `BEFORE UPDATE OF email, external_ref` tetikleyicisi ekler (`employees_anonymised_identifiers_stay_cleared`,
+  INVOKER `employees_keep_the_anonymised_identifiers_cleared()`, EXECUTE yalnız sahipte). İşaretli satırda (`OLD.anonymised_at IS NOT
+  NULL`) adres yalnız NULL'a gider ya da bayt bayt aynı kalır; referans yalnız NULL'a gider, aynı kalır ya da satırın kendi
+  `'deleted-<id>'` yer tutucusuna döner. Başka her yazma her rolde 23514 ile reddedilir. S6'nın `AnonymiseEmployee`'si (işaretsiz satırda
+  koşar) ve S5'in `EraseEmployeeIdentifiers`'ı (NULL ya da yer tutucu yazar) geçer
+  (`TestAnonymise00188_TheProductsWritesPass`). Eski binary'nin reddedilen iki yazması: `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`
+  (`main`'in iki ifadesi kelimesi kelimesine). **Adlı bedel:** sahibin elle düzeltmesi de reddedilir; tetikleyiciyi kapatan süper kullanıcı
+  kemerin dışındadır. **`cb45e35f` hedefinde** panelin `Rename`'i (ad) bu kemerin dışında kalır; kemer yalnız adres ve referanstır.
 - **Down'lar.** Dört Down kendi koşulunda reddeder:
   - 00181, işaretli bir satır varken (`TestAnonymise00181_TheDown`);
   - 00182, bir parola, bir link, `password` kökenli bir davet ya da iptal edilmiş bir uygulama girişi varken
@@ -8002,7 +8021,7 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
   - 00185, açık ya da tamamlanmış bir talep varken (`00185:1185-1186`);
   - 00186, onaylı ve açık bir talep varken (`TestIdentityErase00186_DownRefusesAnApprovedOpenRequestAndOtherwiseWalksBackAndUp`).
 
-  00183, 00184 ve 00187'nin Down'ları reddetmez. Kural Faz A–F'ninkiyle aynıdır: geri alma binary'yi geri almaktır, şema kalır ve
+  00183, 00184, 00187 ve 00188'in Down'ları reddetmez. Kural Faz A–F'ninkiyle aynıdır: geri alma binary'yi geri almaktır, şema kalır ve
   `goose down` koşulmaz.
 
 ### Anahtarlar — deploy hepsini kapalı bırakır
@@ -8061,7 +8080,8 @@ Hiçbir adım bugün koşulmadı: ne üretimde ne bir üretim kopyasında. Şema
 DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 - [ ] **1. İleri.** Kopya 00117'de ve eski binary'dedir. Yeni binary ile 00122–00180 uygulanır. Her dosyanın süresi Job logundan
       okunur; B13'ün ölçümü bu adımla birlikte alınabilir.
-      **Q13 (00181–00187) bu altı adımda yoktur**; CI provası da onları uygulamadı. Eksikler ve önerilen genişletme
+      **Q13 (00181–00188) bu altı adımda yoktur.** CI provası 00181–00187'yi uyguladı (koşular `52149782440`, `52157292074`,
+      `52162298996`; E5: e-posta 1, referans 1; ad, personel kodu ve kişisel alanlar 0), 00188'i henüz uygulamadı. Kapsam ve izleme işi
       `docs/legal/q13-gate-draft.md` §3'tedir (*"Eski binary yeni şemada — Q13"*, yukarıda).
 - [ ] **2. Anahtarlar kapalıyken geri.** Binary `main`'in imajına döner, şema kalır. Eski binary'de dokunuş, panel, `/v1/punches`,
       webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.
@@ -8090,7 +8110,8 @@ tablosu `TEMP`'tir), bu yüzden kapıya madde eklemez. Hazırlık olarak
 *"Q13 kuru sayımı"* (aşağıda, M16-63) yalnız sayar; süre seçmez, anonimleştirmez.
 
 **Kapının belgesi (Q13 S8, 2026-12-27):** `docs/legal/q13-gate-draft.md`. Kapının maddelerini ve sayılarını, avukatın ve KULLANICI'nın
-açık sorularını (her biri kimin kararı olduğuyla), metin onaylarının durumunu ve geri alma provasının 00181–00187 eksiklerini taşır.
+açık sorularını (her biri kimin kararı olduğuyla), metin onaylarının durumunu ve geri alma provasının 00181–00188 kapsamını (2026-12-27'nin eksikleri, 2026-12-28'in ölçümü, 00188'in
+izleme işi) taşır.
 Kişisel veri envanteri `docs/legal/data-inventory-draft.md`, operatör runbook'u `docs/legal/erasure-runbook-draft.md`. Q13 Faz F'den
 ayrı olarak kişisel veri taşıyan üç tablo ekler: `employee_passwords` ve `employee_password_links` (00182), `business_deletion_requests`
 (00185). Belge kapıyı açmaz ve hiçbir şeyi onaylamaz.

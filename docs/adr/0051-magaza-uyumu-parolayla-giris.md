@@ -604,3 +604,45 @@ yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı y
   anmaz (`TestBusinessEraser_NoQueryNamesTheIdentityFunctionsOrTheSource`); kayıt ve plaket taraması silicinin kendi ve yeniden kullandığı
   bütün ifadeleri okur (`TestBusinessEraser_NamesNoRecordAndNoPlaqueTable`).
 - **Metin:** `Deleted person` (çalışan ve üyelik satırlarının yer tutucu adı) KULLANICI tarafından 2026-12-27'de onaylandı (*"metinler"* EVET; `docs/plan/q13-approved-texts.md`).
+
+## 12. Uygulama notu — Q13, 00188 (2026-12-28): anonim satırın adres ve referans kemeri
+
+Koordinatör onayı, kullanıcının yetkisiyle (2026-12-28); `docs/legal/q13-gate-draft.md` §2 soru 11'in (b) seçeneği. Ayrı küçük değişiklik
+(dal `q13-anon-belt-00188`), parti 27'nin parçası değil.
+
+- **Neden:** geri alma binary'yi geri alır, şema kalır (`deploy/README.md`, *"Eski binary yeni şemada — Q13"*). `main`'in binary'si
+  (`95392f9e`) 00181'in işaretini bilmez ve panelin iki yazması durum denetimi taşımaz: adres (`SetEmployeeEmail`) ve entegrasyon referansı
+  (`SetEmployeeExternalRef`). Geri alma provası (E5; koşu `52149782440`, commit `144888f6`; koşular `52157292074`, `52162298996`, commit
+  `618a3d13`) anonim bir satıra e-posta 1, referans 1 yazma ölçtü. Yeni binary ikisini Go'da, satır kilidi altında reddeder
+  (`ErrAlreadyAnonymised`, `staffemail.go`, `externalref.go`); geri dönüşten sağ çıkan tek ret şemadadır.
+- **Kural (00188):** `BEFORE UPDATE OF email, external_ref ON employees`, her satır, her rol. `OLD.anonymised_at IS NOT NULL` iken
+  `NEW.email` NULL ya da `OLD.email` ile bayt bayt aynı (`::text`; citext'in harf duyarsız eşitliği değil); `NEW.external_ref` NULL, `OLD`
+  ile aynı ya da `'deleted-' || OLD.id`. Başka her yazma 23514, `CONSTRAINT employees_anonymised_identifiers_stay_cleared` — 00181'in
+  biçimi. Mesaj kimlik ve değer taşımaz.
+- **Yer tutucu kolu gereklidir:** ev şubesi olmayan anonim satır `'deleted-<id>'` taşır; eski binary 00188'den önce ona başka bir referans
+  yazdıysa S5'in `EraseEmployeeIdentifiers`'ı satırı yer tutucuya geri yazar ve kol olmasa silmenin tamamı reddedilirdi. Kol yalnız
+  satırın kendi yer tutucusuna dönüşe izin verir (`TestAnonymise00188_ClearingAndANoOpPass`'in *"the placeholder over the old binary's
+  reference"* durumu; başka satırın yer tutucusu `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`'ta reddedilir).
+- **Geçenler, ifade ifade** (`db/queries`'te iki sütundan birini yazan her UPDATE): `AnonymiseEmployee` işaretsiz satırda koşar (kural
+  uygulanmaz); `EraseEmployeeIdentifiers` NULL ya da yer tutucu yazar; `SetEmployeeEmail` / `SetEmployeeExternalRef` anonim olmayan
+  satırda dokunulmaz. `/v1` yazması iki binary'de de arşivli satırı Go'da önce reddeder (anonim satır hep arşivlidir). INSERT'te tetikleyici
+  yoktur. Testler (`internal/db/anonymise00188_test.go`; `main`'in iki ifadesi kelimesi kelimesine):
+  `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference` (ret; MERGE ve `INSERT … ON CONFLICT DO UPDATE` dahil),
+  `TestAnonymise00188_ClearingAndANoOpPass` (temizleme, aynı değer, yer tutucu), `TestAnonymise00188_TheProductsWritesPass` (S6, S5, canlı
+  satır), `TestAnonymise00188_TheDown` (Down/Up); EXECUTE'u olmayan `tappa_app` için de koştuğunu
+  `TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem` ölçer.
+- **Genişletilmedi:** `main`'in öteki kimlik yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir ve arşivli satırı Go'da reddeder
+  (`95392f9e:internal/domain/tenant/staffapi.go:630`); `role`, K6 tablosu ve bağın `main`'de yazarı yoktur. Prova (E5, yukarıdaki koşular) ad, personel kodu ve kişisel alanlar için 0 ölçtü.
+- **Bedeller:** (1) eski binary bu kısıt adını tanımaz: iki formun `default` dalı 500 sayfasını (*"We could not save that"*) basar
+  (`95392f9e:internal/handler/employeeemail.go:157`, `employeeexternalref.go:99`). **Bu kod okumasıdır, ölçülmedi.** Sayfanın *"nothing
+  was written"*'ü doğrudur, *"could not reach the database"*'i değildir, ipucu da yanıltır: *"Try again in a minute — pressing again will
+  not enter it twice"* — burada yeniden deneme hep reddedilir. Eski binary'nin tanıdığı adlar (`employees_tenant_email_key`,
+  `employees_external_ref_shape`, `employees_home_or_external_ref`) başka bir şey söyler; yeniden kullanmak yanıltıcı olurdu, bu yüzden
+  kullanılmadı. (2) Sahibin elle düzeltmesi de reddedilir; tetikleyiciyi kapatan süper kullanıcı kemerin dışındadır (00139, 00141, 00181
+  gibi). (3) `CREATE TRIGGER` dosya süresince `employees`'e SRE alır (`lock_timeout` 1 sn, ilk ifade). (4) `WHEN` yan tümcesi bilerek yoktur:
+  `anonymised_at`'i bağımlılık yapar ve 00181'in Down'ındaki `DROP COLUMN`'u reddettirirdi; işaret gövdede okunur, tetikleyici yalnız iki
+  sütunu adlandıran dört ifadede koşar.
+- **Adlı izleme işi (prova dalında, koordinatörün):** 00188 prova dalına girince E5(3)'ün beklentisi *"500 + 23514
+  `employees_anonymised_identifiers_stay_cleared`, 0 yazma"* olur; `scripts/rollback-drill.sh`'nin 5xx'i `blocked` sayan çağrısı
+  (`:1643`, `:1647`, prova dalında) bunu beklenen sonuç saymalı; prova README'sinin *"no belt stops this write"* cümlesi yanlış olur. Davet
+  iptali bedeli adlı bedel olarak kalır.

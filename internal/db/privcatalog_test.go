@@ -366,7 +366,9 @@ SELECT line FROM (
 // line (00077's used_at widens in place); no other role; 00187 -- Q13-S4, the user's decision U3 -- redefines
 // employees_belt_the_own_card and employees_archive_safety_net with CREATE OR REPLACE (the eraser's 'erasure'
 // source, bound to an approved, open business_deletion_requests row it reads with tappa_app's existing SELECT)
-// and REVOKEs them again: their lines do not move, no line is added, no other role -- and READ line by line before
+// and REVOKEs them again: their lines do not move, no line is added, no other role -- 00188 -- Q13, the anonymised
+// row's address and reference belt -- adds one INVOKER trigger function (employees_keep_the_anonymised_identifiers_cleared,
+// execute=-); no grant moves; no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -670,6 +672,7 @@ function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=fa
 function employees_archive_safety_net() owner=tappa_owner definer=false execute=-
 function employees_belt_the_own_card() owner=tappa_owner definer=false execute=-
 function employees_follow_the_connected_system() owner=tappa_owner definer=false execute=-
+function employees_keep_the_anonymised_identifiers_cleared() owner=tappa_owner definer=false execute=-
 function employees_keep_the_anonymised_mark() owner=tappa_owner definer=false execute=-
 function employees_keep_the_returned_mark() owner=tappa_owner definer=false execute=-
 function employees_record_the_manager_link() owner=tappa_owner definer=false execute=-
