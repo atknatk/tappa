@@ -392,7 +392,7 @@ böylece ADR 0021'in `tenants` *"ASLA"* hücresi ve `opDefinerTenantsUpd63` prem
     çift e-posta doğurmaz; bedeli kilidin gönderim süresince (en çok `invite.EmailSendGrace`, 10 sn) tutulmasıdır *[B6-low6]*;
     `op_read_deletion_requests` adresi **asla** döndürmez, yalnız `confirm_to IS NOT NULL`'ı; `tappa_readonly`'nin bu sütunu okuyabilmesi `employees.email`'le aynı sınıftır
     (ADR 0048); **yalnız-gönderim yolu:** tamamlanmış (`completed_at IS NOT NULL`) ve `confirm_to IS NOT NULL` satırda silici yazmaz, yalnız `ResendDeletionConfirmation`'ı koşar *[A5-N11]*; süreç gönderimden önce
-    ölürse operatör listesi *"completed, confirmation not sent"* gösterir ve *"Run the erasure"* yalnız gönderimi yeniden dener. Bedel: adres en çok 30 gün bu tabloda
+    ölürse operatör listesi *"completed, confirmation not sent"* gösterir ve aynı düğme — bu satırda *"Send the confirmation again"* — yalnız gönderimi yeniden dener. Bedel: adres en çok 30 gün bu tabloda
     kalır (silinecek kişinin kendi adresi).
 11. **Metin** (hukukçu onaylı): 30 gün, silinen kişisel veri, kalanlar ve süresi (Q13), holding adları, yedekler, onay e-postası.
 
@@ -516,7 +516,7 @@ devralınmadı; metin silinmez"*.
   düşürebilir (incelemenin F7'si, `TestBusinessDeletion_ACommittedTicketReadsTheListWithoutTheAddress`); (5) silme talebinin alındı e-postası isteyene
   `personNotices`'in yönetici kipiyle (`PersonNotice.AdminUserID`, `NoticeAdmin`) gider — `TAPPA_INVITE_DELIVERY=email` ile.
 - **İnceleme turu 1'in kararları:** *"Approve and suspend"* askı ekranının onay kutusunu taşır (`confirm=yes`; S1); tamamlanmış ve
-  onayı gönderilmemiş talebin düğmesi de §2.9.10'un *"Run the erasure"*ıdır (F5); `tappa_account_deletion` çerez satırı
+  onayı gönderilmemiş talebin düğmesi §2.9.10'un aynı düğmesidir, metni *"Send the confirmation again"* (F5; koordinatör kararı 2026-12-28); `tappa_account_deletion` çerez satırı
   `/legal/cookies`'te yalnız bayrak açıkken çizilir (F3); açık bir talep varken yeni istek *"A request is already open"* der, kimseyi
   çıkardığını söylemez (F4); `op_reinstate_tenant` tamamlanmış silmede de no-op'tur (S3, pinli).
 - **Adlandırılmış bedel (S2):** `/account-deletion`'da başarısız bir owner kanıtı (yanlış parola, yönetici, devre dışı satır, bilinmeyen
