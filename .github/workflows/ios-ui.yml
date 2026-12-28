@@ -1,6 +1,8 @@
 # iOS staff app: App Review's path as a UI test, with a screenshot of every step, plus the build
-# evidence (build 4, 2026-12-28). Started BY HAND only (workflow_dispatch) -- no push, no pull request,
-# no schedule -- so no fork pull request can start it.
+# evidence (build 4, 2026-12-28). Started by a push to ios-build4-prep or by hand (workflow_dispatch) --
+# no pull request, no other branch, no schedule -- so no fork pull request can start it. The push
+# trigger exists only because workflow_dispatch needs the file on the default branch (the coordinator's
+# decision, 2026-12-28): when this file lands on main, the trigger goes back to workflow_dispatch only.
 #
 # THE RUNNER is a STANDARD GitHub-hosted macOS runner: free for public repositories. Never a larger
 # runner (`-large`, `-xlarge`): those are billed for public repositories too. Never a self-hosted runner.
@@ -21,6 +23,9 @@
 name: ios-ui
 
 on:
+  # Back to workflow_dispatch only when this file lands on main (see the header).
+  push:
+    branches: [ios-build4-prep]
   workflow_dispatch:
 
 permissions:
