@@ -322,6 +322,8 @@ var opAtVersionSkips = map[int]string{
 		"CONCURRENTLY (they cannot run inside a test's transaction)",
 	188: "the anonymised row's address and reference belt on employees (Q13) -- no operator object; its Down drops the " +
 		"trigger and its function, a strong lock on employees, which no holding or operator Down walk takes first",
+	190: "punch_events_tenant_employee_identified_idx (Q13 Parti 29) -- no operator object; a NO TRANSACTION file whose " +
+		"Up and Down are CONCURRENTLY (they cannot run inside a test's transaction)",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

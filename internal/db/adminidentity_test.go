@@ -1096,6 +1096,9 @@ var aiLaterSkips = map[int]string{
 	// employees.admin_user_id back (00129's Up) and its index absent, which none of them sees.
 	131: "employees_tenant_admin_user_idx (M17-49), CONCURRENTLY on employees",
 	184: "employees_email_idx (M16-51), CONCURRENTLY on employees",
+	// Q13 Parti 29: the in_feed arms' partial index on punch_events. No identity test reads punch_events' catalogue
+	// (aiCatalogue reads admin_users', admin_sessions' and admin_identities'; ipCatalogue none).
+	190: "punch_events_tenant_employee_identified_idx (Q13 Parti 29), CONCURRENTLY on punch_events",
 }
 
 // TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables reads each file aiLaterSkips names: it is
@@ -1146,7 +1149,7 @@ func TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables(t *testing.T) {
 			}
 			if m := stmt.FindStringSubmatch(s); m == nil {
 				t.Errorf("%s: %q is not a CONCURRENTLY index statement", e.Name(), s)
-			} else if m[1] != "" && m[1] != "transactions" && m[1] != "employees" {
+			} else if m[1] != "" && m[1] != "transactions" && m[1] != "employees" && m[1] != "punch_events" {
 				t.Errorf("%s: an index on %s -- check that no identity test pins its catalogue, then widen this", e.Name(), m[1])
 			}
 		}
