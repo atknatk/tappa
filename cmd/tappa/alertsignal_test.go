@@ -671,9 +671,18 @@ func hostCurl(t *testing.T) string {
 	return p
 }
 
+// writeExec writes an executable stub with syscall.ForkLock held, so no process this test binary forks while the file
+// is open for writing can inherit the writable descriptor (golang/go#22315). O_CLOEXEC closes it only at the child's
+// exec; a child descheduled between fork and exec keeps the file's write count up, and a script that execs the stub
+// in that window gets ETXTBSY. dash (CI's /bin/sh) then does not fail: it goes on down PATH and runs the next curl, the
+// real one -- the probe reaches the app and the shim records nothing (CI 52259259193: only the signal's argv). With the
+// lock held no fork happens between the open and the close, and a child forked before or after never holds the file.
 func writeExec(t *testing.T, path, body string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+	syscall.ForkLock.Lock()
+	err := os.WriteFile(path, []byte(body), 0o755)
+	syscall.ForkLock.Unlock()
+	if err != nil {
 		t.Fatal(err)
 	}
 }
@@ -805,7 +814,13 @@ func runHeartbeatCase(t *testing.T, script, realCurl string, tc heartbeatCase) {
 	}
 	// CONTROL: the shim saw the probe's argv whenever a probe was made.
 	if !tc.noRequests && tc.baseScheme == "" && !strings.Contains(string(argv), "/healthz") {
-		t.Errorf("CONTROL FAILED: the curl shim recorded no probe argv (%q); the argv check is blind", argv)
+		if countPaths(app.seen(), "/healthz") > 0 {
+			t.Errorf("CONTROL FAILED: the app saw a /healthz probe but the curl shim recorded no probe argv (%q): the "+
+				"probe bypassed the shim -- an exec of the stub refused (ETXTBSY, writeExec) and the shell ran the next "+
+				"curl on PATH; the argv check is blind", argv)
+		} else {
+			t.Errorf("CONTROL FAILED: the curl shim recorded no probe argv (%q); the argv check is blind", argv)
+		}
 	}
 	// CONTROL: a traced run really was traced until the guard switched it off.
 	if tc.traced && !strings.Contains(out, "set +x") {
