@@ -320,6 +320,8 @@ var opAtVersionSkips = map[int]string{
 		"again NOT VALID under ACCESS EXCLUSIVE on employee_invites",
 	184: "employees_email_idx (M16-51) -- no operator object; a NO TRANSACTION file whose Up and Down are " +
 		"CONCURRENTLY (they cannot run inside a test's transaction)",
+	188: "the anonymised row's address and reference belt on employees (Q13) -- no operator object; its Down drops the " +
+		"trigger and its function, a strong lock on employees, which no holding or operator Down walk takes first",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file
