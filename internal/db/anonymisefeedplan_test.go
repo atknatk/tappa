@@ -1,20 +1,22 @@
 package db
 
-// anonymisefeedplan_test.go -- a MEASUREMENT, not a check (Q13 triage #16, coordinator decision 2026-12-28): the plans
-// of the two in_feed arms over punch_events -- GetPersonAnonymiseCosts' (db/queries/anonymise.sql, the person's
-// confirmation page) and CountRetentionEligible's (the retention page, a join to the eligible people) -- printed with
-// t.Log so the CI log carries them. punch_events' only index today is punch_events_tenant_time_idx (tenant_id,
-// punch_time, seq; 00048), neither arm names a time, and whether an index is wanted is decided after reading these
-// plans. Nothing here asserts on a plan, and no index or migration comes with it.
+// anonymisefeedplan_test.go -- the plans of the two in_feed arms over punch_events: GetPersonAnonymiseCosts'
+// (db/queries/anonymise.sql, the person's confirmation page) and CountRetentionEligible's (the retention page, a join to
+// the eligible people). Q13 triage #16 measured them first (CI run 52341725754, coordinator decision 2026-12-28): with
+// punch_events_tenant_time_idx (tenant_id, punch_time, seq; 00048) as the table's only tenant-leading index, both arms
+// read the business's whole feed by tenant_id and filtered employee_id on the heap -- the generic retention plan once per
+// eligible person. 00190 adds feedIdentifiedIndex, (tenant_id, employee_id) WHERE employee_ref IS NOT NULL OR
+// employee_code IS NOT NULL -- the arms' own clause, so the planner proves it -- and this test now ASSERTS that each arm
+// reaches punch_events through it with employee_id in the Index Cond, under force_custom_plan and force_generic_plan
+// (pgx caches statements, so both reach production), and does not read the time index. The plans are still logged.
 //
-// The shape is a modest business set: four businesses, six people each, half of them archived past the cutoff, 240 feed
+// The shape is a modest business set: four businesses, six people each, half of them archived past the cutoff, 1200 feed
 // events per business spread over the six, a third carrying a reference, a third a staff code, a third neither. The
 // rows are written as the owner with the triggers and keys set aside (acReplica: the reads are measured, not the
 // writers), punch_events and employees are ANALYZEd inside the transaction (auditindex_test.go's way; ANALYZE leaves
 // reltuples counted with these uncommitted rows, as it does there), and each statement is the shipped text
-// (shippedStoreSQL), prepared and EXPLAINed as tappa_app in the first business's context, once with
-// force_custom_plan and once with force_generic_plan (pgx caches statements, so both reach production). The
-// whole fixture is rolled back with the owner's transaction.
+// (shippedStoreSQL), prepared and EXPLAINed as tappa_app in the first business's context. The whole fixture is rolled
+// back with the owner's transaction.
 
 import (
 	"fmt"
@@ -25,10 +27,35 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// TestAnonymiseFeedPlan_TheInFeedArmsPlans logs the plans; grep the CI log for "in_feed plan".
+// feedIdentifiedIndex is 00190's index: the in_feed arms' way into punch_events.
+const feedIdentifiedIndex = "punch_events_tenant_employee_identified_idx"
+
+// feedArmReadsByPerson reports whether plan reaches punch_events through feedIdentifiedIndex with employee_id in the
+// scan's Index Cond (an Index Scan, an Index Only Scan or a Bitmap Index Scan; the condition is the next line but
+// one at most), and reads punch_events_tenant_time_idx nowhere.
+func feedArmReadsByPerson(plan []string) bool {
+	if strings.Contains(strings.Join(plan, "\n"), "punch_events_tenant_time_idx") {
+		return false
+	}
+	for i, line := range plan {
+		if !strings.Contains(line, " "+feedIdentifiedIndex+" on punch_events f") &&
+			!strings.HasSuffix(strings.TrimSpace(strings.SplitN(line, "  (", 2)[0]), "Bitmap Index Scan on "+feedIdentifiedIndex) {
+			continue
+		}
+		for j := i + 1; j < len(plan) && j <= i+2; j++ {
+			if c := plan[j]; strings.Contains(c, "Index Cond:") && strings.Contains(c, "tenant_id") && strings.Contains(c, "employee_id") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// TestAnonymiseFeedPlan_TheInFeedArmsPlans: both in_feed arms read punch_events by person through 00190's index, under
+// both plan modes; grep the CI log for "in_feed plan" for the plans.
 func TestAnonymiseFeedPlan_TheInFeedArmsPlans(t *testing.T) {
 	ctx, tx := opTx(t)
-	const people, events = 6, 240
+	const people, events = 6, 1200
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 		var first, archived uuid.UUID
 		for b := 0; b < 4; b++ {
@@ -97,6 +124,10 @@ func TestAnonymiseFeedPlan_TheInFeedArmsPlans(t *testing.T) {
 					t.Fatalf("%s/%s: %v", q.name, mode, err)
 				}
 				t.Logf("in_feed plan: %s, %s, as tappa_app:\n%s", q.name, mode, strings.Join(plan, "\n"))
+				if !feedArmReadsByPerson(plan) {
+					t.Errorf("%s, %s: the in_feed arm does not reach punch_events through %s with employee_id in its Index "+
+						"Cond (or it reads punch_events_tenant_time_idx) -- the plan above", q.name, mode, feedIdentifiedIndex)
+				}
 			}
 		}
 	})
