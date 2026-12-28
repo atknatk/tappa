@@ -80,15 +80,16 @@ Repoda zaten açık olan, aynı hukuk turundaki sorular:
     **Karar: (b) seçildi** (koordinatör onayı, kullanıcının yetkisiyle, 2026-12-28). **00188** (dal `q13-anon-belt-00188`; `main`'de değil,
     üretime uygulanmadı) anonim satırda adres ve referans yazmasını her rolde 23514 `employees_anonymised_identifiers_stay_cleared` ile
     reddeder; temizleme, aynı değer ve satırın kendi `'deleted-<id>'` yer tutucusu geçer (ADR 0051 §12, README *"Eski binary yeni şemada —
-    Q13"*). `cb45e35f` hedefinde `Rename`'in yazdığı **ad** bu kemerin dışındadır. Eski binary'nin göstereceği 500 sayfası kod okumasıdır,
-    ölçülmedi.
+    Q13"*). `cb45e35f` hedefinde `Rename`'in yazdığı **ad** bu kemerin dışındadır. Eski binary'nin iki yazmaya 500 verdiği ve sayfa başlığını
+    (*"We could not save that"*) çizdiği provada ölçüldü (koşu `52286322500` (`1712f76e`)); sayfanın öteki satırları okunmadı.
 
 ## 3. Geri alma provası — 00181–00188 kapsamı
 
 **Güncelleme (2026-12-28):** genişletme sonradan koştu ve 00181–00187'yi uyguladı: koşular `52149782440` (`71a2bae3`), `52150964192` (`144888f6`), `52157292074` (`1ed0030b`), `52162298996` (`618a3d13`)
 (çiftler `gh run view <id> --json headSha` ile okundu). E5(3) (betiğin numarası) eski binary'nin anonim satıra yazmasını ölçtü: e-posta 1,
 referans 1; ad, personel kodu ve kişisel alanlarda 0 değişiklik (`/v1`'in ad yolu koşulmadı; ulaşılamazlığı eski ağaç okumasıdır,
-`52150964192`'den beri). **00188** parti 28'de provaya girdi; ölçüldüğü koşu: *bekliyor*. Aşağıdaki bulgu 2026-12-27'nin ölçümüdür ve tarihî kayıt olarak durur.
+`52150964192`'den beri). **00188** parti 28'de provaya girdi ve ölçüldü: koşu `52286322500` (`1712f76e`) — E5(3)'ün iki yazması 500, 23514
+`employees_anonymised_identifiers_stay_cleared`, 0 yazılan sütun. Aşağıdaki bulgu 2026-12-27'nin ölçümüdür ve tarihî kayıt olarak durur.
 
 **Bulgu (2026-12-27): kapsamıyor.** Ölçüm 2026-12-27'de yapıldı: workflow ve betik `m17-rollback-drill` dalından okundu.
 
@@ -130,7 +131,7 @@ tetikleyicisi ve adımları yeter. Onay bekler.
 - **E5.** 8. adıma eski binary'nin iki yazması eklenir (numaralar önerinin kendisidir; uygulanan betikte (1) *"WRITE 4"*'ün 3. kısmı,
   E5(3), (2) *"WRITE 5"*'tir — bundan sonra her belge betiğin numarasını kullanır):
   - (1) anonim satıra e-posta yazmak. 00188'siz ağaçta sonuç 200 ve satırın yeniden adreslenmesidir; prova bunu bir **ROLLBACK
-    BEDELİ** olarak basar ve sayar (ölçüldü: e-posta 1, referans 1; koşular yukarıda). §2 soru 11 (b) seçildi (00188). **Parti 28'de yapıldı; ölçüldüğü prova koşusu: *bekliyor*:**
+    BEDELİ** olarak basar ve sayar (ölçüldü: e-posta 1, referans 1; koşular yukarıda). §2 soru 11 (b) seçildi (00188). **Parti 28'de yapıldı; ölçüldüğü prova koşusu `52286322500` (`1712f76e`):**
     E5(3)'ün beklentisi *"500 + 23514 `employees_anonymised_identifiers_stay_cleared`, 0 yazma"*dır (betiğin *"WRITE 4"*'ü, `e5_refused`);
     geçen bir yazma provayı düşürür. Eski iki cümle — README'nin prova bölümündeki *"şemanın hiçbir kemeri bu yazmayı durdurmaz"* ve
     betiğin *"no belt of the new schema stops it"*'i — değiştirildi. Davet iptali bedeli adlı bedel olarak kalır.

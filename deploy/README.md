@@ -7958,8 +7958,10 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
 00181–00187'yi uygulayan ağaçta koştu: koşular `52149782440` (`71a2bae3`), `52150964192` (`144888f6`), `52157292074` (`1ed0030b`) ve `52162298996` (`618a3d13`) (koşu ↔ commit çiftleri `gh run view <id> --json headSha` ile okundu). Dördünde de
 E5'in 3. kısmı (betiğin numarası; `scripts/rollback-drill.sh`, *"WRITE 4"*) eski binary'nin anonim satıra **e-posta 1**, **referans 1**
 yazdığını ölçtü; ad, personel kodu ve kişisel alanlarda **0** değişiklik. 00184 ve 00186'nın eski binary'deki etkisi **ölçülmedi**
-(aşağıda). **00188** parti 28'de prova betiğine girdi (E5(3)'ün beklentisi: iki yazma 500, 0 değişiklik); ölçüldüğü koşu: *bekliyor*
-— o koşuya dek aşağıda 00188 için yazılanlar **kod okumasıdır, ölçülmedi**. Bundan önceki koşular 00180'li ağaçtaydı
+(aşağıda). **00188** parti 28'de prova betiğine girdi ve 00181–00188'i uygulayan ağaçta ölçüldü: koşu `52286322500` (`1712f76e`). E5(3): iki eski panel
+yazması **500**, logda SQLSTATE 23514 ve kemerin cümlesi (gönderilen değer yok), veritabanının verdiği ad
+`employees_anonymised_identifiers_stay_cleared`; 8 tanımlayıcı sütunun **0**'ı değişti, kişisel alanlar ve uygulama kimlik bilgileri **0**.
+Aşağıda bu koşunun ölçmediği her şey ayrıca *ölçülmedi* diye yazılıdır. Bundan önceki koşular 00180'li ağaçtaydı
 (`m17-rollback-drill`'in tabanı `5def2ecf`, son yeşil koşu `52095381362`, `f92db592`).
 
 - **00181** `employees`'e değersiz bir `anonymised_at` sütunu ekler (`00181:54`). Yanına `employees_anonymised_stays_archived` CHECK'ini
@@ -7972,8 +7974,10 @@ yazdığını ölçtü; ad, personel kodu ve kişisel alanlarda **0** değişikl
   (E5(3); koşular yukarıda): anonim bir satıra e-posta 1, referans 1 yazma. **00188 ikisini de reddeder** (aşağıda): eski binary'nin bu iki
   yazması anonim satırda 23514 `employees_anonymised_identifiers_stay_cleared` alır, işlem geri alınır, hiçbir şey yazılmaz (DB testi:
   `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`). Eski binary bu adı tanımaz; iki formun da `default` dalı 500 sayfasını
-  basar (*"We could not save that"*; `main:internal/handler/employeeemail.go:157`, `main:internal/handler/employeeexternalref.go:99`). **Bu kod okumasıdır, ölçülmedi.** Yeni binary'nin `ErrAlreadyAnonymised` reddi Go'da, kemerden önce durur.
-  **Adlı izleme işi — parti 28'de yapıldı; ölçüldüğü prova koşusu: *bekliyor*.** E5(3)'ün beklentisi artık *"500 + 23514
+  basar (*"We could not save that"*; `main:internal/handler/employeeemail.go:157`, `main:internal/handler/employeeexternalref.go:99`). **Prova
+  bunu ölçtü** (koşu `52286322500` (`1712f76e`)): iki yazma 500 aldı ve sayfa başlığı *"We could not save that"*'i çizdi; sayfanın mesaj ve ipucu
+  satırları okunmadı (aşağıdaki iki yanıltıcı cümle kod okumasıdır, ölçülmedi). Yeni binary'nin `ErrAlreadyAnonymised` reddi Go'da, kemerden önce durur.
+  **Adlı izleme işi — parti 28'de yapıldı; ölçüldüğü prova koşusu `52286322500` (`1712f76e`).** E5(3)'ün beklentisi artık *"500 + 23514
   `employees_anonymised_identifiers_stay_cleared`, 0 yazma"*dır: `scripts/rollback-drill.sh`'nin *"WRITE 4"* bölümündeki `e5_refused`
   iki yazmanın 500 almasını, logda SQLSTATE 23514 ile kemerin cümlesini (adres ya da referans değil) ve sütun başına 0 değişikliği ister;
   kısıt adını eski log taşımaz (pgconn'un hata metni yalnız önem, mesaj ve SQLSTATE'tir), bu yüzden prova adı veritabanından okur: aynı
@@ -8088,7 +8092,7 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
       okunur; B13'ün ölçümü bu adımla birlikte alınabilir.
       **Q13 (00181–00188) bu altı adımda yoktur.** CI provası 00181–00187'yi uyguladı (koşular `52149782440`, `52150964192`,
       `52157292074`, `52162298996`; E5(3): e-posta 1, referans 1; ad, personel kodu ve kişisel alanlarda 0 değişiklik). 00188 parti 28'de
-      provaya girdi; ölçüldüğü koşu: *bekliyor*. Kapsam ve izleme işi
+      provaya girdi ve ölçüldü (koşu `52286322500` (`1712f76e`); E5(3): iki yazma 500, 23514, 0 değişiklik). Kapsam ve izleme işi
       `docs/legal/q13-gate-draft.md` §3'tedir (*"Eski binary yeni şemada — Q13"*, yukarıda).
 - [ ] **2. Anahtarlar kapalıyken geri.** Binary `main`'in imajına döner, şema kalır. Eski binary'de dokunuş, panel, `/v1/punches`,
       webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.
@@ -8314,9 +8318,14 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
      `CONSTRAINT NAME`'i ister. Sonra her tanımlayıcı sütun yazmadan önceki değeriyle karşılaştırılır, sütun başına bir sayı
      (`ROLLBACK COST` satırları). Bu iki beklenen satır çiftinin dışında eski binary'nin logunda `ERROR` olmamalıdır.
 
-  **Beklenti 00188'le (parti 28; kod okuması, ölçülmedi — ölçüldüğü koşu: *bekliyor*).** İki yazma **500** alır, 23514 loglanır,
-  satır değişmez: `email` **0** (NULL kalır), `external_ref` **0** (önceki değeri kalır); öteki bütün sütunlar ve kişisel alanlar
-  **0**. Farklı bir sayı `DIFFERS` satırıyla basılır; adres ya da referansta prova ayrıca düşer.
+  **Ölçüm 00188'le (parti 28; koşu `52286322500` (`1712f76e`)).** Anonim kişinin kartı iki formu da çizer. İki yazma **500** aldı ve eski genel
+  sayfanın başlığını (*"We could not save that"*) çizdi; ikisi de logda SQLSTATE 23514 ile kemerin cümlesini bıraktı, hiçbir log satırı
+  gönderilen adresi ya da referansı taşımadı; veritabanının yinelemesi iki yazmayı da `employees_anonymised_identifiers_stay_cleared`
+  diye adlandırdı. 8 tanımlayıcı sütunun **0**'ı değişti: `email` **0** (NULL kaldı), `external_ref` **0** (önceki değeri kaldı), ad
+  sütunları, `employee_code`, `role`, `admin_user_id` **0**; kişisel alanlar **0**, uygulama parolası ve linkleri **0**; işaret ve arşiv
+  durdu (`true deactivated`); README'den farklı sütun **0**. `/v1` ad yolu: eski ağaç okumasıyla erişilemez (*"reachable via /v1: no"*),
+  koşulmadı. Eski binary'nin logunda iki beklenen reddin dışında `ERROR` yok. Farklı bir sayı `DIFFERS` satırıyla basılır; adres ya da
+  referansta prova ayrıca düşer.
 
   **Ölçüm, 00188'siz ağaçta (koşular `52149782440` `71a2bae3`, `52150964192` `144888f6`, `52157292074` `1ed0030b`,
   `52162298996` `618a3d13`; dördü aynı sayılar).** Eski ağacın yedi `UPDATE employees` ifadesinin beşi `status` sınamaz: `SetEmployeeEmail`,
@@ -8336,10 +8345,12 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
   İşaret ve arşiv durur (`true deactivated`). Eski hiçbir yazar arşivli satırı yeniden etkinleştirmez: davet kabulü
   `status IN ('invited', 'active')` sınar, kart davet düğmesini çizmez. Şube ve departman (`MoveEmployee`) ile kişinin gün
   dönümü (`SetEmployeeDayCutoff`) da `status` sınamaz. Bunlar tanımlayıcı değildir ve koşulmadı. Bedelin cümlesi, 00188'le
-  (kod okuması, ölçülmedi — ölçüldüğü koşu: *bekliyor*): **Eski sürüme dönülürse, anonimleşmiş bir kişinin kartına e-posta adresi ya
+  (koşu `52286322500` (`1712f76e`)): **Eski sürüme dönülürse, anonimleşmiş bir kişinin kartına e-posta adresi ya
   da entegrasyon referansı yazma denemesi veritabanınca reddedilir; eski sürüm bunun için genel bir hata sayfası gösterir ve hiçbir
   şey yazılmaz. Ad, personel kodu ve kişisel alanlar yazılamaz. Eski sürümden gönderilen yeni bir davet, çalışanın kendi parolasıyla
-  giriş davetini iptal eder.** (Son cümle 5. yazmanın ölçülmüş bedelidir, aşağıda.) 00188'den önceki cümle — *"sahip anonimleşmiş bir
+  giriş davetini iptal eder.** Ölçülenler: iki reddin 500'ü ve sayfa başlığı *"We could not save that"* (*"genel bir hata sayfası"*;
+  sayfanın öteki satırları okunmadı), 23514 ve kısıt adı, 0 yazılan sütun; ad, personel kodu ve kişisel alanlarda 0 değişiklik —
+  *"yazılamaz"*ın `/v1` yarısı eski ağaç okumasıdır, koşulmadı; son cümle 5. yazmanın ölçülmüş bedelidir (aşağıda). 00188'den önceki cümle — *"sahip anonimleşmiş bir
   kişinin kartına e-posta adresi ve entegrasyon referansı yazabilir; veritabanı bunu durdurmaz"* — yukarıdaki dört koşunun ölçümüydü.
 
   Açıklamalar eski ağaçtan okunur. Envanter bir sütunun yazarını bulursa, prova *"no old UPDATE sets it"* demez. Eski ağaç
@@ -8350,7 +8361,7 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
   (`RetiredSiblings`); (c)'nin `'password'` daveti de onlardandır. Prova yeni satırın `origin`'ini ve `'password'`
   satırının durumunu okur. İkisini de adlandırılmış satır olarak basar ve provayı düşürmez.
 
-  **Ölçüm (koşular `52157292074` ve `52162298996`; parti 28'de değişmez).** Kart davet formunu çizer. `POST /admin/employees/invite` **200** alır; kişinin davetleri
+  **Ölçüm (koşular `52157292074`, `52162298996` ve 00188'le `52286322500` (`1712f76e`); üçünde aynı).** Kart davet formunu çizer. `POST /admin/employees/invite` **200** alır; kişinin davetleri
   1 → 2. Yeni satır `origin = 'employer'`dır ve canlıdır. `'password'` daveti **iptal edilir** (1 satır); `origin`'i
   `'password'` kalır. Kişinin kendi parolasıyla giriş daveti çalışmaz olur, yerine işverenin daveti geçer. Bedel
   adlandırılmıştır, provayı düşürmez.

@@ -636,7 +636,8 @@ Koordinatör onayı, kullanıcının yetkisiyle (2026-12-28); `docs/legal/q13-ga
   ulaşılamazlığı provanın eski ağaç okumasıdır (E5(2), `52150964192`'den beri; `52149782440` kilidin yalnız SQL'ini okuyup yolu
   *"REACHABLE -- not run"* diye bastı).
 - **Bedeller:** (1) eski binary bu kısıt adını tanımaz: iki formun `default` dalı 500 sayfasını (*"We could not save that"*) basar
-  (`95392f9e:internal/handler/employeeemail.go:157`, `employeeexternalref.go:99`). **Bu kod okumasıdır, ölçülmedi.** Sayfanın *"nothing
+  (`95392f9e:internal/handler/employeeemail.go:157`, `employeeexternalref.go:99`). **500 ve sayfa başlığı ölçüldü** (koşu `52286322500` (`1712f76e`));
+  sayfanın mesaj ve ipucu satırları provada okunmadı, aşağıdaki iki cümle onların kod okumasıdır, ölçülmedi. Sayfanın *"nothing
   was written"*'ü doğrudur, *"could not reach the database"*'i değildir, ipucu da yanıltır: *"Try again in a minute — pressing again will
   not enter it twice"* — burada yeniden deneme hep reddedilir. Eski binary'nin tanıdığı adlar (`employees_tenant_email_key`,
   `employees_external_ref_shape`, `employees_home_or_external_ref`) başka bir şey söyler; yeniden kullanmak yanıltıcı olurdu, bu yüzden
@@ -644,7 +645,9 @@ Koordinatör onayı, kullanıcının yetkisiyle (2026-12-28); `docs/legal/q13-ga
   gibi). (3) `CREATE TRIGGER` dosya süresince `employees`'e SRE alır (`lock_timeout` 1 sn, ilk ifade). (4) `WHEN` yan tümcesi bilerek yoktur:
   `anonymised_at`'i bağımlılık yapar ve 00181'in Down'ındaki `DROP COLUMN`'u reddettirirdi; işaret gövdede okunur, tetikleyici yalnız iki
   sütunu adlandıran dört ifadede koşar.
-- **Adlı izleme işi — parti 28'de yapıldı; ölçüldüğü prova koşusu: *bekliyor*.** E5(3)'ün beklentisi *"500 + 23514
+- **Adlı izleme işi — parti 28'de yapıldı; ölçüldüğü prova koşusu `52286322500` (`1712f76e`)** (iki yazma 500, SQLSTATE 23514 ve kemerin cümlesi,
+  logda gönderilen değer yok, veritabanının verdiği ad `employees_anonymised_identifiers_stay_cleared`, 8 tanımlayıcı sütunun 0'ı
+  değişti; 5. yazma: 200, davetler 1 → 2, yeni satır `'employer'`, `'password'` daveti iptal). E5(3)'ün beklentisi *"500 + 23514
   `employees_anonymised_identifiers_stay_cleared`, 0 yazma"*dır: `scripts/rollback-drill.sh`'nin *"WRITE 4"* bölümü (`e5_refused`) iki
   yazmanın 500 almasını, logda SQLSTATE 23514 ile kemerin cümlesini (değer değil) ve sütun başına 0 değişikliği ister; kısıt adını eski
   log taşımadığı için (pgconn'un hata metni önem, mesaj ve SQLSTATE'tir) adı veritabanından, geri alınan bir yinelemeyle okur. Geçen bir
