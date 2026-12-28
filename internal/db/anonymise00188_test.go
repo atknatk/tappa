@@ -78,7 +78,7 @@ func abRow(t *testing.T, ctx context.Context, q pgx.Tx, person any) (email, ref 
 // TestAnonymise00188_TheBeltRefusesAnAddressAndAReference: on an anonymised row a new address and a new reference are
 // refused by name -- through main's two statements as tappa_app, and as the owner by hand. Also refused: a different
 // address over one the old binary left (the case alone counts: byte equality, not citext's), another reference over the
-// placeholder, and another row's placeholder. CONTROL: the same statements on a row that is not anonymised pass.
+// placeholder, another row's placeholder, and the same writes through MERGE and INSERT ... ON CONFLICT DO UPDATE. CONTROL: the same statements on a row that is not anonymised pass.
 func TestAnonymise00188_TheBeltRefusesAnAddressAndAReference(t *testing.T) {
 	ctx, tx := opTx(t)
 	tenant, person, _ := sfStandalone(t, ctx, tx)
@@ -105,6 +105,14 @@ func TestAnonymise00188_TheBeltRefusesAnAddressAndAReference(t *testing.T) {
 			mainSetEmployeeExternalRef, []any{"HR-188", tenant, person}, true},
 		{"another row's placeholder", nil, nil, true,
 			mainSetEmployeeExternalRef, []any{"deleted-" + uuid.NewString(), tenant, person}, true},
+		// The other two ways an UPDATE reaches the row: MERGE's and ON CONFLICT's UPDATE fire the same row trigger.
+		{"a MERGE's update as the owner", nil, nil, true,
+			`MERGE INTO employees e USING (SELECT $1::uuid AS id) s ON e.id = s.id WHEN MATCHED THEN UPDATE SET email = $2`,
+			[]any{person, newEmail}, false},
+		{"an ON CONFLICT update as the owner", nil, nil, true,
+			`INSERT INTO employees (id, tenant_id, location_id, full_name, status)
+			 SELECT id, tenant_id, location_id, full_name, status FROM employees WHERE id = $1
+			 ON CONFLICT (id) DO UPDATE SET external_ref = 'HR-188'`, []any{person}, false},
 	}
 	for _, c := range refused {
 		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {

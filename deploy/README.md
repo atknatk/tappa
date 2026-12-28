@@ -7944,18 +7944,21 @@ ve Faz D (kilitli haftalar: önce aç, ölçüm 0) bölümlerindedir.
 ### Eski binary yeni şemada — Q13 (00181–00188)
 
 **Geri dönüş hedefi.** Üretimde koşmuş tek binary `main`'inkidir (`95392f9e`, son dosyası 00117). Ortak dal hiç yayımlanmadı ve Q13,
-M17 ile aynı `main` birleştirmesine girer (Q13-S2, parti 24). Bu yüzden 00181–00187'nin geri dönüş hedefi de bugün `main`'dir. M17
+M17 ile aynı `main` birleştirmesine girer (Q13-S2, parti 24). Bu yüzden 00181–00188'in geri dönüş hedefi de bugün `main`'dir. M17
 Q13'ten önce ayrı yayımlanırsa (bu bir karar değildir) hedef 00180'li ağaç olur (`cb45e35f`). Aşağıdaki okuma ona **yalnız kısmen** uyar; farklar her maddede *"`cb45e35f` hedefinde"* diye
-ayrıca yazılıdır (00181 ve 00187). İki ağaç da 00181–00187'nin hiçbir nesnesini adlandırmaz. Ölçüm `git grep -w` ile, `docs/` dışında, 2026-12-27'de yapıldı ve her ad için 0 dosya
-verdi: `anonymised_at`, `employee_passwords`, `employee_password_links`, `app_signin_revoked_at`, `staff_password_signin`,
-`business_deletion_requests`, `identity_erase_member`, `identity_erase_tenant_invites`, `employees_email_idx`. `main` aktör kaynağı
+ayrıca yazılıdır (00181 ve 00187). İki ağaç da 00181–00188'in hiçbir nesnesini adlandırmaz. Ölçüm `git grep -w` ile, `docs/` dışında, 2026-12-27'de (00188'in iki adı
+2026-12-28'de) yapıldı ve her ad için 0 dosya verdi: `anonymised_at`, `employee_passwords`, `employee_password_links`, `app_signin_revoked_at`, `staff_password_signin`,
+`business_deletion_requests`, `identity_erase_member`, `identity_erase_tenant_invites`, `employees_email_idx`,
+`employees_anonymised_identifiers_stay_cleared`, `employees_keep_the_anonymised_identifiers_cleared`. `main` aktör kaynağı
 işaretini (ADR 0037; yazarları R5d'nin iki dosyası) de adlandırmaz. `cb45e35f` onu `/v1` yazma koşucusunda `'api'` olarak yazar
 (`cb45e35f:internal/apikey/writes.go:114`), `'erasure'` olarak hiç yazmaz. İki ağaç da açılışta `TAPPA_RETENTION_YEARS` ister (`main:internal/config/config.go:500`).
 Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, aşağıda).
 
-**Durum: kod okumasıdır, ölçülmedi.** `rollback-drill`'in her koşusu 00180'li bir ağaçta koştu: `m17-rollback-drill`'in tabanı
-`5def2ecf`'tir, son yeşil koşu `52095381362`'dir (`f92db592`). 00181–00187 hiçbir provada uygulanmadı. Eksikler ve önerilen genişletme
-`docs/legal/q13-gate-draft.md` §3'tedir.
+**Durum: 00181–00187 provada ölçüldü, 00188 ölçülmedi.** `rollback-drill`'in Q13 genişletmesi (`docs/legal/q13-gate-draft.md` §3)
+00181–00187'yi uygulayan ağaçta koştu: koşu `52149782440` (commit `144888f6`), koşular `52157292074` ve `52162298996` (commit
+`618a3d13`). E5'in ölçtüğü: eski binary anonim satıra **e-posta 1**, **referans 1** yazdı; ad, personel kodu ve kişisel alanlar **0**.
+00188 hiçbir provada uygulanmadı; aşağıda 00188 için yazılanlar **kod okumasıdır, ölçülmedi**. Bundan önceki koşular 00180'li ağaçtaydı
+(`m17-rollback-drill`'in tabanı `5def2ecf`, son yeşil koşu `52095381362`, `f92db592`).
 
 - **00181** `employees`'e değersiz bir `anonymised_at` sütunu ekler (`00181:54`). Yanına `employees_anonymised_stays_archived` CHECK'ini
   (`:56`) ve yalnız işaretli bir satırın `anonymised_at` güncellemesinde koşan tetikleyiciyi (`:81`) koyar. Eski binary sütunu yazmaz, bu
@@ -7964,11 +7967,16 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
   **Adlı bedel (`main` hedefinde):** eski binary işareti bilmez. Panelin iki yazması durum denetimi taşımaz: e-posta
   (`main:internal/domain/tenant/staffemail.go:197` → `SetEmployeeEmail`, `main:db/queries/employees.sql:1026`) ve entegrasyon
   referansı (`main:internal/domain/tenant/externalref.go:143` → `SetEmployeeExternalRef`, `:1068`). Geri alma provası ikisini de ölçtü
-  (koordinatörün 2026-12-28 notu; koşu kimliği bu dosyada yok): anonim bir satıra birer yazma. **00188 ikisini de reddeder** (aşağıda): eski binary'nin bu iki yazması anonim satırda 23514
-  `employees_anonymised_identifiers_stay_cleared` alır, işlem geri alınır, hiçbir şey yazılmaz. Eski binary bu adı tanımaz ve 500
-  sayfasını basar (*"We could not save that"*). Yeni binary'nin `ErrAlreadyAnonymised` reddi Go'da, kemerden önce durur. **Ad yazılamaz:** `main`'in tek `full_name` yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir
+  (E5; koşular yukarıda): anonim bir satıra e-posta 1, referans 1 yazma. **00188 ikisini de reddeder** (aşağıda): eski binary'nin bu iki
+  yazması anonim satırda 23514 `employees_anonymised_identifiers_stay_cleared` alır, işlem geri alınır, hiçbir şey yazılmaz (DB testi:
+  `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`). Eski binary bu adı tanımaz; iki formun da `default` dalı 500 sayfasını
+  basar (*"We could not save that"*; `main:internal/handler/employeeemail.go:157`, `main:internal/handler/employeeexternalref.go:99`). **Bu kod okumasıdır, ölçülmedi.** Yeni binary'nin `ErrAlreadyAnonymised` reddi Go'da, kemerden önce durur.
+  **Adlı izleme işi (prova dalında, koordinatör):** 00188 prova dalına girince E5(3)'ün beklentisi *"500 + 23514
+  `employees_anonymised_identifiers_stay_cleared`, 0 yazma"* olur; provanın 5xx'i `blocked` sayan çağrısı
+  (`scripts/rollback-drill.sh:1643`, `:1647`, prova dalında) bunu beklenen sonuç saymalıdır ve prova README'sinin *"no belt stops this
+  write"* cümlesi yanlış olur. Davet iptali bedeli adlı bedel olarak kalır. **Ad yazılamaz:** `main`'in tek `full_name` yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir
   (`:1180`), ve `changeAPIEmployee` arşivli satırı Go'da reddeder (`main:internal/domain/tenant/staffapi.go:620-631`); anonim satır hep
-  arşivlidir (00181'in CHECK'i). Bu kod okumasıdır, ölçülmedi.
+  arşivlidir (00181'in CHECK'i). Prova bunu ölçtü: ad, personel kodu ve kişisel alanlar 0 yazma (E5).
   **`cb45e35f` hedefinde** iki fark vardır. Arşivden dönüş vardır (00139), ve anonim bir satırın dönüşünü 00181'in CHECK'i reddeder
   (23514). Panelin `Rename`'i (`cb45e35f:internal/domain/tenant/card.go:322`, `SetEmployeeFullName`) durum denetimi taşımaz, yani orada
   **ad da** yazılabilir. O ağacın öteki kart yazmaları bu turda taranmadı.
