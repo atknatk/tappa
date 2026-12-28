@@ -111,11 +111,21 @@ final class ReviewPathUITests: XCTestCase {
         tab("Settings").tap()
         expect(text("Privacy policy"))
         shot("settings")
+        // Scrolled until the button is whole and clear of the floating tab bar: isHittable alone
+        // was true while it sat under the bar (build 4's step 16 never scrolled).
         let delete = app.buttons["Delete my account"]
-        for _ in 0..<4 where !delete.isHittable {
+        let bar = app.tabBars.firstMatch
+        func clear() -> Bool {
+            delete.exists && delete.isHittable && (!bar.exists || delete.frame.maxY <= bar.frame.minY)
+        }
+        for _ in 0..<6 where !clear() {
             app.swipeUp()
         }
-        expect(delete)
+        XCTAssertTrue(delete.isHittable, "Delete my account can be tapped")
+        if bar.exists {
+            XCTAssertLessThanOrEqual(delete.frame.maxY, bar.frame.minY,
+                                     "Delete my account sits fully above the tab bar: \(delete.frame) vs \(bar.frame)")
+        }
         shot("settings-delete-my-account")
         delete.tap()
         let alert = app.alerts["Delete your account?"]

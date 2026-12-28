@@ -18,7 +18,11 @@
 # The simulator has no camera or NFC, so the QR clock-in step sends the same server request the
 # camera link would send, and the test checks the screen that results.
 #
-# DATA: invented names only ("Jordan Example", "Example Bistro"); the artifact is public. No secret is
+# THE STORE SCREENSHOTS come from the DEBUG -screenshotMode (mobile/ios/Taptime/ScreenshotMode.swift) on
+# the same runner, at the App Store's 6.9" and 6.7" pixel sizes (scripts/mobile-ios-storeshots.sh).
+#
+# DATA: invented names only ("Jordan Example", "Example Bistro", "Alex Morgan", "Taptime Demo"); the
+# artifact is public. No secret is
 # read: no `secrets.*`, no signing (CODE_SIGNING_ALLOWED=NO), no Apple account.
 name: ios-ui
 
@@ -60,6 +64,18 @@ jobs:
           IOS_DERIVED_DATA: ${{ runner.temp }}/ios-ui-dd
         run: scripts/mobile-ios-uitest.sh
 
+      # The App Store screenshots (6.9" 1320x2868, 6.7" 1290x2796) from the DEBUG -screenshotMode, on
+      # the Debug simulator build the step above made; invented data ("Alex Morgan", "Taptime Demo").
+      - name: Store screenshots (DEBUG screenshot mode, 6.9" and 6.7")
+        if: always()
+        env:
+          IOS_DERIVED_DATA: ${{ runner.temp }}/ios-ui-dd
+          IOS_STORE_OUT: ${{ runner.temp }}/ios-ui/store
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/ios-ui"
+          scripts/mobile-ios-storeshots.sh 2>&1 | tee "$RUNNER_TEMP/ios-ui/storeshots.log"
+
       - name: Build evidence (unit tests Debug + Release, unsigned device build, built plists, Debug-only modes absent)
         if: always()
         env:
@@ -84,6 +100,9 @@ jobs:
             echo "### Screenshots"
             ls "$out/screenshots" 2>/dev/null | grep -i '\.png$' | sed 's/^/- /' || echo "- none exported"
             echo
+            echo "### Store screenshots"
+            grep -E '^mobile-ios-storeshots|^  ' "$out/storeshots.log" 2>/dev/null || echo "no store screenshot log"
+            echo
             echo "### Build evidence"
             echo '```'
             grep -E '^mobile-ios-test|^  ' "$out/build-evidence.log" 2>/dev/null || echo "no build evidence log"
@@ -97,6 +116,8 @@ jobs:
           name: ios-review-path
           path: |
             ${{ runner.temp }}/ios-ui/screenshots/*.png
+            ${{ runner.temp }}/ios-ui/store/*.png
+            ${{ runner.temp }}/ios-ui/storeshots.log
             ${{ runner.temp }}/ios-ui/ReviewPath.xcresult
             ${{ runner.temp }}/ios-ui/uitest.log
             ${{ runner.temp }}/ios-ui/build-evidence.log

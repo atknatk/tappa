@@ -29,21 +29,46 @@ private func initials(_ name: String) -> String {
 private func firstName(_ name: String) -> String { name.split(separator: " ").first.map(String.init) ?? name }
 
 /// The navigation bar's and tab bar's look: the system's bars, the brand's type and ink.
+///
+/// WHY THE RESTING BAR HAS NO BACKGROUND. Build 4's screenshots (2026-12-28, iOS 26.2) showed the
+/// large titles ("Hello, Jordan", "My hours", "Settings") in a grey barely darker than the screen:
+/// the bar's own background -- porcelain at 0.92 alpha -- was drawn over the large title, leaving
+/// 8 % of the ink. At rest (scroll offset 0, the scroll-edge appearance) the bar now draws nothing,
+/// so the title is the ink itself on the screen's porcelain; once the content scrolls under it, the
+/// standard appearance (the brand's porcelain bar) carries the small title. The title's colour no
+/// longer depends on the brand font loading. StaffAppearanceTests pins the contrast (WCAG AA).
 enum StaffAppearance {
-    static func install() {
-        let nav = UINavigationBarAppearance()
-        nav.configureWithDefaultBackground()
-        nav.backgroundColor = UIColor(Palette.porcelain).withAlphaComponent(0.92)
+    static let barFill = UIColor(Palette.porcelain).withAlphaComponent(0.92)
+
+    /// The scrolled bar (`standard`) and the resting one (`scrollEdge`).
+    static func navigation() -> (standard: UINavigationBarAppearance, scrollEdge: UINavigationBarAppearance) {
         let ink = UIColor(Palette.ink)
-        if let large = Typeface.Faces.shared.display(34, .bold) {
-            nav.largeTitleTextAttributes = [.font: large as UIFont, .foregroundColor: ink]
+        var large: [NSAttributedString.Key: Any] = [.foregroundColor: ink]
+        var small: [NSAttributedString.Key: Any] = [.foregroundColor: ink]
+        if let f = Typeface.Faces.shared.display(34, .bold) { large[.font] = f as UIFont }
+        if let f = Typeface.Faces.shared.display(17, .bold) { small[.font] = f as UIFont }
+
+        let standard = UINavigationBarAppearance()
+        standard.configureWithDefaultBackground()
+        standard.backgroundColor = barFill
+        let resting = UINavigationBarAppearance()
+        resting.configureWithTransparentBackground()
+        for a in [standard, resting] {
+            a.largeTitleTextAttributes = large
+            a.titleTextAttributes = small
         }
-        if let small = Typeface.Faces.shared.display(17, .bold) {
-            nav.titleTextAttributes = [.font: small as UIFont, .foregroundColor: ink]
+        return (standard, resting)
+    }
+
+    static func install() {
+        let nav = navigation()
+        UINavigationBar.appearance().standardAppearance = nav.standard
+        UINavigationBar.appearance().compactAppearance = nav.standard
+        UINavigationBar.appearance().scrollEdgeAppearance = nav.scrollEdge
+        // Settings' list on the screen's one porcelain (iOS 16+ does it per list, below).
+        if #unavailable(iOS 16.0) {
+            UITableView.appearance().backgroundColor = UIColor(Palette.porcelain)
         }
-        UINavigationBar.appearance().standardAppearance = nav
-        UINavigationBar.appearance().scrollEdgeAppearance = nav
-        UINavigationBar.appearance().compactAppearance = nav
 
         let tab = UITabBarAppearance()
         tab.configureWithDefaultBackground()
@@ -171,6 +196,16 @@ struct StaffRootView: View {
 }
 
 private extension View {
+    /// A list on the screen's porcelain, like Today and My hours, not the system's grouped grey
+    /// (iOS 15 gets it from StaffAppearance's table appearance).
+    @ViewBuilder func porcelainList() -> some View {
+        if #available(iOS 16.0, *) {
+            scrollContentBackground(.hidden).background(Palette.porcelain.ignoresSafeArea())
+        } else {
+            self
+        }
+    }
+
     /// The sheet as a drawer: half height and full height, with its grabber (iOS 16+). On iOS 15 the
     /// system sheet is full height, still dragged down to close.
     @ViewBuilder func drawerDetents() -> some View {
@@ -249,6 +284,7 @@ private struct TodayView: View {
                             .font(Typeface.display(17, .bold)).foregroundColor(Palette.ink)
                         Text(StaffCopy.tapHint).font(Typeface.display(13)).foregroundColor(muted)
                     }
+                    .multilineTextAlignment(.leading) // a Button centres a wrapped label by default
                     Spacer()
                     if tap.pressing { ProgressView() } else { Chevron() }
                 }
@@ -267,6 +303,7 @@ private struct TodayView: View {
                         Text(n == 1 ? StaffCopy.missingOne : StaffCopy.missingMany(n)).font(Typeface.display(15, .bold))
                         Text(StaffCopy.missingSub).font(Typeface.display(13)).opacity(0.75)
                     }
+                    .multilineTextAlignment(.leading)
                     .foregroundColor(Palette.ink)
                     Spacer()
                     if staff.claimBusy { ProgressView() } else { Chevron() }
@@ -612,7 +649,12 @@ private struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(me?.employeeName ?? name).font(Typeface.display(18, .bold))
                         if let b = me?.business, !b.isEmpty { Text(b).font(Typeface.display(13)).foregroundColor(muted) }
-                        Label(StaffCopy.connected, systemImage: "checkmark").font(Typeface.display(12, .medium)).foregroundColor(Palette.green)
+                        // An HStack, not a Label: inside a List a Label's icon takes the row's icon column.
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark").accessibilityHidden(true)
+                            Text(StaffCopy.connected)
+                        }
+                        .font(Typeface.display(12, .medium)).foregroundColor(Palette.green)
                     }
                 }
                 .padding(.vertical, 4)
@@ -699,6 +741,10 @@ private struct SettingsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .porcelainList()
+        // The floating tab bar covers the list's foot: room so "Delete my account" and the version
+        // scroll fully clear of it (App Store 5.1.1(v): account deletion easy to find).
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) }
         .task { await staff.refreshNotificationState() }
         .confirmationDialog(StaffCopy.signOutTitle, isPresented: Binding(get: { staff.confirm == .signOut }, set: { if !$0 { staff.confirm = nil } }),
                             titleVisibility: .visible) {
