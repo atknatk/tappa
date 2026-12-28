@@ -543,3 +543,23 @@ func TestDBEnv_NoProductCodeImportsIt(t *testing.T) {
 		t.Fatalf("anti-vacuity: %d non-test files scanned (730 when written)", product)
 	}
 }
+
+// TestDBEnv_AppNameIsPrintableASCIIAndFitsAName: every byte outside printable ASCII becomes '?', and the
+// result is cut at 63 bytes (a multi-byte rune cut in half is already two '?').
+func TestDBEnv_AppNameIsPrintableASCIIAndFitsAName(t *testing.T) {
+	long := strings.Repeat("a", 70)
+	for _, c := range []struct{ name, in, want string }{
+		{"plain", "TestX/sub_case", "TestX/sub_case"},
+		{"a control byte", "Test\tX", "Test?X"},
+		{"non-ASCII", "Test/é", "Test/??"},
+		{"too long", long, long[:63]},
+		{"exactly 63", long[:63], long[:63]},
+		{"empty", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := AppName(c.in); got != c.want {
+				t.Errorf("AppName(%q) = %q, want %q", c.in, got, c.want)
+			}
+		})
+	}
+}

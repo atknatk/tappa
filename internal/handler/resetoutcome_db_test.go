@@ -1251,19 +1251,10 @@ func TestMintAccounting_CatchesAMissingAccountTheFloorPasses(t *testing.T) {
 // tenants and admin_users, the link is password_resets, the outcome row is audit_log (keyed to tenants).
 var lockRecorderTables = []string{"tenants", "admin_users", "audit_log", "password_resets"}
 
-// lockRecorderAppName is a test's name as an application_name (printable ASCII, at most 63 bytes), the
-// spelling internal/db's opAppName gives its owner connections.
+// lockRecorderAppName is a test's name as an application_name (dbenv.AppName: printable ASCII, at most 63
+// bytes), the one spelling internal/db's opAppName also gives its owner connections.
 func lockRecorderAppName(t *testing.T) string {
-	b := []byte(t.Name())
-	for i, c := range b {
-		if c < 0x20 || c > 0x7e {
-			b[i] = '?'
-		}
-	}
-	if len(b) > 63 {
-		b = b[:63]
-	}
-	return string(b)
+	return dbenv.AppName(t.Name())
 }
 
 // lockRecorderKeep is how many rows the recorder keeps, the newest.
@@ -1532,7 +1523,9 @@ func lockRecorderIdent(c byte) bool {
 //     PostgreSQL 16/17 that text is a syntax error, so a statement spelled so never ran and holds or
 //     waits on no lock of its own;
 //   - a "quoted identifier" passes through (a name, not a value; "" is its escaped quote), so a ' inside
-//     it opens no literal -- an unterminated one masks to the end;
+//     it opens no literal -- an unterminated one masks to the end. The named cost: a name that is itself
+//     a personal value prints as it is (CREATE ROLE "a@b.example" would show the address); none here does
+//     (git grep, 2026-12-28: no ROLE, TABLE, COLUMN or USER before a quoted name holding '@', .sql or .go);
 //   - a -- comment to the end of its line, --…;
 //   - a /* */ comment with its nested ones counted, /*…*/ -- an unterminated one to the end;
 //   - a number not inside a name (123, 1.5e10, 0x1F), ? -- a $1 parameter stays.

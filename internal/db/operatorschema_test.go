@@ -98,21 +98,12 @@ func opOwnerDSN(t *testing.T) string {
 // start after it).
 const opLockWait = 15 * time.Minute
 
-// opAppName is the application_name opTx and bfTxOpen connect with: the test's name (printable ASCII,
-// at most 63 bytes, the server's limit), so a lock dump in another package -- internal/handler's reset lock
+// opAppName is the application_name opTx and bfTxOpen connect with: the test's name (dbenv.AppName:
+// printable ASCII, at most 63 bytes, the server's limit), so a lock dump in another package -- internal/handler's reset lock
 // recorder -- names the test whose transaction holds or waits. A startup parameter of the connection, not a
 // statement: it takes no snapshot and is no set_config.
 func opAppName(t *testing.T) string {
-	b := []byte(t.Name())
-	for i, c := range b {
-		if c < 0x20 || c > 0x7e {
-			b[i] = '?'
-		}
-	}
-	if len(b) > 63 {
-		b = b[:63]
-	}
-	return string(b)
+	return dbenv.AppName(t.Name())
 }
 
 // opTx opens a dedicated owner connection and a REPEATABLE READ transaction that is

@@ -15,7 +15,7 @@
 // TestDBEnv_EveryEnvSkipGoesThroughHere holds every test file to that.
 //
 // RetryLockWait (lockwait.go) is the other DB-test helper here: a precondition call retried while it meets a
-// parallel test's lock_timeout.
+// parallel test's lock_timeout. AppName is the one spelling of a test's name as a connection's application_name.
 //
 // Only test files import this package (TestDBEnv_NoProductCodeImportsIt). It imports neither
 // testing nor any package of this module, so any test package can import it without a cycle.
@@ -75,4 +75,22 @@ func Absent(tb TB, why string) {
 		return
 	}
 	tb.Log(why)
+}
+
+// AppName is a test's name as an application_name startup parameter: printable ASCII (any other
+// byte becomes '?') and at most 63 bytes, PostgreSQL's NAMEDATALEN-1, so the server keeps it as
+// sent. internal/db's owner connections and internal/handler's lock recorder both spell it so; the
+// recorder reads it back from pg_stat_activity to tell test infrastructure from a product suspect
+// (docs/backlog.md T329), so the two must agree byte for byte.
+func AppName(testName string) string {
+	b := []byte(testName)
+	for i, c := range b {
+		if c < 0x20 || c > 0x7e {
+			b[i] = '?'
+		}
+	}
+	if len(b) > 63 {
+		b = b[:63]
+	}
+	return string(b)
 }
