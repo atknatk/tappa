@@ -6,6 +6,7 @@ package worklock_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,6 +100,29 @@ func t22Counts(t *testing.T, results []*pgconn.Result) (columns []string, counts
 	return nil, nil, false
 }
 
+// t22RunOwner is t22Run under the owner on a fresh connection per attempt, retried while the block's own lock_timeout
+// (2 s, deploy/README.md) runs out: the block reads work_week_locks and work_week_lock_people, on which internal/db's
+// Down tests hold ACCESS EXCLUSIVE until their transaction ends (lockForDowns, holdingDownTables, the Down walks), and
+// the packages share one database (CI 52260035342: 55P03 after 2.06 s). A 55P03 is the block stopping as the runbook
+// says it does, not an answer, so only that code is retried; every other outcome -- none, 25006, anything else -- is
+// returned for the caller to assert exactly. The retry count is logged, so an absorbed wait is seen.
+func t22RunOwner(t *testing.T, ownerDSN, sql, what string) (results []*pgconn.Result, code string) {
+	t.Helper()
+	retries := dbenv.RetryLockWait(t, what, nil, func() error {
+		conn := t22Connect(t, ownerDSN)
+		defer func() { _ = conn.Close(context.Background()) }()
+		results, code = t22Run(t, conn, sql)
+		if code == "55P03" {
+			return fmt.Errorf("the block: lock timeout (SQLSTATE %s)", code)
+		}
+		return nil
+	})
+	if retries > 0 {
+		t.Logf("NOTE: %s was retried %d time(s) past the block's lock_timeout", what, retries)
+	}
+	return results, code
+}
+
 func t22Connect(t *testing.T, dsn string) *pgx.Conn {
 	t.Helper()
 	conn, err := pgx.Connect(context.Background(), dsn)
@@ -143,7 +167,7 @@ func TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness(t *testing.T)
 		if _, _, found := t22Counts(t, results); found {
 			t.Error("under tappa_app the block printed a count")
 		}
-		results, code = t22Run(t, t22Connect(t, ownerDSN), block)
+		results, code = t22RunOwner(t, ownerDSN, block, "CONTROL: the block under the owner")
 		if code != "" {
 			t.Fatalf("CONTROL: under the owner: SQLSTATE %q, want none", code)
 		}
@@ -166,7 +190,7 @@ func TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness(t *testing.T)
 			t.Errorf("the block opens %d read-only transactions, want 1", n)
 		}
 		probe := strings.TrimSuffix(block, "ROLLBACK;") + "CREATE TABLE zz_t22_read_only_probe ();\nROLLBACK;"
-		if _, code := t22Run(t, t22Connect(t, ownerDSN), probe); code != "25006" {
+		if _, code := t22RunOwner(t, ownerDSN, probe, "CONTROL: the write probe under the owner"); code != "25006" {
 			t.Errorf("CONTROL: a write spliced before the ROLLBACK: SQLSTATE %q, want 25006 (read-only transaction)", code)
 		}
 	})
