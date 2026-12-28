@@ -113,10 +113,17 @@ jobs:
 
           # A 1080x2400 phone at 420 dpi (Pixel 6's panel); the narrow variant only changes the
           # density, so both variants have the same pixels.
-          echo no | timeout 2m "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n shots -k "$SYSTEM_IMAGE" --force
-          cfg="$HOME/.android/avd/shots.avd/config.ini"
+          # The AVD's home is named, not assumed: run 52319764440 measured that the runner's avdmanager
+          # does not write to ~/.android/avd. avdmanager and the emulator both read ANDROID_AVD_HOME.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | timeout 2m "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n shots -k "$SYSTEM_IMAGE" \
+            -p "$ANDROID_AVD_HOME/shots.avd" --force
+          timeout 2m "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd
+          cfg="$ANDROID_AVD_HOME/shots.avd/config.ini"
+          ls -l "$cfg"
           sed -i '/^hw\.lcd\.\(width\|height\|density\)=/d; /^hw\.ramSize=/d; /^hw\.keyboard=/d' "$cfg"
-          printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=3072\nhw.keyboard=no\n' >> "$cfg"
+          printf '\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=3072\nhw.keyboard=no\n' >> "$cfg"
 
           nohup emulator -avd shots -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -no-boot-anim \
             -camera-back none -camera-front none > "$OUT/logs/emulator.log" 2>&1 &
