@@ -20,8 +20,9 @@ import (
 //	GET  /operator/deletions                 the list: one ticketed op_read_deletion_requests
 //	POST /operator/deletions/{id}/approve    op_approve_business_deletion, then the ERASURE NOTICE
 //	POST /operator/deletions/{id}/cancel     op_cancel_business_deletion
-//	POST /operator/deletions/{id}/renotify   "Run the erasure": op_renotify_business_deletion, then the
-//	                                         notice the READ's state chooses
+//	POST /operator/deletions/{id}/renotify   "Run the erasure" ("Send the confirmation again" on a completed
+//	                                         request): op_renotify_business_deletion, then the notice the
+//	                                         READ's state chooses
 //
 // 🔴 THE (tenant, request) PAIR COMES FROM A TICKETED READ, EVERY TIME (B6-M1): the path names a request id,
 // and each POST first reads the list (op_begin_read + op_read_deletion_requests) and takes the tenant from
@@ -303,9 +304,9 @@ func deletionsView(rows []db.DeletionRequestRow, notice string) operatorpages.De
 		case row.ConfirmationNotSent():
 			out.Status = "Completed, confirmation not sent (" + strconv.Itoa(int(row.ConfirmAttempts)) + " of " +
 				strconv.Itoa(db.MaxDeletionConfirmAttempts) + " tries)"
-			// ADR 0051 §2.9.10: the one "Run the erasure" button; on a completed request it only retries the
-			// confirmation e-mail (the status line says so).
-			out.RenotifyPath, out.RenotifyLabel = base+"/renotify", "Run the erasure"
+			// ADR 0051 §2.9.10: the same renotify button; on a completed request it only retries the
+			// confirmation e-mail, so it says that (coordinator decision for the user, 2026-12-28).
+			out.RenotifyPath, out.RenotifyLabel = base+"/renotify", "Send the confirmation again"
 		case row.ConfirmationFailed():
 			out.Status = "Completed, confirmation failed"
 		case row.CompletedWithoutAddress():
