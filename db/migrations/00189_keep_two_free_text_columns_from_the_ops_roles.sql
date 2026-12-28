@@ -22,6 +22,8 @@
 -- table in that gap: no migration inserts into them, the old binary (main, 00117) names neither table, and the new binary,
 -- the only writer (db/queries/voids.sql, db/queries/businessdeletion.sql), rolls out only after the migration Job
 -- succeeds (.github/workflows/deploy.yml, "Migrate ... before any new binary serves", then "Roll out the server").
+-- PRECONDITION: this holds only while 00147 and 00189 ship in the same deploy; if M17 is ever released alone, 00189 moves
+-- into that batch or the USER is asked again (deploy/README.md, the Q13 old-binary section).
 --
 -- WHAT THIS DOES, per role that exists (a cluster without the role -- none today, 01-roles.sql creates both everywhere --
 -- skips its half) and per table:

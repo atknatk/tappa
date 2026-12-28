@@ -7962,7 +7962,9 @@ ve Faz D (kilitli haftalar: önce aç, ölçüm 0) bölümlerindedir.
 
 **Geri dönüş hedefi.** Üretimde koşmuş tek binary `main`'inkidir (`95392f9e`, son dosyası 00117). Ortak dal hiç yayımlanmadı ve Q13,
 M17 ile aynı `main` birleştirmesine girer (Q13-S2, parti 24). Bu yüzden 00181–00189'un geri dönüş hedefi de bugün `main`'dir. M17
-Q13'ten önce ayrı yayımlanırsa (bu bir karar değildir) hedef 00180'li ağaç olur (`cb45e35f`). Aşağıdaki okuma ona **yalnız kısmen** uyar; farklar her maddede *"`cb45e35f` hedefinde"* diye
+Q13'ten önce ayrı yayımlanırsa (bu bir karar değildir) hedef 00180'li ağaç olur (`cb45e35f`). **00189'un ön koşulu:** 00189'un sıra
+iddiası (00189 commit edilene dek iki tabloda satır yok) yalnız 00147 ile 00189 aynı deploy'da çıkarsa tutar. M17 bir gün tek başına
+yayımlanırsa 00189 o partiye taşınır ya da KULLANICI'ya yeniden sorulur. Aşağıdaki okuma ona **yalnız kısmen** uyar; farklar her maddede *"`cb45e35f` hedefinde"* diye
 ayrıca yazılıdır (00181 ve 00187). İki ağaç da 00181–00189'un hiçbir nesnesini adlandırmaz (00189 nesne yaratmaz, yalnız iki tablonun yetkisine dokunur: `business_deletion_requests`'i iki ağaç da adlandırmaz, `transaction_voids`'i `cb45e35f` `tappa_app` olarak kullanır — aşağıda). Ölçüm `git grep -w` ile, `docs/` dışında, 2026-12-27'de (00188'in iki adı
 2026-12-28'de) yapıldı ve her ad için 0 dosya verdi: `anonymised_at`, `employee_passwords`, `employee_password_links`, `app_signin_revoked_at`, `staff_password_signin`,
 `business_deletion_requests`, `identity_erase_member`, `identity_erase_tenant_invites`, `employees_email_idx`,
@@ -7981,8 +7983,8 @@ yazması **500**, logda SQLSTATE 23514 ve kemerin cümlesi (gönderilen değer y
 **00189** parti 28'de provaya girdi: prova, yeni ağacın migration'larından önce eski veritabanına üretimin ops rolü varsayılan
 yetkisini koyar (`deploy/db/scoped-access.sql`'in `ALTER DEFAULT PRIVILEGES` satırı) ve migration'lardan sonra iki rolün iki
 sütunda hiçbir yetkisi olmadığını, öteki sütunları okuduğunu ve varsayılan yetkinin başka bir yeni tabloya ulaştığını (anti-vakum)
-ölçer; eski binary'nin ardından gelen bütün adımları 00189 uygulanmış şemada koşar. Ölçüldüğü koşu bu adımı taşıyan ilk prova
-koşusudur (`docs/legal/q13-gate-draft.md` G10).
+ölçer; eski binary'nin ardından gelen bütün adımları 00189 uygulanmış şemada koşar. 00189'u ölçen koşu
+`52339510932`'dir (`7af2a49d`; `docs/legal/q13-gate-draft.md` G10); sonraki uçların koşuları ek kanıttır.
 Aşağıda bu koşunun ölçmediği her şey ayrıca *ölçülmedi* diye yazılıdır. Bundan önceki koşular 00180'li ağaçtaydı
 (`m17-rollback-drill`'in tabanı `5def2ecf`, son yeşil koşu `52095381362`, `f92db592`).
 
@@ -8119,7 +8121,7 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
       **Q13 (00181–00189) bu altı adımda yoktur.** CI provası 00181–00187'yi uyguladı (koşular `52149782440`, `52150964192`,
       `52157292074`, `52162298996`; E5(3): e-posta 1, referans 1; ad, personel kodu ve kişisel alanlarda 0 değişiklik). 00188 parti 28'de
       provaya girdi ve ölçüldü (koşu `52286322500` (`1712f76e`); E5(3): iki yazma 500, 23514, 0 değişiklik). 00189 parti 28'de
-      provaya girdi (varsayılan yetkiyle iki sütunun geri tutulması; koşu G10'da). Kapsam ve izleme işi
+      provaya girdi (varsayılan yetkiyle iki sütunun geri tutulması); 00189'u ölçen koşu `52339510932` (`7af2a49d`). Kapsam ve izleme işi
       `docs/legal/q13-gate-draft.md` §3'tedir (*"Eski binary yeni şemada — Q13"*, yukarıda).
 - [ ] **2. Anahtarlar kapalıyken geri.** Binary `main`'in imajına döner, şema kalır. Eski binary'de dokunuş, panel, `/v1/punches`,
       webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.

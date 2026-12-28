@@ -1,6 +1,6 @@
 package db
 
-// opscolumns00189_test.go -- Q13 Parti 29's migration 00189 on real Postgres: ADR 0048's two human ops roles
+// opscolumns00189_test.go -- Q13 Parti 28's migration 00189 on real Postgres: ADR 0048's two human ops roles
 // (tappa_readonly, tappa_readwrite; BYPASSRLS) read neither transaction_voids.reason (00147) nor
 // business_deletion_requests.confirm_to (00185), and every other column of both tables stays readable to them.
 //
@@ -124,8 +124,9 @@ func opsColumnsProductionShape(t *testing.T, ctx context.Context, tx pgx.Tx) {
 // on other columns; (e) the Up is idempotent; (f) scoped-access.sql's next run, with its withheld check live (an earlier
 // run's mark is there), passes and converges to its first run's privileges; (g) the Down gives neither column back and the
 // Up after it changes nothing; (h) the Up's self-check refuses (55000) a reach the blocks do not take back -- a role
-// membership that reads confirm_to, a table-level INSERT on transaction_voids -- and the Up without its first DO block
-// refuses the same way; (i) a cluster without the roles runs the Up unchanged.
+// membership that reads confirm_to, a table-level INSERT on transaction_voids, a role that reads one column but not
+// the others -- and the Up without its first DO block refuses the same way; (i) a cluster without the roles runs the Up
+// unchanged.
 func TestOpsColumns00189_NeitherOpsRoleReadsTheTwoFreeTextColumns(t *testing.T) {
 	ctx, tx := opTx(t)
 	asCanCreateRoles(t, ctx, tx)
@@ -205,17 +206,28 @@ func TestOpsColumns00189_NeitherOpsRoleReadsTheTwoFreeTextColumns(t *testing.T) 
 		cut := strings.Replace(up, firstBlock, "\nSELECT 1;\n", 1)
 		opWant(t, holdingNestedRun(t, ctx, sp, cut), sqlstatePrerequisiteState, "(h) the Up without its narrowing block")
 	})
-	for _, c := range []struct{ what, setup string }{
+	// half names the self-check's half that must refuse, by its message: the reach (first) or "a role that reads one
+	// column reads all the others" (second; a column-level SELECT the first block leaves alone, since it acts only on a
+	// table-level one).
+	for _, c := range []struct{ what, setup, half string }{
 		{"a role membership that reads confirm_to",
 			`CREATE ROLE zz_ops_columns_reader NOLOGIN;
 			 GRANT SELECT (confirm_to) ON public.business_deletion_requests TO zz_ops_columns_reader;
-			 GRANT zz_ops_columns_reader TO tappa_readwrite`},
-		{"a table-level INSERT on transaction_voids", `GRANT INSERT ON public.transaction_voids TO tappa_readwrite`},
+			 GRANT zz_ops_columns_reader TO tappa_readwrite`, "reaches transaction_voids.reason"},
+		{"a table-level INSERT on transaction_voids", `GRANT INSERT ON public.transaction_voids TO tappa_readwrite`,
+			"reaches transaction_voids.reason"},
+		{"a role that reads only id of transaction_voids",
+			`REVOKE SELECT ON public.transaction_voids FROM tappa_readonly;
+			 GRANT SELECT (id) ON public.transaction_voids TO tappa_readonly`, "but not every column besides the withheld one"},
 	} {
 		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 			opsColumnsProductionShape(t, ctx, sp)
 			aiExec(t, ctx, sp, c.setup)
-			opWant(t, holdingNestedRun(t, ctx, sp, up), sqlstatePrerequisiteState, "(h) the Up beside "+c.what)
+			err := holdingNestedRun(t, ctx, sp, up)
+			opWant(t, err, sqlstatePrerequisiteState, "(h) the Up beside "+c.what)
+			if _, msg := opCode(err); !strings.Contains(msg, c.half) {
+				t.Errorf("(h) the Up beside %s was refused by the other half of the self-check: %q, want %q", c.what, msg, c.half)
+			}
 		})
 	}
 
