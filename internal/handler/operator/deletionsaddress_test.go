@@ -124,3 +124,43 @@ func TestOperatorDeletions_TheListNamesARequestWithNoAddress(t *testing.T) {
 		})
 	}
 }
+
+// TestOperatorDeletions_TheRetryButtonNamesWhatItRetries: the one renotify button says what it does in each
+// state that offers it -- "Run the erasure" on an approved request not yet completed, "Send the confirmation
+// again" on a completed request whose confirmation is still pending (coordinator decision for the user,
+// 2026-12-28; ADR 0051 §2.9.10: there it only retries the e-mail). Each row is drawn alone, so a label is the
+// row's own.
+func TestOperatorDeletions_TheRetryButtonNamesWhatItRetries(t *testing.T) {
+	const erase, resend = "Run the erasure", "Send the confirmation again"
+	g := newRig(t)
+	live := g.signIn(g.active())
+	_, approved, confirming, _ := deletionRows(time.Now())
+	for _, c := range []struct {
+		state       string
+		row         db.DeletionRequestRow
+		want, never string
+	}{
+		{"approved, not completed", approved, erase, resend},
+		{"completed, confirmation not sent", confirming, resend, erase},
+	} {
+		t.Run(c.state, func(t *testing.T) {
+			g.deletions.mu.Lock()
+			g.deletions.rows = []db.DeletionRequestRow{c.row}
+			g.deletions.mu.Unlock()
+			w := g.get("/operator/deletions", live)
+			if w.Code != http.StatusOK {
+				t.Fatalf("GET /operator/deletions: %d", w.Code)
+			}
+			body := w.Body.String()
+			if !strings.Contains(body, `action="/operator/deletions/`+c.row.ID.String()+`/renotify"`) {
+				t.Fatalf("PREMISE: the row offers no renotify button")
+			}
+			if !strings.Contains(body, ">"+c.want+"<") {
+				t.Errorf("the button does not read %q", c.want)
+			}
+			if strings.Contains(body, c.never) {
+				t.Errorf("the row says %q", c.never)
+			}
+		})
+	}
+}
