@@ -28,6 +28,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/handler"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // serving_test.go — "the deployment is one file", tested by taking the files away.
@@ -93,7 +94,7 @@ func TestPackaging_AssetsAndTemplatesComeFromTheBinary(t *testing.T) {
 func TestArtifact_ServesFromAnEmptyWorkingDirectory(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the shipped-artifact test (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the shipped-artifact test (real Postgres required)")
 	}
 	bin := theArtifact(t)
 
@@ -140,7 +141,6 @@ func TestArtifact_ServesFromAnEmptyWorkingDirectory(t *testing.T) {
 		"TAPPA_INVITE_HMAC_KEY=" + inviteKey,
 		"TAPPA_API_KEY_HMAC_KEY=" + apiKeyHMACKey,
 		"TAPPA_OAUTH_HMAC_KEY=" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("O"), 32)),
-		"TAPPA_RETENTION_YEARS=2",
 	}
 	var out lockedBuffer
 	cmd.Stdout = &out
@@ -302,7 +302,6 @@ func TestArtifact_SaysWhatItIsEVENWhenTheBootFails(t *testing.T) {
 		"TAPPA_INVITE_HMAC_KEY=" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("I"), 32)),
 		"TAPPA_API_KEY_HMAC_KEY=" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("A"), 32)),
 		"TAPPA_OAUTH_HMAC_KEY=" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("O"), 32)),
-		"TAPPA_RETENTION_YEARS=2",
 	}
 	out, err := cmd.CombinedOutput()
 	t.Logf("a boot that could not reach its database said:\n%s", out)

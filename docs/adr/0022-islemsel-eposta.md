@@ -686,6 +686,13 @@ var; değerleri yukarıda sınırlandı).
   - **Öneri (yeni dış adım):** yerelden SES denemesi için ayrı, sandbox'ta kalan, kısıtlı bir
     IAM kimliği (sandbox yalnız doğrulanmış alıcılara gönderir — SES belgesi, ölçülmedi —, bu
     da seed adreslerini korur). Sayılı sınır 25.
+- **Adlandırılmış istisna — geri alma provasının loopback alıcısı (2026-12-27, M17 Faz F).**
+  `scripts/rollback-drill.sh` (yalnız CI, `CI=true`) eski binary'nin gerçek sıfırlama isteğini ölçmek için loopback'te
+  (`localhost`, yalnız STARTTLS) bir SMTP alıcısı ve **her koşuda üretilen bir CA** kurar. CA ortam dosyasının
+  `SSL_CERT_FILE`'ıyla yalnız provanın iki binary'sine ve `seedkeys`'e tanıtılır, iş dizininde (`$WORK`) durur ve
+  çıkışta silinir. Docker-compose'a servis eklenmez; EM-K9'un *"yerel yakalayıcı yok"* kararı ve §2'nin prod yasağı
+  değişmez. `TestPackaging_NothingMovesTheSystemRoots` yalnız Dockerfile'ı ve `deploy/k8s` manifestlerini tarar,
+  `scripts/`'i **taramaz**: bu istisnanın sınırını betikteki 🔴 yorum tutar.
 - EM-2…EM-4 davranış değiştirmez (`none`/`panel`). Davranış iki ConfigMap değişikliğiyle
   açılır: sıfırlama EM-5 sevk edilip kullanıcının dış adımları (1–10 ve geri bildirim adımı)
   bitince, davet EM-7 sevk edilince. Her ikisi bir **deploy kararıdır** (`main`'e birleştirme —
@@ -3493,8 +3500,16 @@ değiştirmez; yarış `undelivered` + sınıf ve kendi cümlesiyle kaydedilir.*
    **Havuz (T236 (a), 2026-11-11):** bir bağlantı için bekleme de aynı bütçeden düşer (`db.BoundAcquireWait`; sınır
    bağlantı teslim edilince sökülür, kesilen işlem hiç başlamamıştır). Havuzu aç bırakılmış bir istek, HTTP üzerinden:
    kayıtlı **1,53–1,75 sn → 250,7–251,7 ms**, kayıtsız 250,4–252,9 ms. Bedeli (T309): havuz doyunca mint basılmaz
-   (16 eşzamanlı tam pencere, havuz 4: 128'den 25–32). **Kalan (T306):** yavaş bir ifade (G/Ç, yüklü
-   sunucu) sınırlı değildir ve eskisi gibi isteğin süresine dek sürebilir. Kalan kuyruk ve ölüm kayıpları T197'ninkilerdir.
+   (16 eşzamanlı tam pencere, havuz 4: 128'den 25–32). **Yalnız tükenmiş havuz (T329, 2026-12-20):** bütçesi dolmuş
+   sınır yalnız havuzun bütün bağlantıları teslim edilmişken keser, değilse 1 ms sonra yeniden bakar; ilk sürüm saatle
+   keserdi ve yüklü CI'da kilitsiz, havuzu boş bir tam pencere 8 hesabın 6–7'sine link bastı (`err` nil). Bağlantı
+   açılışı artık kesilmez. **Kalan (T306):** yavaş bir ifade (G/Ç, yüklü
+   sunucu) sınırlı değildir ve eskisi gibi isteğin süresine dek sürebilir. **Kalan (T329):** havuzda yer varken bir
+   bağlantı açılışı artık `ResetMintLockWait`'in dışındadır; tek tavanı `httpx.RequestTimeout`'tur (30 sn), DSN
+   `connect_timeout` taşımaz. Kayıtlı adres hesap başına iki adım (alıcı okuması, mint) atar; bu 2×hesap adımın yavaş
+   açılışları toplanınca 250 ms tabanını aşıp kayıtlı adresi kayıtsızdan ayırabilir — T306'nın yavaş ifade bedeliyle
+   aynı sınıf. `exhausted()` yalnız `AcquiredConns`'u okur: başka alımlar için açılmakta olan bağlantılar sayılmaz,
+   yani gerçek bir kuyruk o açılışlar teslim edilene dek kesilmez. Kalan kuyruk ve ölüm kayıpları T197'ninkilerdir.
 10. **`kept` satırları hesap bütçesini harcar:** anonim istekler bir hesabın sonraki `requested`/`undelivered`
     satırlarını bütçenin dışına itebilir (EM-5A'nın *"satırları sınırlar, gönderimleri değil"* sınırı) — gönderim
     etkilenmez.

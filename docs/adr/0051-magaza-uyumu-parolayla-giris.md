@@ -135,7 +135,7 @@ uygulama modunda biter. 5. İşletme silme owner'ın uygulama içi talebi. 6. De
    işletmelerindeki **aktif** satırlar davetli kurbanın önüne geçebiliyordu; yaş tek başına yeter *[B2-H2]*. Yeni yetkiler yalnız yeni sütunlar:
    `employees (id, tenant_id, email, status, created_at, app_signin_revoked_at)`, `tenants (suspended_at, staff_password_signin, created_at)`,
    Q59 (b) ise `employee_invites (origin)`.
-4. **Link** `employee_password_links` (00118): 256 bit token, **`link_email citext NOT NULL`** (tüketimde `= employees.email` şartı — adres
+4. **Link** `employee_password_links` (00182; yazıldığında 00118): 256 bit token, **`link_email citext NOT NULL`** (tüketimde `= employees.email` şartı — adres
    arada değiştiyse link ölür); HMAC anahtarı **yeni bir sır değil**: `SessionHMACKey`'den etiketli HMAC ile türetilir (`deriveInviteKey`'in
    deseni, etiket **`"tappa/staff-password-link/v1/key-derivation"`** — `admininvite.go:64`, `signupclaim.go:68`'in biçimi) *[B2-LOW, A3-low]*; **token
    CLAUDE.md §7'nin asla-loglanmaz listesindedir**; **yeni basım önce kişinin süresi dolmuş canlı linklerini kapatır** *[A3-N22]*; ömür 1 sa; kişi başına tek canlı link; çıkış kutusu; bütçeler
@@ -147,6 +147,21 @@ uygulama modunda biter. 5. İşletme silme owner'ın uygulama içi talebi. 6. De
    aynı kilit → eşzamanlı bir basım ya önce biter ve iptal edilir ya sonra gelir ve yeni özeti görür) *[A2-A18]*. Kişiye *"password set"*.
 6. **Bildirimler** `personNotices` (kişiye; kuyruk 32, 2 işçi, `SendExempt`, kişi + tür başına günde 5). **Bütün yeni e-postalar `TenantVerified`
    kuralına uyar:** işletmenin adı yalnız KDV'si VIES doğrulanmışsa yazılır, aksi hâlde nötr metin (oltalama yolu) *[B2-O-d]*. 
+
+> **Not (2026-11-29, M16-51 güvenlik ve kabul mercekleri) — yalnız ekler, yukarıdaki maddeler değişmedi.**
+> - **Madde 1:** okunabilir JSON olmayan gövde (bozuk JSON, 8 KiB'ı aşan gövde, bilinmeyen alan, metin olmayan `email`, nesneden sonra
+>   ikinci bir değer — `readAppBody` / `decodeAppJSON`) kaynak kovasından sonra ve **adres okunmadan** `400 {"error":"bad_request"}` alır;
+>   kaynak kovası gibi o da adres hakkında hiçbir şey söylemez (`internal/handler/apppassword.go`).
+> - **Madde 5'in `set_email = güncel adres`'i daraltıldı:** özet, **linkin gittiği adrese** (`employee_password_links.link_email`) bağlanır —
+>   `employees.email`'in taze bir okumasına değil. Tüketim yalnız linki kilitler ve `link_email = employees.email`'i sınar; READ COMMITTED'da
+>   sınamayla yazma arasında commit edilen bir adres değişikliği (panel, `/v1`, içe aktarma) taze okumayla parolayı linkin hiç ulaşmadığı
+>   **yeni** adrese bağlardı. `link_email`'den yazılınca aynı yarış **ölü** bir parola bırakır (giriş çözümleyicisinin `p.set_email = e.email`'i
+>   artık tutmaz) — güvenli taraf (`db/queries/staffpasswords.sql` `UpdateEmployeePassword`/`InsertEmployeePassword`,
+>   `TestStaffPasswordAddress_TheRaceBindsThePasswordToTheLinksAddress`).
+> - **Madde 4'ün çıkış kutusu:** kutunun almadığı ya da teslim edilemeyen link **silinir** (`revoked_at` yazılmaz): iptal edilmiş satır §2.5'in
+>   kişi ve işletme bütçelerinde sayılmaya devam eder ve hiçbir şey almamış kişi bir saat yeniden isteyemezdi. Silinen link bütçeyi geri verir;
+>   iz `staff.password_link.undelivered` satırındadır (link id'siyle). Harcanmış link asla silinmez
+>   (`TestStaffPasswordLinks_AWithdrawnLinkGivesItsBudgetBack`).
 
 ### 2.4 Giriş: parola → aktivasyon daveti → ilk dokunuşta cihaz
 
@@ -203,6 +218,20 @@ Her bütçe karşılaştırmadan önce `TryCharge` ile ayrılır.
   dashboard* yalnız `SignupDone`'dadır, o sayfa sistem tarayıcısında açılır — uygulama modu oraya taşınmaz.)
   **Kalan:** `:277` (K-B), `:292` + yasal iç bağlantılar (`?client=app`), dış bağlantılar, `mailto:`, çapalar, **`signup.templ:765`** (onay linki — yalnız
   e-posta gönderimi kapalı sandbox/dev kurulumunda çizilir; sihirbazın kendi akışıdır). `/account-deletion?client=app` aynı testte.
+- **Not (2026-11-28, koordinatör kararı, M16-54 denetiminden sonra) — uygulama görünümü çerezi `tappa_app_view`.** Denetim ölçtü: sihirbazın
+  eşleme çerezi (`tappa_signup`) yalnız ilk adımda, 30 dk `Max-Age` ile yazılır; uygulama içi tarayıcı 30 dk'dan uzun açık kalınca gerçek tarayıcı
+  onu düşürür, imzalı durum doğrulanamaz, sonraki sayfa (*"start again"*) sitenin tüm bağlantılarıyla çizilir ve *Retry* çıplak `/signup`'a — uygulamanın
+  içinden tarayıcı modunda bir sihirbaz (3.1.1 yolu). Karar: **ayrı, yalnız sunum için bir oturum çerezi** — değeri `"1"`, `Max-Age`/`Expires` yok
+  (uygulamanın tarayıcısı kapanınca gider), `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` (`/signup*`, `/legal/*`, ileride `/account-deletion` görür).
+  `GET /signup?client=app` ve `/legal/*?client=app` yazar; **yalnız çizim kodu okur** (`Signup.appMode`, `Marketing.legal` — imzalı durumun yanında
+  ek kaynak), hiçbir kontrol okumaz (`TestAppMode_OnlyRenderCodeReadsTheFlag`). Onunla çizilen yasal sayfa `no-store` cevaplanır (URL'ye değil isteğe
+  bağlıdır). Bayrak da çerez de yoksa her sayfa bayt bayt eskisidir ([H54-b]); `/admin/signup/confirm` uygulamanın sayfası olmaz
+  (`TestAppMode_TheConfirmationPagesIgnoreTheAppsCookies`). Çerez bildirimine bir satır eklendi — **metin taslaktır, kullanıcı onayı bekler**.
+  `/signup/sent`'in yeniden yüklenmesi de artık uygulamanın sayfasıdır (sihirbaz çerezleri orada silinir, görünüm çerezi kalır). Kalan bedel:
+  uygulamanın tarayıcısı kapanıp bayraksız bir adresle yeniden açılırsa sayfa tarayıcınındır — uygulama her adresi bayrakla açar (M16-53).
+  **Ters yöndeki bedel (adlandırılmış, yalnız sunum):** Android'de Custom Tabs Chrome'un çerez kavanozunu paylaşır (Q58 (b)); uygulama sihirbazı
+  açtıktan sonra owner'ın **kendi Chrome'u** da `/signup` ve `/legal/*`'ı Chrome oturumu bitene dek uygulama modunda çizer (site gezintisi yok,
+  *"Go to sign in"* yok). Hiçbir kontrol değişmez, kayıt ve panel aynen çalışır; yalnız o sayfaların çerçevesi sadeleşir.
 
 ### 2.7 İnceleyici bağı — Q55
 
@@ -263,6 +292,12 @@ böylece ADR 0021'in `tenants` *"ASLA"* hücresi ve `opDefinerTenantsUpd63` prem
    - `op_approve_business_deletion(p_session, p_tenant_id, p_request_id)` → `void`: açık talepte `approved_at`; **tenant askıda değilse** (`suspended_at IS NULL`) aynı
      transaction'da `op_suspend_tenant`'ın gövdesindeki askı (`customer_request`, `00063:354`); **askıdaysa iki sütuna da dokunmaz** *[B7-M2]*. Zaten onaylanmış, iptal
      edilmiş ya da tamamlanmış talepte etki yok, yalnız operatör satırı.
+     **Onay ↔ yeniden açma yarışı** (M16-55'in son denetimi, Q13-S2, 2026-12-26): `tenants` satırı **süzgeçsiz** `FOR NO KEY UPDATE` ile
+     kilitlenir ve `suspended_at IS NULL` **kilidin altında** okunur. Kilidin `WHERE`'ine konan bir süzgeç ifadenin anlık görüntüsünde
+     sınanır: orada askıda olan ve o anda `op_reinstate_tenant` ile açılmakta olan satır süzgece uymaz, **beklenmeden** atlanır ve
+     yeniden açma onaylı bir talebin altında commit eder — askıda olmayan, silinmesi onaylanmış bir işletme. Süzgeçsiz kilit yeniden
+     açmayı bekler ve sonucunu görür (askı konur). Kilit sırası değişmez (talep → `tenants`). Yarış testi paylaşılan veritabanında
+     commit edilmiş işletme ister; bunun yerine gövde pinlidir (`TestBusinessDeletion_TheApprovalLocksTheTenantUnfiltered`).
    - `op_cancel_business_deletion(p_session, p_tenant_id, p_request_id)` → `void`: tamamlanmamış talepte `cancelled_at`; talep onaylanmışsa ve **güncel neden hâlâ
      `customer_request` ise** askı kalkar (`op_reinstate_tenant`'ın gövdesi); neden başkaysa (arada başka bir askı — `op_suspend_tenant` nedeni ezer, `00063:975-978`) durum
      **olduğu gibi kalır** ve operatör ekranı söyler *[B6-M3]*. **Kalan iki bedel** *[B7-M2]*: (i) onaydan önce **zaten `customer_request` ile** askıda olan bir işletme iptalde
@@ -371,7 +406,9 @@ ve **owner panelden açar** (M16-57 adım 7). İnceleyici *"Create a business ac
   dalda ve PR'da gelir** (öneri dal `m16-store-erasure`, `main`'den; numarası commit anında) *[A4-D18]*.
 - **Migration'lar yürütme sırasıyla, commit anında:** öneri **00118, 00119, 00120** (M16-51) → **00121** (M16-55: `business_deletion_requests`, `op_*`, iki tür
   CHECK'i, `op_reinstate_tenant`'ın yeni tanımı) → commit anındaki ilk serbest: M16-61 (`identity_erase_member` ve `identity_erase_tenant_invites`), M16-56 (koşullu). goose `-allow-missing`'siz.
-- `Down`: 00121 açık ya da tamamlanmış talep varken reddeder ve `op_*`'ların önceki tanımlarını birebir geri koyar; **M16-61'inki onaylanmış ve tamamlanmamış bir talep varken
+- **Q13-S2 (2026-12-26):** dosyalar ortak dala alınırken aynı sırayla **00182, 00183, 00184** (M16-51) ve **00185** (M16-55) oldu
+  (00181 paralel Q13-S6'ya ayrılı); 00185 `op_begin_read` / `op_read_audit`'i ve tür CHECK'ini 00167'nin tanımları üstüne kurar.
+- `Down`: 00185 açık ya da tamamlanmış talep varken reddeder ve `op_*`'ların önceki tanımlarını birebir geri koyar; **M16-61'inki onaylanmış ve tamamlanmamış bir talep varken
   reddeder**, yoksa iki fonksiyonu ve yetkileri düşürür *[B4-rollback]*; M16-56'nınki **açık bir bayrak** (`store_review_flags`, `disabled_at IS NULL`) varken reddeder ve
   `op_read_tenant_detail`'in önceki tanımını geri koyar.
 - **Taban ölçümü** ayrı bir kart (M16-62), Faz H birleştirmesinden **önce**; SigNoz kurallarının sahibi de M16-62'dir.
@@ -456,3 +493,192 @@ devralınmadı; metin silinmez"*.
   `unlisted-app-distribution` hiç açılmadı; M16-55'in başlangıcında ilk kez okunur.)
 - **Açık kalan kapılar:** **KF/KM owner kararı** (mağaza üretim gönderiminden önce; Faz H başlığındaki tablo); **Q13** (saklama süresi) ve hukukçunun **K-A onayı** ile **K-D sorusu** (*"adı olmayan bir kayıt hâlâ delil midir?"*) — M16-55'in owner metni, M16-58 ve
   M16-61 bunları bekler.
+
+## 10. Uygulama notu — M16-55 (2026-11-30, migration 00121; Q13-S2'de 00185 oldu)
+
+- **§1.17'nin yeniden okuması (M16-55'in başlangıcı, 2026-11-30):** Apple *"Offering account deletion in your app"* sayfası
+  birebir okundu: *"If your process for account deletion is manual or otherwise takes a reasonable amount of time to complete,
+  this is acceptable. Inform the person how long it will take to delete the account and provide a confirmation when the deletion
+  is complete."* · *"If you're legally required to retain some user information, let people know what information will and won't
+  be retained."* · *"Apps not operating in highly regulated industries should not require people to make a phone call, send an
+  email, use a chat support flow, or go through other support flows."* · bir web sayfasına link, silmenin tamamlandığı sayfaya
+  doğrudan gitmeli. K-A / K-D biçimi (talep + 30 gün + saklananı söyleme + onay e-postası, ek doğrulama yok) **uyuyor**; Apple gün
+  sayısı vermez ("reasonable"). Yönergeler sayfasının 5.1.1(v) metni bu okumada kesik geldi — yeniden okuma M16-58'e kalır.
+- **Kararlar, kartın açık bıraktığı yerlerde:** (1) `business_deletion_read` satırını `op_read_deletion_requests` her tüketimde
+  yazar (`op_begin_read`'in `read` satırına ek; boş şekil `operator_audit_log_deletion_read_shape`); (2) `requested_at` §2.9.4'ün
+  INSERT listesindedir ama değerini tetikleyici yazar (`now()`) — CLAUDE.md §6: 30 günü sayan zaman sütununu uygulama yazmaz;
+  (3) `op_reinstate_tenant`'ın no-op yüklemi §2.9.6'nın birebir metnidir (`approved_at IS NOT NULL AND cancelled_at IS NULL`),
+  yani **tamamlanmış** bir silmenin işletmesi de yeniden açılmaz; (4) liste açık talepleri, onayı bekleyen ya da başarısız
+  tamamlanmışları ve son 30 günde kapananları döndürür — **önce açıklar**, her grup en eski önce; 200 tavanı yalnız kapalı bir satırı
+  düşürebilir (incelemenin F7'si, `TestBusinessDeletion_ACommittedTicketReadsTheListWithoutTheAddress`); (5) silme talebinin alındı e-postası isteyene
+  `personNotices`'in yönetici kipiyle (`PersonNotice.AdminUserID`, `NoticeAdmin`) gider — `TAPPA_INVITE_DELIVERY=email` ile.
+- **İnceleme turu 1'in kararları:** *"Approve and suspend"* askı ekranının onay kutusunu taşır (`confirm=yes`; S1); tamamlanmış ve
+  onayı gönderilmemiş talebin düğmesi de §2.9.10'un *"Run the erasure"*ıdır (F5); `tappa_account_deletion` çerez satırı
+  `/legal/cookies`'te yalnız bayrak açıkken çizilir (F3); açık bir talep varken yeni istek *"A request is already open"* der, kimseyi
+  çıkardığını söylemez (F4); `op_reinstate_tenant` tamamlanmış silmede de no-op'tur (S3, pinli).
+- **Adlandırılmış bedel (S2):** `/account-deletion`'da başarısız bir owner kanıtı (yanlış parola, yönetici, devre dışı satır, bilinmeyen
+  adres) **hiçbir `audit_log` satırı yazmaz** — [H55-a]'nın *"hiçbir şey yazılmaz"*ı; panel girişinin `admin.login.failed` satırları
+  burada yoktur. Sınır paylaşılan bütçelerdir (panel girişinin flood, deneme ve iş limitleri — `SignInBudgets`) ve süreç log'unun
+  adres içermeyen *"the owner was not proven"* satırı.
+- **Metin:** sayfanın, iki e-postanın, operatör ekranının ve çerez notunun bütün cümleleri *taslaktır* (kullanıcının toplu
+  onayı; owner bölümü ayrıca Q13 ve hukukçu onayı) ve owner bölümü yalnız `TAPPA_BUSINESS_DELETION=on` iken çizilir.
+
+## 11. Uygulama notu — M16-61 / Q13-S5 (2026-12-27): Go silicisi
+
+`internal/domain/tenant/businesserase.go` (`BusinessEraser.Erase`) ve `erasurequeue.go` (`ErasureQueue`, operatör yüzeyinin `ErasureNotice`'i);
+sorgular `db/queries/businesserase.sql` (on bir) ve `admininvites.sql`'in `CountAdminInvitesNotErased`'i. **Migration yok** (00188 kullanılmadı): her
+yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı ya da GRANT yok.
+
+- **Anahtar:** `TAPPA_BUSINESS_ERASURE` — boş (gönderilen değer) kapalı: onay askıya alır ve kaydeder, silme koşmaz, operatörün no-op
+  `ErasureNotice`'i durur; `on` süreç içi kuyruğu bağlar; başka her değer açılışı durdurur. Üretimde açmak kullanıcının kararıdır (ayrı config PR'ı,
+  hukukçu cevabından sonra).
+- **Tek transaction (koordinatör kararı 2026-12-27; §2.9.7 ve kartın *"tek transaction"*'ı):** silmenin tamamı tek `WithTenant` çağrısıdır
+  (`TestBusinessEraser_TheWholeErasureIsOneWithTenantCall`): `tappa_app`, işletmenin kendi bağlamında; ilk ifadesi `MarkErasureSource` (talebin
+  `FOR UPDATE`'i + `'erasure'` kaynağı). Talep onaylı ve açık değilse `ErrNoOpenErasure`, hiçbir şey yazılmaz. Ya hepsi commit olur ya hiçbiri:
+  iptal talep kilidini önce alırsa silici hiçbir şey değiştirmez, sonra gelirse tamamlanmış talepte etkisizdir
+  (`TestBusinessEraserDB_TheEraserAndACancellationOneWins`, iki bağlantı, üç yön); iki pod aynı bildirimle: biri tamamlar, öteki hiçbir şey yazmaz
+  (`TestBusinessEraserDB_TwoPodsOnOneNoticeCompleteOnce`). Kimlik fonksiyonları yalnız `erasingTx` üzerinden çağrılır; onu yalnız `beginErasure`
+  üretir (`TestBusinessEraser_IsTheIdentityFunctionsOnlyCaller`).
+- **Kilit sırası — üyelikler `id` sırasıyla:** kartın *"üyelikler `identity_id` sırasıyla"* önerisi uygulanamadı: o sütunu okuyan uygulama
+  sorgusu R16'nın / ADR 0031 §5.1'in kapalı listesine girer (tek okuyucu `TouchAdminSession`; genişletmek CLAUDE.md §4.5 (3)'ün kullanıcı
+  onayıdır). 00186 her çağrıda bir kimliğin kilitlerini alır (advisory anahtar, kimlik satırı, kimliğin bütün üyelik satırları) ve işlem
+  bunları sonuna kadar tutar. **Adlandırılmış bedel:** kimlik paylaşan iki işletmenin silmeleri ters sırada kilitlenebilir; Postgres birini
+  40P01 ile reddeder, o bütünüyle geri alınır ve sınırlı yeniden deneme ötekinin commit'inden sonra koşar
+  (`TestBusinessEraserDB_TwoErasuresSharingIdentitiesBothComplete`: ikisi de tamamlar, toplam tam üç deneme — bir kilitlenme, bir yeniden
+  deneme; kontrol: yeniden denemesiz ters sıra tam bir 40P01 verir). Bekleme rastgele paylıdır (jitter): kilitlenen iki silme aynı anda yeniden
+  denemez. İptalle sıra: ikisi de önce talep satırı, sonra `tenants`; silici `tenants`'ı yalnız talep kilidinden sonra ve en son alır (personel
+  parola anahtarı, geri okumadan önceki son yazma); testlerin iptal taklidi canlı
+  gövdeye bağlıdır (`TestBusinessEraserDB_TheCancellationImitationIsOpCancelsBody`, `pg_get_functiondef`).
+- **bcrypt kilit altında ve üye tavanı:** `identity_erase_member` çağrı başına bir cost-12 özet üretir (~250 ms), kendi kilitlerinden önce ama
+  önceki çağrıların kilitleri altında. **Kilit süresinin dürüst sınırı (üretimde ölçülmedi):** talep kilidi işlemin tamamı boyunca tutulur;
+  süresi personel sayısıyla büyür — çalışan başına yaklaşık on ifade (arşiv, tanımlayıcılar, K6, eski bağların beşi, parola ve bağlantılar) artı
+  N × ~250 ms bcrypt artı kuyruk. Kimlik kilitleri commit'e kadar tutulur; bu yüzden üyelikler çalışan döngüsünden **sonra** silinir (kartın
+  kendi sırası: adım 2–3 çalışanlar, adım 4 üyelikler): kimlik kilitleri yalnız üyelikleri ve kuyruğu (davetler, anahtarlar, izinler, webhook,
+  anahtar, geri okuma, iz satırı, tamamlama) kapsar, çalışan döngüsünü kapsamaz; kimlik başına süre ~(N − i) × 250 ms + kuyruk. Bu sıra geri
+  okumayı (sonda) ve iptal sırasını (önce talep, sonra `tenants`) değiştirmez; B6-M2 (üye başına önce `identity_erase_member`) ve B7-M3a (davetler
+  bütün üyeliklerden sonra) korunur; çalışan kısmı üyeliklerin durumuna bağlı değildir (00187'nin `'erasure'` kolu talebi okur, yönetici satırını
+  değil). N varsayımı (üretimde ölçülmedi): bir işletmede bir sahip ve birkaç yönetici (birden beşe); tavan `erasureMemberCap` = 20 bunun birkaç
+  katıdır (kimlik kilitleri en kötü ~5 sn + kuyruk; talep kilidi buna ek olarak çalışan döngüsünü de tutar). 20'den fazla
+  üyelik satırında silme **ilk yazmadan önce** reddedilir (`ErrErasureMemberCap`, kapalı sınıf `member_cap`): işlem yalnız işletmenin iz satırını
+  (`tenant.deletion_refused`, ayrıntısı `{class, cap}`) commit eder, hata log satırı yükseltmeyi adlandırır, talep operatörün listesinde
+  *"Approved, not completed"* kalır; operatör yükseltir (runbook §4). Tavanı yükseltmek bu notun değişikliğidir
+  (`TestBusinessEraserDB_MoreMembershipRowsThanTheCapEraseNothing`; kontrol: tam 20 tamamlanır). Özet çağırandan gelemez (00186).
+- **Kartın sırasıyla (M16-61 adım 2–6):** önce üyelikler yalnız **listelenir** (tavan, ilk yazmadan önce); çalışanlar (arşiv `DeactivateEmployee`
+  ile — ADR 0010 istisnası —, tanımlayıcılar, K6 satırı NULL, eski bağlar, uygulama parolası ve bağlantıları), **açık her onay isteği** (`WithdrawActivationRequestsForErasure`: daveti
+  süresi geçmiş, kullanılmış ya da iptal edilmiş olsa da; güvenlik incelemesinin HIGH'ı — açık bir istek geri okumayı kalıcı olarak kilitlerdi;
+  00115 süresi geçmiş isteğin geri çekilmesine izin verir, `tappa_app`'ın `withdrawn_at` yetkisi vardır;
+  `TestBusinessEraserDB_EveryOpenApprovalRequestIsWithdrawn`; başka işletmenin açık isteği dokunulmaz), panel sıfırlama linkleri, üyelikler `id`
+  sırasıyla (`identity_erase_member`, sonra `full_name` — kesin yüklem: yalnız az önce silinen, `disabled` ve yer tutucu adresli satır, tek satır
+  değilse geri alınır, `TestBusinessEraserDB_TheRenameTouchesOnlyAnErasedRow` — ve oturumlar), `identity_erase_tenant_invites` (bütün üyeliklerden
+  sonra), API anahtarları, bağlı uygulama izinleri (`DisconnectOAuthGrant`, iptal eden `requested_by` — ölçüldü: mevcut yol kabul eder, satır
+  kalır, anahtar tutar), webhook kapanır, personel parola anahtarı kapanır; **geri okuma** (`ReadErasureLeftovers` + `CountAdminInvitesNotErased`:
+  her `admin_users` ve `admin_invites` satırı yer tutucuyu taşımalı (`IS DISTINCT FROM`), öteki kollar boş olmalı — değilse
+  `ErrErasureIncomplete`, işlem bütünüyle geri alınır, talep tamamlanmaz), `tenant.deletion_completed` iz satırı (yalnız sayılar ve deneme
+  sayısı) ve **en son** `completed_at`.
+- **Bağlı satır:** `employees.admin_user_id` temizlenmez (00135'in sahip kolu her kaynağı reddeder); bu yüzden S6'nın `AnonymiseEmployee`'si değil,
+  bağı dokunmayan `EraseEmployeeIdentifiers` kullanılır. `anonymised_at` yazılır (00181), satır kalıcı arşivde kalır. **Hukukçu sorusu:** silinen
+  üyelik satırı `identity_id`'yi tutar (00186 bağı `unlinked_at` ile kapatır, sütunu temizlemez); kimlik başka canlı üyeliği yüzünden
+  anonimleşmediyse satır o kimlik üzerinden kişiye bağlanabilir kalır — takma adlı (pseudonymous) veri. Bunun yeterli olup olmadığı hukukçu
+  turunun sorusudur.
+- **Dokunulmayanlar:** `transactions`, `punch_events`, `site_punches`, `leave_records`, `leave_steps`, `billing_periods`, `tags`
+  (`TestBusinessEraser_NamesNoRecordAndNoPlaqueTable`); `audit_log`'a yalnız satır eklenir (iz satırları); `tenants` satırında yalnız
+  `staff_password_signin` yazılır, satırın geri kalanı dokunulmaz. İzin kayıtlarının notları bu kartta silinmez — hukukçu turunun sorusu.
+- **K6 satırı:** silinmez, değerleri NULL'a çekilir (S6'nın emsali; 00187'nin notu: silmek ya da boşaltmak hukukçunun sorusu).
+- **Yeniden deneme:** 40001 ve 40P01 işlemi geri alır; işlem en çok 5 kez, artan, rastgele paylı beklemeyle (tavanlar 50/200/450/800 ms, her biri tavanının yarısı ile kendisi arasında: [25, 50], [100, 200], [225, 450], [400, 800] ms) baştan başlar; her yeniden deneme
+  bir log satırıdır (yalnız sınıf ve deneme), tamamlanma satırı deneme sayısını taşır (`attempts`). Varsayılan bekleme bağlıdır
+  (`TestBusinessEraser_TheDefaultWaitIsTheBackoff`: sıfır bekleyen bir mutant düşer).
+- **Faturalama (ölçüldü, değişmedi):** silici her çalışan satırını arşivler (`deactivated_at = now()`); `tappa_employee_is_billable` (00138)
+  satırı [`activated_at`, `deactivated_at`) üzerinden faturalar. Silmenin ayında faturalanan sayı silmeden önceki ile aynıdır, sonraki ay 0
+  (`TestBusinessEraserDB_BillingCountsTheArchivedStaffInTheErasureMonthAndNoneAfter`). **KULLANICI karar verdi (2026-12-27): normal
+  faturala; kod değişmez.**
+- **[H61-n] kararı (ölçüldü):** eşzamanlı davet kabulü iki varyantta ölçülür — kimliğin başka işletmedeki canlı üyeliğiyle kabul
+  (`TestBusinessEraserDB_AnAcceptanceAndTheEraserInEitherOrder`) ve **reddedilmiş üyelik satırı + yeniden davet** (askıdaki onaylı işletme, kimliksiz
+  ve `unlinked_at` dolu satır, aynı adrese bekleyen davet; `TestBusinessEraserDB_ARefusedRowAndARenewedInvitationInEitherOrder`). İki sırada da
+  silici ilk denemede tamamlar, kabul satır döndürmez (askı — `ErrInviteNotNow`), davet yer tutucuyla iptal edilir, işletmede yeni üyelik doğmaz,
+  kimlik korunur. Ters sıra (kimlik kilitleri iki işlemde ters) yeniden denemeyle tamamlanır (yukarıda).
+- **Onay e-postası yapılmadı:** `Confirm` yalnız log yazar; metin hukukçu ve K-A / K-D onayını bekler. **Adlandırılmış açık:** `confirm_to` (sahibin
+  adresi) e-posta kartı gelene dek talepte kalır.
+- **Kuyruk bedeli:** bellekte (64 çift); dolu kuyruk çifti düşürür, duran süreç tuttuğunu kaybeder — talep "approved, not completed" görünür,
+  *"Run the erasure"* yeniden verir; silici talebi her seferinde kendi kilidi altında yeniden okur (iki pod, iki çağrı: bir silme).
+- **Kaynak taramaları:** hiçbir `db/queries` ifadesi ve hiçbir `internal/store` dizgisi iki kimlik fonksiyonunu ya da `'erasure'` kaynağını
+  anmaz (`TestBusinessEraser_NoQueryNamesTheIdentityFunctionsOrTheSource`); kayıt ve plaket taraması silicinin kendi ve yeniden kullandığı
+  bütün ifadeleri okur (`TestBusinessEraser_NamesNoRecordAndNoPlaqueTable`).
+- **Metin:** `Deleted person` (çalışan ve üyelik satırlarının yer tutucu adı) KULLANICI tarafından 2026-12-27'de onaylandı (*"metinler"* EVET; `docs/plan/q13-approved-texts.md`).
+
+## 12. Uygulama notu — Q13, 00188 (2026-12-28): anonim satırın adres ve referans kemeri
+
+Koordinatör onayı, kullanıcının yetkisiyle (2026-12-28); `docs/legal/q13-gate-draft.md` §2 soru 11'in (b) seçeneği. Ayrı küçük değişiklik
+(dal `q13-anon-belt-00188`), parti 27'nin parçası değil.
+
+- **Neden:** geri alma binary'yi geri alır, şema kalır (`deploy/README.md`, *"Eski binary yeni şemada — Q13"*). `main`'in binary'si
+  (`95392f9e`) 00181'in işaretini bilmez ve panelin iki yazması durum denetimi taşımaz: adres (`SetEmployeeEmail`) ve entegrasyon referansı
+  (`SetEmployeeExternalRef`). Geri alma provası (E5(3), betiğin numarası; koşular `52149782440` (`71a2bae3`), `52150964192` (`144888f6`), `52157292074` (`1ed0030b`), `52162298996` (`618a3d13`))
+  anonim bir satıra e-posta 1, referans 1 yazma ölçtü. Yeni binary ikisini Go'da, satır kilidi altında reddeder
+  (`ErrAlreadyAnonymised`, `staffemail.go`, `externalref.go`); geri dönüşten sağ çıkan tek ret şemadadır.
+- **Kural (00188):** `BEFORE UPDATE OF email, external_ref ON employees`, her satır, her rol. `OLD.anonymised_at IS NOT NULL` iken
+  `NEW.email` NULL ya da `OLD.email` ile bayt bayt aynı (`::text`; citext'in harf duyarsız eşitliği değil); `NEW.external_ref` NULL, `OLD`
+  ile aynı ya da `'deleted-' || OLD.id`. Başka her yazma 23514, `CONSTRAINT employees_anonymised_identifiers_stay_cleared` — 00181'in
+  biçimi. Mesaj kimlik ve değer taşımaz.
+- **Yer tutucu kolu gereklidir:** ev şubesi olmayan anonim satır `'deleted-<id>'` taşır; eski binary 00188'den önce ona başka bir referans
+  yazdıysa S5'in `EraseEmployeeIdentifiers`'ı satırı yer tutucuya geri yazar ve kol olmasa silmenin tamamı reddedilirdi. Kol yalnız
+  satırın kendi yer tutucusuna dönüşe izin verir (`TestAnonymise00188_ClearingAndANoOpPass`'in *"the placeholder over the old binary's
+  reference"* durumu; başka satırın yer tutucusu `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`'ta reddedilir).
+- **Geçenler, ifade ifade** (`db/queries`'te iki sütundan birini yazan her UPDATE): `AnonymiseEmployee` işaretsiz satırda koşar (kural
+  uygulanmaz); `EraseEmployeeIdentifiers` NULL ya da yer tutucu yazar; `SetEmployeeEmail` / `SetEmployeeExternalRef` anonim olmayan
+  satırda dokunulmaz. `/v1` yazması iki binary'de de arşivli satırı Go'da önce reddeder (anonim satır hep arşivlidir). INSERT'te tetikleyici
+  yoktur. Testler (`internal/db/anonymise00188_test.go`; `main`'in iki ifadesi kelimesi kelimesine):
+  `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference` (ret; MERGE ve `INSERT … ON CONFLICT DO UPDATE` dahil),
+  `TestAnonymise00188_ClearingAndANoOpPass` (temizleme, aynı değer, yer tutucu), `TestAnonymise00188_TheProductsWritesPass` (S6, S5, canlı
+  satır), `TestAnonymise00188_TheDown` (Down/Up); EXECUTE'u olmayan `tappa_app` için de koştuğunu
+  `TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem` ölçer.
+- **Genişletilmedi:** `main`'in öteki kimlik yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir ve arşivli satırı Go'da reddeder
+  (`95392f9e:internal/domain/tenant/staffapi.go:630`); `role`, K6 tablosu ve bağın `main`'de yazarı yoktur. Prova (E5(3), yukarıdaki koşular) ad, personel kodu ve kişisel alanlarda 0 değişiklik ölçtü; `/v1` yolu koşulmadı,
+  ulaşılamazlığı provanın eski ağaç okumasıdır (E5(2), `52150964192`'den beri; `52149782440` kilidin yalnız SQL'ini okuyup yolu
+  *"REACHABLE -- not run"* diye bastı).
+- **Bedeller:** (1) eski binary bu kısıt adını tanımaz: iki formun `default` dalı 500 sayfasını (*"We could not save that"*) basar
+  (`95392f9e:internal/handler/employeeemail.go:157`, `employeeexternalref.go:99`). **500 ve sayfa başlığı ölçüldü** (koşu `52286322500` (`1712f76e`));
+  sayfanın mesaj ve ipucu satırları provada okunmadı, aşağıdaki iki cümle onların kod okumasıdır, ölçülmedi. Sayfanın *"nothing
+  was written"*'ü doğrudur, *"could not reach the database"*'i değildir, ipucu da yanıltır: *"Try again in a minute — pressing again will
+  not enter it twice"* — burada yeniden deneme hep reddedilir. Eski binary'nin tanıdığı adlar (`employees_tenant_email_key`,
+  `employees_external_ref_shape`, `employees_home_or_external_ref`) başka bir şey söyler; yeniden kullanmak yanıltıcı olurdu, bu yüzden
+  kullanılmadı. (2) Sahibin elle düzeltmesi de reddedilir; tetikleyiciyi kapatan süper kullanıcı kemerin dışındadır (00139, 00141, 00181
+  gibi). (3) `CREATE TRIGGER` dosya süresince `employees`'e SRE alır (`lock_timeout` 1 sn, ilk ifade). (4) `WHEN` yan tümcesi bilerek yoktur:
+  `anonymised_at`'i bağımlılık yapar ve 00181'in Down'ındaki `DROP COLUMN`'u reddettirirdi; işaret gövdede okunur, tetikleyici yalnız iki
+  sütunu adlandıran dört ifadede koşar.
+- **Adlı izleme işi — parti 28'de yapıldı; ölçüldüğü prova koşusu `52286322500` (`1712f76e`)** (iki yazma 500, SQLSTATE 23514 ve kemerin cümlesi,
+  logda gönderilen değer yok, veritabanının verdiği ad `employees_anonymised_identifiers_stay_cleared`, 8 tanımlayıcı sütunun 0'ı
+  değişti; 5. yazma: 200, davetler 1 → 2, yeni satır `'employer'`, `'password'` daveti iptal). E5(3)'ün beklentisi *"500 + 23514
+  `employees_anonymised_identifiers_stay_cleared`, 0 yazma"*dır: `scripts/rollback-drill.sh`'nin *"WRITE 4"* bölümü (`e5_refused`) iki
+  yazmanın 500 almasını, logda SQLSTATE 23514 ile kemerin cümlesini (değer değil) ve sütun başına 0 değişikliği ister; kısıt adını eski
+  log taşımadığı için (pgconn'un hata metni önem, mesaj ve SQLSTATE'tir) adı veritabanından, geri alınan bir yinelemeyle okur. Geçen bir
+  yazma provayı düşürür. Eski iki cümle — `deploy/README.md`'nin prova bölümündeki *"şemanın hiçbir kemeri bu yazmayı durdurmaz"* ve
+  betiğin *"no belt of the new schema stops it"*'i — değiştirildi (yeni metin: *"00188'den beri şemanın kemeri bu yazmayı durdurur"*,
+  *"00188 … refuses an address and a reference on a marked row for every role"*). Davet iptali bedeli (betikte *"WRITE 5"*) adlı bedel
+  olarak kalır.
+
+## 13. Uygulama notu — Q13, 00189 (2026-12-28): iki serbest metin sütunu ops rollerinden geri tutulur
+
+Koordinatör kararı, kullanıcı adına (2026-12-28); parti 28 (dal `q13-batch-28b`).
+
+- **Kapsam:** yalnız iki **yeni** tablonun iki sütunu — `transaction_voids.reason` (00147) ve `business_deletion_requests.confirm_to`
+  (00185; §2.9.4'ün tamamlanma onayının düz adresi) — ve yalnız ADR 0048'in iki ops rolü (`tappa_readonly`, `tappa_readwrite`). Var olan
+  hiçbir yetki değişmez (kullanıcı, 2026-12-27: *"yetkileri şimdi daraltma"*): üretim 00117'dedir, iki tablo orada yoktur; 00189'un
+  dokunduğu tek yetkiler aynı deploy'un 00147 ve 00185'inin varsayılan yetkiyle doğurduklarıdır. `scoped-access.sql`'in canlı yeniden
+  koşusu (Q13 kapısı G14) ertelenmiş kalır.
+- **Neden migration:** `deploy/db/scoped-access.sql`'in varsayılan yetkisi (`ALTER DEFAULT PRIVILEGES … GRANT SELECT ON TABLES TO
+  tappa_readonly, tappa_readwrite`, üretimde 2026-11-17'den beri) `tappa_owner`'ın yarattığı her tabloya iki role tablo düzeyi SELECT
+  verir; 00147 ve 00185 iki rolü anmaz. 00123/00144/00182'nin deseni: migration kendi `goose up`'ında geri alır, betik kalıcı istisnayı
+  taşır (betiğin başlığı, *"THE FREE-TEXT COLUMNS"*).
+- **Kural:** rol tabloyu tablo düzeyinde tutuyorsa SELECT öteki sütunların statik listesine çevrilir (bir ifade önce tutulanın alt
+  kümesi; hiçbir şey tutmayan role hiçbir şey verilmez); sütunda SELECT, INSERT, UPDATE, REFERENCES kalmaz. Öz denetim (55000) üyelik
+  zinciri dahil sütuna ulaşan bir yetkiyi ve öteki sütunlardan birini okuyamayan bir rolü reddeder.
+- **Sıra:** goose her dosyayı ayrı işlemde koşar; 00147/00185'in commit'iyle 00189'unki arasında yetki vardır, satır yoktur — hiçbir
+  migration iki tabloya yazmaz, `main` iki tabloyu adlandırmaz, tek yazarları yeni binary'dir (`db/queries/voids.sql`,
+  `db/queries/businessdeletion.sql`) ve migration Job'ı başarıyla bitmeden açılmaz (`.github/workflows/deploy.yml`, *"Migrate … before any
+  new binary serves"* → *"Roll out the server"*).
+- **Geri dönüş:** Down sütunları geri **vermez** (00061'in emsali; yalnız iki tablonun varlığını sınar). Binary geri alımında şema kalır;
+  eski binary ops rolleriyle bağlanmaz ve iki tabloyu okumaz — sütunlar geri tutulmuş kalır, zararsızdır (`deploy/README.md`, *"Eski
+  binary yeni şemada — Q13 (00181–00189)"*). Geri alma provası 4. adımdan önce varsayılan yetkiyi koyar ve sonucu ölçer.
+- **Testler:** `TestOpsColumns00189_NeitherOpsRoleReadsTheTwoFreeTextColumns` (`internal/db/opscolumns00189_test.go`): rol olarak
+  42501, öteki sütunlar okunur, idempotent, betiğin sonraki koşusu yakınsar, Down geri vermez, öz denetim ve dalsız Up reddeder, rolsüz
+  küme. RED adımı bu testin iskelet 00189'la koşusudur.

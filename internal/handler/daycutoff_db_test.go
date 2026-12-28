@@ -7,6 +7,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,6 +24,8 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 type dayDBFixture struct {
@@ -39,7 +42,7 @@ func newDayDBFixture(t *testing.T, role string) *dayDBFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the business day end-to-end tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the business day end-to-end tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -61,9 +64,49 @@ func newDayDBFixture(t *testing.T, role string) *dayDBFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := uuid.New()
+	// A REAL ADMIN ROW AND A REAL SESSION (M17-28): since 00160 every level's write is a dated row whose writer is an
+	// admin_users row of the business and the transaction's actor, so Set needs the verified session's Actor for the
+	// business and the branch as it did for a person -- and only adminauth.Verify makes one (redline R5d). The fixture
+	// signs its row in once through the real Manager and hands the panel's double that verified session. Its role is
+	// the row's; its scope is cleared so the double gives it the fixture's 'all' as before (fakeAdmins.Verify): these
+	// tests are about the business day's presses, not M17-04's branch scope (a manager is born 'locations', 00136).
+	// The row is COMMITTED: hold the operator-tables lock shared while this fixture lives (holdPanelTablesLock says why).
+	t.Cleanup(holdPanelTablesLock(t))
+	email := "day-fixture-" + uuid.NewString() + "@example.test"
+	f.exec(t, f.tenant, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
+	                     VALUES ($1, $2, 'Fixture Admin', $3, $4, $5, 'active')`, f.admin, f.tenant, email, ownerDigest, role)
+	mgr, err := adminauth.New(data, &config.Config{DatabaseURL: config.NewDSN(dsn),
+		SessionHMACKey: config.NewKey([]byte("0123456789abcdef0123456789abcdef"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	signIn, err := mgr.Authenticate(ctx, email, ownerPassword)
+	if err != nil {
+		t.Fatalf("sign the fixture's admin in: %v", err)
+	}
+	var issued adminauth.Issued
+	for _, v := range signIn.Verified() {
+		if v.TenantID == f.tenant && v.AdminUserID == f.admin {
+			if issued, err = mgr.Issue(ctx, v); err != nil {
+				t.Fatalf("issue the fixture's session: %v", err)
+			}
+		}
+	}
+	if issued.Session.ID == uuid.Nil {
+		t.Fatalf("the fixture's admin did not verify (%d candidate(s))", len(signIn.Verified()))
+	}
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
-		return adminauth.Resolved{SessionID: session, TenantID: f.tenant, AdminUserID: f.admin, Role: role, FullName: "Fixture Admin"}, nil
+		r, err := mgr.Verify(context.Background(), issued.Token)
+		if err != nil {
+			return r, err
+		}
+		if r.Role != role || r.AdminUserID != f.admin || r.TenantID != f.tenant {
+			return adminauth.Resolved{}, fmt.Errorf("the fixture's session resolved %s/%s in %s, want %s/%s in %s",
+				r.AdminUserID, r.Role, r.TenantID, f.admin, role, f.tenant)
+		}
+		r.Scope = permission.Scope{}
+		return r, nil
 	}}
 	records := newFakeLedger()
 	h, err := NewAdminAuth(admins, trail, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, f.venues,
@@ -352,5 +395,63 @@ func TestBusinessDayDB_TheOwnersCheckAndItsNoticeFollowTheConflict(t *testing.T)
 		if page := htmlOf(t, mb.do(http.MethodGet, href, nil)); strings.Contains(page, "Business day check") || strings.Contains(page, "Your business day setting cuts") {
 			t.Errorf("a manager's %s carries the owner's check or its notice", href)
 		}
+	}
+}
+
+// TestBusinessDayDB_APersonsCutoffIsWrittenWithTheSessionsActor (M17-49): a person's business day is a
+// protected card field (00132's belt), so the write must carry the VERIFIED session's actor -- the
+// handler's `Actor: id.Admin.Actor()`, which only a real sign-in makes (adminauth.Verify), so this runs
+// on the panel harness rather than on dayDBFixture's double of the session. The person is the signed-in
+// owner's own LINKED employee row: the belt runs on it and reads the transaction's actor. The review
+// writes nothing; the confirmed press lands on day=saved; the row holds 06:00 and the one trail row names
+// the session's admin. Without the handler's actor the domain refuses before its transaction
+// (ErrNoCardActor) and the press is the 500 problem page, nothing written.
+func TestBusinessDayDB_APersonsCutoffIsWrittenWithTheSessionsActor(t *testing.T) {
+	p := newPanelHarnessWith(t, panelHarnessOptions{businessDays: true})
+	p.signIn(t)
+	venue, person := uuid.New(), uuid.New()
+	if err := p.data.WithTenant(context.Background(), p.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, e := tx.Exec(ctx, `INSERT INTO locations (id, tenant_id, name) VALUES ($1, $2, 'Day Bar')`, venue, p.tenantID); e != nil {
+			return e
+		}
+		// 00135's born arm (M17-51): a row born linked is an owner's act -- the owner marks the transaction.
+		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, p.adminID.String()); e != nil {
+			return e
+		}
+		_, e := tx.Exec(ctx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at, admin_user_id)
+		                      VALUES ($1, $2, $3, 'Day Person', 'active', now(), $4)`, person, p.tenantID, venue, p.adminID)
+		return e
+	}); err != nil {
+		t.Fatalf("the owner's linked employee row: %v", err)
+	}
+	read := func() (cutoff string, rows int, actor *uuid.UUID) {
+		t.Helper()
+		err := p.data.WithTenant(context.Background(), p.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			if e := tx.QueryRow(ctx, `SELECT coalesce(to_char(day_cutoff, 'HH24:MI'), '') FROM employees WHERE tenant_id = $1 AND id = $2`,
+				p.tenantID, person).Scan(&cutoff); e != nil {
+				return e
+			}
+			return tx.QueryRow(ctx, `SELECT count(*), max(actor_id::text)::uuid FROM audit_log WHERE tenant_id = $1 AND action = $2 AND target = $3`,
+				p.tenantID, tenant.ActionEmployeeDayCutoffUpdated, person.String()).Scan(&rows, &actor)
+		})
+		if err != nil {
+			t.Fatalf("read the person's cutoff and trail: %v", err)
+		}
+		return cutoff, rows, actor
+	}
+	res, body := p.post(t, businessDayHref, url.Values{"level": {"person"}, "id": {person.String()}, "cutoff": {"06:00"}})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("the person-level review answered %d", res.StatusCode)
+	}
+	if cutoff, rows, _ := read(); cutoff != "" || rows != 0 {
+		t.Fatalf("the review wrote: cutoff %q, %d trail row(s)", cutoff, rows)
+	}
+	res, _ = p.post(t, businessDayApplyHref, formOf(t, body, businessDayApplyHref))
+	if res.StatusCode != http.StatusSeeOther || !strings.Contains(res.Header.Get("Location"), "day=saved") {
+		t.Fatalf("the confirmed person-level press answered %d -> %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	cutoff, rows, actor := read()
+	if cutoff != "06:00" || rows != 1 || actor == nil || *actor != p.adminID {
+		t.Fatalf("stored %q with %d trail row(s) naming %v, want 06:00, one row, the session's admin %s", cutoff, rows, actor, p.adminID)
 	}
 }

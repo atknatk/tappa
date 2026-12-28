@@ -34,6 +34,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/policy"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
@@ -809,9 +810,6 @@ var policyBranchWitness = map[string]string{
 	`i > 0 && s.Reason != ""@1`: "zz-branch-second-reason",
 	`r.Lead != ""@1`:            "zz-branch-reason",
 	`g.Group != ""@1`:           "Guardrails on the panel itself",
-	`g.Stage == ""@1`:           "effect-pill effect-pill--locked",
-	`g.Stage == ""@2`:           "Cannot be switched off",
-	`g.Stage == ""@3`:           `md:col-span-2">Engine’s reason`,
 	"v.MayEdit@2":               "Each control opens a review page",
 	"len(s.Conditions) > 0@1":   "Only when",
 	"len(r.Attachments) > 0@1":  "Bound to",
@@ -1784,7 +1782,7 @@ func policyShellBaseline(t *testing.T) string {
 		// identity flag is off under adminTestConfig, so no switch link.
 		Business: pages.PanelBusiness{Name: policyTestBusinessName},
 	}
-	p, err := newFakeLedger().Pending(context.Background(), panelTestTenant)
+	p, err := newFakeLedger().Pending(context.Background(), panelTestTenant, "both", permission.ViewAll())
 	if err != nil {
 		t.Fatalf("the fake queue reader failed: %v", err)
 	}

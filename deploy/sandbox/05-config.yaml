@@ -29,7 +29,13 @@ data:
   TAPPA_LOG_FORMAT: "json"
   TAPPA_TRUSTED_PROXIES: "10.42.0.1/32"
   TAPPA_WEBHOOK_BLOCKED_ADDRESSES: "144.76.158.60,2a01:4f8:200:3164::/64"
+  # TAPPA_RETENTION_YEARS — read by nothing since Q13 S7; kept one release for the rollback target, as in
+  # production (deploy/k8s/05-config.yaml says why).
   TAPPA_RETENTION_YEARS: "1"
+  # TAPPA_RETENTION_DAYS — Q13's retention switch (Q13 S1; production's deploy/k8s/05-config.yaml
+  # says what it does). Deliberately absent, so OFF here as in production: no key, no value.
+  # TAPPA_RETENTION_AUTO_TENANTS — Q13 S7's automatic job (production's deploy/k8s/05-config.yaml
+  # says what it does). Deliberately absent, so OFF here as in production: no key, no value.
   TAPPA_RESET_DELIVERY: "none"
   TAPPA_INVITE_DELIVERY: "panel"
   TAPPA_GPS_RADIUS_M: "150"

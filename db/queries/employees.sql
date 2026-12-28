@@ -61,33 +61,41 @@
 --
 -- 🔴 THE GREPPABILITY THE OLD SENTENCE RELIED ON IS KEPT BY COUNTING RATHER THAN BY
 -- ABSENCE. invites.sql said `UPDATE employees` appears once in the whole directory.
--- It now appears three times, and a reader can list them:
+-- It appeared three times when this list was first written; it now appears TEN times
+-- (measured 2026-12-15, M17-07 -- the list had fallen behind by three: the card, the
+-- day cutoff and the manager link were never added), and a reader can list them:
 --
 --	$ grep -rn '^UPDATE employees' db/queries/
---	db/queries/employees.sql:...  DeactivateEmployee        status -> 'deactivated'
---	db/queries/employees.sql:...  MoveEmployee              location_id / department_id
---	db/queries/employees.sql:...  SetEmployeeEmail          email (M10 EM-6)
---	db/queries/employees.sql:...  SetEmployeeExternalRef    external_ref (M11 API-1)
---	db/queries/employees.sql:...  UpdateEmployeeNamesFromAPI  first/last/full name, code (M11 API-6)
---	db/queries/invites.sql:...    ConsumeInviteAndActivate  status -> 'active'
+--	db/queries/employees.sql:...    DeactivateEmployee          status -> 'deactivated', termination_date (M17-07)
+--	db/queries/employees.sql:...    UnarchiveEmployee           status 'deactivated' -> 'invited' (M17-07)
+--	db/queries/employees.sql:...    MoveEmployee                location_id / department_id
+--	db/queries/employees.sql:...    SetEmployeeEmail            email (M10 EM-6)
+--	db/queries/employees.sql:...    SetEmployeeExternalRef      external_ref (M11 API-1)
+--	db/queries/employees.sql:...    UpdateEmployeeNamesFromAPI  first/last/full name, code (M11 API-6)
+--	db/queries/employees.sql:...    SetEmployeeDayCutoff        day_cutoff (M15-07)
+--	db/queries/employeecard.sql:... SetEmployeeEmployment       the card's employment fields (M17-05)
+--	db/queries/managerlinks.sql:... SetEmployeeManagerLink      admin_user_id (M17-51)
+--	db/queries/invites.sql:...      ConsumeInviteAndActivate    status -> 'active'
 --
 -- None of them writes updated_at: migration 00037's trigger owns it (K-21) and moves it
--- only when a column the integration directory shows changes -- so of the six,
--- DeactivateEmployee, SetEmployeeExternalRef, UpdateEmployeeNamesFromAPI (when a value
--- changes) and a FIRST ConsumeInviteAndActivate move it, MoveEmployee and SetEmployeeEmail
--- never do.
+-- only when a column the integration directory shows changes (names, code, external_ref,
+-- status) -- so DeactivateEmployee, UnarchiveEmployee, SetEmployeeExternalRef,
+-- UpdateEmployeeNamesFromAPI (when a value changes) and a FIRST ConsumeInviteAndActivate
+-- move it; the others never do.
 --
--- ⚠️ THE ANCHOR IS PART OF THE COMMAND. Without `^` the same grep returns SIX lines:
--- the three statements plus three sentences of prose that name them, one of which is
--- this paragraph. An audit read that as the comment misreporting its own output --
+-- ⚠️ THE ANCHOR IS PART OF THE COMMAND. Without `^` it also returns the sentences of
+-- prose that name the statements (when this was written, the three statements plus three
+-- sentences, one of which was this paragraph). An audit read that as the comment misreporting its own output --
 -- the claim ("three statements") was right and the reproduction was not, which is
 -- the same defect as a stale number and is corrected the same way: print the command
 -- that actually produces the list
 --
--- Each writes a DIFFERENT part of the row and no two of them overlap:
--- deactivation never sets 'active', activation never sets 'deactivated', and the
--- move and address statements do not name status at all. That is the property; the
--- list is how a reader checks it.
+-- Each writes a DIFFERENT part of the row and no two of them overlap: deactivation
+-- never sets 'active', activation never sets 'deactivated', unarchiving (M17-07) sets
+-- only 'invited' and only from 'deactivated', and the other seven do not name status at
+-- all. That is the property; the list is how a reader checks it. Since M17-07 the
+-- database holds the lifecycle's two edges too: 00137's safety net dates every entry
+-- into 'deactivated' and refuses any exit but 'invited'.
 --
 -- 🔴 THE CREATION SIDE IS COUNTED THE SAME WAY, and it is a SEPARATE count because
 -- an INSERT is a different verb with a different risk. It is the whole of how a row
@@ -108,7 +116,8 @@
 -- generated store could write anything. What this buys is that the generated
 -- Querier -- the only database surface a handler may touch (CLAUDE.md section 3) --
 -- offers exactly the UPDATEs listed above and no others. There is deliberately NO
--- reactivate query: see DeactivateEmployee.
+-- reactivate query (nothing here writes 'active'); the way back from 'deactivated' is
+-- UnarchiveEmployee, to 'invited', through a new activation (M17-07, ADR 0052 K3).
 --
 -- TENANT SCOPE (CLAUDE.md section 4.5, belt + braces on RLS): every query here
 -- carries an explicit tenant_id predicate and runs inside db.(*DB).WithTenant.
@@ -441,6 +450,12 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) ls ON TRUE
 WHERE e.tenant_id = @tenant_id
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager's people are the people whose home venue (the profile's
+  -- location_id) is in the request's view -- inside the statement, BEFORE the LIMIT, so a page is never filled with
+  -- rows a Go filter would then drop. The view's two halves are separate parameters: scope_all is head office's
+  -- explicit "every location"; the list is the branch; an empty list matches nothing (internal/db
+  -- TestScopeFilter_EveryScopedQueryUsesTheOnePredicate).
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
   AND (sqlc.narg('status')::text IS NULL
        OR e.status = sqlc.narg('status')::text)
   AND (sqlc.narg('location_id')::uuid IS NULL
@@ -448,7 +463,25 @@ WHERE e.tenant_id = @tenant_id
   AND (sqlc.narg('department_id')::uuid IS NULL
        OR e.department_id = sqlc.narg('department_id')::uuid)
   AND (sqlc.narg('full_name')::text IS NULL
-       OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%')
+       OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = @tenant_id AND sp.id = e.position_id
+                   AND sp.name ILIKE '%' || sqlc.narg('full_name')::text || '%'))
+  -- The directory's two card filters (M17-06, HR-REF §1.3.1): employment (type, and registration for FT/PT) and the
+  -- pay type in force today -- a dated period's only: default_pay_type is the default for a NEW period's record
+  -- (M17-05), never a pay type in force, so a person with no period matches no pay type. CountPanelEmployeesByStatus,
+  -- CountDirectory and CountUpcomingBirthdays carry the same lines.
+  AND (sqlc.narg('employment_type')::text IS NULL
+       OR e.employment_type = sqlc.narg('employment_type')::text)
+  AND (sqlc.narg('registration_status')::text IS NULL
+       OR e.registration_status = sqlc.narg('registration_status')::text)
+  AND (sqlc.narg('pay_type')::text IS NULL
+       OR sqlc.narg('pay_type')::text = (SELECT pp.pay_type FROM employee_pay_periods pp
+                                                  WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
+                                                    AND pp.start_date <= current_date
+                                                    AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                  ORDER BY pp.start_date DESC LIMIT 1))
   AND (sqlc.narg('cursor_name')::text IS NULL
        OR (e.full_name, e.id) > (sqlc.narg('cursor_name')::text,
                                  sqlc.narg('cursor_id')::uuid))
@@ -499,6 +532,11 @@ LIMIT sqlc.arg('page_size')::int;
 -- over Function Scan on unnest; per id Limit / Incremental Sort (Presorted Key
 -- occurred_at) / Index Scan using transactions_tenant_employee_occurred_idx (loops=25,
 -- 2 rows each, Filter NOT practice), 0.6 ms with the probe's own id array built in.
+--
+-- THE VIEW (M17-04 audit, ADR 0052 Ç1's punch rule): a branch view's last tap is the newest punch AT A VENUE OF THE
+-- VIEW of a person whose profile venue is in it -- the PUNCH shape every other punch read carries
+-- (internal/db/scopefilter_test.go). A tap at another branch is not this branch's to show, so the probe walks on to
+-- the newest one that is; a person with none shows "no tap yet". 'all' reads as before.
 SELECT p.employee_id::uuid AS employee_id, lt.occurred_at, lt.verdict, lt.channel
 FROM unnest(@employee_ids::uuid[]) AS p(employee_id)
 CROSS JOIN LATERAL (
@@ -507,6 +545,7 @@ CROSS JOIN LATERAL (
     WHERE t.tenant_id = @tenant_id
       AND t.employee_id = p.employee_id
       AND NOT t.practice
+      AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
     ORDER BY t.occurred_at DESC, t.id DESC
     LIMIT 1
 ) lt;
@@ -551,10 +590,12 @@ CROSS JOIN LATERAL (
 -- required even though RLS is on. A foreign id returns no row, which the caller reads
 -- as "no cursor" and answers with the first page -- more of the caller's OWN roster,
 -- never somebody else's.
-SELECT full_name
-FROM employees
-WHERE tenant_id = @tenant_id
-  AND id = @id;
+SELECT e.full_name
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @id
+  -- The scope (M17-04): a cursor naming another branch's person anchors nothing.
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]));
 
 -- name: CountPanelEmployeesByStatus :many
 -- How many people the roster holds per lifecycle status (M12-17, panel redesign D3):
@@ -599,15 +640,34 @@ WHERE tenant_id = @tenant_id
 SELECT e.status,
        count(*)::bigint AS everyone,
        count(*) FILTER (
-           WHERE (sqlc.narg('location_id')::uuid IS NULL
+           -- The tenant again (M17-06): the FILTER now holds the pay type's subquery, and a FILTER that holds a SELECT is
+           -- read like any WHERE by the belt (internal/sqlbelt's filterHoldsSelect) -- redundant beside the outer WHERE.
+           WHERE e.tenant_id = @tenant_id
+             AND (sqlc.narg('location_id')::uuid IS NULL
                   OR e.location_id = sqlc.narg('location_id')::uuid)
              AND (sqlc.narg('department_id')::uuid IS NULL
                   OR e.department_id = sqlc.narg('department_id')::uuid)
              AND (sqlc.narg('full_name')::text IS NULL
-                  OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%')
+                  OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
+                  OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
+                  OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%'
+                  OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = @tenant_id AND sp.id = e.position_id
+                              AND sp.name ILIKE '%' || sqlc.narg('full_name')::text || '%'))
+             AND (sqlc.narg('employment_type')::text IS NULL
+                  OR e.employment_type = sqlc.narg('employment_type')::text)
+             AND (sqlc.narg('registration_status')::text IS NULL
+                  OR e.registration_status = sqlc.narg('registration_status')::text)
+             AND (sqlc.narg('pay_type')::text IS NULL
+                  OR sqlc.narg('pay_type')::text = (SELECT pp.pay_type FROM employee_pay_periods pp
+                                                             WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
+                                                               AND pp.start_date <= current_date
+                                                               AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                             ORDER BY pp.start_date DESC LIMIT 1))
        )::bigint AS matching
 FROM employees e
 WHERE e.tenant_id = @tenant_id
+  -- The scope (M17-04): "everyone" is everyone the request may see -- another branch's people are not counted.
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
 GROUP BY e.status
 ORDER BY e.status;
 
@@ -715,9 +775,12 @@ WHERE e.tenant_id = @tenant_id
 -- required even though RLS is on, and both LEFT JOINs restate it in their own ON
 -- clause. A foreign id returns no row, which the caller reads as "not on this
 -- roster" -- never as another tenant's person.
+-- Q13 S6: the 00181 marker -- the action card draws no way back for an anonymised person, and the unarchive
+-- reads it before the integration's rule (an anonymised row with no home venue carries 'deleted-<id>').
 SELECT e.id, e.full_name, e.status, e.location_id, e.department_id, e.external_ref,
        l.name AS location_name,
-       d.name AS department_name
+       d.name AS department_name,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 LEFT JOIN locations   l ON l.tenant_id = e.tenant_id AND l.id = e.location_id
 LEFT JOIN departments d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
@@ -743,14 +806,14 @@ WHERE e.tenant_id = @tenant_id
 -- exists to avoid. revoked_at stays what it was built for: a lost or stolen phone,
 -- and the second-activation replacement.
 --
--- 🔴 THERE IS NO REACTIVATE STATEMENT, AND THE ABSENCE IS THE DECISION. Bringing
--- somebody back is not a lifecycle transition this product performs: the invite
--- path refuses a deactivated employee by design (invites.sql: re-activating through
--- an invite would be a privilege-escalation path around the manager-only
--- deactivation), so adding a bare status flip here would open exactly that door
--- from the other side. What a manager can do inside the product after this
--- statement runs is nothing; docs/adr/0010 records that, its cost, and the two ways
--- out that were considered.
+-- 🔴 THERE IS NO REACTIVATE STATEMENT, AND THE ABSENCE IS STILL THE DECISION -- WHAT
+-- CHANGED IN M17-07 IS THE WAY BACK, NOT THE DOOR. The invite path refuses a deactivated
+-- employee by design (invites.sql: re-activating through an invite would be a
+-- privilege-escalation path around the manager-only deactivation), and that stays.
+-- Bringing somebody back is UnarchiveEmployee below: head office's two-step act
+-- (ADR 0052 K3, user decision 2026-12-09), to 'invited' and never to 'active', in one
+-- transaction that revokes every old bond first. Only after it can an invitation be
+-- spent. docs/adr/0010's M17-07 note records how its §2 changed.
 --
 -- THE STATUS TEST IS IN THE WHERE, so a second press writes nothing and the caller
 -- sees zero rows rather than a second stamp. COALESCE keeps the FIRST
@@ -761,13 +824,75 @@ WHERE e.tenant_id = @tenant_id
 --
 -- TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A
 -- foreign id matches nothing, so this cannot end another tenant's employment.
+--
+-- THE TERMINATION DATE (M17-07, ADR 0052 K3, HR-REF §1.2.3): the archive is this
+-- statement plus the last working day. The panel passes the date its form chose (a
+-- given day, or today in the business's zone) and NAMES THE COLUMN: a BEFORE UPDATE OF
+-- trigger runs only for the columns in the SET list, so 00132's self-card belt sees a
+-- termination date only when this statement writes it (the M17-49 hand-off). The /v1
+-- deactivation passes NULL: COALESCE keeps the column as it is and 00137's safety net
+-- stamps today in the business's zone. Either way a row that enters 'deactivated'
+-- leaves this statement with a date.
 UPDATE employees
-SET status         = 'deactivated',
-    deactivated_at = COALESCE(deactivated_at, now())
+SET status           = 'deactivated',
+    deactivated_at   = COALESCE(deactivated_at, now()),
+    termination_date = COALESCE(sqlc.narg('termination_date')::date, termination_date)
 WHERE tenant_id = @tenant_id
   AND id = @id
   AND status <> 'deactivated'
-RETURNING id, full_name, status, deactivated_at;
+RETURNING id, full_name, status, deactivated_at, termination_date;
+
+-- name: UnarchiveEmployee :one
+-- Brings an archived person back (M17-07, ADR 0052 K3 and its sub-decision #3a, user
+-- decision 2026-12-09): status 'deactivated' -> 'invited'. The person comes back through
+-- a NEW activation -- this statement does not write 'active' (ConsumeInviteAndActivate
+-- stays its only writer, Q59) and 00137's safety net refuses any other way out of
+-- 'deactivated'.
+--
+-- 🔴 IT IS ONE HALF OF ONE TRANSACTION. tenant.Staff.Unarchive runs it with the
+-- employee row locked and, in the same transaction, revokes the person's sessions and
+-- app devices, cancels their pending invitations, withdraws the open approval requests
+-- of those invitations, deletes a queued invitation request, and writes the
+-- employee.unarchived trail row. Run alone it would bring back a person whose old phone
+-- and old links still work -- the "old bonds come alive" the sub-decision refuses.
+--
+-- WHAT IT CLEARS, AND WHAT IT KEEPS:
+--   termination_date  cleared: the archive's date (ADR 0052 K3; 00137 clears it too --
+--                     the column is named so 00132's belt sees the change: a linked
+--                     manager may not unarchive their own row).
+--   activated_at,     KEPT (user decision 2026-12-17, option 1; 00138). They are the
+--   deactivated_at    billing stamps, and their one writer stays COALESCE(..., now())
+--                     (the pricing page's fact): cleared, every unfrozen month the
+--                     person worked would stop counting them. Kept, the row describes its
+--                     FIRST period, and 00138 bills the returned shape (deactivated_at
+--                     set, status 'invited' -- or 'active' after the new activation,
+--                     whose COALESCE keeps activated_at) over [activated_at,
+--                     deactivated_at). It STAYS counted as unstamped (user decision
+--                     2026-12-19): that is the operator's view of the lever -- an
+--                     owner can stop billing for staff by archive -> unarchive. NAMED
+--                     COST: the new working period is not billed until a lifecycle
+--                     events table exists (docs/backlog.md T328) -- toward the customer.
+--   returned_at       WRITTEN ONCE (user decision 2026-12-19, "Kalıcı işaret"; 00139):
+--                     COALESCE keeps the FIRST return's instant, and 00139's trigger
+--                     refuses any other writer, any change and any clearing; 00141's
+--                     refuses a way out of 'deactivated' that does not write it. Archived
+--                     again, the stamps agree once more (both COALESCE) -- the mark is
+--                     what keeps the person in unstamped_employees (billing.sql's two
+--                     counts, 00140's operator read) for good, until T328.
+--
+-- NO external_ref PREDICATE: the domain refuses an integration-managed row before this
+-- runs (#3b, the row locked), and employees_tenant_external_ref_key's 23505 is the belt,
+-- recognised by name. The address's twin, employees_tenant_email_key (K-24), refuses a
+-- person whose address another live row holds now. No row: the person is not archived
+-- (any more) -- a second press.
+UPDATE employees
+SET status           = 'invited',
+    termination_date = NULL,
+    returned_at      = COALESCE(returned_at, now())
+WHERE tenant_id = @tenant_id
+  AND id = @id
+  AND status = 'deactivated'
+RETURNING id, status;
 
 -- name: MoveEmployee :one
 -- Re-places one person: a different venue, a different department, or both
@@ -940,11 +1065,31 @@ RETURNING e.id, e.full_name, e.location_id, e.department_id;
 -- from it without the build saying so. The braces (RLS) are asserted separately, and
 -- an audit confirmed them independently: an INSERT with a forged tenant_id is refused
 -- by the policy's WITH CHECK, not merely by the predicate above.
+--
+-- 🔴 THE CARRY (M17-51, ADR 0037 §6) -- ONE OF THE LINK'S TWO WRITERS. A row opened with the address of a
+-- DEACTIVATED row the owner had linked to a panel login is born linked to the same login: a linked manager who
+-- (through the owner) leaves and comes back on the same address cannot shed their link by a new row. It is not an
+-- automatic link -- it copies the owner's earlier decision and only restricts. Several deactivated linked rows with
+-- the address: the newest deactivated_at wins (NULLS LAST), on a tie the greatest id. No address, a live row of
+-- the address (the unique index refuses the insert anyway) or no linked row: NULL, as before. The API's
+-- CreateEmployeeFromAPI does NOT carry (ADR 0037 §6: the owner links an API-made row). 00132 trails a row born
+-- linked; internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes pins the two writers.
 INSERT INTO employees (
-    tenant_id, location_id, department_id, full_name, role, email
+    tenant_id, location_id, department_id, full_name, role, email, admin_user_id, employment_type
 )
 SELECT @tenant_id, l.id, d.id, @full_name,
-       sqlc.narg('role'), sqlc.narg('email')::citext
+       sqlc.narg('role'), sqlc.narg('email')::citext,
+       (SELECT c.admin_user_id
+          FROM employees c
+         WHERE c.tenant_id = @tenant_id
+           AND c.email = sqlc.narg('email')::citext
+           AND c.status = 'deactivated'
+           AND c.admin_user_id IS NOT NULL
+         ORDER BY c.deactivated_at DESC NULLS LAST, c.id DESC
+         LIMIT 1),
+       -- M17-04: a branch manager's add is born on probation (ADR 0052 Ç1, the matrix's ProbationOnly); NULL for
+       -- head office's add, as before. A protected card column: Staff.Add marks the actor first (M17-05).
+       sqlc.narg('employment_type')::text
 FROM locations l
 LEFT JOIN departments d
        ON d.tenant_id = @tenant_id
@@ -953,7 +1098,7 @@ LEFT JOIN departments d
 WHERE l.tenant_id = @tenant_id
   AND l.id = @location_id
   AND (sqlc.narg('department_id')::uuid IS NULL OR d.id IS NOT NULL)
-RETURNING id, tenant_id, location_id, department_id, full_name, role, status, created_at;
+RETURNING id, tenant_id, location_id, department_id, full_name, role, status, created_at, admin_user_id;
 
 -- name: GetEmployeeEmail :one
 -- The address on file for ONE person (M10 EM-6): what the action card shows.
@@ -998,7 +1143,8 @@ WHERE tenant_id = @tenant_id
 -- produce one write.
 --
 -- TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
-SELECT id, email
+-- Q13 S6: the 00181 marker -- no address is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
+SELECT id, email, (anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees
 WHERE tenant_id = @tenant_id
   AND id = @id
@@ -1040,7 +1186,8 @@ RETURNING id, email;
 -- a tap that names this employee is not held up by it.
 --
 -- TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
-SELECT id, external_ref, location_id
+-- Q13 S6: the 00181 marker -- the panel's reference change refuses an anonymised person (tenant.ErrAlreadyAnonymised).
+SELECT id, external_ref, location_id, (anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees
 WHERE tenant_id = @tenant_id
   AND id = @id
@@ -1473,3 +1620,104 @@ SELECT EXISTS (
       AND a.target = @employee_target::text
       AND a.at > now() - make_interval(secs => @window_seconds::int)
 ) AS recent;
+
+-- name: InsertEmployeeUnitAssignment :one
+-- One dated row of the person's home-unit history (M17-08, migration 00127): the unit the employees row
+-- holds NOW, from @effective_from (a Monday the caller worked out in the business's zone --
+-- internal/domain/tenant's writer). Written in the same transaction as CreateEmployee or MoveEmployee, right
+-- after it, so the pair copied here is the pair that statement just validated (the department belongs to the
+-- venue); nothing a request supplied is the unit.
+--
+-- A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows: an API-managed employee, K-14, is unit-less). The
+-- panel never writes such a person, so the writer reads zero rows as a fault.
+--
+-- created_by IS THE TRANSACTION'S ACTOR, and 00127's trigger refuses anything else (42501); source is not
+-- named -- tappa_app cannot write it, and its DEFAULT is 'panel'. id and created_at are the database's.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, and that row is
+-- matched by @tenant_id as a top-level conjunct, on top of RLS and the composite keys.
+INSERT INTO employee_unit_assignments (
+    tenant_id, employee_id, location_id, department_id, effective_from, created_by
+)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id, @effective_from::date, @created_by::uuid
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @employee_id
+  AND e.location_id IS NOT NULL
+RETURNING id, location_id, department_id, effective_from, created_at;
+
+-- name: InsertEmployeeUnitAssignmentAPI :one
+-- InsertEmployeeUnitAssignment's /v1 twin (M17-43, migration 00167): the unit the employees row holds NOW, from
+-- @effective_from, written inside the /v1 runner's transaction. created_by is not named -- the writer is an API key or
+-- an OAuth grant, not an admin_users row (its id is in the trail, K-23) -- and source is not named either: its DEFAULT
+-- reads the runner's 'api' marker (00167), and 00127's CHECK holds that an api row names no writer. Without the marker
+-- the DEFAULT is 'panel' and the same CHECK refuses the writer-less row, so this statement cannot write a panel row.
+--
+-- A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows); the writer sets the venue first, in the same transaction.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, matched by @tenant_id as a
+-- top-level conjunct, on top of RLS and the composite keys.
+INSERT INTO employee_unit_assignments (
+    tenant_id, employee_id, location_id, department_id, effective_from
+)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id, @effective_from::date
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @employee_id
+  AND e.location_id IS NOT NULL
+RETURNING id, location_id, department_id, effective_from, created_at;
+
+-- name: ListEmployeeUnitAssignmentsUpTo :many
+-- The rows the unit resolver chooses from on day @as_of (M17-08): every row of the business already in force
+-- on that day (effective_from <= @as_of). internal/domain/tenant hands them, per employee, to
+-- internal/domain/workweek's Resolve -- the latest start, then the newest created_at, then the largest id --
+-- so the rule is written once; a week asks with its Monday, a month with its last day.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+-- employee_unit_assignments_tenant_employee_from_idx.
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = @tenant_id
+  AND a.effective_from <= @as_of::date
+ORDER BY a.employee_id, a.effective_from, a.created_at, a.id;
+
+-- name: ListPersonUnitAssignments :many
+-- EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
+-- fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
+-- read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set
+-- through ListPersonUnitAssignmentsUpTo, the person would look row-less and the earliest-row rule would never apply.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+-- employee_unit_assignments_tenant_employee_from_idx.
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = @tenant_id
+  AND a.employee_id = @employee_id
+ORDER BY a.effective_from, a.created_at, a.id;
+
+-- name: ListUnitAssignmentsOfPeople :many
+-- ListPersonUnitAssignments for several people in one read (M17-22; a grid week, a plan log day -- M17-23): every row
+-- of every person of @employee_ids, unfiltered by day, for the same in-memory resolution.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+-- employee_unit_assignments_tenant_employee_from_idx.
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = @tenant_id
+  AND a.employee_id = ANY (@employee_ids::uuid[])
+ORDER BY a.employee_id, a.effective_from, a.created_at, a.id;
+
+-- name: ListPersonUnitAssignmentsUpTo :many
+-- ListEmployeeUnitAssignmentsUpTo for ONE person (M17-04): the rows a punch write's scope check hands to the same
+-- resolver (internal/domain/tenant ResolveUnits -> workweek.Resolve) -- the rule is still written once; only the
+-- set of rows is narrower. Read inside the write's own transaction (ADR 0052 Ç1's one rule: the person's unit on the
+-- Monday of the punch's week).
+--
+-- TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+-- employee_unit_assignments_tenant_employee_from_idx.
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = @tenant_id
+  AND a.employee_id = @employee_id
+  AND a.effective_from <= @as_of::date
+ORDER BY a.effective_from, a.created_at, a.id;

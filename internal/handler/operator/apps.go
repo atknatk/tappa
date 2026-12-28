@@ -98,6 +98,7 @@ const (
 	appNoticeName
 	appNoticeRedirects
 	appNoticeScopes
+	appNoticeScopePending
 	appNoticeRedirectsChanged
 	appNoticeDisabled
 )
@@ -132,17 +133,31 @@ func appRedirects(raw string) ([]string, error) {
 	return out, nil
 }
 
-// appScopes is the posted checkboxes: words of the closed set, at least one, canonical.
-func appScopes(vs []string) ([]string, bool) {
+// appScopes is the posted checkboxes: words of the closed set, at least one, canonical. A word waiting for the USER's
+// approval of its consent sentence (oauth.PendingUserApproval) is refused in Go here, with its own sentence: the SQL
+// lists accept it (00173 put it in the closed set), but no app is given it until the approval is recorded.
+func appScopes(vs []string) ([]string, int) {
+	return appScopesUnless(vs, func(v string) bool { return oauth.PendingUserApproval(v) })
+}
+
+// appScopesUnless is appScopes with the pending check as an argument, so a test can name a word of its own pending
+// without writing oauth's list; appScopes passes oauth.PendingUserApproval, and only it calls this
+// (TestOperatorApps_TheFormAndTheRegistrationReadTheRealPendingCheck).
+func appScopesUnless(vs []string, pending func(string) bool) ([]string, int) {
 	if len(vs) == 0 {
-		return nil, false
+		return nil, appNoticeScopes
 	}
 	for _, v := range vs {
 		if !oauth.Known(v) {
-			return nil, false
+			return nil, appNoticeScopes
 		}
 	}
-	return oauth.Canonical(vs), true
+	for _, v := range vs {
+		if pending(v) {
+			return nil, appNoticeScopePending
+		}
+	}
+	return oauth.Canonical(vs), appNoticeNone
 }
 
 // appsPage is GET /operator/apps.
@@ -238,10 +253,20 @@ func (s *Surface) renderApps(w http.ResponseWriter, r *http.Request, status int,
 	s.render(w, r, status, operatorpages.Apps(v))
 }
 
-// appScopeOptions is the registration form's checkboxes: the closed set, each in words.
+// appScopeOptions is the registration form's checkboxes: the closed set, each in words, less the words waiting for the
+// USER's approval (appScopes refuses them).
 func appScopeOptions() []operatorpages.AppScopeOption {
+	return appScopeOptionsUnless(func(w string) bool { return oauth.PendingUserApproval(w) })
+}
+
+// appScopeOptionsUnless is appScopeOptions with the pending check as an argument (appScopesUnless's seam); only
+// appScopeOptions calls it.
+func appScopeOptionsUnless(pending func(string) bool) []operatorpages.AppScopeOption {
 	out := make([]operatorpages.AppScopeOption, 0, len(oauth.KnownScopes))
 	for _, w := range oauth.KnownScopes {
+		if pending(w) {
+			continue
+		}
 		out = append(out, operatorpages.AppScopeOption{Word: w, Label: oauth.ScopeLabel(w)})
 	}
 	return out
@@ -263,6 +288,8 @@ func appNoticeText(n appsNotice, rows []db.OAuthClientRow) operatorpages.AppNoti
 		return operatorpages.AppNotice{Alert: true, Text: "Nothing was saved: " + strings.TrimPrefix(n.reason, "oauth: ") + "."}
 	case appNoticeScopes:
 		return operatorpages.AppNotice{Alert: true, Text: "Nothing was saved: pick at least one scope."}
+	case appNoticeScopePending:
+		return operatorpages.AppNotice{Alert: true, Text: "Nothing was saved: a scope you picked is not open yet. Its consent sentence is waiting for approval, and no app can be given it until then."}
 	case appNoticeRedirectsChanged:
 		if row, ok := find(); ok && row.DisabledAt == nil {
 			return operatorpages.AppNotice{Text: "The redirect URIs of " + row.Name + " are now the list below."}
@@ -315,9 +342,9 @@ func (s *Surface) registerApp(w http.ResponseWriter, r *http.Request) {
 		s.renderApps(w, r, http.StatusUnprocessableEntity, id, hash, appsNotice{kind: appNoticeRedirects, reason: err.Error()}, nil)
 		return
 	}
-	scopes, ok := appScopes(r.PostForm["scope"])
-	if !ok {
-		s.renderApps(w, r, http.StatusUnprocessableEntity, id, hash, appsNotice{kind: appNoticeScopes}, nil)
+	scopes, refused := appScopes(r.PostForm["scope"])
+	if refused != appNoticeNone {
+		s.renderApps(w, r, http.StatusUnprocessableEntity, id, hash, appsNotice{kind: refused}, nil)
 		return
 	}
 	secret, digest, err := s.secrets.MintClientSecret()

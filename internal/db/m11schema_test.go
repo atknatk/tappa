@@ -174,7 +174,9 @@ var m11Tables = map[string]map[string]m11TableACL{
 		"tappa_resolver": {Select: "id,tenant_id,role,token_hash,expires_at,used_at,cancelled_at"},
 		"tappa_identitydefiner": {
 			Select: "id,tenant_id,email,full_name,role,token_hash,expires_at,used_at,cancelled_at",
-			Update: "used_at",
+			// 00186 (Q13-S3, ADR 0051 §2.9.8): + email, full_name, cancelled_at -- identity_erase_tenant_invites'
+			// placeholders and the pending rows' cancellation.
+			Update: "email,full_name,used_at,cancelled_at",
 		},
 	},
 	// 00078 (M14-17, ADR 0031 §5.1, §5.10): the registration drafts -- TENANT-SCOPE-LESS
@@ -250,12 +252,15 @@ var m11Tables = map[string]map[string]m11TableACL{
 	},
 	// 00067 (M15-13, ADR 0032 §B.6): direction_source -- tappa_app reads it (the API), both writers
 	// insert it (the event's snapshot), nobody updates it.
+	// 00168 (M17-46; the user's approval of 2026-12-24, CLAUDE.md §4.3): the own-tenant writer inserts version and
+	// status (a void's event is version 2, 'voided') and reads the columns its void arm keys on and copies; the
+	// holding writer's list does not move (a holding record is never voided -- ADR 0027 §2 untouched).
 	"punch_events": {
 		"tappa_app": {Select: "tenant_id,seq,punch_id,punch_tenant_id,roles,version,status,punch_time,recorded_at,channel," +
 			"direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,created_at," +
 			"direction_source"},
-		"tappa_feedwriter":     {Insert: feedEventInsertColumns},
-		"tappa_holdingdefiner": {Insert: feedEventInsertColumns},
+		"tappa_feedwriter":     {Select: fvReadColumns, Insert: feedwriterEventInsertColumns},
+		"tappa_holdingdefiner": {Insert: holdingEventInsertColumns},
 	},
 	"webhook_endpoints": {
 		"tappa_app": {
@@ -330,6 +335,246 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Update: "decision,decided_at,decided_by,withdrawn_at,collected_at",
 		},
 	},
+	// 00122 (M17-03, ADR 0052 Ç1): a manager's location scope. tappa_app reads every column (scope_gen
+	// because the one reader compares it with the manager's), inserts a row by naming its tenant, manager,
+	// location and writer (id, scope_gen and created_at are the database's -- the generation trigger
+	// stamps scope_gen, clock_timestamp() created_at), deletes rows (a scope is set again by replacing
+	// its rows; each delete statement carries the owners' predicate), and never updates. No other role --
+	// the identity definer and the resolvers included -- reaches it.
+	"admin_user_scopes": {
+		"tappa_app": {
+			Select: "id,tenant_id,admin_user_id,location_id,scope_gen,created_by,created_at",
+			Insert: "tenant_id,admin_user_id,location_id,created_by",
+			Delete: true,
+		},
+	},
+	// 00123 (M17-05, ADR 0052 K6, Ç6): the employee card's tables. The two dictionaries: tappa_app reads
+	// every column, inserts and updates by column (id and created_at are the database's) and deletes -- a
+	// row a card names is refused by 00124's employees keys (ON DELETE RESTRICT). The employment-type
+	// labels: the values are fixed, only the label is inserted and edited, never deleted.
+	"positions": {
+		"tappa_app": {
+			Select: "id,tenant_id,name,is_active,created_at",
+			Insert: "tenant_id,name,is_active",
+			Update: "name,is_active",
+			Delete: true,
+		},
+	},
+	"company_labels": {
+		"tappa_app": {
+			Select: "id,tenant_id,code,name,is_active,created_at",
+			Insert: "tenant_id,code,name,is_active",
+			Update: "code,name,is_active",
+			Delete: true,
+		},
+	},
+	"employment_type_labels": {
+		"tappa_app": {
+			Select: "tenant_id,employment_type,label",
+			Insert: "tenant_id,employment_type,label",
+			Update: "label",
+		},
+	},
+	// The personal details (K6): SELECT, INSERT and a column-listed UPDATE, no DELETE (erasure is
+	// M16-61's / Q13's); no other role -- the feed writer and the holding definer included -- and the two
+	// BYPASSRLS ops roles are taken back in the same migration where they exist.
+	"employee_personal_details": {
+		"tappa_app": {
+			Select: "employee_id,tenant_id,nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled",
+			Insert: "employee_id,tenant_id,nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled",
+			Update: "nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled",
+		},
+	},
+	// The dated pay type (Ç6: never an amount): a period's start and employee never move, its type changes
+	// in place and its end closes; no DELETE. The EXCLUDE constraint (btree_gist) holds the non-overlap.
+	"employee_pay_periods": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,pay_type,start_date,end_date,created_at",
+			Insert: "tenant_id,employee_id,pay_type,start_date,end_date",
+			Update: "pay_type,end_date",
+		},
+	},
+	// 00127 (M17-08, ADR 0052): the dated home-unit history -- append-only for every role
+	// (tappa_forbid_mutation, row and TRUNCATE). tappa_app reads every column and inserts a row by naming
+	// the employee, the unit, the Monday and the writer; id, source (DEFAULT 'panel': every row it writes
+	// is a panel row) and created_at (clock_timestamp(), a resolver tie-break) are the database's; no
+	// UPDATE, no DELETE. No other role reaches it.
+	"employee_unit_assignments": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,location_id,department_id,effective_from,source,created_by,created_at",
+			Insert: "tenant_id,employee_id,location_id,department_id,effective_from,created_by",
+		},
+	},
+	// 00142 (M17-12, ADR 0052): the shift plan. The plan rows and the log are append-only for every role
+	// (tappa_forbid_mutation, row and TRUNCATE): tappa_app reads every column and inserts every column but id and
+	// created_at (the database's); no UPDATE, no DELETE. A template is deleted once -- UPDATE (deleted_by) alone;
+	// deleted_at is the trigger's. A slot is configuration: SELECT and INSERT. No other role reaches them.
+	// 00178 (M17-44b): source on the plan and the log -- SELECT alone; every row writes its DEFAULT, which reads the
+	// /v1 runner's marker.
+	"planned_shifts": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at,source",
+			Insert: "tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by",
+		},
+	},
+	"shift_log": {
+		"tappa_app": {
+			Select: "id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at,source",
+			Insert: "tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by",
+		},
+	},
+	"shift_templates": {
+		"tappa_app": {
+			Select: "id,tenant_id,location_id,department_id,name,source_monday,created_by,created_at,deleted_by,deleted_at",
+			Insert: "tenant_id,location_id,department_id,name,source_monday,created_by",
+			Update: "deleted_by",
+		},
+	},
+	"shift_template_slots": {
+		"tappa_app": {
+			Select: "id,tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code",
+			Insert: "tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code",
+		},
+	},
+	// 00144 (M17-20, ADR 0052 Ç4/Ç7): leave in one model. The record and its steps are append-only for every role
+	// (tappa_forbid_mutation, row and TRUNCATE): tappa_app reads every column and inserts every column but id and
+	// created_at; no UPDATE, no DELETE. The types and the settings are configuration: SELECT, INSERT (M17-22's
+	// materialiser) and UPDATE of their values. An entitlement is deleted once (UPDATE (deleted_by) alone); a holiday
+	// keeps its date (UPDATE of name, kind, paid and deleted_by). deleted_at is a trigger's. No other role reaches them.
+	"leave_records": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,created_at,requester_link",
+			Insert: "tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,requester_link",
+		},
+	},
+	"leave_steps": {
+		"tappa_app": {
+			Select: "id,tenant_id,record_id,step,reason,plan_entry_id,created_by,created_at",
+			Insert: "tenant_id,record_id,step,reason,plan_entry_id,created_by",
+		},
+	},
+	"leave_types": {
+		"tappa_app": {
+			Select: "tenant_id,code,requires_approval,active,full_pay_days,half_pay_days",
+			Insert: "tenant_id,code,requires_approval,active,full_pay_days,half_pay_days",
+			Update: "requires_approval,active,full_pay_days,half_pay_days",
+		},
+	},
+	"hr_settings": {
+		"tappa_app": {
+			Select: "tenant_id,leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit",
+			Insert: "tenant_id,leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit",
+			Update: "leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit",
+		},
+	},
+	"annual_leave_entitlements": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,days,effective_from,created_by,created_at,deleted_by,deleted_at",
+			Insert: "tenant_id,employee_id,days,effective_from,created_by",
+			Update: "deleted_by",
+		},
+	},
+	"public_holidays": {
+		"tappa_app": {
+			Select: "id,tenant_id,holiday_date,name,kind,paid,created_by,created_at,deleted_by,deleted_at",
+			Insert: "tenant_id,holiday_date,name,kind,paid,created_by",
+			Update: "name,kind,paid,deleted_by",
+		},
+	},
+	// 00161 (M17-31, ADR 0053 §2.1-§2.2): the week lock's event and its numbers-only snapshot -- append-only for every
+	// role (tappa_forbid_mutation, row and TRUNCATE). tappa_app reads every column and inserts an event by naming its
+	// unit, week, action and actor, a snapshot row by naming its lock, person and numbers; id, created_at
+	// (clock_timestamp(), the state's order) and tx_id (pg_current_xact_id(), the snapshot seal's anchor) are the
+	// database's; no UPDATE, no DELETE. No other role reaches them. 00176 (M17-47): source joins the SELECT and never the
+	// INSERT -- its DEFAULT reads the /v1 runner's marker.
+	"work_week_locks": {
+		"tappa_app": {
+			Select: "id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id,source",
+			Insert: "tenant_id,location_id,department_id,week_start,action,actor_id",
+		},
+	},
+	"work_week_lock_days": {
+		"tappa_app": {
+			Select: "id,tenant_id,lock_id,employee_id,work_date,unit_minutes,elsewhere_minutes,created_at",
+			Insert: "tenant_id,lock_id,employee_id,work_date,unit_minutes,elsewhere_minutes",
+		},
+	},
+	"work_week_lock_people": {
+		// 00163 (M17-38) and 00164 (M17-39): the Phase E columns, SELECT and INSERT only (append-only, 00161).
+		"tappa_app": {
+			Select: "id,tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,created_at,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes",
+			Insert: "tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes",
+		},
+	},
+	// 00147 (M17-29, ADR 0052): the void of a record -- append-only for every role (tappa_forbid_mutation, row and
+	// TRUNCATE): tappa_app reads every column and inserts every column but id and created_at; no UPDATE, no DELETE. No
+	// other role reaches it.
+	"transaction_voids": {
+		"tappa_app": {
+			Select: "id,tenant_id,transaction_id,reason,voided_by,created_at",
+			Insert: "tenant_id,transaction_id,reason,voided_by",
+		},
+	},
+	// 00160 (M17-28, ADR 0052 K2): the dated business day -- a person's cutoff history, their one-day exceptions and
+	// the cascade's tier history, append-only for every role (tappa_forbid_mutation, row and TRUNCATE). tappa_app
+	// reads every column and inserts a row by naming its subject, its day, its value and its writer; id, source
+	// (DEFAULT 'panel': every row it writes is a panel row; the exceptions have no source) and created_at
+	// (clock_timestamp(), a resolver tie-break) are the database's; no UPDATE, no DELETE. No other role reaches them.
+	"employee_day_cutoff_history": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,effective_from,day_cutoff,source,created_by,created_at",
+			Insert: "tenant_id,employee_id,effective_from,day_cutoff,created_by",
+		},
+	},
+	"employee_day_cutoff_exceptions": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,day,day_cutoff,created_by,created_at",
+			Insert: "tenant_id,employee_id,day,day_cutoff,created_by",
+		},
+	},
+	"day_cutoff_tier_history": {
+		"tappa_app": {
+			Select: "id,tenant_id,level,location_id,department_id,effective_from,day_cutoff,source,created_by,created_at",
+			Insert: "tenant_id,level,location_id,department_id,effective_from,day_cutoff,created_by",
+		},
+	},
+	// 00128 (M17-10, ADR 0052): a panel member's own preferences -- configuration, not evidence. tappa_app
+	// reads every column, inserts a row by naming its tenant, member, key and value (updated_at is the
+	// database's: the DEFAULT and the BEFORE trigger), and updates the value alone (the upsert's one SET); no
+	// DELETE. No other role reaches it.
+	"admin_preferences": {
+		"tappa_app": {
+			Select: "tenant_id,admin_user_id,key,value,updated_at",
+			Insert: "tenant_id,admin_user_id,key,value",
+			Update: "value",
+		},
+	},
+	// 00182 (M16-51, ADR 0051 §2.2): an employee's app password. tappa_app reads every column but the
+	// digest (only the sign-in resolver compares it), inserts a row by naming its tenant, employee, digest
+	// and address (set_at is the database's), updates the three together and deletes a row (M16-52's
+	// deletion request). tappa_resolver reads the four columns the sign-in candidates join on and return.
+	"employee_passwords": {
+		"tappa_app": {
+			Select: "tenant_id,employee_id,set_email,set_at",
+			Insert: "tenant_id,employee_id,digest,set_email",
+			Update: "digest,set_email,set_at",
+			Delete: true,
+		},
+		"tappa_resolver": {Select: "tenant_id,employee_id,digest,set_email"},
+	},
+	// 00182 (M16-51, ADR 0051 §2.3): the e-mailed links. tappa_app reads every column (token_hash because
+	// the page's WHERE names it -- no query returns it), inserts a link by naming its tenant, employee,
+	// digest, address and expiry (id and created_at are the database's), stamps used_at and revoked_at
+	// alone and deletes a link (M16-52). No resolver reads it: the page reaches it from the tenant its
+	// token names.
+	"employee_password_links": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,token_hash,link_email,created_at,expires_at,used_at,revoked_at",
+			Insert: "tenant_id,employee_id,token_hash,link_email,expires_at",
+			Update: "used_at,revoked_at",
+			Delete: true,
+		},
+	},
 	// 00052 (M11 API-4, ADR 0028 §1, §8): the Idempotency-Key ledger. tappa_app reads it, claims a
 	// key by naming the tenant, the API key, the idempotency key and the request hash, writes the
 	// result into status and result_ref alone, and deletes the expired rows (the lazy delete).
@@ -383,13 +628,33 @@ var m11Tables = map[string]map[string]m11TableACL{
 	// (m11ScopelessTables). tappa_app holds NOTHING (it learns an app through resolve_oauth_client);
 	// the resolver reads the six columns resolve_oauth_client returns or compares (secret_hash, never
 	// returned); the operator's definer reads every column but secret_hash, registers an app and
-	// edits the secret, the redirect list and disabled_at -- never name, allowed_scopes or created_*.
+	// edits the secret, the redirect list and disabled_at -- never name or created_*; since 00167 (M17-43 S4) it
+	// replaces allowed_scopes too (op_set_oauth_client_scopes).
+	// 00185 (M16-55, ADR 0051 §2.9.4): an owner's request to delete the business. tappa_app reads every
+	// column, inserts a request by naming its tenant, owner and confirmation address (id and requested_at
+	// may be named -- §2.9.4's list -- but requested_at is the trigger's now()), and writes the completion,
+	// the address's clearing and the send count alone; tappa_opdefiner reads it and writes the two operator
+	// stamps. Nobody deletes.
+	"business_deletion_requests": {
+		"tappa_app": {
+			Select: "id,tenant_id,requested_by,requested_at,approved_at,completed_at,cancelled_at,confirm_to,confirm_attempts",
+			Insert: "id,tenant_id,requested_by,requested_at,confirm_to",
+			Update: "completed_at,confirm_to,confirm_attempts",
+		},
+		"tappa_opdefiner": {
+			Select: "id,tenant_id,requested_by,requested_at,approved_at,completed_at,cancelled_at,confirm_to,confirm_attempts",
+			Update: "approved_at,cancelled_at",
+		},
+		// 00186 (Q13-S3, ADR 0051 §2.9.8): the identity erasure's predicate 2 -- an approved, open request, read
+		// without a lock (never the owner, the time or the address).
+		"tappa_identitydefiner": {Select: "id,tenant_id,approved_at,completed_at,cancelled_at"},
+	},
 	"oauth_clients": {
 		"tappa_resolver": {Select: "id,name,redirect_uris,allowed_scopes,secret_hash,disabled_at"},
 		"tappa_opdefiner": {
 			Select: "id,name,redirect_uris,allowed_scopes,secret_hint,secret_rotated_at,created_at,created_by,disabled_at",
 			Insert: "name,redirect_uris,allowed_scopes,secret_hash,secret_hint,created_by",
-			Update: "redirect_uris,secret_hash,secret_hint,secret_rotated_at,disabled_at",
+			Update: "redirect_uris,allowed_scopes,secret_hash,secret_hint,secret_rotated_at,disabled_at",
 		},
 	},
 	// 00104/00105 (issue #37, ADR 0047 §14.2-§14.3): the three tenant tables. tappa_app reads every
@@ -427,10 +692,17 @@ var m11Tables = map[string]map[string]m11TableACL{
 	},
 }
 
-// feedEventInsertColumns are the columns both feed writers insert into punch_events (attnum order;
-// version, status and created_at take their defaults). direction_source is 00067's (M15-13).
-const feedEventInsertColumns = "tenant_id,seq,punch_id,punch_tenant_id,roles,punch_time,recorded_at,channel,direction,employee_id," +
+// holdingEventInsertColumns are the columns the holding writer inserts into punch_events (attnum order; version,
+// status and created_at take their defaults). direction_source is 00067's (M15-13). Until M17-46 both feed writers
+// inserted exactly these; the holding writer still does (the coordinator's decision EK 4).
+const holdingEventInsertColumns = "tenant_id,seq,punch_id,punch_tenant_id,roles,punch_time,recorded_at,channel,direction,employee_id," +
 	"employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source"
+
+// feedwriterEventInsertColumns are the columns the own-tenant writer (punch_feed) inserts: the holding writer's and,
+// since 00168 (M17-46), version and status -- a void's event names them (version 2, 'voided'); a punch's still
+// takes the defaults (1, 'valid').
+const feedwriterEventInsertColumns = "tenant_id,seq,punch_id,punch_tenant_id,roles,version,status,punch_time,recorded_at,channel,direction," +
+	"employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source"
 
 // m11ScopelessTables are the matrix's tenant-scope-less tables (CLAUDE.md §6): ENABLE and FORCE
 // row level security like every other, and NO policy at all -- no role that obeys RLS reads or
@@ -492,7 +764,9 @@ var m11Columns = []m11Column{
 	// (00063's precondition refuses a table-level UPDATE or INSERT reaching it); the one writer is
 	// the operator's definer, op_suspend_tenant / op_reinstate_tenant.
 	// 00071 (M14-04): identity_memberships marks a suspended business in the switcher (K-10).
-	{"tenants", "suspended_at", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU", "tappa_identitydefiner": "S"}},
+	// 00182 (M16-51, ADR 0051 §2.3.3, §2.4.2): and tappa_resolver -- the two staff resolvers' filter (a
+	// suspended business sends no password link and takes no sign-in).
+	{"tenants", "suspended_at", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU", "tappa_identitydefiner": "S", "tappa_resolver": "S"}},
 	{"tenants", "suspension_reason", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU"}},
 	// 00043 (M11 API-1b, ADR 0027 §4): the site of a tap on a peer's plaque. transactions hands
 	// tappa_app table-level SELECT and INSERT (00005) and nothing else, which the new columns
@@ -522,6 +796,45 @@ var m11Columns = []m11Column{
 	{"tenants", "staff_shift_visible", map[string]string{"tappa_app": "SU"}},
 	// 00117 (M16-30): the owner's My hours window -- the same column-by-column UPDATE.
 	{"tenants", "staff_hours_weeks", map[string]string{"tappa_app": "SU"}},
+	// 00166 (M17-42, ADR 0054): the connected business's two marks -- 00063's suspension pattern. tappa_app
+	// READS both through its table-level SELECT (00001) and writes neither (00024's UPDATE is a column list
+	// that does not name them; 00166's precondition refuses a table-level UPDATE or INSERT reaching them);
+	// the one writer is the operator's definer, op_set_rms_connected / op_set_feed_corrections.
+	{"tenants", "rms_connected_at", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU"}},
+	// 00168 (M17-46): the own-tenant feed writer reads the switch on the void arm.
+	{"tenants", "feed_corrections_from", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU", "tappa_feedwriter": "S"}},
+	// 00124 (M17-05): the employee card's employment fields. employees hands tappa_app SELECT, INSERT and
+	// UPDATE table-wide (00003), which the new columns fall under -- the card writes them
+	// (internal/domain/tenant). No other role reads one: the feed writer's and the holding definer's
+	// employees grants are column lists that do not name them, and the tap path never reads them.
+	{"employees", "hire_date", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "termination_date", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "employment_type", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "registration_status", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "fixed_hours", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "standard_hours_per_day", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "position_id", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "company_label_id", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "default_pay_type", map[string]string{"tappa_app": "SIU"}},
+	// 00129 (M17-49, ADR 0037 §4): the link to the same person's panel login. The same table-wide grant covers it
+	// (ADR 0037 §4 chose no column list; the two writers are pinned in the binary, M17-51) and no other role
+	// reaches it -- 00129's Up asserts both.
+	{"employees", "admin_user_id", map[string]string{"tappa_app": "SIU"}},
+	// 00139/00140 (M17-07, user decision 2026-12-19): the returned mark. The same table-wide grant covers it -- the
+	// guard is 00139's trigger, not a column list -- and the operator's billing read is the one other reader (00140).
+	{"employees", "returned_at", map[string]string{"tappa_app": "SIU", "tappa_opdefiner": "S"}},
+	// 00181 (Q13 S6): the anonymisation marker. The same table-wide grant covers it (no column list -- 00181's head);
+	// its one writer is AnonymiseEmployee, and no other role reads it.
+	{"employees", "anonymised_at", map[string]string{"tappa_app": "SIU"}},
+	// 00182 (M16-51, ADR 0051 §2.8): the owner's app sign-in switch -- the same column-by-column UPDATE
+	// (the registration switches a new business on with it) -- and tappa_resolver reads it, the two staff
+	// resolvers' filter. employees and employee_invites hand tappa_app table-level SELECT/INSERT(/UPDATE)
+	// (00003, 00009), which the other two new columns fall under: M16-52's deletion request writes
+	// app_signin_revoked_at, its password invitation names origin. tappa_resolver reads both (the
+	// resolvers' filters).
+	{"tenants", "staff_password_signin", map[string]string{"tappa_app": "SU", "tappa_resolver": "S"}},
+	{"employees", "app_signin_revoked_at", map[string]string{"tappa_app": "SIU", "tappa_resolver": "S"}},
+	{"employee_invites", "origin", map[string]string{"tappa_app": "SI", "tappa_resolver": "S"}},
 	// 00064 (M15-02, ADR 0032 §A.5): the frozen business day of a tap. transactions' table-level
 	// SELECT and INSERT (00005), nothing else: written once by the tap's INSERT, never updated (§4.3).
 	// Neither feed writer reads it -- the punch event and the site projection carry no business day.
@@ -565,6 +878,13 @@ var m11Columns = []m11Column{
 	{"admin_users", "linked_via", map[string]string{"tappa_identitydefiner": "SIU"}},
 	{"admin_users", "linked_at", map[string]string{"tappa_identitydefiner": "SIU"}},
 	{"admin_users", "unlinked_at", map[string]string{"tappa_resolver": "S", "tappa_identitydefiner": "SU"}},
+	// 00122 (M17-03, ADR 0052 Ç1): the membership's scope mode and generation. tappa_app reads both (the
+	// one reader) and writes the mode alone, by name (admin_users has no table-level privilege for it --
+	// 00017, 00069); the generation's one writer is the mode trigger. No INSERT: a new membership takes the
+	// DEFAULT. The identity definer revives a row without naming either (the trigger changes NEW, which
+	// takes no privilege) -- ADR 0031's matrix does not widen; no resolver reads them.
+	{"admin_users", "scope_mode", map[string]string{"tappa_app": "SU"}},
+	{"admin_users", "scope_gen", map[string]string{"tappa_app": "S"}},
 	// 00069 (M14-03, R15): the instant of the session's password proof. admin_sessions hands
 	// tappa_app SELECT table-wide (00006) and UPDATE only on last_used_at and revoked_at (00011):
 	// never on this one. 00071 (M14-04, the orchestrator's decision on M14-03's audit) narrows
@@ -674,6 +994,119 @@ var m11Functions = map[string]m11FunctionACL{
 	// 00115 (M16-23): the activation request's one-way trigger function, EXECUTE in its owner alone,
 	// body asserting TG_RELID.
 	"activation_requests_state_is_one_way()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00122 (M17-03, ADR 0052 Ç1): the mode trigger on admin_users and the generation trigger on
+	// admin_user_scopes -- SECURITY INVOKER trigger functions (they change NEW; the second reads the
+	// manager's row as the writer, under RLS), EXECUTE in their owner alone, bodies asserting TG_RELID.
+	"admin_users_scope_mode_follows_role()":   {owner: "tappa_owner", execute: "tappa_owner"},
+	"admin_user_scopes_take_the_generation()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00126 (M17-05): the two scope-widening arms -- SECURITY INVOKER trigger functions (they read the
+	// actor marker and call resolve_admin_owners_by_tenant as the writer), EXECUTE in their owner alone,
+	// bodies asserting TG_RELID.
+	"admin_users_widening_needs_an_owner()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"admin_user_scopes_need_an_owner()":     {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00127 (M17-08): the unit history's actor check -- a SECURITY INVOKER trigger function (it reads the
+	// actor marker and no table), EXECUTE in its owner alone, body asserting TG_RELID.
+	"employee_unit_assignments_name_the_actor()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00128 (M17-10): the preferences' clock -- a SECURITY INVOKER trigger function (it writes NEW.updated_at
+	// and reads no table), EXECUTE in its owner alone, body asserting TG_RELID.
+	"admin_preferences_stamp_updated_at()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00132 (M17-49, ADR 0037 T148-1): the link's trail on employees (it writes the tenant's own audit_log as the
+	// writer) and the self-card belt on employees and on employee_pay_periods (they read the actor marker, the
+	// row's link and the actor's role as the writer) -- SECURITY INVOKER trigger functions, EXECUTE in their
+	// owner alone, bodies asserting TG_RELID.
+	"employees_record_the_manager_link()":      {owner: "tappa_owner", execute: "tappa_owner"},
+	"employees_belt_the_own_card()":            {owner: "tappa_owner", execute: "tappa_owner"},
+	"employee_pay_periods_belt_the_own_card()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00135 (M17-51, ADR 0037 T148-4): the link's owner arm on employees -- a SECURITY INVOKER trigger function (it
+	// reads the actor marker and calls resolve_admin_owners_by_tenant as the writer), EXECUTE in its owner alone,
+	// body asserting TG_RELID.
+	"employees_the_link_needs_an_owner()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00137 (M17-07, ADR 0052 K3): the archive's safety net on employees -- a SECURITY INVOKER trigger function (it
+	// reads the business's zone, the actor marker and the actor's role as the writer), EXECUTE in its owner alone,
+	// body asserting TG_RELID.
+	"employees_archive_safety_net()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00139 (M17-07, user decision 2026-12-19): the returned mark's guard on employees -- a SECURITY INVOKER trigger
+	// function, EXECUTE in its owner alone, body asserting TG_RELID.
+	"employees_keep_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00141 (M17-07, security round 3): the mark's other direction -- leaving 'deactivated' needs it. The same shape.
+	"employees_require_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00181 (Q13 S6, security delta LOW-1): the anonymisation's mark is never cleared or changed -- 00139's shape.
+	"employees_keep_the_anonymised_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00188 (Q13): an anonymised row's address and reference only move toward the anonymised state -- 00181's shape.
+	"employees_keep_the_anonymised_identifiers_cleared()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00142 (M17-12): the shift plan's belts -- SECURITY INVOKER trigger functions (the actor reads the marker; the
+	// lock reads the row, the business's zone and calls tappa_local_day_start as the writer; the child's fit and the
+	// created entry read the log and the plan as the writer), EXECUTE in their owner alone, bodies asserting TG_RELID.
+	// tappa_local_day_start is workweek.StartOfDay in SQL: STABLE, INVOKER, it reads no table; EXECUTE to tappa_app,
+	// whose lock trigger calls it as the writer.
+	"tappa_local_day_start(date,text)":       {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"shift_plan_names_the_actor()":           {owner: "tappa_owner", execute: "tappa_owner"},
+	"shift_plan_week_is_open()":              {owner: "tappa_owner", execute: "tappa_owner"},
+	"shift_log_child_fits_its_parent()":      {owner: "tappa_owner", execute: "tappa_owner"},
+	"planned_shifts_carry_a_created_entry()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"shift_templates_stamp_the_deletion()":   {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00178 (M17-44b): the closure's belt -- a SECURITY INVOKER trigger function (it reads the business's connection
+	// mark as the writer), EXECUTE in its owner alone, body asserting TG_WHEN, TG_LEVEL, TG_OP and TG_RELID.
+	"shift_plan_follows_the_connection()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00144 (M17-20): the leave belts -- SECURITY INVOKER trigger functions (they read the marker, the record, its
+	// steps, the person's link, the writer's membership, the business's zone and the owners as the writer), EXECUTE in
+	// their owner alone, bodies asserting TG_WHEN, TG_OP and TG_RELID.
+	"leave_names_the_actor()":                        {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_steps_follow_the_lifecycle()":             {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_one_live_record_a_day()":                  {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_plan_entry_fits()":                        {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_plan_week_is_open()":                      {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_records_writer_may_decide()":              {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_steps_writer_may_decide()":                {owner: "tappa_owner", execute: "tappa_owner"},
+	"annual_leave_entitlements_stamp_the_deletion()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"annual_leave_entitlements_not_on_own_row()":     {owner: "tappa_owner", execute: "tappa_owner"},
+	"public_holidays_keep_their_day()":               {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00161 (M17-31): the week lock's belt -- six SECURITY INVOKER helpers the trigger functions call as the writer
+	// (EXECUTE to tappa_app: the home unit, the declaration, one unit-week, a punch's and a day's weeks, the coarse
+	// business-day set) and six SECURITY INVOKER trigger functions, EXECUTE in their owner alone, bodies asserting
+	// TG_WHEN, TG_OP and TG_RELID.
+	"tappa_hr_home_unit(uuid,uuid,date)":                      {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_declared(uuid,uuid,date)":                       {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_unit_week_open(uuid,uuid,uuid,date,boolean)":    {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_week_open(uuid,uuid,timestamp with time zone)":  {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_week_open(uuid,uuid,date)":                      {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_weeks_open_from(uuid,text,uuid,uuid,uuid,date)": {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"work_week_locks_belt()":                                  {owner: "tappa_owner", execute: "tappa_owner"},
+	"work_week_lock_snapshot_sealed()":                        {owner: "tappa_owner", execute: "tappa_owner"},
+	"tappa_hr_punch_week_is_open()":                           {owner: "tappa_owner", execute: "tappa_owner"},
+	"tappa_hr_leave_week_is_open()":                           {owner: "tappa_owner", execute: "tappa_owner"},
+	"tappa_hr_unit_assignment_week_is_open()":                 {owner: "tappa_owner", execute: "tappa_owner"},
+	"tappa_hr_day_cutoff_weeks_are_open()":                    {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00147 (M17-29): the void's belt -- a SECURITY INVOKER trigger function (it reads the marker, the record, the
+	// person's link and the writer's membership as the writer), EXECUTE in its owner alone, body asserting TG_WHEN,
+	// TG_LEVEL, TG_OP and TG_RELID.
+	"transaction_voids_belt()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00179 (M17-54): the connected system's belts -- SECURITY INVOKER trigger functions (they read the mark, a venue's
+	// ref and a pay period's person as the writer), EXECUTE in their owner alone, bodies asserting TG_WHEN, TG_LEVEL,
+	// TG_OP and TG_RELID.
+	"employees_follow_the_connected_system()":            {owner: "tappa_owner", execute: "tappa_owner"},
+	"employee_pay_periods_follow_the_connected_system()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"locations_follow_the_connected_system()":            {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00160 (M17-28): the business day's belts -- SECURITY INVOKER trigger functions (the actor reads the marker and no
+	// table; the own-row belt reads the person's link and the writer's role as the writer), EXECUTE in their owner
+	// alone, bodies asserting TG_WHEN, TG_OP and TG_RELID.
+	"day_cutoff_names_the_actor()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"day_cutoff_not_on_own_row()":  {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00133 (M17-49): the manual record's check on transactions (WHEN channel = 'manual') -- a SECURITY INVOKER
+	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
+	// owner alone, body asserting TG_RELID and the channel.
+	"tappa_check_manual_transaction()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00185 (M16-55, ADR 0051 §2.9.4, §2.9.6): the business deletion request's one-way trigger function
+	// (EXECUTE in its owner alone) and the four operator functions (EXECUTE to tappa_operator).
+	"business_deletion_requests_state_is_one_way()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"op_read_deletion_requests(text,text)":          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_approve_business_deletion(text,uuid,uuid)":  {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_cancel_business_deletion(text,uuid,uuid)":   {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_renotify_business_deletion(text,uuid,uuid)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	// 00186 (Q13-S3, ADR 0051 §2.9.8): the identity side of a business's erasure -- CLAUDE.md §4.5 (3)'s fifth
+	// named exception, EXECUTE tappa_app alone (and the owner).
+	"identity_erase_member(uuid,uuid)":    {owner: "tappa_identitydefiner", definer: true, execute: "tappa_app,tappa_identitydefiner"},
+	"identity_erase_tenant_invites(uuid)": {owner: "tappa_identitydefiner", definer: true, execute: "tappa_app,tappa_identitydefiner"},
 	// 00071 (M14-04, ADR 0031 §5.2): the identity resolver (md.7's shape, tappa_resolver's) and the
 	// first four of the closed identity_* list -- EXECUTE to tappa_app alone
 	// (identitycatalog_test.go pins the signatures; identity_reconcile, M14-06b, is the one whose
@@ -757,8 +1190,16 @@ var m11Functions = map[string]m11FunctionACL{
 	"op_register_oauth_client(text,text,text[],text[],text,text)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_rotate_oauth_client_secret(text,uuid,text,text)":          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_set_oauth_client_redirects(text,uuid,text[])":             {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_set_oauth_client_scopes(text,uuid,text[])":                {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_disable_oauth_client(text,uuid)":                          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_read_oauth_clients(text,text,integer,integer)":            {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	// 00166 (M17-42): the connected business's two op_* of ADR 0021's class.
+	"op_set_rms_connected(text,uuid,boolean)":    {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_set_feed_corrections(text,uuid,boolean)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	// 00182 (M16-51, ADR 0051 §2.3.3, §2.4.2, ADR 0002 md.7): the two staff resolvers -- tappa_resolver's,
+	// EXECUTE to tappa_app alone.
+	"resolve_staff_password_targets(citext,uuid[],boolean)":  {owner: "tappa_resolver", definer: true, execute: "tappa_app,tappa_resolver"},
+	"resolve_staff_signin_candidates(citext,uuid[],boolean)": {owner: "tappa_resolver", definer: true, execute: "tappa_app,tappa_resolver"},
 }
 
 // m11DefaultACLStatement is production's pg_default_acl, which m11DefaultACLInit gives every
@@ -1454,19 +1895,92 @@ var employeeLocationReaders = []string{
 	// usual shift reads the home venue's shift and name, NULL for none (LEFT JOIN; a department's
 	// shift can still apply).
 	"ListOpenActivationRequests", "GetEmployeeUsualShift",
+	// M17-08: the dated home unit's writer copies the employee's home venue (and department) into the row
+	// in the transaction that placed them; an employee with no home venue gets NO row -- the statement
+	// carries e.location_id IS NOT NULL and returns zero rows: unit-less (K-14), never a guessed venue.
+	"InsertEmployeeUnitAssignment",
+	// M17-04 (ADR 0052 Ç1): the scope of a branch manager's read. A punch is the view's when its venue AND the
+	// person's home venue are in it (EXISTS over employees.location_id); a person list is the view's when the home
+	// venue is. An employee with no home venue is in NO branch's view -- head office's alone (scope_all) -- never a
+	// guess (K-14).
+	"CountPanelTransactionsByVerdict", "ListFlaggedForReview", "ListCheckoutsWithoutCheckIn", "ListOpenCheckIns",
+	"ListPanelTransactions", "ListTapsTakenTogether", "ListWorkedShiftEvents", "CountAnomalySignals", "CountMaskedOpenCheckIns",
+	"CountOnTheFloorByVenue", "CountPendingFlagged", "CountPendingPunchClaims", "CountPracticeTaps", "CountReviewsSince",
+	"GetRosterCursorAnchor", "ListAnomalyPeople", "ListAnomalyPolicySids", "ListAnomalyVenues", "ListPendingPunchClaims",
+	"ListRecentDeletionRequests", "ListRecentTapsForEmployee", "TenantHasAnyTransaction",
+	// M17-04 audit (LOW, D2): the roster's last-taps strip and the review's decision banner carry the same punch rule.
+	"ListLastTapsForEmployees", "GetTransactionReviewInView",
+	// M17-32: the parity path's countable set carries ListWorkedShiftEvents' scope predicate (EXISTS over
+	// employees.location_id): a person with no home venue is head office's alone, never a branch's. The parity
+	// cutoff read is no longer a query of its own (M17-34 B2: ledger.ParityCutoffs reads M17-28's dated rows).
+	"ListCountablePunches",
+	// Audit rounds 2 (item 9), 6, 7 and 8: a branch view's plaque "last seen" and chip reads -- the punch rule. Head
+	// office's ListTagLastSeen reads every tap, as before M17-04.
+	"ListTagViewCounters",
+	// Audit rounds 5 and 6: Odd shapes' plaque rows -- head office's two (the punch rule a belt) and a branch view's
+	// own counters (ListAnomalyPlaquesInView) -- read the punch rule.
+	"ListAnomalyPlaques", "ListAnomalyPlaqueJumps", "ListAnomalyPlaquesInView",
+	// M17-04: an approval's in-write scope check reads the requester's home venue (no home venue: in no scope).
+	"LockActivationRequestForDecision",
+	// M17-06: the person card and the People directory's counts are the view's when the home venue is (the list's
+	// rule); an employee with no home venue is in no branch's view and in no unit count (units count only a home
+	// venue that is set) -- head office's card names no venue for them.
+	"GetEmployeeCardInView", "CountDirectory", "CountUpcomingBirthdays",
+	// M17-06 round 2: the card's activity is read only while the person's home venue is in the view (an EXISTS over
+	// employees.location_id); no home venue -- in no branch's view, head office's alone.
+	"ListEmployeeCardActivity",
+	// M17-14 round 2: the plan write's person lock returns the profile venue for the person scope question
+	// (tenant.PersonInScopeTx's rule); a person with no home venue is in no branch's scope -- head office alone is told
+	// why they cannot be planned (K-14), a branch manager gets the one dateless answer.
+	"LockPlanPerson",
+	// M17-16: the Shifts grid's people return the profile venue for ONE question -- does the person card's own
+	// route open for the request's view (its scope reads that venue, M17-04)? A person with no home venue gets no
+	// card link (in no branch's view); their row is drawn all the same, because the grid's rows are the dated unit's
+	// (M17-08), never the profile venue's.
+	"ListShiftGridPeople",
+	// M17-22: the leave write's person lock returns the profile venue for ONE question -- may the actor read the
+	// person (ActEmployeeRead, M17-14's rule)? It decides only whether a refusal names the archive or the date; the
+	// record's own view is the dated unit's (M17-20's definition), never the profile venue's. A person with no home
+	// venue is readable by head office alone (K-14).
+	"LockLeavePerson",
+	// M17-56: the employee's own request locks the person's row as LockLeavePerson does (FOR SHARE, the 'leave:' key)
+	// and returns the same columns into the same type; the profile venue answers no question there -- the requester is
+	// the session's person, with no view to ask -- so a person with no home venue asks exactly as one with one (K-14).
+	"LockLeaveRequester",
+	// M17-25: the card's annual leave section returns the profile venue for ONE question -- may the actor read the
+	// person's leave at all (ActLeaveRead over the card's own venue, M17-06's card)? No: the one ErrUnknownPerson. The
+	// records' own view is the dated unit's (M17-20's definition). A person with no home venue is readable by head
+	// office alone (K-14), a branch manager gets the one answer.
+	"GetLeaveCardPerson",
+	// M17-40: the Overtime page's row people return the profile venue for ONE question -- does the person card's own
+	// route open for the view (tenant.CardOpensIn, GetEmployeeCardInView's predicate)? A name links the card only then;
+	// the row itself is the view's by the dated unit on the month's last day (M17-08), never by the profile venue. A
+	// person with no home venue gets a link from head office alone (K-14).
+	"ListOvertimeRowPeople",
+	// M17-43: /v1's employment sub-resource. The read names the home venue and its ref, NULL for none (LEFT JOIN): the
+	// answer's locationRef is null, never a guessed venue (K-14). The move writes a venue (never NULL -- the ref was
+	// resolved first) and returns it, as MoveEmployee. The unit row copies the home venue as InsertEmployeeUnitAssignment
+	// does, e.location_id IS NOT NULL in its WHERE: a person with no home venue gets no row.
+	"GetEmployeeEmploymentAPI", "SetEmployeeLocationFromAPI", "InsertEmployeeUnitAssignmentAPI",
+	// M17-47q: the queues' "Week locked" badge carries the queues' own punch rule (EXISTS over employees.location_id): a
+	// person with no home venue is head office's alone. The unit the badge reads is the dated one (M17-08), never the
+	// profile venue.
+	"ListLockedRecordsOfPage",
+	// Q13 S6: the anonymisation's write reads the home venue for one thing -- an employee with no home venue keeps a
+	// placeholder integration reference ('deleted-<id>'), because 00037's employees_home_or_external_ref needs one of
+	// the two; a person with a home venue has the reference cleared. No venue is guessed or written (K-14).
+	"AnonymiseEmployee",
+	// Q13-S5: the business eraser's write and its readback read the home venue for the same one thing as AnonymiseEmployee
+	// -- 00037's employees_home_or_external_ref: a person with no home venue keeps the placeholder 'deleted-<id>', a
+	// person with one has the reference cleared, and the readback counts a row whose reference is not that. No venue is
+	// guessed or written (K-14).
+	"EraseEmployeeIdentifiers", "ReadErasureLeftovers",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees
 // and a location_id or a wildcard -- that do NOT read employees.location_id, each with what its
 // location_id is. A statement is in exactly one of the two lists.
 var employeeLocationNonReaders = map[string]string{
-	"CountPanelTransactionsByVerdict":  "t.location_id, the venue filter on transactions (ListPanelTransactions' own); employees is matched by full_name in the name CTE",
-	"ListFlaggedForReview":             "t.location_id, the record's venue; employees is joined for full_name",
-	"ListCheckoutsWithoutCheckIn":      "o.location_id, the checkout's venue; employees is joined for full_name (M15-06)",
-	"ListOpenCheckIns":                 "t.location_id, the record's venue; employees is joined for full_name",
-	"ListPanelTransactions":            "t.location_id and the venue filter on transactions; employees is matched and joined for full_name",
-	"ListTapsTakenTogether":            "transactions' location_id through its ordered/pairs CTEs; employees is joined for full_name",
-	"ListWorkedShiftEvents":            "t.location_id, the record's venue; employees is joined for full_name",
 	"ListTimesheetShiftEvents":         "t.location_id, the record's venue; employees is joined for full_name (M11 API-14: ListWorkedShiftEvents' columns)",
 	"ListWorkedShiftEventsForEmployee": "t.location_id, the record's venue; employees is joined for full_name (M16-31: ListWorkedShiftEvents' columns)",
 	// M11 API-1c: the manager's record at a holding peer's venue -- location_id is WRITTEN NULL (K-30:
@@ -1477,6 +1991,23 @@ var employeeLocationNonReaders = map[string]string{
 	// transactions row), never the employee's; employees is read for id and department_id, so a
 	// person with no home venue is filed the same (at the anchor's venue).
 	"InsertManualTransactionAtAnchor": "a.location_id, the claim's anchor's venue; employees is read for id and department_id",
+	// M17-30: the day modal's manual record -- its venue is the PARAMETER, resolved as l.id inside the tenant and
+	// active, never the employee's; employees is read for id and department_id, so a person with no home venue is
+	// filed the same (at the chosen venue).
+	"InsertManualTransactionAtVenue": "l.id, the chosen venue (tenant and active); employees is read for id and department_id",
+	// M17-53: the manual records' period read for /v1.
+	"ListManualRecordsPage": "t.location_id, the record's venue (and its site ids); employees is joined for external_ref and employee_code",
+	// M17-16: the shift log's children -- c.location_id is the log entry's venue (shift_log's own column, the scope
+	// predicate's subject); employees is joined for full_name alone.
+	"ListShiftLogChildren": "c.location_id, the shift log entry's venue; employees is joined for full_name",
+	// M17-44: the shift plan's period read for /v1 -- s.location_id is the planned slice's venue (planned_shifts' own
+	// column, and the optional venue filter's subject), never the person's home venue; employees is joined for external_ref and employee_code, so a person
+	// with no home venue (K-14) is listed like any other.
+	"ListAPIShiftsPage": "s.location_id, the planned slice's venue (and the optional filter's subject); employees is joined for external_ref and employee_code",
+	// M17-44b: the plan write's answer and its replay -- ListAPIShiftsPage's columns over one API entry's 'created'
+	// children; s.location_id is the slice's venue, never the person's home venue, so a person with no home venue (K-14)
+	// is answered like any other.
+	"ListAPIShiftsOfEntry": "s.location_id, the written slice's venue; employees is joined for external_ref and employee_code",
 }
 
 // TestEmployeeLocationReaders_Counted pins K-14's count: the statements of db/queries that

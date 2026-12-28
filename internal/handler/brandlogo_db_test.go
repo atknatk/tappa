@@ -31,6 +31,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -91,7 +92,7 @@ func logoDBPicture(t *testing.T, gate *brand.LogoGate, asJPEG bool, seed uint8) 
 func TestLogoRoutesDB_AnotherBusinessesDigestIsAnUnknownDigest(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the logo routes over real Postgres")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the logo routes over real Postgres")
 	}
 	ctx := context.Background()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(dsn)})

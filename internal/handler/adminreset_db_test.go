@@ -18,6 +18,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // The WIRED recovery flow, over real HTTP against real Postgres.
@@ -372,7 +373,7 @@ func TestPanelRecoveryDB_EndToEndThroughTheSMTPTransport(t *testing.T) {
 func TestResetOutboxDB_AFullOutboxFitsTheWriteReserve(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(withSmallPool(dsn))})
 	if err != nil {

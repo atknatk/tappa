@@ -15,6 +15,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // manager_db_test.go -- the panel authentication proofs, against a REAL Postgres
@@ -35,7 +36,7 @@ func testDB(t *testing.T) *db.DB {
 	t.Helper()
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping adminauth DB tests (real Postgres required). " +
+		dbenv.Skip(t, "DATABASE_URL not set; skipping adminauth DB tests (real Postgres required). "+
 			"Run `make test`, which loads .env — a bare `go test` proves nothing about RLS.")
 	}
 	d, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(withSmallPool(raw))})

@@ -80,12 +80,20 @@ func newHarness(t *testing.T, employeeStatus string) *harness {
 			h.employeeID, th.tenantID, th.locationID, employeeStatus); e != nil {
 			return e
 		}
-		// Her own business day, far from now (M15-04): the harness runs with the switch on.
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, th.tenantID, h.employeeID, time.Now())
-		return e
+		return nil
 	})
 	if err != nil {
 		t.Fatalf("fixture: %v", err)
+	}
+	// Her own business day, far from now (M15-04): the harness runs with the switch on. In a transaction of its
+	// own, after the employee is committed: GiveFarDayCutoff dates the value as the owner on another connection
+	// (M17-28), whose foreign key does not see a row an open transaction inserted.
+	err = th.data.WithTenant(context.Background(), th.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), th.tenantID, h.employeeID, time.Now())
+		return e
+	})
+	if err != nil {
+		t.Fatalf("fixture: day cutoff: %v", err)
 	}
 	h.server = httptest.NewServer(th.router)
 	t.Cleanup(h.server.Close)

@@ -40,7 +40,10 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // venueFixture is one tenant with a venue and a department, plus a SECOND tenant to
@@ -64,7 +67,7 @@ func newVenueFixture(t *testing.T) *venueFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping venue write tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping venue write tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -933,7 +936,7 @@ func TestVenues_ADepartmentCannotBeCreatedInAnotherBusinessVenue(t *testing.T) {
 // they must not be able to edit.
 func TestVenues_TheScreenSeesOnlyItsOwnBusiness(t *testing.T) {
 	f := newVenueFixture(t)
-	screen, err := f.venues.Screen(context.Background(), f.tenantID)
+	screen, err := f.venues.Screen(context.Background(), f.tenantID, permission.ViewAll())
 	if err != nil {
 		t.Fatalf("Screen: %v", err)
 	}
@@ -1171,6 +1174,147 @@ func TestVenues_AVenueInUseIsRefusedByItsForeignKeys(t *testing.T) {
 	// AND NO TRAIL ROW CLAIMS IT WAS REMOVED.
 	if f.actionIs(t, f.tenantID, f.locationID.String(), ActionLocationDeleted) {
 		t.Error("a refused removal wrote a `location.deleted` audit row")
+	}
+}
+
+// TestVenues_AVenueInAManagersScopeIsRefusedWithItsOwnError (M17-03, migration 00122): a venue a
+// branch manager's location scope names is held by the scope table's ON DELETE RESTRICT key -- a deleted
+// branch must never leave its manager seeing everything -- and the domain answers ErrVenueInManagerScope,
+// its own sentence, not the race's ErrVenueInUse and not a raw 23503. The venue survives; once the scope
+// no longer names it, it goes.
+func TestVenues_AVenueInAManagersScopeIsRefusedWithItsOwnError(t *testing.T) {
+	f := newVenueFixture(t)
+	ctx := context.Background()
+	v, err := f.venues.SaveVenue(ctx, VenueCommand{TenantID: f.tenantID, ActorID: f.actorID, Name: "Branch"})
+	if err != nil {
+		t.Fatalf("SaveVenue: %v", err)
+	}
+	owner, manager := uuid.New(), uuid.New()
+	if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		for _, r := range []struct {
+			id   uuid.UUID
+			role string
+		}{{owner, "owner"}, {manager, "manager"}} {
+			if _, e := tx.Exec(ctx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+			                         VALUES ($1, $2, 'M17-03', $3, $4, $5)`,
+				r.id, f.tenantID, "m1703-"+r.id.String()+"@example.test", fixtures.UnusablePasswordHash, r.role); e != nil {
+				return e
+			}
+		}
+		// The owner is the transaction's actor, as adminauth.Scopes.Set names it (M17-05: 00126 refuses a
+		// scope row whose writer is not the marked owner) -- the _test.go exception of redline R5d.
+		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, owner.String()); e != nil {
+			return e
+		}
+		// The manager is born a branch manager (M17-04: 00136's default), so only the row is written.
+		_, e := db.InsertAdminScopeRow(ctx, tx, f.tenantID, owner, manager, v.ID)
+		return e
+	}); err != nil {
+		t.Fatalf("a branch manager scoped to the venue: %v", err)
+	}
+
+	err = f.venues.DeleteVenue(ctx, DeleteCommand{TenantID: f.tenantID, ID: v.ID, ActorID: f.actorID})
+	if !errors.Is(err, ErrVenueInManagerScope) || errors.Is(err, ErrVenueInUse) {
+		t.Fatalf("removing a venue in a manager's scope answered %v, want ErrVenueInManagerScope", err)
+	}
+	if got := f.nameOf(t, "locations", f.tenantID, v.ID); got != "Branch" {
+		t.Errorf("the venue is now %q", got)
+	}
+	if f.actionIs(t, f.tenantID, v.ID.String(), ActionLocationDeleted) {
+		t.Error("a refused removal wrote a `location.deleted` audit row")
+	}
+
+	// The owner takes it out of the scope (the manager stays a branch manager, with nothing); it goes.
+	if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, e := db.DeleteAdminScopeRows(ctx, tx, f.tenantID, owner, manager)
+		return e
+	}); err != nil {
+		t.Fatalf("clear the scope: %v", err)
+	}
+	if err := f.venues.DeleteVenue(ctx, DeleteCommand{TenantID: f.tenantID, ID: v.ID, ActorID: f.actorID}); err != nil {
+		t.Fatalf("removing the venue once no scope names it: %v", err)
+	}
+	if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, owner.String()); e != nil {
+			return e
+		}
+		_, e := db.SetAdminScopeMode(ctx, tx, f.tenantID, owner, manager, db.ScopeModeAll)
+		return e
+	}); err != nil {
+		t.Errorf("cleanup: head office again: %v", err)
+	}
+}
+
+// TestVenues_AnEarlierGenerationsScopeRowGoesWithTheVenue (M17-04, the M17-03 hand-over): a scope row nobody's read
+// counts -- a manager now head office ('all'), or one of an EARLIER generation (head office made a branch manager
+// again: 00122 bumps the generation) -- held the venue's RESTRICT key, so "a manager's scope still names this venue"
+// had no answer an owner could act on. Now the owner's removal takes such rows with the venue, in its transaction,
+// and the trail says how many. CONTROLS: the same removal by somebody who is not an owner removes nothing and is still refused; a CURRENT
+// generation's row still refuses even the owner.
+func TestVenues_AnEarlierGenerationsScopeRowGoesWithTheVenue(t *testing.T) {
+	f := newVenueFixture(t)
+	ctx := context.Background()
+	stale, err := f.venues.SaveVenue(ctx, VenueCommand{TenantID: f.tenantID, ActorID: f.actorID, Name: "Old Branch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := f.venues.SaveVenue(ctx, VenueCommand{TenantID: f.tenantID, ActorID: f.actorID, Name: "Live Branch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, was, again, is := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		for _, r := range []struct {
+			id   uuid.UUID
+			role string
+		}{{owner, "owner"}, {was, "manager"}, {again, "manager"}, {is, "manager"}} {
+			if _, e := tx.Exec(ctx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+			                         VALUES ($1, $2, 'M17-04', $3, $4, $5)`,
+				r.id, f.tenantID, "m1704-"+r.id.String()+"@example.test", fixtures.UnusablePasswordHash, r.role); e != nil {
+				return e
+			}
+		}
+		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, owner.String()); e != nil {
+			return e
+		}
+		for _, m := range []uuid.UUID{was, again} {
+			if _, e := db.InsertAdminScopeRow(ctx, tx, f.tenantID, owner, m, stale.ID); e != nil {
+				return e
+			}
+			if _, e := db.SetAdminScopeMode(ctx, tx, f.tenantID, owner, m, db.ScopeModeAll); e != nil {
+				return e
+			}
+		}
+		if _, e := db.InsertAdminScopeRow(ctx, tx, f.tenantID, owner, is, current.ID); e != nil {
+			return e
+		}
+		// `was` stays head office; `again` is made a branch manager again -- a new generation, an empty scope.
+		_, e := db.SetAdminScopeMode(ctx, tx, f.tenantID, owner, again, db.ScopeModeLocations)
+		return e
+	}); err != nil {
+		t.Fatalf("the two managers: %v", err)
+	}
+
+	// CONTROL: not an owner -- the stale row stays and holds the key.
+	if err := f.venues.DeleteVenue(ctx, DeleteCommand{TenantID: f.tenantID, ID: stale.ID, ActorID: is}); !errors.Is(err, ErrVenueInManagerScope) {
+		t.Fatalf("a non-owner's removal of the old branch: %v, want ErrVenueInManagerScope", err)
+	}
+	// The owner: the earlier generation's row goes with the venue.
+	if err := f.venues.DeleteVenue(ctx, DeleteCommand{TenantID: f.tenantID, ID: stale.ID, ActorID: owner}); err != nil {
+		t.Fatalf("the owner's removal of a venue only an earlier generation names: %v", err)
+	}
+	if _, detail := f.trailFor(t, f.tenantID, stale.ID.String()); !strings.Contains(detail, `"stale_scope_rows":2`) {
+		t.Errorf("the removal's trail row %s does not say two stale scope rows went", detail)
+	}
+	// CONTROL: a current scope still refuses the owner.
+	if err := f.venues.DeleteVenue(ctx, DeleteCommand{TenantID: f.tenantID, ID: current.ID, ActorID: owner}); !errors.Is(err, ErrVenueInManagerScope) {
+		t.Fatalf("the owner's removal of a venue a current scope names: %v, want ErrVenueInManagerScope", err)
+	}
+	if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, e := db.DeleteAdminScopeRows(ctx, tx, f.tenantID, owner, is)
+		return e
+	}); err != nil {
+		t.Errorf("cleanup: %v", err)
 	}
 }
 

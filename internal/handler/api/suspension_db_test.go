@@ -39,6 +39,8 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // operatorTablesTestLock is the cross-package advisory lock internal/db's opTx takes EXCLUSIVE and
@@ -268,6 +270,7 @@ func wantSuspendedProblem(t *testing.T, w *httptest.ResponseRecorder, what strin
 type s47Fixture struct {
 	b                                    punchBiz
 	venue, rename, off, gone, resend, me string
+	job                                  string // M17-43: a person for the employment PUT
 	email                                string
 }
 
@@ -279,13 +282,32 @@ func (w *punchWorld) s47(b punchBiz) s47Fixture {
 	for _, e := range []struct {
 		ref   *string
 		email *string // nil: no address (active:false and DELETE send none)
-	}{{&f.rename, &f.email}, {&f.off, nil}, {&f.gone, nil}, {&f.resend, &resendAddr}} {
+	}{{&f.rename, &f.email}, {&f.off, nil}, {&f.gone, nil}, {&f.resend, &resendAddr}, {&f.job, nil}} {
 		*e.ref = newRef(b.code + "S47")
 		if rec := w.r.putEmp(b.raw, *e.ref, empBody("Table", "Cell", e.email, true)); rec.Code != http.StatusCreated {
 			t.Fatalf("fixture employee %s: %d %s", *e.ref, rec.Code, rec.Body.String())
 		}
 	}
 	return f
+}
+
+// s47ThisMonday is the Monday of the fixtures' business's current week (Europe/Malta, the tenants' default zone).
+func s47ThisMonday() string {
+	zone, err := time.LoadLocation("Europe/Malta")
+	if err != nil {
+		panic(err)
+	}
+	return workweek.WeekAt(time.Now(), zone).Monday().String()
+}
+
+// planNextMonday is next week's Monday in the fixtures' zone (s47ThisMonday's): the first week whose plan is still
+// open (a week's plan locks when the week begins).
+func planNextMonday() string {
+	zone, err := time.LoadLocation("Europe/Malta")
+	if err != nil {
+		panic(err)
+	}
+	return workweek.WeekAt(time.Now(), zone).Monday().AddDays(7).String()
 }
 
 // s47Cell is one §4.7 cell for /v1: the request, and what it is answered when the business is NOT
@@ -306,6 +328,12 @@ func s47Cells() []s47Cell {
 		{"GET punches", http.MethodGet, "/v1/punches", func(s47Fixture) string { return "/v1/punches?scope=employer" }, none, 200, true},
 		{"GET directory", http.MethodGet, "/v1/directory", func(s47Fixture) string { return "/v1/directory" }, none, 200, true},
 		{"GET timesheets", http.MethodGet, "/v1/timesheets", func(s47Fixture) string { return "/v1/timesheets?from=2026-11-02&to=2026-11-08" }, none, 200, true},
+		// M17-53: a read, open while suspended (the probe's "suspended is open"); its 200 needs the switch, set below.
+		{"GET manual-records", http.MethodGet, "/v1/manual-records", func(s47Fixture) string { return "/v1/manual-records?from=2026-11-02&to=2026-11-08" }, none, 200, true},
+		// M17-44: the shift plan's read, open while suspended.
+		{"GET shifts", http.MethodGet, "/v1/shifts", func(s47Fixture) string { return "/v1/shifts?from=2026-11-02&to=2026-11-08" }, none, 200, true},
+		// M17-45: the approved leave's read, open while suspended (choice 10); its 200 needs the RMS mark, set below.
+		{"GET leave", http.MethodGet, "/v1/leave", func(s47Fixture) string { return "/v1/leave?from=2026-11-02&to=2026-11-08" }, none, 200, true},
 		{"GET business", http.MethodGet, "/v1/business", func(s47Fixture) string { return "/v1/business" }, none, 200, true},
 		{"GET openapi.yaml", http.MethodGet, "/v1/openapi.yaml", func(s47Fixture) string { return "/v1/openapi.yaml" }, none, 200, true},
 		{"GET guide.md", http.MethodGet, "/v1/guide.md", func(s47Fixture) string { return "/v1/guide.md" }, none, 200, true},
@@ -315,6 +343,9 @@ func s47Cells() []s47Cell {
 			func(s47Fixture) string { a := uniqueEmail("s47new"); return empBody("New", "Hire", &a, true) }, 201, true},
 		{"POST resend-activation", http.MethodPost, "/v1/employees/{ref}/resend-activation",
 			func(f s47Fixture) string { return "/v1/employees/" + f.resend + "/resend-activation" }, none, 202, true},
+		// M17-43: the employment read is a GET (open); its PUT changes a person (closed, WriteEmployeeChange's class).
+		{"GET employment", http.MethodGet, "/v1/employees/{ref}/employment",
+			func(f s47Fixture) string { return employmentPathOf(f.job) }, none, 200, true},
 		// 403 tenant_suspended.
 		{"PUT a new location", http.MethodPut, "/v1/locations/{ref}",
 			func(f s47Fixture) string { return "/v1/locations/" + newRef(f.b.code+"LOC") },
@@ -330,6 +361,21 @@ func s47Cells() []s47Cell {
 			func(s47Fixture) string { return empBody("Table", "Cell", nil, false) }, 200, false},
 		{"DELETE an employee", http.MethodDelete, "/v1/employees/{ref}",
 			func(f s47Fixture) string { return "/v1/employees/" + f.gone }, none, 200, false},
+		{"PUT employment", http.MethodPut, "/v1/employees/{ref}/employment",
+			func(f s47Fixture) string { return employmentPathOf(f.job) },
+			func(s47Fixture) string { return `{"contractHours":"37.5","standardHoursPerDay":"7.5"}` }, 200, false},
+		// M17-47 choice 12: the week lock is a business write (WriteWeekLock), closed. The business's current week (its
+		// zone is the fixtures' Europe/Malta): in the range for a business created today.
+		{"PUT a week lock", http.MethodPut, "/v1/locations/{ref}/weeks/{monday}",
+			func(f s47Fixture) string { return "/v1/locations/" + f.venue + "/weeks/" + s47ThisMonday() },
+			func(s47Fixture) string { return `{"locked":true}` }, 200, false},
+		// M17-44b choice 10: the connected system's plan write is a business write (WriteShiftPlan), closed. Next week:
+		// the current week's plan is locked once it has begun.
+		{"PUT a person's planned shifts", http.MethodPut, "/v1/employees/{ref}/shifts",
+			func(f s47Fixture) string { return "/v1/employees/" + f.job + "/shifts" },
+			func(f s47Fixture) string {
+				return `{"location":"` + f.venue + `","department":null,"dates":["` + planNextMonday() + `"],"slices":[{"start":"09:00","end":"17:00"}]}`
+			}, 200, false},
 		{"an unclassified write", http.MethodPut, "",
 			func(s47Fixture) string { return "/v1/_unclassified/" + uuid.NewString() }, func(s47Fixture) string { return `{}` }, 201, false},
 	}
@@ -361,9 +407,20 @@ func s47Cells() []s47Cell {
 // MUTANTS (measured, API-4b report): the reader always false; WriteLocationPut open while suspended;
 // WriteEmployeeChange open; the zero class open -- each red here.
 func TestSuspension_TheSection47Table(t *testing.T) {
-	w := newPunchWorld(t, unmetered)
+	w := newPunchWorld(t, unmetered, wiredEmployment(t))
 	r := w.r
 	cells := s47Cells()
+	// The employment cells' gate and the manual records' switch (00166's two marks), on both businesses: what the table
+	// measures is the suspension. The cleanup clears both in one statement (00166's CHECK: no switch without the RMS mark).
+	for _, b := range []uuid.UUID{w.kf.id, w.km.id} {
+		w.exec(`UPDATE tenants SET rms_connected_at = clock_timestamp(), feed_corrections_from = clock_timestamp() WHERE id = $1`, b)
+	}
+	t.Cleanup(func() {
+		if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL, rms_connected_at = NULL WHERE id = ANY ($1)`,
+			[]uuid.UUID{w.kf.id, w.km.id}); err != nil {
+			t.Errorf("cleanup the RMS marks: %v", err)
+		}
+	})
 
 	// Derive the router's routes: every one is a cell, and every cell's route is the router's.
 	saved := r.s.testRoutes
@@ -863,6 +920,13 @@ var suspendedAtReaders = map[string]struct{ owner, volatility, why string }{
 		why: "M14-15: the acceptance refuses a suspended business"},
 	"identity_accept_invite_new(text,text)": {owner: "tappa_identitydefiner", volatility: "v",
 		why: "M14-15: the acceptance refuses a suspended business"},
+	// M16-51 (00182; ADR 0025's 2026-11-29 note): the two staff password resolvers are READERS (STABLE)
+	// that read suspended_at only to leave a suspended business out -- it sends no password link and takes
+	// no password sign-in. They write nothing; called by the app's unauthenticated request, never a worker.
+	"resolve_staff_password_targets(citext,uuid[],boolean)": {owner: "tappa_resolver", volatility: "s",
+		why: "ADR 0051 §2.3.3: a suspended business sends no password link"},
+	"resolve_staff_signin_candidates(citext,uuid[],boolean)": {owner: "tappa_resolver", volatility: "s",
+		why: "ADR 0051 §2.4.2: a suspended business takes no password sign-in"},
 }
 
 func TestSuspension_NoWorkerOrTriggerReadsIt(t *testing.T) {
@@ -916,7 +980,7 @@ func TestSuspension_NoWorkerOrTriggerReadsIt(t *testing.T) {
 	}
 
 	if os.Getenv("DATABASE_MIGRATE_URL") == "" {
-		t.Log("DATABASE_MIGRATE_URL not set: the database arm is skipped (CI runs it)")
+		dbenv.Absent(t, "DATABASE_MIGRATE_URL not set: the database arm is skipped (CI runs it)")
 		return
 	}
 	r := newDBRig(t)

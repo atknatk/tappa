@@ -577,14 +577,78 @@ func (q *Queries) ListTagLastSeen(ctx context.Context, tenantID uuid.UUID) ([]Li
 	return items, nil
 }
 
+const listTagViewCounters = `-- name: ListTagViewCounters :many
+SELECT x.tag_uid,
+       max(x.occurred_at)::timestamptz                         AS last_seen,
+       coalesce(max(x.ctr) FILTER (WHERE x.sun_valid), 0)::int AS view_ctr
+FROM transactions x
+WHERE x.tenant_id = $1
+  AND x.tag_uid IS NOT NULL
+  AND ($2::boolean OR (x.location_id = ANY($3::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = x.employee_id AND se.location_id = ANY($3::uuid[]))))
+GROUP BY x.tag_uid
+`
+
+type ListTagViewCountersParams struct {
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+}
+
+type ListTagViewCountersRow struct {
+	TagUid   *string
+	LastSeen time.Time
+	ViewCtr  int32
+}
+
+// A BRANCH VIEW'S "Last seen" AND "Chip reads" (M17-04 audit rounds 6-8), per plaque the view has a punch on: the last
+// punch's declared time and the largest counter of the view's own verified reads (SUN valid: the reads the chip's
+// advance accepted), under the punch rule -- a branch manager's plaque card is the last tap of ITS branch's people at
+// ITS venues. tags.last_ctr is advanced by every accepted read, another branch's person's included, so a branch reading
+// it would learn that a hidden tap happened and its exact counter; the branch's card prints view_ctr instead, 0 when
+// the view has no verified read (what a plaque nobody has read prints; "a hidden read exists" and "none" read alike).
+// Only a branch view calls it (Plaques.Screen); head office reads ListTagLastSeen above, its text and plan untouched by
+// M17-04 (round 7 measured a scoped, two-aggregate form spilling head office's sort). As ListTagLastSeen, a plaque with
+// no row here has never been tapped in the view, and the GROUP BY keeps last_seen honestly NOT NULL.
+// LAST SEEN IS HEAD OFFICE'S RULE OVER THE VIEW (audit round 9): the latest punch of any kind -- a refused or unverified
+// read included, as ListTagLastSeen counts every row --; only view_ctr is limited to verified reads
+// (TestPlaquesDB_ABranchsChipReadsAreItsOwnReads holds both).
+func (q *Queries) ListTagViewCounters(ctx context.Context, arg ListTagViewCountersParams) ([]ListTagViewCountersRow, error) {
+	rows, err := q.db.Query(ctx, listTagViewCounters, arg.TenantID, arg.ScopeAll, arg.ScopeLocations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTagViewCountersRow{}
+	for rows.Next() {
+		var i ListTagViewCountersRow
+		if err := rows.Scan(&i.TagUid, &i.LastSeen, &i.ViewCtr); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTagsForTenant = `-- name: ListTagsForTenant :many
 
 SELECT g.uid, g.tenant_id, g.location_id, g.last_ctr, g.status, g.retired_at,
        g.replaced_by, g.created_at, g.encoded_at
 FROM tags g
 WHERE g.tenant_id = $1
+  -- The scope (M17-04): a branch manager sees the plaques of its venues; an unmounted plaque (no venue) is head
+  -- office's alone.
+  AND ($2::boolean OR g.location_id = ANY($3::uuid[]))
 ORDER BY g.location_id NULLS FIRST, g.uid
 `
+
+type ListTagsForTenantParams struct {
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+}
 
 type ListTagsForTenantRow struct {
 	Uid        string
@@ -657,8 +721,8 @@ type ListTagsForTenantRow struct {
 // this" and nothing more -- incident A-1 (2026-09-24) was a panel that read it as
 // more. It is a timestamp, not key material: tappa_app holds a column-level SELECT
 // on it (00022 Part 3), and aes_key_ref / app_key_ref stay out (see the header).
-func (q *Queries) ListTagsForTenant(ctx context.Context, tenantID uuid.UUID) ([]ListTagsForTenantRow, error) {
-	rows, err := q.db.Query(ctx, listTagsForTenant, tenantID)
+func (q *Queries) ListTagsForTenant(ctx context.Context, arg ListTagsForTenantParams) ([]ListTagsForTenantRow, error) {
+	rows, err := q.db.Query(ctx, listTagsForTenant, arg.TenantID, arg.ScopeAll, arg.ScopeLocations)
 	if err != nil {
 		return nil, err
 	}

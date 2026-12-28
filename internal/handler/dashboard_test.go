@@ -53,7 +53,11 @@ import (
 
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/claim"
+	"github.com/atknatk/tappa/internal/domain/leave"
+	"github.com/atknatk/tappa/internal/domain/leaverules"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/web"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -179,13 +183,21 @@ func assertSideNavForMembership(t *testing.T, member bool) {
 	bodies := sectionBodiesAs(t, member)
 
 	want := map[string]bool{}
+	shiftsOnly := 0
 	for _, s := range pages.PanelSections {
+		// M17-16: the Shifts tab is drawn only while the panel has the plan's reader, and this harness wires none
+		// (shifts_test.go draws it with one). Its route still answers, and its page has no current tab.
+		// M17-24: the HR settings tab likewise, drawn only with the HR service (hrsettings_test.go draws it).
+		if s.ShiftsOnly || s.HROnly {
+			shiftsOnly++
+			continue
+		}
 		if s.GroupOnly && !member {
 			continue
 		}
 		want[s.Href] = true
 	}
-	if member && len(want) != len(pages.PanelSections) || !member && len(want) >= len(pages.PanelSections) {
+	if member && len(want) != len(pages.PanelSections)-shiftsOnly || !member && len(want) >= len(pages.PanelSections)-shiftsOnly {
 		t.Fatalf("anti-vacuity: member=%v expects %d of %d sections; GroupOnly must hide exactly what is not drawn",
 			member, len(want), len(pages.PanelSections))
 	}
@@ -256,7 +268,7 @@ func assertPhoneNavForMembership(t *testing.T, member bool) {
 	wantBar := []string{transactionsHref, reviewHref, "/admin/reports", "/admin/employees"}
 	offered := map[string]bool{}
 	for _, sec := range pages.PanelSections {
-		if sec.GroupOnly && !member {
+		if (sec.GroupOnly && !member) || sec.ShiftsOnly || sec.HROnly { // no plan reader (M17-16), no HR service (M17-24) here
 			continue
 		}
 		offered[sec.Href] = true
@@ -423,8 +435,8 @@ func TestPanelSections_RenderTheirOwnContentAndNoOthers(t *testing.T) {
 	// drifted to "TODO" or "" would otherwise satisfy the containment checks below
 	// trivially (every body contains "").
 	// M11's tasks are named API-N (docs/plan/m11-entegrasyon-api.md §5).
-	// GRP-1 is the panel's Group section's (docs/backlog.md).
-	taskRE := regexp.MustCompile(`^(M[0-9]-[0-9]{2}|API-[0-9]+|GRP-[0-9]+)$`)
+	// GRP-1 is the panel's Group section's (docs/backlog.md). M17-16 (Shifts) is the first two-digit milestone's.
+	taskRE := regexp.MustCompile(`^(M[0-9]{1,2}-[0-9]{2}|API-[0-9]+|GRP-[0-9]+)$`)
 	tasks := map[string]string{}
 	for _, s := range pages.PanelSections {
 		if !taskRE.MatchString(s.Task) {
@@ -648,6 +660,51 @@ func panelNonSectionScreens(t *testing.T) map[string]string {
 	// The screens and states M12-49 found outside this corpus (panelcorpus_test.go).
 	for where, body := range panelScreensOutsideTheSections(t) {
 		out[where] = body
+	}
+
+	// THE SHIFTS PAGE (M17-16) WITH ITS READER: the section corpus renders it without one (the "not available" page), so
+	// the grid's cell buttons, the picker, the week chips, the column menu and the log's disclosures are drawn here --
+	// an open week, the unit-less picker and the log with an entry.
+	grid := newGrid()
+	grid.entries = []shifts.LogEntry{{ID: uuid.New(), Kind: shifts.LogReplaceDays, Unit: "Valletta", Writer: "Anna Vella",
+		At: time.Date(2026, 6, 16, 9, 30, 0, 0, time.UTC), Created: 1}}
+	sb := shiftsBrowser(t, "owner", ownerScope(), grid, &fakePrefs{}, &fakeColumns{})
+	for where, path := range map[string]string{
+		"GET " + shiftsHref + " (a unit's open week)": gridURL(gridVenue, ""),
+		"GET " + shiftsHref + " (no unit selected)":   shiftsHref,
+		"GET " + shiftsLogHref:                        shiftsLogHref,
+	} {
+		rec := sb.do(http.MethodGet, path, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s answered %d, want 200", where, rec.Code)
+		}
+		out[where] = htmlOf(t, rec)
+	}
+
+	// M17-17: the Shifts page's editing half -- the page with its two dialogs, a cell's editor fragment and the cover
+	// search's results (shiftedit_test.go's fakes).
+	eb := shiftsBrowser(t, "owner", ownerScope(), newGrid(), nil, nil, ShiftEditor(newShiftEditor()), ShiftLeave(newShiftLeave()))
+	for where, path := range map[string]string{
+		"GET " + shiftsHref + " (the editing half)": gridURL(gridVenue, ""),
+		"GET " + shiftsEditorHref:                   editorURL(gridVenue, editorMonday.AddDays(1)),
+		"GET " + shiftsCoverHref:                    coverURL(gridVenue, "joe"),
+	} {
+		rec := eb.do(http.MethodGet, path, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s answered %d, want 200", where, rec.Code)
+		}
+		out[where] = htmlOf(t, rec)
+	}
+
+	// M17-24: the HR settings screen -- the section corpus skips it (no HR service there), so it is read here, with a
+	// holiday listed (its edit and remove forms) and the general settings (hrsettings_test.go's fake).
+	hrFake := newFakeHR()
+	hrFake.page.Holidays = []leave.Holiday{{ID: hrTestHoliday, Date: workweek.Date{Year: 2026, Month: 4, Day: 3}, Name: "Good Friday",
+		Kind: leaverules.HolidayReligious, Paid: true}}
+	if rec := hrPanel(t, "owner", leaveHeadScope, false, hrFake).do(http.MethodGet, hrSettingsHref, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET %s answered %d, want 200", hrSettingsHref, rec.Code)
+	} else {
+		out["GET "+hrSettingsHref] = htmlOf(t, rec)
 	}
 
 	// ANTI-VACUITY: every page must actually carry press targets, or adding it to the
@@ -1026,6 +1083,11 @@ func TestPanelScreens_ScriptsAndPolicyAgreeAndReachNoThirdParty(t *testing.T) {
 	// the transactions list. A second screen wanting one is not forbidden -- it is
 	// required to be a DELIBERATE edit here, with a reason, which is the whole
 	// bargain M6-02 struck when it deferred vendoring HTMX.
+	//
+	// M17-17 IS THAT DELIBERATE SECOND, AND IT IS CONDITIONAL: the Shifts page loads htmx and its own script only in an
+	// open week whose unit the member may plan and only when the editor is wired -- this corpus wires no grid, so its
+	// Shifts section is the unscripted "not available" page and the count here stays one.
+	// TestShiftsPage_ScriptsAndPolicyAgree (shiftedit_test.go) holds the Shifts page's own correspondence in each state.
 	if len(widened) != 1 {
 		sort.Strings(widened)
 		t.Errorf("%d panel URLs send the widened Content-Security-Policy (%s); want "+
@@ -1137,6 +1199,113 @@ func TestBrand_NoOffPaletteColourInAnySource(t *testing.T) {
 			t.Errorf("%s: %s is not a Tappa colour. The palette is the nine tokens in "+
 				"tailwind.config.js; use an existing token or its opacity.", path, hit)
 		}
+	}
+}
+
+// 🔴 THE HR LABELS' NAMED EXCEPTION (M17-16; CLAUDE.md §9, the user's answer to Q86). Six badge pairs and the
+// visitor tag's text are colours outside the palette. They are defined in tailwind.config.js's hrLabel block (no
+// utility exists for them: TestBrand_NoOffPaletteColourInAnySource still refuses every default-palette utility,
+// slate-100 included) and READ in exactly these places: input.css's rules whose selector is a badge modifier or the
+// visitor tag, and the templates hrLabelTemplates names. Anywhere else is a leak of the exception.
+//
+// M17-17 added pages/shiftedit.templ deliberately: the cell editor's six day-type buttons draw the same six badges
+// (their modifiers through shiftsBadgeClass), so the label a button sets looks like the label the cell shows.
+//
+// M17-25 added the quick-leave component and the review page's pending leave block: both draw a leave type's badge
+// (its modifier through leaveBadgeClass). The person card's annual section (components/leavecard.templ, and the card
+// page) is NOT here: it draws annual leave alone, with the palette's status chips -- a badge there is a leak.
+//
+// M17-34 added pages/workhours.templ deliberately (2026-12-22): the Work Hours grid draws the same six leave badges
+// (their modifiers through shiftsBadgeClass), the visitor tag, and K4's marks of the grid with Q97's tones -- the
+// review ring (wh-ring), the pending corner badge (wh-corner--pending), the odd-count corner badge's frame
+// (wh-corner--odd) and the elsewhere box (wh-elsewhere). The normal corner badge is the palette's.
+var hrLabelTemplates = map[string]bool{
+	"pages/shifts.templ": true, "pages/shiftedit.templ": true,
+	"components/leavequick.templ": true, "components/leavepending.templ": true,
+	"pages/workhours.templ": true,
+	// M17-35 added components/workday.templ deliberately (2026-12-22): the day modal reuses two of the grid's marks as
+	// they are -- the elsewhere box (wh-elsewhere) as its band and the review ring (wh-ring) round its review panel. It
+	// reads no new value from the HR block (the stylesheet's read count is unchanged).
+	"components/workday.templ": true,
+}
+
+var (
+	hrLabelClass    = regexp.MustCompile(`\b(?:shift-(?:badge--[a-z][a-z-]*|visitor)|wh-(?:ring|corner--pending|corner--odd|elsewhere))\b`)
+	hrLabelRuleLine = regexp.MustCompile(`^\.(?:shift-(?:badge--[a-z][a-z-]*|visitor)|wh-(?:ring|corner--pending|corner--odd|elsewhere)) \{`)
+)
+
+// hrLabelLeaks is where one source uses the exception outside its slots.
+func hrLabelLeaks(path, text string) []string {
+	var out []string
+	slash := filepath.ToSlash(path)
+	if strings.HasSuffix(slash, ".css") {
+		for i, line := range strings.Split(text, "\n") {
+			if strings.Contains(line, "hrLabel") && !hrLabelRuleLine.MatchString(strings.TrimSpace(line)) {
+				out = append(out, fmt.Sprintf("line %d reads hrLabel outside a badge or visitor rule: %q", i+1, strings.TrimSpace(line)))
+			}
+		}
+		return out
+	}
+	for tmpl := range hrLabelTemplates {
+		if strings.HasSuffix(slash, "/"+tmpl) {
+			return nil
+		}
+	}
+	for _, hit := range hrLabelClass.FindAllString(text, -1) {
+		out = append(out, hit+" outside the HR templates")
+	}
+	return out
+}
+
+// TestBrand_TheHRLabelExceptionStaysInItsSlots holds the exception to its slots (above), with its negative control.
+func TestBrand_TheHRLabelExceptionStaysInItsSlots(t *testing.T) {
+	sources := brandSources(t)
+	used := 0
+	for path, text := range sources {
+		for _, leak := range hrLabelLeaks(path, text) {
+			t.Errorf("%s: %s. The HR labels' colours are CLAUDE.md §9's named exception: the six badges and the "+
+				"visitor tag on the Shifts page, nothing else.", path, leak)
+		}
+		used += strings.Count(text, "theme('hrLabel.")
+	}
+	// Six pairs (ground and text) and the visitor tag: thirteen reads. Fewer means a badge lost its colour, more
+	// that something else started reading the block.
+	// 2026-12-22 (M17-34, ADR 0052 K4, Q97): twenty -- the Work Hours grid adds the review ring (one read), the pending
+	// corner badge (its fill, its edge and its white numeral, three), the odd-count badge's frame (one) and the
+	// elsewhere box (its dashed border and its text, two).
+	if used != 20 {
+		t.Errorf("input.css reads the hrLabel block %d times, want 20 (six pairs, the visitor tag and the four Work Hours marks)", used)
+	}
+	// The negative control: one leak of each kind is seen.
+	if len(hrLabelLeaks("web/static/css/input.css", ".btn--primary { color: theme('hrLabel.annual-fg'); }")) != 1 {
+		t.Error("a button rule reading hrLabel was not seen as a leak")
+	}
+	if len(hrLabelLeaks("web/templates/pages/employees.templ", `<span class="shift-badge--sick">`)) != 1 {
+		t.Error("a badge class on the People page was not seen as a leak")
+	}
+	if len(hrLabelLeaks("web/templates/pages/shifts.templ", `<span class="shift-badge--sick">`)) != 0 {
+		t.Error("the Shifts page's own badge was seen as a leak")
+	}
+	// M17-25's positive control: the card's annual section is not an HR template -- a badge there is red.
+	for _, card := range []string{"web/templates/components/leavecard.templ", "web/templates/pages/employeecard.templ"} {
+		if len(hrLabelLeaks(card, `<span class="shift-badge--annual">`)) != 1 {
+			t.Errorf("a badge class in %s was not seen as a leak", card)
+		}
+	}
+	// M17-34's controls: a Work Hours mark outside the HR templates is a leak; on the Work Hours page it is not.
+	for _, mark := range []string{"wh-ring", "wh-corner--pending", "wh-corner--odd", "wh-elsewhere"} {
+		if len(hrLabelLeaks("web/templates/pages/reports.templ", `<span class="`+mark+`">`)) != 1 {
+			t.Errorf("%s on the Roll was not seen as a leak", mark)
+		}
+		if len(hrLabelLeaks("web/templates/pages/workhours.templ", `<span class="`+mark+`">`)) != 0 {
+			t.Errorf("%s on the Work Hours page was seen as a leak", mark)
+		}
+	}
+	if len(hrLabelLeaks("web/static/css/input.css", ".wh-corner--normal { color: theme('hrLabel.pending-fill'); }")) != 1 {
+		t.Error("the palette corner tone reading hrLabel was not seen as a leak")
+	}
+	if len(hrLabelLeaks("web/templates/components/leavequick.templ", `<span class="shift-badge--annual">`)) != 0 {
+		t.Error("the quick-leave component's own badge was seen as a leak")
 	}
 }
 
@@ -1270,9 +1439,29 @@ func TestBrandScanners_RejectTheThingsTheyExistToReject(t *testing.T) {
 // test demands that the class really declares at least that height, so a class
 // added here without a height turns THAT test red instead.
 var panelTouchTargets = map[string]int{
-	"btn":        44, // .btn      -> min-h-11 = 2.75rem
-	"tab-link":   44, // .tab-link -> min-h-11 = 2.75rem
-	"tap-button": 64, // .tap-button -> min-h-16, the employee-facing target
+	// M17-16: a Shifts grid cell in an open week -- a <button> the keyboard reaches.
+	"shift-press": 44, // .shift-press -> min-h-11 = 2.75rem
+	// M17-17: the editor's dialogs -- the close button, the six day types, a row's Remove, a search result (all
+	// <button>s), the time fields (<input>s) and the day chips (a <label> around a visually hidden checkbox).
+	"shift-close":      44, // .shift-close      -> min-h-11/min-w-11
+	"shift-type":       44, // .shift-type       -> min-h-11
+	"shift-row-remove": 44, // .shift-row-remove -> min-h-11
+	"shift-pick":       44, // .shift-pick       -> min-h-11
+	"shift-time":       44, // .shift-time       -> min-h-11
+	"shift-daypick":    44, // .shift-daypick    -> min-h-11
+	// M17-35: the Work Hours cell that opens the day modal (a <button>), the elsewhere box's button beside it, and the
+	// day modal's bin (a <summary> that opens the void's confirmation).
+	"wh-cell":            44, // .wh-cell             -> min-h-11
+	"wh-elsewhere-press": 44, // .wh-elsewhere-press  -> min-h-11
+	"wh-day-bin":         44, // .wh-day-bin          -> min-h-11
+	// M17-30: the day modal's Reject (a <summary>), the manual dialog's two type presses and its review box (a <label>
+	// round a radio or a checkbox).
+	"wh-day-reject":  44, // .wh-day-reject   -> min-h-11
+	"wh-manual-dir":  44, // .wh-manual-dir   -> min-h-11
+	"wh-manual-hold": 44, // .wh-manual-hold  -> min-h-11
+	"btn":            44, // .btn      -> min-h-11 = 2.75rem
+	"tab-link":       44, // .tab-link -> min-h-11 = 2.75rem
+	"tap-button":     64, // .tap-button -> min-h-16, the employee-facing target
 	// 🔴 .filter-input WAS MISSING AND input.css CLAIMED IT WAS COVERED. M6-03 added
 	// six form controls (a date box and five selects) and wrote "the floor is
 	// asserted against the COMPILED stylesheet by
@@ -2359,8 +2548,20 @@ func brandPalette(t *testing.T) map[string][3]float64 {
 	if err != nil {
 		t.Fatalf("reading tailwind.config.js: %v", err)
 	}
+	// 🔴 ONLY THE colors BLOCK (M17-16): the file also holds the HR labels' named exception (hrLabel, CLAUDE.md §9),
+	// and those values are NOT the palette -- read as tokens here, they would widen every "is it on the palette"
+	// check that ranges over this map (wizard_test.go's terms sheet, for one).
+	text := string(raw)
+	open := strings.Index(text, "colors: {")
+	if open < 0 {
+		t.Fatal("tailwind.config.js has no colors block")
+	}
+	text = text[open:]
+	if end := strings.Index(text, "}"); end >= 0 {
+		text = text[:end]
+	}
 	out := map[string][3]float64{}
-	for _, m := range paletteRE.FindAllStringSubmatch(string(raw), -1) {
+	for _, m := range paletteRE.FindAllStringSubmatch(text, -1) {
 		var c [3]float64
 		for i := 0; i < 3; i++ {
 			v, err := strconv.ParseUint(m[2][1+2*i:3+2*i], 16, 8)
@@ -2371,7 +2572,7 @@ func brandPalette(t *testing.T) map[string][3]float64 {
 		}
 		out[m[1]] = c
 	}
-	if len(out) < 9 {
+	if len(out) != 9 {
 		t.Fatalf("read %d colour(s) from tailwind.config.js; the palette has nine, so "+
 			"this parse is broken and every ratio below would be computed from nothing",
 			len(out))

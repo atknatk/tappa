@@ -110,6 +110,9 @@ type ManualEntryView struct {
 	// parameter is a value somebody can put anything in, and the answer is not to
 	// escape it more carefully but to have nothing to escape.
 	Problem string
+	// Lock is the week lock's refusal (M17-47q choice 1) in the words every writer the lock stops says; the zero value
+	// draws nothing. Problem is "" beside it.
+	Lock ProblemView
 	// SavedHref is where the record that already exists is shown (The Pass on its day), set only
 	// with Problem == ManualAlreadySaved.
 	SavedHref string
@@ -245,6 +248,12 @@ func manualProblemHeading(problem string) string {
 		return "Nothing was recorded — the record was not confirmed"
 	case "unavailable":
 		return "Nothing was recorded — this action is unavailable right now"
+	case "own-partner":
+		return "Nothing was recorded — your own record at a partner venue"
+	case "branch-partner", "hold-partner":
+		return "Nothing was recorded — a partner venue's record"
+	case "writer", "changed":
+		return "Nothing was recorded — your access changed"
 	default:
 		return "Nothing was recorded"
 	}

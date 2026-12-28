@@ -177,11 +177,19 @@ var identitySignaturesT173 = []identitySignature{
 		"TABLE(reset_id uuid, expires_at timestamp with time zone, issued boolean)", "tappa_identitydefiner"},
 }
 
+// identitySignaturesQ13S3 is Q13-S3's part (migration 00186; ADR 0051 §2.9.8, CLAUDE.md §4.5 (3)'s fifth
+// named exception, the user's approval of 2026-11-25 -- M16-50): the identity side of a business's erasure,
+// one membership row at a time and then the business's invitations. Both void: no answer depends on the state.
+var identitySignaturesQ13S3 = []identitySignature{
+	{"identity_erase_member", "p_tenant_id uuid, p_admin_user_id uuid", "void", "tappa_identitydefiner"},
+	{"identity_erase_tenant_invites", "p_tenant_id uuid", "void", "tappa_identitydefiner"},
+}
+
 // identitySignatures is the union of every card's part: the whole closed list as far as it is built.
 // The functions tappa_identitydefiner owns are EXACTLY its tappa_identitydefiner rows.
 var identitySignatures = slices.Concat(identitySignaturesM1404, identitySignaturesM1405, identitySignaturesM1408, identitySignaturesM1415,
 	identitySignaturesM1417, identitySignaturesM1418, identitySignaturesM1416b, identitySignaturesM1406b, identitySignaturesM1422,
-	identitySignaturesT187, identitySignaturesT173)
+	identitySignaturesT187, identitySignaturesT173, identitySignaturesQ13S3)
 
 // identitySignatureNames lists the table's names (resolve_admin_by_email is a row though neither
 // identity_* nor the definer's -- M14-05's redefinition).
@@ -484,7 +492,11 @@ var identityADRMatrix = map[string]string{
 	"tenants:SELECT":         "id,name,vat_number,suspended_at,created_at",
 	"audit_log:INSERT":       "*",
 	"admin_invites:SELECT":   "*",
-	"admin_invites:UPDATE":   "used_at",
+	// Q13-S3 (ADR 0051 §2.9.8; ADR 0031's "Not -- ADR 0051" items (4) and (5), the user's approval of 2026-11-25):
+	// + email, full_name, cancelled_at -- identity_erase_tenant_invites' placeholders and the pending rows'
+	// cancellation; and the deletion request's five columns -- the erasure's predicate 2, read without a lock.
+	"admin_invites:UPDATE":              "used_at,email,full_name,cancelled_at",
+	"business_deletion_requests:SELECT": "id,tenant_id,approved_at,completed_at,cancelled_at",
 }
 
 // identityDefinerMatrixM1404 is what 00071 grants tappa_identitydefiner: "table:VERB" -> the exact
@@ -603,9 +615,19 @@ var identityDefinerMatrixT173 = map[string]string{
 	"admin_identity_verifications:UPDATE": "cancelled_at",
 }
 
+// identityDefinerMatrixQ13S3 is what 00186 grants tappa_identitydefiner for a deleted business's erasure (ADR
+// 0051 §2.9.4, §2.9.8): the approved, open request it re-reads (predicate 2 -- a column SELECT, so no FOR
+// UPDATE: the lock is the Go eraser's), and the invitations' placeholders and cancellation. The member's
+// writes (the row's email, digest, status and unlink; the identity's email and digest; the links'
+// cancelled_at; the audit row) are 00071/00072/00101's cells.
+var identityDefinerMatrixQ13S3 = map[string]string{
+	"business_deletion_requests:SELECT": "id,tenant_id,approved_at,completed_at,cancelled_at",
+	"admin_invites:UPDATE":              "email,full_name,cancelled_at",
+}
+
 // identityDefinerMatrixParts are the cards' matrices; identityDefinerMatrix is their union.
 var identityDefinerMatrixParts = []map[string]string{identityDefinerMatrixM1404, identityDefinerMatrixM1405, identityDefinerMatrixM1408, identityDefinerMatrixM1415, identityDefinerMatrixM1417,
-	identityDefinerMatrixM1406b, identityDefinerMatrixM1422, identityDefinerMatrixT173}
+	identityDefinerMatrixM1406b, identityDefinerMatrixM1422, identityDefinerMatrixT173, identityDefinerMatrixQ13S3}
 
 // identityDefinerMatrix unions the parts, cell by cell, as sorted column sets.
 func identityDefinerMatrix() map[string]string {
@@ -902,6 +924,36 @@ func identityExerciseT173(t *testing.T, ctx context.Context, sp pgx.Tx) []identi
 	}
 }
 
+// identityExerciseQ13S3 is Q13-S3's world (00186): business Q with an owner, an APPROVED, open deletion request,
+// a member whose identity is linked nowhere else (so the anonymisation runs: the identity's address and
+// digest, its live reset and verification links cancelled) and two invitations, one pending (cancelled) and
+// one used (placeholders only). Both calls in Q's own context. Every 00186 column grant runs.
+func identityExerciseQ13S3(t *testing.T, ctx context.Context, sp pgx.Tx) []identityStep {
+	t.Helper()
+	q := idTenant(t, ctx, sp, "exercise Q")
+	owner := aiAdmin(t, ctx, sp, q, aiEmail())
+	email := aiEmail()
+	ident := aiIdentity(t, ctx, sp, email)
+	member := aiAdmin(t, ctx, sp, q, email)
+	aiLink(t, ctx, sp, member, ident)
+	aiExec(t, ctx, sp, `INSERT INTO admin_identity_resets (identity_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')`, ident, opRandHex(t))
+	aiExec(t, ctx, sp, `INSERT INTO admin_identity_verifications (identity_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')`, ident, opRandHex(t))
+	aiInvite(t, ctx, sp, q, owner)
+	used := aiInvite(t, ctx, sp, q, owner)
+	aiExec(t, ctx, sp, `UPDATE admin_invites SET used_at = now() WHERE id = $1`, used)
+	var request uuid.UUID
+	if err := sp.QueryRow(ctx, `INSERT INTO business_deletion_requests (tenant_id, requested_by, confirm_to) VALUES ($1, $2, $3) RETURNING id`,
+		q, owner, "exercise-q@example.test").Scan(&request); err != nil {
+		t.Fatalf("insert the deletion request: %v", err)
+	}
+	aiExec(t, ctx, sp, `UPDATE business_deletion_requests SET approved_at = clock_timestamp() WHERE id = $1`, request)
+	guc := `SELECT set_config('app.tenant_id', '` + q.String() + `', true)`
+	return []identityStep{
+		{name: "Q13-S3 erase member", owner: guc, sql: `SELECT public.identity_erase_member($1, $2)`, args: []any{q, member}},
+		{name: "Q13-S3 erase the business's invitations", owner: guc, sql: `SELECT public.identity_erase_tenant_invites($1)`, args: []any{q}},
+	}
+}
+
 // identityExerciseM1415 is M14-15's world (00077): an identity with an UNVERIFIED address and a live
 // session in business F, an open invitation of its address into business G (a new membership: the
 // INSERT, the mailbox proof), one into business H where the address's row is REFUSED (the relink), and
@@ -1091,6 +1143,7 @@ func identityExerciseSteps(t *testing.T, ctx context.Context, sp pgx.Tx, signup 
 	steps = append(steps, identityExerciseM1418(t, ctx, sp)...)
 	steps = append(steps, identityExerciseM1422(t, ctx, sp)...)
 	steps = append(steps, identityExerciseT173(t, ctx, sp)...)
+	steps = append(steps, identityExerciseQ13S3(t, ctx, sp)...)
 	// M14-16b (00081): business A's owners who can sign in, in A's own context (plain is its owner).
 	steps = append(steps, identityStep{name: "M14-16b owners who can sign in",
 		owner: `SELECT set_config('app.tenant_id', '` + a.String() + `', true)`,

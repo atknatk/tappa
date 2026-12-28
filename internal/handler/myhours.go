@@ -37,6 +37,14 @@ import (
 // MyHoursPath is the browser's My hours page.
 const MyHoursPath = "/me/hours"
 
+// The link to the person's own leave request page (M17-56, U5 YES -- the user's decision of 2026-12-26: "a separate
+// page next to My hours"; the mutual link). The path is internal/handler/myleave's Path, pinned equal by
+// TestMyHours_TheLeaveLinkIsTheLeavePages. The word is the leave page's own heading, USER-approved 2026-12-26 (text page).
+const (
+	myHoursLeavePath = "/me/leave"
+	myHoursLeaveText = "Ask for time off" // myleave.Heading, pinned equal by TestMyHours_TheLeaveLinkIsTheLeavePages
+)
+
 // myHoursReader is the consumer's view of ledger.Reader (CLAUDE.md §7).
 type myHoursReader interface {
 	OwnHours(ctx context.Context, tenantID uuid.UUID, q ledger.OwnQuery) (ledger.OwnWeek, error)
@@ -158,6 +166,8 @@ func (t *Tap) myHoursView(ctx context.Context, w ledger.OwnWeek, continued bool,
 		// the first, a day's records may all be on an earlier page, and before the last page on a
 		// later one, while its total -- the whole week's -- still shows.
 		WholeWeek: !continued && w.Next == nil,
+		LeaveHref: myHoursLeavePath,
+		LeaveText: myHoursLeaveText,
 	}
 	if w.Awaiting > 0 {
 		v.Awaiting = hoursMinutes(w.Awaiting)
@@ -170,6 +180,10 @@ func (t *Tap) myHoursView(ctx context.Context, w ledger.OwnWeek, continued bool,
 	}
 	if w.Truncated {
 		v.Notes = append(v.Notes, "This week has more records than we can add up here; the total is incomplete.")
+	}
+	// M17-32 choice 7: a record whose business day could not be worked out is in no day -- said, with its number.
+	if w.Unbucketed > 0 {
+		v.Notes = append(v.Notes, plural(w.Unbucketed, "record could", "records could")+" not be placed on a day, so the total is incomplete.")
 	}
 	if n := w.WaitingRecords + w.WaitingClaims; n > 0 {
 		v.Waiting = plural(n, "item is", "items are") + " waiting for your manager."

@@ -132,6 +132,15 @@ type DocketView struct {
 	// the manager who decides and the manager who reads have to share a surface, or
 	// the note is written into a place nobody looks.
 	ReviewNote string
+	// Voided is the record's void (M17-29, ADR 0052 Ç3): one history line under the record -- "Voided by {VoidBy} ·
+	// {VoidAt} — {VoidReason}" -- and no new stamp (the panel's stamps do not change, CLAUDE.md §9). Flat words and a
+	// flag, as every field of the view model (TestTypes_NothingOnTheReadPathCanCarryACoordinate). VoidAt is the void's
+	// wall clock in the business's zone, already formatted; VoidReason a manager's free text, printed through the
+	// template's escaping like every other field.
+	Voided     bool
+	VoidBy     string
+	VoidAt     string
+	VoidReason string
 	// Note is the deciding rule's sentence. It carries no coordinate and no secret,
 	// and its WORDS are ours: tenant.copyOfShipped copies a shipped statement whole
 	// and changes only its sid and its resource list, so a customer document repeats

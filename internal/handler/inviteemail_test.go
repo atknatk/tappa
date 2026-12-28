@@ -398,12 +398,17 @@ func TestInviteEmail_TheCardOffersOnlyWhatTheServerWouldDo(t *testing.T) {
 //	before M12   3427 / 2655 / 3085 / 3423 B
 //	2d8cc69      4025 / 3253 / 3552 / 3811 B
 //	b51c4d4      4777 / 4053 / 4174 / 4650 B
+//
+// M17-07 RE-PIN (2026-12-15), on purpose and named: an archive can be undone now (ADR 0052 K3), so the
+// deactivation offer's "Asks first. It cannot be undone afterwards." became "Asks first, and asks for their last
+// working day." (views 0, 1 and 3), and the deactivated card (view 2: no unarchive control drawn -- CanUnarchive is
+// false and there is no external ref) gained the one space templ emits for the empty unarchive branch.
 func TestRosterActions_ThePanelModeCardIsPinned(t *testing.T) {
 	want := []string{
-		"64d3763c75492d0224e77f595c7fc30a02e40f7b09a3ecf62a298a354424f90e",
-		"9b17cb57beb14d5b13b67b9741f3ca110878309570bdf2f64436df6c998c077f",
-		"287db7452f1209d1a68d0bc3385770597fc62095e828027410872cac8597f740",
-		"97b637fc1a0ab324625e5fd11f17bd0536514bb29edc2cf5562b44d90b525b70",
+		"fd23e3edd1d4d2edfe82f20c6d2300bdf5b6f6ee31109b2161cc63e2e49fb603",
+		"6d082ec66aa2fc1708308773b91ea09f80d6a44b2c2f9be4d82a8d5ebc0fb78b",
+		"6779636eb1a346a1f44465350cdda7de2b2e071a47e04e84a6b8712edb6e008b",
+		"3750bb498df0ad9a673ed2fb9c346a084c8649e0b057887e8e427bcefa7fd8e5",
 	}
 	base := func() components.RosterActionsView {
 		return components.RosterActionsView{

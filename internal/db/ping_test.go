@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/atknatk/tappa/internal/config"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // ping_test.go — DB.Ping reads no table, measured rather than argued.
@@ -29,7 +30,7 @@ import (
 func TestPing_DoesNotDependOnTheSchema(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the readiness ping's schema-independence test (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the readiness ping's schema-independence test (real Postgres required)")
 	}
 	maintenance, ok := swapDatabase(dsn, "postgres")
 	if !ok {

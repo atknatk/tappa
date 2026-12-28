@@ -161,6 +161,11 @@ const maxOpenRows = 100
 func (a *AdminAuth) reportsSection(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
 	f := parseReportFilter(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	f.View = view
 
 	screen, err := a.ledger.Hours(r.Context(), id.TenantID(), f)
 	if err != nil {
@@ -197,6 +202,8 @@ func fillReportsView(v *pages.ReportsView, s ledger.ReportScreen) {
 	v.PracticeTaps = s.PracticeTaps
 	v.StartedEarlier = s.StartedEarlier
 	v.Unattributable = s.Unattributable
+	v.Unbucketed = s.Unbucketed
+	v.Parity = s.Parity
 	v.ShiftFromToday = s.Totals.ShiftFromToday
 
 	v.WeekValue = p.FirstDay.String()

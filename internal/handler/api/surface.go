@@ -3,7 +3,7 @@
 // checkpoint and the hand-written OpenAPI document. The endpoints mount into the authenticated group
 // Mount builds: PUT /v1/locations/{ref} (API-5, locations.go) and the employee endpoints (API-6,
 // employees.go), GET /v1/punches (API-7, punches.go), GET /v1/directory (API-8, directory.go) and
-// GET /v1/timesheets (API-14, timesheets.go);
+// GET /v1/timesheets (API-14, timesheets.go) and GET /v1/manual-records (M17-53, manualrecords.go);
 // beside them, without a key, the OpenAPI document and the integration guide (API-12, guide.go).
 //
 // 🔴 IT IMPORTS NO PANEL. Like internal/handler/operator, this package is a surface of its own:
@@ -104,6 +104,9 @@ type Config struct {
 	Locations Locations
 	// Employees is the employee domain (*tenant.Staff -- the panel's own) behind /v1/employees.
 	Employees Employees
+	// Employment is the same domain's employment (*tenant.Staff) behind /v1/employees/{ref}/employment (M17-43).
+	// Optional: without it the sub-resource answers the unknown-route 404, as it does for a business it is closed to.
+	Employment Employment
 	// Punches is the punch feed's reader (*tenant.PunchFeed) behind GET /v1/punches.
 	Punches Punches
 	// Directory is the directory's reader (*tenant.EmployeeDirectory) behind GET /v1/directory.
@@ -111,6 +114,26 @@ type Config struct {
 	// Timesheets is the report engine's timesheet read (*ledger.Reader -- the panel's own) behind
 	// GET /v1/timesheets (API-14, ADR 0046).
 	Timesheets Timesheets
+	// ManualRecords is the same reader's manual records (*ledger.Reader) behind GET /v1/manual-records (M17-53).
+	// Optional: without it every business answers the closed switch's 404, the answer a business whose switch is
+	// closed gets.
+	ManualRecords ManualRecords
+	// Shifts is the same reader's shift plan (*ledger.Reader) behind GET /v1/shifts (M17-44).
+	Shifts Shifts
+	// Leave is the approved leave's reader (*leave.Service) behind GET /v1/leave (M17-45, mounted with migration 00175).
+	// Optional: without it -- or without Employment, whose gate it shares -- every business answers the closed gate's
+	// 404.
+	Leave Leave
+	// Weeks is the week lock (*worklock.Service) behind PUT /v1/locations/{ref}/weeks/{monday} (M17-47, mounted with
+	// migration 00176). Optional: without it -- or without Employment, whose gate it shares -- every business answers
+	// the closed gate's 404.
+	Weeks Weeks
+	// ShiftPlan is the plan's writer (*shifts.Service) behind PUT /v1/employees/{ref}/shifts (M17-44b, mounted with
+	// migrations 00177 and 00178), and PlanEntries the reader of the slices one write created (*ledger.Reader).
+	// Optional: without either -- or without Employment, whose gate it shares -- every business answers the closed
+	// gate's 404.
+	ShiftPlan   ShiftPlan
+	PlanEntries PlanEntries
 	// Business is the business card's reader (*tenant.BusinessCard) behind GET /v1/business (issue
 	// #37, ADR 0047 §8.4).
 	Business Business
@@ -128,25 +151,32 @@ type Config struct {
 
 // Surface is the /v1 surface.
 type Surface struct {
-	host       string
-	keys       Keychain
-	grants     Grants
-	writes     Writer
-	suspension Suspension
-	work       WorkNoticer
-	locations  Locations
-	employees  Employees
-	punches    Punches
-	directory  Directory
-	timesheets Timesheets
-	business   Business
-	budget     int
-	byAddress  *httpx.Limiter
-	byKey      *httpx.Limiter
-	byGrant    *httpx.Limiter
-	byClient   *httpx.Limiter
-	extensions []Extension
-	log        *slog.Logger
+	host        string
+	keys        Keychain
+	grants      Grants
+	writes      Writer
+	suspension  Suspension
+	work        WorkNoticer
+	locations   Locations
+	employees   Employees
+	employment  Employment
+	punches     Punches
+	directory   Directory
+	timesheets  Timesheets
+	manual      ManualRecords
+	shifts      Shifts
+	leaves      Leave
+	weeks       Weeks
+	plan        ShiftPlan
+	planEntries PlanEntries
+	business    Business
+	budget      int
+	byAddress   *httpx.Limiter
+	byKey       *httpx.Limiter
+	byGrant     *httpx.Limiter
+	byClient    *httpx.Limiter
+	extensions  []Extension
+	log         *slog.Logger
 	// testRoutes are routes a test mounts into the authenticated group (export_test.go). nil in
 	// production: the shipped surface has no route a test invented.
 	testRoutes func(r chi.Router)
@@ -178,6 +208,8 @@ func New(c Config) (*Surface, error) {
 		return nil, errors.New("api: nil directory")
 	case c.Timesheets == nil:
 		return nil, errors.New("api: nil timesheet reader")
+	case c.Shifts == nil:
+		return nil, errors.New("api: nil shift plan reader")
 	case c.Business == nil:
 		return nil, errors.New("api: nil business reader")
 	case slices.Contains(c.Extensions, nil):
@@ -201,7 +233,7 @@ func New(c Config) (*Surface, error) {
 	}
 	return &Surface{
 		host: c.Host, keys: c.Keys, grants: c.Grants, writes: c.Writes, suspension: c.Suspension, work: c.Work, locations: c.Locations,
-		employees: c.Employees, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
+		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, manual: c.ManualRecords, shifts: c.Shifts, leaves: c.Leave, weeks: c.Weeks, plan: c.ShiftPlan, planEntries: c.PlanEntries, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
 		byAddress:  httpx.NewLimiter(pick(c.AddressLimit, addressLimit), pickd(c.AddressPeriod, addressPeriod)),
 		byKey:      httpx.NewLimiter(pick(c.KeyLimit, keyLimit), pickd(c.KeyPeriod, keyPeriod)),
 		byGrant:    httpx.NewLimiter(pick(c.GrantLimit, grantLimit), pickd(c.GrantPeriod, grantPeriod)),
@@ -233,14 +265,21 @@ func (s *Surface) Mount(r chi.Router) {
 			r.Use(s.authenticate, s.scopeGate, s.writesTakeNoQuery)
 			r.Get(businessPath, s.getBusiness)
 			r.Put(locationPath, s.putLocation)
+			r.Put(weeksPath, s.putWeek)
 			r.Get(employeesPath, s.listEmployees)
 			r.Get(employeePath, s.getEmployee)
 			r.Put(employeePath, s.putEmployee)
 			r.Delete(employeePath, s.deleteEmployee)
 			r.Post(employeeResend, s.resendActivation)
+			r.Get(employmentPath, s.getEmployment)
+			r.Put(employmentPath, s.putEmployment)
+			r.Put(shiftsWritePath, s.putShifts)
 			r.Get(punchesPath, s.listPunches)
 			r.Get(directoryPath, s.listDirectory)
 			r.Get(timesheetsPath, s.listTimesheets)
+			r.Get(manualRecordsPath, s.listManualRecords)
+			r.Get(shiftsPath, s.listShifts)
+			r.Get(leavePath, s.listLeave)
 			for _, e := range s.extensions {
 				e.MountAuthenticated(r, s.write)
 			}

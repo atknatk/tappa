@@ -91,10 +91,10 @@ sayaç kilidi) burada sözleşmeye bağlar.
 | # | Karar | Gerekçe | Yeri |
 |---|---|---|---|
 | K-4 | Akışa giren punch = `verdict='ok'` ∧ kanal ∈ {`nfc`,`qr`} ∧ ¬`practice`, **veya** aynı kanal/practice şartını sağlayan **onaylanmış** `flag`. `reject`, `ignored`, reddedilmiş flag, manuel, practice **asla** | Spec §3.5 (*"doğrulanamayan dokunuş punch'a dönüşmez"*); CLAUDE.md §4.6 Tappa içinde karşılanır (kayıt yine yazılır, yalnız akışa girmez). Dev DB'de `practice=true` ∧ `flag` satırı var (4693, ölçüldü) → onay tetikleyicisi de tam şartı uygular | §4 |
-| K-5 | v1'de iptal yolu yok → `version=1`, `status='valid'` | ADR 0011 (düzeltme yalnız kısaltır), ADR 0009 (onay geri alınamaz) — geçerli bir kaydı iptal eden yol yok | §4 |
+| K-5 | v1'de iptal yolu yok → `version=1`, `status='valid'` *(2026-12-24 notu, M17-46: iptal, anahtarı açık işletmede aynı punch'ın `version` 2'si, `status` `voided`'dır — sondaki not)* | ADR 0011 (düzeltme yalnız kısaltır), ADR 0009 (onay geri alınamaz) — geçerli bir kaydı iptal eden yol yok | §4 |
 | K-6 | Manuel ve tarihsel practice satırlar akışa girmez | Spec §9: manuel punch'lar RMS/ERP'de; çift sayımı önler | §4 |
 | K-7 | Lokasyon başına saat dilimi sütunu **yok**; farklı `timezone` → 422. Holding üyeleri aynı saat dilimi (ADR 0027 K-36) | Raporlar tenant saat dilimiyle (CLAUDE.md §6) | §9 |
-| K-8 | Dış kimlikler: `emp_` / `loc_` / `pch_` / `dlv_` + UUID; `tag_` + uid | Önek tip karışıklığını yakalar | §8 |
+| K-8 | Dış kimlikler: `emp_` / `loc_` / `pch_` / `dlv_` + UUID; `tag_` + uid *(2026-12-25 notu, M17-44: `dep_` (departman) ve `shf_` (plan diliminin sürümü); imleç öneki `shc_`)* | Önek tip karışıklığını yakalar | §8 |
 | K-9 | Ayrı host `api.taptime.mt` (`TAPPA_API_HOST`), **iki yönlü** host kapısı | Panel çerezleri API host'una gitmez; HTML rotaları orada 404, `/v1` ana host'ta 404 (bugünkü `operatorHostOnly` tek host bildiği için genelleşir) | §13 |
 | K-10 | Anahtar: `tt_live_` öneki + 43 karakter base64url (sandbox'ta `tt_test_`); depoda kendi env anahtarıyla HMAC-SHA256; prod yalnız `tt_live_`, sandbox yalnız `tt_test_`; yanlış önek DB'ye gitmeden 401 | Deponun mevcut jeton kalıbı; önek sızıntı taramasını (R7d) mümkün kılar | §3 |
 | K-11 | İmza spec biçiminde: `sha256=` öneki + gövdenin hex HMAC-SHA256'sı; ek zaman damgası başlığı **yok** | İmzaya girmeyen bir başlık sahte güven verir | §6 |
@@ -743,7 +743,8 @@ sapması:** iki adımlı onay API'de yoktur, yerini bütçe alır (ADR 0010 notu
 - **Kayıt kaybı (CLAUDE.md §4.6):** akışa girmeyen satırlar (flag, reject, manuel) **yazılmaya devam
   eder**; akış yalnız bir izdüşümdür. Tetikleyici hatası kaydı geri alır — adlandırılmış bedel (§4).
 - **Değişmezlik (CLAUDE.md §4.3):** `punch_events` append-only; `version`/`voided` v1'de üretilmez;
-  düzeltme ADR 0011'in yolundan.
+  düzeltme ADR 0011'in yolundan. *(2026-12-24 notu, M17-46: anahtarı açık işletmede iptal `version` 2 ve `voided` üretir;
+  eski olay değişmez, düzeltme yeni satırdır — sondaki not.)*
 - **Sırlar (CLAUDE.md §4.7, §7):** imza anahtarı kendi KEK'iyle mühürlü, bir kez gösterilir; API
   anahtarı ve imza anahtarı önekli (R7d); `Authorization`, URL ve `*url.Error` log'a asla.
 - **SSRF:** §7 — tek savunma; kayıttan türetilmiş izin listesi, dial anında.
@@ -1012,7 +1013,7 @@ genişleyen: `TestSandbox_RealNXPUIDRefusedOnEveryResolveAndInsert` (prod havuzu
 işlem üzerindeki çözümleyici `GetTagByUIDOn` da kapıdan geçer).
 
 **API-12** *(yazıldı — "API-12 uygulama notu"; adlar önerilenle aynı, önek eklendi)* — `TestOpenAPI_EveryRouteAndErrorDocumented` ·
-`TestGuide_CarriesAll31ContractDifferences`. Ekler: `TestOpenAPI_TheDocumentIsOpenAPI31`, `TestOpenAPI_TheWebhooksAreTheSenders`,
+`TestGuide_CarriesAll32ContractDifferences`. Ekler: `TestOpenAPI_TheDocumentIsOpenAPI31`, `TestOpenAPI_TheWebhooksAreTheSenders`,
 `TestOpenAPI_TheExamplesAreTheHandlersAnswers`, `TestGuide_TheTwoLanguagesAreOneDocument`, `TestGuide_EveryAPI12NoteHasItsSection`,
 `TestGuide_EveryEndpointCodeAndLimitIsTheDocuments`, `TestGuide_TheSignatureVectorIsTheSenders`, `TestGuide_NoSecretAddressOrPersonalData`,
 `TestGuide_IsServedUnderV1`; genişleyenler: `TestWebhookSignature_KnownAnswer` (vektör artık rehberden okunur),
@@ -2891,7 +2892,7 @@ testler `internal/handler/api/{yamlsubset,openapi_validate,examples_db,guidedoc,
    `<a id>` çapası, numaralı maddeler, kod blokları **bayt bayt**, bağlantı hedefleri (hepsi var olan çapa), işaretler, tabloların
    kod ve sayı hücreleri ve **her bölümün satır içi kodları** iki dilde aynı. Kod bloklarının içi dilden bağımsızdır (sözde kod
    İngilizce tanımlayıcılarla). İngilizce asıldır.
-10. **31 madde** (`TestGuide_CarriesAll31ContractDifferences`): plan §2'nin tam 31 maddesi; rehberin §11'i iki dilde 1..31
+10. **31 madde** (`TestGuide_CarriesAll32ContractDifferences` — M17-32 otuz ikincisini ekledi): plan §2'nin tam 31 maddesi; rehberin §11'i iki dilde 1..31
     numaralı, her madde planın maddesindeki kod belirteçlerini (kaynak dosya atıfları hariç — entegratör rehberi kaynak adlandırmaz)
     ve maddenin anahtar ifadelerini taşır, açıklandığı bölüme bağlanır; madde 31'in uyarısı §6.5'in uyarı kutusunda da durur.
 11. **Gizlilik taraması** (`TestGuide_NoSecretAddressOrPersonalData`): e-posta yalnız `example.com`, IPv4/IPv6 yok, üç önekin
@@ -3946,3 +3947,41 @@ yanında kabul eder; biçim DB'siz ayrılır, anahtarın yolu **değişmedi** (A
   `insufficient_scope`); simülasyon işletmenin `tt_test_` anahtarıyla. Sandbox derlemesi OAuth'ta loopback
   dönüş adresini (`http://localhost|127.0.0.1:<port>/…`) kabul eder, prod derlemesi hiçbir yolda (ADR 0047
   §10.4). Yerel deneme tarifi: `deploy/README.md` *"Sandbox (API-11)"* §10.
+
+## Not (2026-12-24, M17-46) — düzeltmelerin sürümlü akışı: K-4, K-5, K-6, §4
+
+Kullanıcının 2026-12-24 cevapları (koordinatör aracılığıyla): soru 11 (a′), 11b (a2) ve CLAUDE.md §4.3'ün yazar listesi için
+onay. Kart: [m17-ik.md](../plan/m17-ik.md) *"M17-46"*; migration `00168_carry_a_void_into_the_feed.sql`.
+
+- **K-5 değişir.** İptal (00147, `transaction_voids`) akışa aynı punch'ın bir sonraki satırı olarak girer: aynı `punch_id`,
+  `version` 2, `status` `voided`; öteki sütunlar ilk olayın anlık görüntüsüdür (K-32), `recorded_at` iptalin anıdır. Eski olay
+  değişmez (append-only). `punch_events_v1` yerine `punch_events_version_status` yalnız `(1, 'valid')` ve `(2, 'voided')`'ı kabul
+  eder (NOT VALID: var olan her satır daha dar kısıttan geçmişti). İkinci iptali `transaction_voids_one_per_record` olaydan önce
+  reddeder; `punch_events_once`'a ulaşılmaz.
+- **İşletme başına anahtar, varsayılan kapalı.** `tenants.feed_corrections_from` (NULL = kapalı) 00166'nındır (M17-42): sütun,
+  `tenants_feed_corrections_need_rms` CHECK'i (RMS bağlı işareti olmadan anahtar yok) ve tek yazarı operatörün
+  `op_set_feed_corrections`'ı. 00168 sütun eklemez, onu okur. Açılış anından sonra yazılan iptal akar, önceki hiç akmaz;
+  kapatmak akmış olayı silmez; yeniden açmak anı taşır, aradaki iptaller akmaz (adlı bedel). Açılışın kenarı da adlı bedeldir:
+  işlemi açılış anından sonra başlayıp INSERT'i operatörün commit'inden önce koşan iptal anahtarı kapalı okur ve akmaz
+  (milisaniyelik pencere; kayıt yazılır, yalnız olayı yazılmaz). Anahtarı hiç açılmamış işletmenin akışı bayt bayt eskisidir
+  (`TestFeedVoids00168_ANeverOpenedBusinessReadsAsBefore`). Bütün tüketicilere aynıdır: API anahtarı, OAuth `punches:read`,
+  webhook (`TestPunches_AVoidIsThePunchsVersion2`).
+- **K-4 ve K-6 değişmez, yalnız kapsamları adlandırılır.** Akışa yeni olarak yalnız iptaller girer (11b (a2)). Olayı olmayan
+  kaydın iptali olay yazmaz: onaylanmamış flag, reject, ignored, practice ve manuel satır (`TestFeedVoids00168_NoEventNoCorrection`).
+  Manuel kaydın okuyucusu M17-53'ün ayrı ucudur.
+- **§4 yazar listesi (CLAUDE.md §4.3).** Adlar aynı kalır (`holding_feed`, `punch_feed`, `00050`): `transaction_voids`'a yeni bir
+  AFTER INSERT tetikleyicisi (`transaction_voids_punch_feed`) `punch_feed`'i çalıştırır ve `TG_RELID` bekçisi üçüncü tabloyu kabul
+  eder. `tappa_feedwriter` (NOBYPASSRLS, kendi tenant'ı) `punch_events`'te ilk olayın anahtarını ve kopyaladığı sütunları okur
+  (`seq`, `status`, `recorded_at`, `created_at` asla), `version` ve `status`'u yazar ve `tenants.feed_corrections_from`'u okur
+  (`TestFeedwriter_EveryGrantIsIndividuallyNecessary`, `TestFeedVoids00168_TheWriterAndItsReach`). Holding kaydı iptal edilemez
+  (00147'nin kemeri); kemer gevşese de iptal kolu yalnız `{employer,location}` rollü kendi olayını arar, holding punch'ının
+  olayını bulmaz (`TestFeedVoids00168_AHoldingPunchHasNoCorrection`). Holding akışı ve `tappa_holdingdefiner`'ın sütun matrisi
+  değişmez — ADR 0027 §2'ye dokunulmaz.
+- **§4.6.** Olay yazımı 55P03 alırsa iptal ve iz satırı birlikte geri alınır; panel 503 ve var olan cümle
+  (`TestVoidDB_AFeedLockWaitRollsTheVoidBack`). Tap yolu değişmez.
+- **§7.** İptalin gerekçesi akışa, webhook'a ve log'a girmez: olay yalnız ilk olayın sütunlarını taşır.
+- **Down** `voided` satırı ya da duyurunun yeni anahtarının (`announce.feed-corrections`, `admin_preferences`) bir kaydı varken 55000 ile hiçbir şeyi değiştirmeden durur
+  (`TestFeedVoids00168_TheDown`).
+- **Rehber** 6. baskı (2026-12-24): §1.5, §6.3, §6.4, §12'nin 3. maddesi, EN ve TR birlikte; `openapi.yaml`'ın iki öğe şemasında
+  `version` `[1, 2]`, `status` `[valid, voided]`, açıklaması anahtara bağlı. Q38'den (yeni enum değeri yerine eklemeli alan)
+  ayrılış kullanıcının 11 (a′) cevabıdır.

@@ -43,6 +43,8 @@ type ClaimQueueView struct {
 	Clipped bool
 	// Problem is one closed word (claimProblemHeading); "" draws nothing.
 	Problem string
+	// Lock is the week lock's refusal (M17-47q choice 1), as ReviewView.Lock; Problem is "" beside it.
+	Lock ProblemView
 }
 
 // ClaimQueueItem is one link of the list.
@@ -87,8 +89,11 @@ type ClaimFocusView struct {
 	NeedsStep bool
 	// StateLine says why Approve is not offered or what an Edit must do; "" for a pending claim.
 	StateLine string
-	// CanApprove draws Approve and the Edit field; Reject is always drawn.
+	// CanApprove draws Approve and the Edit field; Reject is always drawn -- unless WeekLocked.
 	CanApprove bool
+	// WeekLocked: the anchor's own unit-week is locked (M17-47q), so the claim is drawn "Week locked" and without the
+	// decision form (the gate refuses both outcomes there). The claim stays in the queue.
+	WeekLocked bool
 	// EditOpen opens the Edit field (the claimed moment no longer fits the window, or a typed time
 	// is shown again); EditLabel names it ("New clock-out time"); EditValue is the time typed, carried
 	// back; EditHint names the times that fit.

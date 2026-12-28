@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -68,9 +69,11 @@ func TestTally_CountsWhatTheListShows(t *testing.T) {
 		if venue == "Kitchen" {
 			department = dept
 		}
-		b.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, department_id, occurred_at, type, verdict, channel)
-		        VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8)`,
-			b.id, who, b.venues[venue], department, at(fmt.Sprintf("%02d:%02d:00", 1+i/3, (i*7)%60)), kind, v, channels[i%len(channels)])
+		channel := channels[i%len(channels)]
+		b.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, department_id, occurred_at, type, verdict, channel, entered_by)
+		        VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9)`,
+			b.id, who, b.venues[venue], department, at(fmt.Sprintf("%02d:%02d:00", 1+i/3, (i*7)%60)), kind, v, channel,
+			writerFor(t, data, b.id, channel))
 	}
 	// The days either side: not in the count.
 	b.tap(passTap{who: staying, venue: "Bar", at: hLocal(t, "2026-09-01", "23:59:00"), kind: "in"})
@@ -83,14 +86,14 @@ func TestTally_CountsWhatTheListShows(t *testing.T) {
 		name string
 		f    Filter
 	}{
-		{"no filter", Filter{Date: day}},
-		{"a venue", Filter{Date: day, LocationID: &bar}},
-		{"the other venue", Filter{Date: day, LocationID: &kitchen}},
-		{"a department", Filter{Date: day, DepartmentID: &dept}},
-		{"a person who has left, by name", Filter{Date: day, EmployeeName: "gone"}},
-		{"manual entries", Filter{Date: day, Channel: "manual"}},
-		{"QR and a venue", Filter{Date: day, Channel: "qr", LocationID: &kitchen}},
-		{"a verdict chosen: the tally ignores it", Filter{Date: day, Verdict: "flag"}},
+		{"no filter", Filter{View: permission.ViewAll(), Date: day}},
+		{"a venue", Filter{View: permission.ViewAll(), Date: day, LocationID: &bar}},
+		{"the other venue", Filter{View: permission.ViewAll(), Date: day, LocationID: &kitchen}},
+		{"a department", Filter{View: permission.ViewAll(), Date: day, DepartmentID: &dept}},
+		{"a person who has left, by name", Filter{View: permission.ViewAll(), Date: day, EmployeeName: "gone"}},
+		{"manual entries", Filter{View: permission.ViewAll(), Date: day, Channel: "manual"}},
+		{"QR and a venue", Filter{View: permission.ViewAll(), Date: day, Channel: "qr", LocationID: &kitchen}},
+		{"a verdict chosen: the tally ignores it", Filter{View: permission.ViewAll(), Date: day, Verdict: "flag"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, err := r.Screen(context.Background(), b.id, c.f)
@@ -128,14 +131,14 @@ func TestTally_CountsWhatTheListShows(t *testing.T) {
 		})
 	}
 	// Anti-vacuity: the fixture spans more than a page, and the leaver's records are found.
-	s, err := r.Screen(context.Background(), b.id, Filter{Date: day})
+	s, err := r.Screen(context.Background(), b.id, Filter{View: permission.ViewAll(), Date: day})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.Tally.Records != 34 || s.Tally.Records <= PageSize {
 		t.Fatalf("the day counts %d records, want the fixture's 34 (more than a page of %d)", s.Tally.Records, PageSize)
 	}
-	gone, err := r.Screen(context.Background(), b.id, Filter{Date: day, EmployeeName: "Gone"})
+	gone, err := r.Screen(context.Background(), b.id, Filter{View: permission.ViewAll(), Date: day, EmployeeName: "Gone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +225,7 @@ func TestRLS_Tally_AnotherTenantsRecordsAreNotCounted(t *testing.T) {
 		var n int64
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
 			row, err := store.New(tx).CountPanelTransactionsByVerdict(ctx, store.CountPanelTransactionsByVerdictParams{
+				ScopeAll: true,
 				TenantID: asked, FromAt: from, ToAt: now})
 			n = row.Records
 			return err

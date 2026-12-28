@@ -86,6 +86,14 @@ type AdminInvite struct {
 	CancelledAt *time.Time
 }
 
+type AdminPreference struct {
+	TenantID    uuid.UUID
+	AdminUserID uuid.UUID
+	Key         string
+	Value       []byte
+	UpdatedAt   time.Time
+}
+
 type AdminSession struct {
 	ID              uuid.UUID
 	TenantID        uuid.UUID
@@ -122,6 +130,30 @@ type AdminUser struct {
 	LinkedVia    *string
 	LinkedAt     *time.Time
 	UnlinkedAt   *time.Time
+	ScopeMode    string
+	ScopeGen     int64
+}
+
+type AdminUserScope struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	AdminUserID uuid.UUID
+	LocationID  uuid.UUID
+	ScopeGen    int64
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+}
+
+type AnnualLeaveEntitlement struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+	Days          int16
+	EffectiveFrom pgtype.Date
+	CreatedBy     uuid.UUID
+	CreatedAt     time.Time
+	DeletedBy     *uuid.UUID
+	DeletedAt     *time.Time
 }
 
 type ApiIdempotency struct {
@@ -199,6 +231,40 @@ type BillingPeriod struct {
 	CreatedAt          time.Time
 }
 
+type BusinessDeletionRequest struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	RequestedBy     uuid.UUID
+	RequestedAt     time.Time
+	ApprovedAt      *time.Time
+	CompletedAt     *time.Time
+	CancelledAt     *time.Time
+	ConfirmTo       *string
+	ConfirmAttempts int16
+}
+
+type CompanyLabel struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Code      string
+	Name      string
+	IsActive  bool
+	CreatedAt time.Time
+}
+
+type DayCutoffTierHistory struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	Level         string
+	LocationID    *uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	DayCutoff     pgtype.Time
+	Source        string
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+}
+
 type Department struct {
 	ID         uuid.UUID
 	TenantID   uuid.UUID
@@ -212,24 +278,60 @@ type Department struct {
 }
 
 type Employee struct {
+	ID                  uuid.UUID
+	TenantID            uuid.UUID
+	LocationID          *uuid.UUID
+	DepartmentID        *uuid.UUID
+	FullName            string
+	Role                *string
+	Email               *string
+	Status              string
+	InvitedAt           *time.Time
+	ActivatedAt         *time.Time
+	DeactivatedAt       *time.Time
+	CreatedAt           time.Time
+	ExternalRef         *string
+	EmployeeCode        *string
+	FirstName           *string
+	LastName            *string
+	UpdatedAt           time.Time
+	DayCutoff           pgtype.Time
+	HireDate            pgtype.Date
+	TerminationDate     pgtype.Date
+	EmploymentType      *string
+	RegistrationStatus  *string
+	FixedHours          pgtype.Numeric
+	StandardHoursPerDay pgtype.Numeric
+	PositionID          *uuid.UUID
+	CompanyLabelID      *uuid.UUID
+	DefaultPayType      string
+	AdminUserID         *uuid.UUID
+	// M17-07 (00139): when the person was first brought back from the archive. Written once by UnarchiveEmployee, never changed or cleared (employees_keep_the_returned_mark); read by the unstamped count only.
+	ReturnedAt *time.Time
+	// Q13 S6 (00181): when the person was anonymised from the panel. Written once by AnonymiseEmployee; an anonymised row stays deactivated (employees_anonymised_stays_archived).
+	AnonymisedAt       *time.Time
+	AppSigninRevokedAt *time.Time
+}
+
+type EmployeeDayCutoffException struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	Day        pgtype.Date
+	DayCutoff  pgtype.Time
+	CreatedBy  uuid.UUID
+	CreatedAt  time.Time
+}
+
+type EmployeeDayCutoffHistory struct {
 	ID            uuid.UUID
 	TenantID      uuid.UUID
-	LocationID    *uuid.UUID
-	DepartmentID  *uuid.UUID
-	FullName      string
-	Role          *string
-	Email         *string
-	Status        string
-	InvitedAt     *time.Time
-	ActivatedAt   *time.Time
-	DeactivatedAt *time.Time
-	CreatedAt     time.Time
-	ExternalRef   *string
-	EmployeeCode  *string
-	FirstName     *string
-	LastName      *string
-	UpdatedAt     time.Time
+	EmployeeID    uuid.UUID
+	EffectiveFrom pgtype.Date
 	DayCutoff     pgtype.Time
+	Source        string
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
 }
 
 type EmployeeInvite struct {
@@ -246,6 +348,71 @@ type EmployeeInvite struct {
 	ConsentedAt *time.Time
 	// HMAC of the token held by the consenting browser (ADR 0026). Never the raw token.
 	ConsentBindingHash *string
+	Origin             string
+}
+
+type EmployeePassword struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	Digest     string
+	SetEmail   string
+	SetAt      time.Time
+}
+
+type EmployeePasswordLink struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	TokenHash  string
+	LinkEmail  string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	UsedAt     *time.Time
+	RevokedAt  *time.Time
+}
+
+type EmployeePayPeriod struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	PayType    string
+	StartDate  pgtype.Date
+	EndDate    pgtype.Date
+	CreatedAt  time.Time
+}
+
+type EmployeePersonalDetail struct {
+	EmployeeID       uuid.UUID
+	TenantID         uuid.UUID
+	Nickname         *string
+	Gender           *string
+	BirthDate        pgtype.Date
+	Nationality      *string
+	IDCardNumber     *string
+	PassportNumber   *string
+	Address          *string
+	PhonePrimary     *string
+	PhoneSecondary   *string
+	GreetingLanguage *string
+	GreetingsEnabled bool
+}
+
+type EmployeeUnitAssignment struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	Source        string
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+}
+
+type EmploymentTypeLabel struct {
+	TenantID       uuid.UUID
+	EmploymentType string
+	Label          string
 }
 
 type FeedCounter struct {
@@ -267,12 +434,58 @@ type HoldingMember struct {
 	LockAnchor     bool
 }
 
+type HrSetting struct {
+	TenantID          uuid.UUID
+	LeaveDivisor      int16
+	WeeklyOffCap      int16
+	AnnualDefaultDays int16
+	BadgeAmberDays    int16
+	HolidayCredit     bool
+}
+
 type InviteRequest struct {
 	TenantID    uuid.UUID
 	EmployeeID  uuid.UUID
 	RequestedAt time.Time
 	LeaseUntil  *time.Time
 	Attempts    int32
+}
+
+type LeaveRecord struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+	TypeCode      string
+	StartDate     pgtype.Date
+	EndDate       pgtype.Date
+	BornStatus    string
+	Origin        string
+	LocationID    *uuid.UUID
+	DepartmentID  *uuid.UUID
+	PlanEntryID   *uuid.UUID
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+	RequesterLink *uuid.UUID
+}
+
+type LeaveStep struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	RecordID    uuid.UUID
+	Step        string
+	Reason      *string
+	PlanEntryID *uuid.UUID
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+}
+
+type LeaveType struct {
+	TenantID         uuid.UUID
+	Code             string
+	RequiresApproval bool
+	Active           bool
+	FullPayDays      *int16
+	HalfPayDays      *int16
 }
 
 type LegalDocument struct {
@@ -406,6 +619,20 @@ type PasswordReset struct {
 	CancelledAt *time.Time
 }
 
+type PlannedShift struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	EmployeeID   uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	WorkDate     pgtype.Date
+	StartTime    pgtype.Time
+	EndTime      pgtype.Time
+	CreatedBy    *uuid.UUID
+	CreatedAt    time.Time
+	Source       string
+}
+
 type PlatformAdmin struct {
 	ID               uuid.UUID
 	Email            string
@@ -460,6 +687,27 @@ type PolicyVersion struct {
 	Document  []byte
 	CreatedAt time.Time
 	CreatedBy *uuid.UUID
+}
+
+type Position struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Name      string
+	IsActive  bool
+	CreatedAt time.Time
+}
+
+type PublicHoliday struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	HolidayDate pgtype.Date
+	Name        string
+	Kind        string
+	Paid        bool
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+	DeletedBy   *uuid.UUID
+	DeletedAt   *time.Time
 }
 
 type PunchClaim struct {
@@ -519,6 +767,45 @@ type Session struct {
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 	RevokedAt  *time.Time
+}
+
+type ShiftLog struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	ParentID     *uuid.UUID
+	Kind         string
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	ShiftID      *uuid.UUID
+	TemplateID   *uuid.UUID
+	SourceMonday pgtype.Date
+	CreatedBy    *uuid.UUID
+	CreatedAt    time.Time
+	Source       string
+}
+
+type ShiftTemplate struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	Name         string
+	SourceMonday pgtype.Date
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+	DeletedBy    *uuid.UUID
+	DeletedAt    *time.Time
+}
+
+type ShiftTemplateSlot struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	TemplateID uuid.UUID
+	EmployeeID uuid.UUID
+	DayOffset  int16
+	StartTime  pgtype.Time
+	EndTime    pgtype.Time
+	OffCode    *string
 }
 
 type SitePunch struct {
@@ -581,6 +868,9 @@ type Tenant struct {
 	DayCutoff             pgtype.Time
 	StaffShiftVisible     bool
 	StaffHoursWeeks       *int16
+	RmsConnectedAt        *time.Time
+	FeedCorrectionsFrom   *time.Time
+	StaffPasswordSignin   bool
 }
 
 type TenantBranding struct {
@@ -656,6 +946,15 @@ type TransactionReview struct {
 	ReviewedAt    time.Time
 }
 
+type TransactionVoid struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	TransactionID uuid.UUID
+	Reason        string
+	VoidedBy      uuid.UUID
+	CreatedAt     time.Time
+}
+
 type WebhookDelivery struct {
 	TenantID       uuid.UUID
 	ID             uuid.UUID
@@ -680,4 +979,46 @@ type WebhookEndpoint struct {
 	Active           bool
 	CreatedAt        time.Time
 	RotatedAt        *time.Time
+}
+
+type WorkWeekLock struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	WeekStart    pgtype.Date
+	Action       string
+	ActorID      *uuid.UUID
+	CreatedAt    time.Time
+	TxID         interface{}
+	Source       string
+}
+
+type WorkWeekLockDay struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	LockID           uuid.UUID
+	EmployeeID       uuid.UUID
+	WorkDate         pgtype.Date
+	UnitMinutes      int64
+	ElsewhereMinutes int64
+	CreatedAt        time.Time
+}
+
+type WorkWeekLockPerson struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	LockID          uuid.UUID
+	EmployeeID      uuid.UUID
+	TotalMinutes    int64
+	RowsSeen        int32
+	Home            bool
+	CreatedAt       time.Time
+	FiguresVersion  *int16
+	WorkedMinutes   *int64
+	Unbucketed      *int32
+	CreditDays      *int16
+	OwedMinutes     *int64
+	OvertimeApplies *bool
+	PlannedMinutes  *int64
 }

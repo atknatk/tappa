@@ -215,8 +215,9 @@ eklenir (§18).
 
 **Çerez her durumda yazılır.** V1–V7'den geçen her istek — oturum olsun olmasın — imzalı
 `tappa_oauth_request` çerezine yazılır: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/admin`, `Max-Age=600`;
-içerik `client_id`, `redirect_uri`, `scope` (kanonik sıralı), `state`, `code_challenge`, oluşturma anı;
-imza HMAC (`TAPPA_OAUTH_HMAC_KEY`, alan etiketi `tappa/oauth/request/v1|`). İçerik sır değildir (challenge
+içerik `client_id`, `redirect_uri`, `scope` (kanonik sıralı; 2026-12-25'ten beri tek bir bit kümesi — sondaki not), `state`,
+`code_challenge`, oluşturma anı; imza HMAC (`TAPPA_OAUTH_HMAC_KEY`, alan etiketi `tappa/oauth/request/v1|`; 2026-12-25'ten
+beri `tappa/oauth/request/v2|`). İçerik sır değildir (challenge
 bir hash'tir); imza yalnız kurcalamayı keser. **Tek bekleyen istek** vardır: yeni bir yetkilendirme isteği
 öncekinin yerine yazar.
 
@@ -587,7 +588,7 @@ Kalıp `internal/apikey`'inkidir (`token.go:39-62`): önek + 43 karakter katı b
 
 - Saklanan değer: hex HMAC-SHA256(`TAPPA_OAUTH_HMAC_KEY`, alan etiketi ‖ değer); etiketler
   `tappa/oauth/secret/v1|`, `tappa/oauth/code/v1|`, `tappa/oauth/access/v1|`, `tappa/oauth/refresh/v1|`,
-  `tappa/oauth/request/v1|` (bekleyen istek çerezi), `tappa/oauth/request-digest/v1|` (`rd`). Yeni env
+  `tappa/oauth/request/v1|` (bekleyen istek çerezi; 2026-12-25'ten beri `request/v2|` — sondaki not), `tappa/oauth/request-digest/v1|` (`rd`). Yeni env
   anahtarı `namedKeys()`'e girer ve bütün anahtarlardan farklı olmak zorundadır
   (`internal/config/config.go:1211-1214`).
 - `token_hash` ve `code_hash` **küresel UNIQUE** (çözümleyiciyi bir satıra bağlar — md.7 (ii)).
@@ -655,6 +656,7 @@ OwnOnly bool}`. Bütün handler'ların tek yetki kaynağı yine `TenantID`'dir; 
 | `GET /v1/directory` | `employees:read` | **eş yarısı OAuth'a kapalı** (§8.5) |
 | `PUT /v1/locations/{ref}` | `locations:write` | |
 | `GET /v1/punches` (akış ve `from`/`to` geçmiş sorgusu) | `punches:read` | **eş punch'ları OAuth'a kapalı** (§8.5); `?scope=employer\|location` **punch parametresidir**, OAuth kapsamı değil — rehber ikisini ayrı adlandırır |
+| `GET /v1/shifts` (M17-44, 2026-12-25 notu) | `shifts:read` | vardiya planı; `timesheets:read` ve `punches:read` açmaz |
 | `POST /v1/sandbox/taps` (yalnız sandbox derlemesi) | **hiçbiri — OAuth'a kapalı** | simülasyon `tt_test_` anahtarıyla (§8.6) |
 | `GET /v1/sandbox/openapi.json` (yalnız sandbox) | — (kimliksiz) | |
 
@@ -1536,10 +1538,18 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   yönlüdür ve askının onay kutusu kalıbıyla açık onay ister.
 - **`response_type` (V3):** yok → `invalid_request` (eksik zorunlu parametre); var ve `code` değil →
   `unsupported_response_type` (RFC 6749 §4.1.2.1).
-- **Bekleyen istek çerezinin boyutu:** çerez adıyla birlikte en çok **3800 bayt**
-  (`MaxRequestCookieBytes`); içerik **HTML kaçışsız** JSON'la kodlanır (`state`'teki `<` 6 değil 1 bayt).
-  En kötü kabul edilen durum — beş kapsam, 512 baytlık dönüş adresi, JSON'un ikiye katladığı `"`'dan
-  1024 baytlık `state` — **ölçüldü: 3796 bayt** (pay 4 bayt; `TestOAuthRequest_TheCookieHasASizeBound`).
+- **Bekleyen istek çerezinin boyutu:** çerez adıyla birlikte en çok **3900 bayt** (`MaxRequestCookieBytes`; 3800'dü —
+  aşağıdaki M17-43 notu); içerik **HTML kaçışsız** JSON'la kodlanır (`state`'teki `<` 6 değil 1 bayt).
+  En kötü kabul edilen durum — kapalı kümenin bütün kapsamları, 512 baytlık dönüş adresi, JSON'un ikiye katladığı `"`'dan
+  1024 baytlık `state` — beş kapsamla **ölçüldü: 3796 bayt** (pay 4); sekiz kapsamla 3875 (aşağıdaki not;
+  `TestOAuthRequest_TheCookieHasASizeBound`).
+  **M17-43 (00167, 2026-12-25):** kapalı küme sekiz kapsama genişledi (79 mühürlü bayt), en kötü durum **3875 bayt**
+  oldu — kodlamadan bayt bayt hesaplandı (aynı hesap beş kapsamın ölçülmüş 3796'sını verir) ve test bu değere
+  birebir sabitlendi (CI ölçer); sınır aynı değişiklikte **3900 bayta** yükseltildi (öznitelikler — `Path`, `Max-Age`,
+  `HttpOnly`, `Secure`, `SameSite`, yaklaşık 60 bayt — ile RFC 6265 §6.1'in 4096'sının altında). Seçilmeyen yol:
+  kapsamları çerezde indeksle kodlamak (çerez biçimi değişirdi).
+  **2026-12-25:** o yol seçildi — kapsamlar artık bit kümesi, en kötü durum 3686 bayt (sekiz kapsam), sınır 3900'de
+  (sondaki *"bekleyen istek çerezinde kapsamlar bit kümesi"* notu).
   Kuralın genişlemesi `ErrRequestTooLarge` ile reddedilir, tarayıcının düşürebileceği bir çerez yazılmaz.
 - **`/oauth` log'suz Ingress yolundadır** (`deploy/k8s/40-ingress.yaml`, panelin `/admin` kalıbı). Kabul
   edilen bedeller (3. fazda yazıldı): controller'ın **hata** log'u upstream hata/zaman aşımında istek
@@ -1699,3 +1709,182 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
 - **Testler:** `TestConnectedApps_TheOwnerListsAndDisconnects` (kart sayfada, sırası, eski adresin 303'ü,
   yöneticinin üç 403'ü, kart içi sonuçlar, boş durum), `TestConnectedApps_AnUnreadableListLeavesTheRestOfTheSection`.
   Rehber §13.10 (EN/TR) kartın yerini *"Developers → Connected apps"* olarak anlatır.
+
+## Not — M17-43 (2026-12-24): üç kapsam ve kapsam değişikliği (migration 00167)
+
+- **§8.2'nin kapalı kümesi** üç kapsamla genişledi: `employment:read` (`GET /v1/employees/{ref}/employment`),
+  `employment:write` (`PUT /v1/employees/{ref}/employment`) ve `manual-records:read` (M17-53 için ayrılmış; bu
+  sürümde onunla açılan rota yoktur, OpenAPI onu "ayrılmış" diye yazar). 00104'ün dört CHECK'i,
+  `op_register_oauth_client` ve `oauth.KnownScopes` aynı migration'da genişler; Down yeni kapsamlı bir satır
+  varken 55000'le durur. Onay ekranının üç cümlesi yer tutucudur, kullanıcı onayı bekler.
+- **Örtük içerme yine yok:** `employees:write` alt kaynağı açmaz (koordinatör kararı 10 (ii)); var olan onaylar
+  genişlemez.
+- **Kapsam değişikliği (S4, koordinatör kararı (b), yalnız kod):** `op_set_oauth_client_scopes` bir uygulamanın
+  `allowed_scopes`'unu kapalı kümenin içinde yeniden yazar (ADR 0021 notu). Onaylar (`oauth_grants.scopes`) ve
+  token'lar **genişlemez**. **Daraltma anında etkilidir:** `resolve_oauth_token_by_hash` (00105, aynı imza ve
+  sütunlar) token'ın kapsamlarını uygulamanın canlı `allowed_scopes`'uyla kesişerek döndürür; çıkarılan kapsam
+  eski token'da bir sonraki istekte 403'tür. Refresh de aynı kesişimi basar (`Server.Refresh`: onayın kapsamları ∩ uygulamanın canlı
+  kümesi; hiçbiri kalmadıysa `invalid_scope`), yani token yanıtı çıkarılan kapsamı listelemez. Kod takası da aynı kesişimi yazar (`Server.ExchangeCode`: onay ile takas arasında daraltılan uygulamanın onayı ve ilk çifti
+  yalnız kalan kapsamları taşır; hiçbiri kalmadıysa `invalid_grant` ve kod harcanır), panelin *Connected apps* kartı da onayın kapsamlarını
+  uygulamanın canlı kümesiyle keserek gösterir (üçüncü göz DÜŞÜK, 2026-12-25). Adlandırılmış artık: istemcinin
+  kümesi refresh ve kod takası işlemlerinden önce kilitsiz okunur (`AuthenticateClient`); o anda yarışan bir daraltmada yanıtın
+  `scope`'u eski kümeyi gösterebilir, takasta onay satırı da az önce çıkarılmış kapsamı taşıyabilir — yetki genişlemez, çözümleyici
+  kullanımda yine canlı kümeyle keser, kart da her okumada canlı kümeyle keser. **Adlandırılmış bedel:** uygulama yeniden genişletilirse eski token
+  sahibinin **onayladığı** kapsamı geri alır — onaylamadığını asla. Üretimde bir uygulamaya kapsam vermek ayrı bir
+  kullanıcı kararıdır; operatör ekranı yoktur.
+
+## Not — M17-53 (2026-12-25): `manual-records:read`'in rotası
+
+- **§8.2'ye satır:** `GET /v1/manual-records` → `manual-records:read`. M17-43'ün notundaki "rotasız" durum kapandı; 00167 ile
+  bu rota `main`'e aynı sürümde girer. `punches:read` (ve başka hiçbir kapsam) bu rotayı açmaz; kapalı kümenin her kapsamı en az
+  bir rotayı açar (M17-53'ün yeni testi, CONTROL'üyle). OpenAPI ve rehber (8. baskı) kapsamı artık "ayrılmış" diye yazmaz.
+- **§8.5 bu uca da uygulanır (OA-4):** token'la okuma işverenin eş mekânda girdiği kayıtları dışarıda bırakır; API anahtarıyla
+  okumada eş mekân `holding_site_locations`'ın değerleriyle adlandırılır, şirket kodu yoktur.
+- **Cevap sırası:** zincir (401, 403 `api_disabled`, 403 `insufficient_scope`), sonra M17-46'nın işletme başına anahtarı (404,
+  sorgu ne olursa olsun), sonra parametreler (400).
+
+## Not — 2026-12-25: bekleyen istek çerezinde kapsamlar bit kümesi
+
+> Koordinatör kararı (2026-12-25), güvenlik sınırı değişikliği. Kod: `internal/oauth/request.go`, `internal/oauth/value.go`.
+> Yeni kapsam yok; kapalı kümenin sekiz kapsamı taşınır.
+
+- **Biçim (§4.2).** Çerezin JSON'unda kapsamlar artık kelime dizisi (`"s"`) değil, tek bir işaretsiz tamsayıdır (`"sb"`): `i`.
+  sıradaki kapsam `1<<i` bitidir. Diğer alanlar aynıdır; HMAC alan etiketi `tappa/oauth/request/v2|` olur (§7.2). Gerekçe: kapsam
+  kümesi büyüdükçe kelimeler çerezi `MaxRequestCookieBytes`'a (3900) yaklaştırıyordu. En kötü durum 3875 bayttan 3686 bayta iner
+  (sekiz kapsam). On altı kapsamda 3688 bayttır. Sınır **3900'de kalır**; 4000'e yükseltme yolu kullanılmaz.
+- **Bit sırası ayrı ve yalnız eklemeli bir listedir** (`scopeBits`), `KnownScopes`'un sıralı düzeni değildir:
+  `timesheets:read` 0, `employees:read` 1, `employees:write` 2, `locations:write` 3, `punches:read` 4, `employment:read` 5,
+  `employment:write` 6, `manual-records:read` 7. Verilen bir konum yeniden kullanılmaz, yeri değişmez ve silinmez. Emekliye ayrılan
+  bir kapsam yerini korur; biti artık reddedilir (kapalı kümede değildir) ve konumu testin `retired` kümesine adıyla yazılır. Yeni kapsam sonraki konumu alır.
+  `TestOAuthRequest_TheScopeBitsAreFrozen` her konumu adıyla dondurur ve listenin kapalı kümeye eşit olduğunu ölçer (fazlası,
+  eksiği ve tekrarı yok; CONTROL: liste sıralı düzen değildir).
+- **Okuma reddeder, daraltmaz.** `OpenRequest` şunları `ErrRequestInvalid` ile reddeder: hiç biti olmayan küme, listenin ötesinde
+  bir bit (64 bitin sonuncusu dahil), bilinen bitlerin yanında fazladan bir bit, ve düz işaretsiz tamsayı olmayan değer (negatif,
+  kesirli, üslü, metin, dizi, 64 biti aşan; alan hiç yoksa değer 0 okunur ve reddedilir; bilinmeyen anahtar da reddedilir). Kümenin bir parçası asla kabul edilmez, yani okunamayan küme hiçbir şey
+  vermez. İstemcinin kayıtlı olmadığı bir kapsamın biti çerezi açar ve `Recheck` onu reddeder (V6: `invalid_scope`, çerez silinir;
+  ret yolunda `access_denied`). Çerez kayıt defterinin yerine geçmez. İmza biti bağladığı için böyle bir bit ancak mühürleme ile
+  okuma arasında daraltılmış bir uygulamadan gelir. `SealRequest` V6'nın kanonik cevabı olmayan kapsamı yazmaz: boş, sırasız,
+  tekrarlı ya da bilinmeyen kapsam `ErrRequestInvalid` olur ve çerez yazılmaz. Testler:
+  `TestOAuthRequest_AnUnreadableScopeSetIsRefused`, `TestOAuthRequest_CookieSealsAndRefusesTampering`.
+- **Eski biçim.** Deploy'dan önce yazılmış bir çerez (kelimeler `"s"` altında, `request/v1|` ile imzalı) yeni etiketin imzasını
+  tutmaz. Aynı gövde yeni etiketle imzalanmış olsa da bilinmeyen alan (`"s"`) olarak reddedilir. İki yol da `ErrRequestInvalid`'dir.
+  Panel bunu süresi dolmuş çerezle **aynı** cevapla karşılar: 400 ve *"This request changed — start again from the app"* sayfası
+  (`problemOAuthChanged`, `internal/handler/oauthconsent.go`'nun `readPending`'i). 500 yoktur, yönlendirme yoktur, kod yazılmaz,
+  kısmi onay yoktur. **Girişten ve işletme geçişinden sonra da aynı cevap** (`landAfterSignIn`; koordinatör kararı 2026-12-25):
+  bekleyen istek çerezi **varsa ama açılmıyorsa** (eski biçim, süresi dolmuş, kurcalanmış) çerez silinir ve aynı 400 sayfası
+  döner — sessizce `/admin`'e düşmek kişinin uygulama için geldiğini söylemeden kaybettirirdi. Giriş kendisi geçerlidir (oturum
+  çerezi yazılmıştır), hiçbir şey paylaşılmaz. Çerez hiç yoksa iniş eskisi gibi `/admin`'dir (geçişte işlemler sayfası); geçerli
+  çerez `/continue`'ya gider. Oturumlu tarayıcının giriş sayfası (T318) da bu yoldan geçer. Testler:
+  `TestOAuthConsentDB_ADeniedOrRecheckedRequest` (onay POST'u, süresi dolmuş ve kurcalanmış çerez),
+  `TestOAuthConsentDB_ASignInWithAnUnopenablePendingRequestStartsAgain` (giriş: eski biçim ve süresi dolmuş çerez; çerezsiz `/admin`;
+  CONTROL: geçerli çerez onaya devam eder), `TestOAuthConsentDB_AnIdentitySignInLandsOnContinue` (kimlik girişi: süresi dolmuş
+  çerez), `TestOAuthConsentDB_ASignedInSignInPageLandsOnAPendingConsent` (T318). İşletme geçişi aynı fonksiyonu çağırır; açılmayan
+  çerezle ayrıca sürülmez (adlandırılmış boşluk). Sayfanın düğmesi *"Go to sign in"*'dir (istek bağlamında oturum henüz canlı
+  değildir); basılınca T318 yolu panele götürür.
+- **Adlandırılmış bedel — tam olarak.** (1) Geçişten önceki 10 dakikada açılmış istekler: eski binary'nin yazdığı her bekleyen
+  çerez (ömrü `Max-Age=600`, yani geçişten en çok 10 dakika öncesine kadar açılmış istekler) yeni binary'de açılmaz; o kişi
+  onayda, girişte ya da geçişte *"start again from the app"* sayfasını görür ve uygulamadan yeniden başlar. (2) Kısa pod örtüşmesi:
+  rollout süresince eski ve yeni pod'lar birlikte hizmet verir; bir isteğin çerezini bir sürüm yazıp ötekisi okursa iki yönde de
+  açılmaz (eski pod `"sb"`'yi bilinmeyen alan sayar ve v2 imzasını tutmaz; yeni pod v1 imzasını tutmaz). (3) Geri alma da aynı
+  bedeli öder: binary geri alınırsa yeni binary'nin yazdığı ve hâlâ ömrü olan çerezler eski binary'de açılmaz. Üç durumda da kayıp
+  yalnız bekleyen istektir; onay, kod ve token yazılmaz, var olan bağlantılar etkilenmez.
+- **Boyut testi (§4.2, L3).** `TestOAuthRequest_TheCookieHasASizeBound` en kötü durumu `scopeBits`'in uzunluğundan hesaplar (listenin
+  her biti dolu, 512 baytlık URI, JSON'un ikiye katladığı 1024 baytlık `state`). Ayrıca 16 konum için hesaplar; ikisinden biri
+  3900'ü aşarsa düşer. Gerçek yolun mühürlediği değer hesaplanana eşittir. Sekiz ve on altı konumun ölçüsü (3686, 3688) sabittir.
+- **Değişmeyenler.** V1–V7, `rd` (`request-digest/v1|`), çerezin öznitelikleri, ömrü ve tek bekleyen istek kuralı aynıdır. Kapalı
+  küme, onay cümleleri ve `oauth_*` tabloları değişmez; migration yoktur.
+
+## Not — M17-44 (2026-12-25): `shifts:read` ve `GET /v1/shifts`
+
+- **§8.2'nin kapalı kümesi** dokuzuncu kapsamla genişledi: `shifts:read` → `GET /v1/shifts` (vardiya planının dönem okuması;
+  migration 00173). Örtük içerme yine yok: `timesheets:read` ve `punches:read` bu rotayı açmaz; var olan onaylar genişlemez.
+  Onay ekranının cümlesi (*"See your employees' planned shifts"*) yer tutucudur, kullanıcı onayı bekler.
+- **Eş mekân yoktur:** plan satırının kişisi ve mekânı işletmenin kendisinindir (FK); §8.5'in süzgecine iş düşmez, holding
+  fonksiyonu çağrılmaz. Token ve anahtar aynı satırları okur.
+- **Çerez (bit kümesi notunun üstüne):** `shifts:read` `scopeBits`'in **8.** konumudur (koordinatör kararı, 2026-12-25; 9
+  `leave:read`'e, 10 `weeks:write`'a ayrıldı, birleşme sırası ne olursa olsun). Dokuz konumun kümesi 511'dir, sekizinki 255 gibi üç
+  hane: en kötü durum sekiz konumunkiyle aynıdır. `TestOAuthRequest_TheCookieHasASizeBound` onu `scopeBits`'in uzunluğundan hesaplar,
+  sabitlemez; sınır 3900 kalır. `TestOAuthRequest_TheScopeBitsAreFrozen` 8. konumu adıyla dondurur.
+- **Onay cümlesi USER onayı bekler; o zamana dek kapsam verilemez** (koordinatör kararı, 2026-12-25). `internal/oauth`'taki
+  `pendingUserApproval` listesi bugün tam olarak `shifts:read`'tir: `Authorize` (V6) onu adlandıran isteği onay sayfası çizilmeden
+  `invalid_scope` ile reddeder, `Recheck` onu taşıyan bekleyen isteği reddeder, `Approve` kod yazmadan reddeder (`ErrPendingScope`),
+  operatörün kaydı Go'da reddeder. SQL listeleri onu taşır (00173). `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz
+  (adlı bedel: kod yalnız `Approve`'dan gelir, refresh yalnız daraltır). Listeden çıkış yalnız USER onayını yazan değişiklikte olur.
+
+## Not — 2026-12-25: 00167'nin üç kapsamı bekleyen listeye girdi
+
+- **Değişiklik** (koordinatör kararı, 2026-12-25): `pendingUserApproval` artık `employment:read`, `employment:write`,
+  `manual-records:read` ve `shifts:read`'tir (kanonik sıra). Gerekçe: üç kapsamın onay cümlesi hiç onaylanmadı. `params.go`'nun
+  kendi yorumu onları *"pending the USER's approval"* diye anar (M17-43 seçim 1, M17-53), ama liste yalnız `shifts:read`'i
+  tutuyordu. Bu yüzden operatör onları bir uygulamaya verebiliyordu ve onay sayfası onaylanmamış cümleyi çizebiliyordu. Değişiklik
+  yalnız daraltır: listeye eklemek verilebileni azaltır; çıkarmak USER onayını yazan değişikliği ister (M17-44 notunun kuralı).
+- **Koruma:** `TestOAuthScope_EveryUnapprovedSentenceIsPending`. Kapalı kümenin her kapsamı ya onaylıdır ya bekler, ikisi birden
+  ya da hiçbiri olamaz. Onaylı kümede bugün `main`'deki beş kapsam vardır: `timesheets:read`, `employees:read`, `employees:write`,
+  `locations:write`, `punches:read`. Yeni bir kapsam, bekleyen listeye girene ya da cümlesi onaylanana dek bu testi kırar. Koruma listeyi
+  argüman olarak alır; CONTROL'ü listenin bir kopyasından bir kapsamı düşürür ve korumanın tam o kapsamı adlandırdığını ölçer.
+  Paketin listesi yalnız okunur, bu yüzden ileride `t.Parallel` ile okuyan bir test yarışa girmez.
+- **Testler:** bu kapsamları onay yoluyla veren iki `/v1` testi (istihdam, manuel kayıt) grant'i artık M17-44'ün `seedPendingGrant`'iyle
+  sahip bağlantısından tohumlar; iddiaları aynıdır. Dört ret testi her yeni kapsama bir vaka alır: liste ve `Authorize`/`Recheck`,
+  `Approve`'un kemeri, onay sayfası, operatör kaydı.
+- **Rehber:** §13.2 dört kapsamı birlikte *"henüz verilemez"* diye anar; §5.7 (istihdam) ve §9.5 (manuel kayıt), §9.6'nın
+  `shifts:read` için taşıdığı satır içi notu taşır; `openapi.yaml`'ın kapsam açıklamaları da aynısını söyler. Hepsi iki dildedir.
+  Rehberin 10. baskısı (2026-12-25) bunu değişiklik tablosunda kaydeder. Adlı bedel aynıdır:
+  `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz.
+
+## Not — M17-45 (2026-12-25): `leave:read` ve `GET /v1/leave`
+
+- **§8.2'nin kapalı kümesi** onuncu kapsamla genişledi: `leave:read` → `GET /v1/leave` (onaylı iznin dönem okuması, yalnız sınıfıyla;
+  migration 00175, gövdeler 00173'ten). Örtük içerme yok; var olan onaylar genişlemez. `scopeBits`'in **9.** konumudur
+  (`TestOAuthRequest_TheScopeBitsAreFrozen`); on konumun kümesi 1023'tür, en kötü çerez 3687 bayt (hesap; test onu konum sayısıyla
+  sabitler, sınır 3900). `pendingUserApproval` artık beş kapsamdır (`employment:read`, `employment:write`, `leave:read`, `manual-records:read`,
+  `shifts:read`; kanonik sıra, aşağıdaki notun dördüne `leave:read` eklendi): `leave:read`'in onay cümlesi yazılmadı, onay ekranının
+  etiketi çizilmeyen bir yer tutucudur. API anahtarı kapsam sormadan geçer (adlı bedel: bağlı işletmenin var olan her anahtarı
+  onaylı izni yeni onaysız okur).
+
+## Not — USER 2026-12-26: five sentences approved, O1 (beş cümle onaylandı)
+
+- **Karar:** USER, bekleyen beş kapsamın onay cümlelerini onayladı (koordinatör aracılığıyla, 2026-12-26, O1). Bu kapsamlar
+  `employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read`'tir. `pendingUserApproval` artık
+  boştur (`internal/oauth/params.go`). Kapı yerinde kalır; liste, cümlesi onaylanmamış bir sonraki kapsamda yeniden dolar.
+- **Kapının testi (merceğin ve güvenlik denetçisinin ORTA'sı, 2026-12-26):** liste boşken gerçek listeyi dolaşan ret
+  döngüleri kendi başlarına **hiç vaka koşmaz**. Kapının davranışını artık dikişler tutar. `internal/oauth`'ta üç kontrol
+  (`authorize`, `recheck`, `approve`) listeyi argüman olarak alır (`pendingIn`); dışa açık `Authorize`, `Recheck` ve `Approve`
+  onlara `pendingUserApproval`'ı verir. Operatör tarafında `appScopes` ve `appScopeOptions` kontrolü
+  `appScopesUnless`/`appScopeOptionsUnless`'e `oauth.PendingUserApproval` olarak verir. Testler paketin listesine yazmaz:
+  - `TestOAuthScope_ASyntheticPendingWordIsRefusedAtEveryCheck` sentetik bir listeyle (`timesheets:read`) üç reddi ölçer:
+    `invalid_scope`, `Recheck`'in reddi, store'a ulaşmadan `ErrPendingScope`.
+  - Sabit vaka (anti-vakuite): `internal/oauth`'un ret döngüleri (`Authorize`/`Recheck`, `Approve`'un kemeri, onaylanmamış
+    cümle koruması) gerçek listenin kelimelerine ek olarak her zaman sabit bir listeyle (`employees:read`) koşar.
+    `apps_test`'in 422 ve "form sunmaz" vakaları da sabit bir kontrolle (`timesheets:read`) dikişten koşar; 422'nin cümlesi
+    `appNoticeText`'ten okunur.
+  - Kaynak iğneleri: `TestOAuthScope_TheGateReadsTheRealList` ve
+    `TestOperatorApps_TheFormAndTheRegistrationReadTheRealPendingCheck`. Girişlerin gerçek listeyi ya da gerçek kontrolü
+    verdiğini ve dikişleri başka kimsenin çağırmadığını tutarlar; CONTROL'leri dörder kesiği adlandırır.
+  - Onay sayfası testi (`TestOAuthConsentDB_APendingScopeDrawsNoConsentPage`) HTTP katmanında listeyi alamaz. Liste boşken ret
+    döngüsü vaka koşmaz ve bunu `NOTE` satırıyla loglar; o katmanın kapısı dışa açık girişlerden geçer, onları yukarıdaki
+    iğne tutar.
+- **Cümleler:** ilk dördü kartların USER'a giden metnidir ve aynen kalır. `leave:read`'in yer tutucusunun yerini onaylı cümle alır:
+  *"See when your employees are on approved leave, and whether it is rest, unpaid or paid. The reason is never shown."*
+  (`TestOAuthScope_PendingUserApprovalIsAGate` beş cümleyi harfi harfine sabitler).
+- **Var olan izinlere dokunulmaz.** Listeden çıkmak hiçbir uygulamaya kapsam vermez. Grant'i yalnız sahibin onay
+  sayfasındaki onayından doğan kod yazar (`Approve` → `ExchangeCode`), ve kod yalnız uygulamanın `allowed_scopes`'unun içinde
+  kalır. `allowed_scopes`'u yalnız operatörün kaydı yazar; refresh ise yalnız daraltır. Üretimdeki bir uygulamaya bu kapsamların
+  verilmesi ayrı bir USER kararıdır (H4).
+- **Rehber ve `openapi.yaml`:** *"henüz verilemez"* notları kalktı (§5.7, §9.5, §9.6, §9.7, §13.2, iki dilde). Rehberin
+  11. baskısı (2026-12-26) bunu değişiklik tablosunda kaydeder.
+
+## Not — M17-44b (2026-12-26): `shifts:write` ve `PUT /v1/employees/{ref}/shifts`
+
+- **§8.2'nin kapalı kümesi** on ikinci kapsamla genişledi: `shifts:write` → `PUT /v1/employees/{ref}/shifts` (bağlı sistemin bir
+  kişinin bir birimdeki tek haftalık günlerini yeniden yazması; migration 00177, gövdeler 00176'dan, Down onları bayt bayt geri koyar).
+  Örtük içerme yok: `shifts:read` bu rotayı açmaz, `shifts:write` de `GET /v1/shifts`'i açmaz; var olan onaylar genişlemez.
+- **Çerez:** `shifts:write` `scopeBits`'in **11.** konumudur (koordinatör kararı; 10 `weeks:write`'ındır). On iki konumun kümesi
+  4095'tir, dört hane: en kötü çerez yine 3687 bayttır (hesap; `TestOAuthRequest_TheCookieHasASizeBound` onu konum sayısından hesaplar,
+  sınır 3900). `TestOAuthRequest_TheScopeBitsAreFrozen` 11. konumu adıyla dondurur.
+- **Onay cümlesi USER onaylıdır** (2026-12-26, M17-44b S2): *"Replace your employees' planned shifts with your connected system's
+  plan"*. Bu yüzden kapsam `pendingUserApproval`'a **girmez** ve ilk günden verilebilir — kartın "bekleyen listeye" taslağından adlı
+  sapma, koordinatörün sözüyle.
+- **Eş mekân yoktur:** yazılan satırın kişisi ve birimi işletmenin kendisinindir; holding fonksiyonu çağrılmaz. Token ve anahtar aynı
+  yazmayı yapar; anahtar kapsam sormadan geçer (adlı bedel: bağlı işletmenin var olan her anahtarı planı yeni onaysız yazar). Her başarılı
+  yazma `audit_log`'a `shift_plan.replaced` yazar; `detail`'i kapalı bir alan listesidir (kişi ve birim kimliği, hafta, günler, doğan
+  dilim sayısı, `via`, kimlik bilgisi, OAuth ise `client_id`).

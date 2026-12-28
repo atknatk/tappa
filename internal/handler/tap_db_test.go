@@ -46,6 +46,7 @@ import (
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/internal/store"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -111,7 +112,7 @@ func newTapHarness(t *testing.T) *tapHarness {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping tap page end-to-end tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping tap page end-to-end tests (real Postgres required)")
 	}
 	kek, err := hex.DecodeString(tapFakeKEK)
 	if err != nil {
@@ -124,7 +125,6 @@ func newTapHarness(t *testing.T) *tapHarness {
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")),
 		InviteHMACKey:  config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
 		TagKEK:         config.NewKey(kek),
-		RetentionYears: 2,
 		// The decision engine's two configured thresholds, set explicitly because a
 		// zero radius would silently make every GPS fix a miss and a zero debounce
 		// would disable §5 row 5.
@@ -275,16 +275,23 @@ func (h *tapHarness) newTag(t *testing.T, kek []byte, tenantID, locationID uuid.
 				h.employeeID, tenantID, locationID); e != nil {
 				return e
 			}
-			// Her own business day, far from now (M15-04): the harness runs with the switch on.
-			if _, e := fixtures.GiveFarDayCutoff(ctx, tx, tenantID, h.employeeID, time.Now()); e != nil {
-				return e
-			}
 		}
 		// Born in stock, stamped, mounted, counter moved (00100, T76).
 		return fixtures.LoadPlaque(ctx, tx, fixtures.Plaque{UID: uid, TenantID: tenantID, Wall: locationID, Key: ref, LastCtr: startCtr})
 	})
 	if err != nil {
 		t.Fatalf("fixture: %v", err)
+	}
+	if tenantID == h.tenantID {
+		// Her own business day, far from now (M15-04): the harness runs with the switch on. After the
+		// employee commits: GiveFarDayCutoff dates the value as the owner on another connection (M17-28).
+		err = h.data.WithTenant(context.Background(), tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			_, e := fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), tenantID, h.employeeID, time.Now())
+			return e
+		})
+		if err != nil {
+			t.Fatalf("fixture: day cutoff: %v", err)
+		}
 	}
 	return uid
 }

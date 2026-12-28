@@ -17,6 +17,7 @@ import (
 	"github.com/atknatk/tappa/internal/brand"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/pdf/fonts"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
@@ -290,6 +291,74 @@ type AdminAuth struct {
 	liveQRScreenURL string
 	liveQRCreates   *httpx.Limiter
 
+	// prefs reads a branch manager's selected branch (M17-10's panel.branch) for the request's scoped reads and
+	// writes it from the header's picker (M17-04, scope.go). Given by the PanelPreferences option; nil: a branch
+	// manager has no selection and every scoped read of theirs is empty (fail-closed).
+	prefs panelPreferences
+	// card is the person card's service (M17-06, employeecard.go). Given by the EmployeeCard option; nil: the card's
+	// routes answer "not available" and the People page draws no card filter, stat card or card link.
+	card panelCard
+	// scopes is the owner's mode-and-scope press on the Managers page (M17-04); nil: the press is not offered.
+	scopes managerScopes
+	// shifts is the shift plan's one write (M17-14, shiftwrite.go). Given by the ShiftPlan option; nil: the route
+	// answers 503 and writes nothing.
+	shifts panelShifts
+	// leave is leave's write path (M17-22, leave.go). Given by the LeaveWrites option; nil: the four routes answer 503
+	// and write nothing.
+	leave panelLeave
+	// voids is the void's write path (M17-29, voidwrite.go). Given by the PunchVoids option; nil: the route answers 503
+	// and writes nothing.
+	voids panelVoid
+	// leaveScreens is the leave screens' reads and the allowance writes (M17-25, leavescreens.go): the card's annual
+	// section, its two writes and the review page's pending block. Given by the LeaveScreens option; nil: the card draws no
+	// annual section, the review page no block, and the two writes answer 503.
+	leaveScreens panelLeaveScreens
+	// hr is head office's HR settings screen (M17-24, hrsettings.go). Given by the HRSettings option; nil: the tab is not
+	// drawn (PanelChrome.HR), the page says it is not available and the presses answer 503.
+	hr panelHR
+	// shiftGrid is the Shifts page's reads (M17-16, shifts.go). Given by the ShiftGrid option; nil: the tab is not
+	// drawn (PanelChrome.Shifts) and the page says the plan is not available.
+	shiftGrid panelShiftGrid
+	// workHours is the Work Hours page's reads and the week lock (M17-34, workhours.go). Given by the WorkHours
+	// option; without its grid, units or switch -- or for a business the parity switch is off for -- the tab is not
+	// drawn (PanelChrome.WorkHours) and every route answers 404.
+	workHours workHoursDeps
+	// overtime is the Overtime page's reads (M17-40, overtime.go). Given by the Overtime option; without one of its
+	// readers or its switch the tab is not drawn (PanelChrome.Overtime) and the route answers 404.
+	overtime overtimeDeps
+	// connection is the business's connection mark (M17-55, connected.go). Given by the Connection option; nil: no
+	// business is connected, and the Work Hours and Overtime pages, the card's Work hours and the files are as before.
+	// M17-54 reads it too (rmsowned.go): nil, every page draws the connected system's fields open and the handlers
+	// refuse nothing early -- the domain's own read in the write's transaction still refuses.
+	connection panelConnection
+	// shiftBulk is the Shifts page's bulk presses and template list (M17-15, shiftbulk.go). Given by the ShiftBulk option;
+	// nil: the tools are not drawn and the presses answer 503.
+	shiftBulk panelShiftBulk
+	// divisor is the business's leave divisor the Shifts page's contract split reads (M17-23 choice 6, shifts.go).
+	// Given by the HRDivisor option; nil: the split uses workweek's default.
+	divisor panelDivisor
+	// pdfFaces are the schedule export's four typefaces (M17-18, shiftspdf.go), parsed once here and shared read-only
+	// by every export.
+	pdfFaces fonts.Faces
+	// columns is the members' column preferences (M17-10, M17-16's column menu). Given by the PanelColumns option;
+	// nil: the menu draws its defaults and a press writes nothing.
+	columns panelColumns
+	// announcements is the members' announcement dismissals (T21, announcement.go). Given by the PanelAnnouncements option; nil:
+	// no announcement is drawn and a press writes nothing.
+	announcements panelAnnouncements
+	// shiftEditor is the shift editor's and the cover search's reads (M17-17, shiftedit.go). Given by the ShiftEditor
+	// option; nil: no cell opens an editor and the Add Employee button is not drawn.
+	shiftEditor panelShiftEditor
+	// shiftLeave is the editor's leave half -- the day types, their badges and the other units' labels (M17-17). Given
+	// by the ShiftLeave option; nil: the editor draws the day types closed ("not available") and the slices still save.
+	shiftLeave panelShiftLeave
+	// routes is the scope inventory scopeGate reads: panelRouteScopes, the one table (nil reads it too). A test that
+	// mounts a probe route of its own classifies it on a copy (withProbeRoutes); product code never changes it.
+	routes map[string]scopeClass
+	// collisions is the per-actor budget on answering a business-wide unique-key collision (M17-04, ADR 0052
+	// §5.5: an address already used in another branch -- the named, accepted cost; scope.go).
+	collisions *httpx.Limiter
+
 	// brands reads the business's brand for the chrome of every panel section (M10
 	// WL-8, panelbrand.go): one more read per panel request. It is a field of its own,
 	// not a method on accounts, for the reason WL-6 gave the reader its own type
@@ -370,6 +439,19 @@ type AdminAuth struct {
 	// memberships is the membership management (M14-16, adminmembers.go), given by the
 	// AdminMemberships option; nil answers its gated routes with 503.
 	memberships panelMemberships
+	// links is the owner's link between a panel login and its person's employee row (M17-51, ADR 0037 §4); nil:
+	// the link routes answer 503 and the Managers page draws no link column.
+	links panelLinks
+	// anonymiser is the owner's "anonymise this person" (Q13 S6, anonymise.go); anonymiseOn is its switch, true only
+	// while the retention period is configured. Off: the routes answer 404 and the card draws nothing of the step.
+	anonymiser  panelAnonymiser
+	anonymiseOn bool
+	// retention is the owner's "anonymise people past retention" (Q13 S7, retention.go); retentionOn is its switch and
+	// retentionDays the configured period, both from config.Retention. Off: the routes answer 404 and People draws
+	// nothing of the step.
+	retention     panelRetention
+	retentionOn   bool
+	retentionDays int
 
 	// See adminratelimit.go for why there are three and what each may refuse.
 	floodLimiter   *limiter
@@ -560,6 +642,10 @@ func NewAdminAuth(admins adminAuthenticator, rec auditRecorder, records panelLed
 	if err != nil {
 		return nil, err
 	}
+	pdfFaces, err := loadScheduleFaces()
+	if err != nil {
+		return nil, err
+	}
 	a := &AdminAuth{
 		admins:         admins,
 		audit:          rec,
@@ -578,6 +664,7 @@ func NewAdminAuth(admins adminAuthenticator, rec auditRecorder, records panelLed
 		brands:         brands,
 		brandWriter:    brandWriter,
 		logoGate:       logoGate,
+		pdfFaces:       pdfFaces,
 		uploads:        newUploadAdmission(brandUploadsInFlight),
 		encoder:        encoder,
 		notices:        notices,
@@ -612,6 +699,7 @@ func NewAdminAuth(admins adminAuthenticator, rec auditRecorder, records panelLed
 		brandUploadLimiter: newLimiter(brandUploadLimit, brandUploadPeriod),
 		brandWriteLimiter:  newLimiter(brandWriteLimit, brandWritePeriod),
 		brandUploadTimeout: brandUploadReadTimeout,
+		collisions:         newLimiter(collisionLimit, collisionPeriod),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -735,6 +823,7 @@ func (a *AdminAuth) Mount(r chi.Router) {
 		r.Use(a.sameOriginGate)
 		r.Use(a.requireAdmin())
 		r.Use(a.sessionGate)
+		r.Use(a.scopeGate) // M17-04: the plaques are head office's
 		r.Get(plaqueEncodeBusinessHref, a.plaqueEncodeBusiness)
 	})
 
@@ -921,7 +1010,9 @@ func (a *AdminAuth) Protect() func(http.Handler) http.Handler {
 		// budget. The shield must precede the resolver (it is what bounds the cost
 		// of an anonymous caller) and the session budget must follow it (it needs
 		// an identity to key on).
-		return a.floodGate("admin_panel")(a.requireAdmin()(a.sessionGate(next)))
+		//
+		// scopeGate is LAST (M17-04): it needs the identity, and a route it refuses reads nothing.
+		return a.floodGate("admin_panel")(a.requireAdmin()(a.sessionGate(a.scopeGate(next))))
 	}
 }
 
@@ -968,7 +1059,9 @@ func (a *AdminAuth) ProtectWriting() func(http.Handler) http.Handler {
 				a.requireAdmin()(
 					a.sessionGate(
 						a.formBindingGate(
-							a.suspensionGate(next))))))
+							// M17-04: the scope's class before the suspension ring, so that ring stays the last.
+							a.scopeGate(
+								a.suspensionGate(next)))))))
 	}
 }
 
@@ -994,7 +1087,8 @@ func (a *AdminAuth) protectWritingThroughSuspension() func(http.Handler) http.Ha
 			a.sameOriginGate(
 				a.requireAdmin()(
 					a.sessionGate(
-						a.formBindingGate(next)))))
+						a.formBindingGate(
+							a.scopeGate(next))))))
 	}
 }
 
@@ -1006,10 +1100,27 @@ func (a *AdminAuth) protectWritingThroughSuspension() func(http.Handler) http.Ha
 // asks; not telling OURSELVES would mean an outage looking like a wave of expired
 // sessions.
 func (a *AdminAuth) requireLogin(w http.ResponseWriter, r *http.Request) {
+	if a.scopeUnavailable(w, r) {
+		return
+	}
 	if err := httpx.AdminOf(r).Err; err != nil {
 		a.log.Error("panel: could not resolve the admin session", "err", err)
 	}
 	a.redirect(w, adminLoginPath)
+}
+
+// scopeUnavailable answers a request whose session was proved but whose scope could not be read
+// (adminauth.ErrScopeUnavailable, M17-03, ADR 0052 Ç1): a 503 and the read-failure page, before any
+// handler ran -- never the sign-in page (an outage must not read as a lost password) and never the
+// request served as if the person could see everything. It reports whether it answered.
+func (a *AdminAuth) scopeUnavailable(w http.ResponseWriter, r *http.Request) bool {
+	err := httpx.AdminOf(r).Err
+	if !errors.Is(err, adminauth.ErrScopeUnavailable) {
+		return false
+	}
+	a.log.Error("panel: could not read the admin's scope", "err", err)
+	a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+	return true
 }
 
 // The failure screens. problemAdminRestart is ONE value used for several internal
@@ -1133,9 +1244,11 @@ func readFailedProblem(r *http.Request) pages.ProblemView {
 // address shield and before anything is minted:
 //
 //	no cookie       the form, exactly as before -- zero database work.
-//	live session    303 to where a completed sign-in lands (landingAfterSignIn: the
+//	live session    303 to where a completed sign-in lands (landAfterSignIn: the
 //	                panel, or a pending app consent), no sign-in state minted. Even
 //	                with ?recovered=1: the sentence is for somebody about to sign in.
+//	                A pending request cookie that does not open is cleared and
+//	                answered with the consent's 400 "start again" page instead.
 //	dead cookie     the form, and the cookie is cleared. requireLogin sends a dead
 //	                cookie here without clearing it; clearing it HERE is what keeps
 //	                GET /admin -> login from resolving it again on every load.
@@ -1175,12 +1288,15 @@ func (a *AdminAuth) loginPageSignedIn(w http.ResponseWriter, r *http.Request) {
 		a.renderLoginForm(w, r)
 		return
 	}
-	a.redirect(w, a.landingAfterSignIn(r, "/admin"))
+	a.landAfterSignIn(w, r, "/admin")
 }
 
 // loginPageWithoutSession is LoginPage's answer to a panel cookie that did not
 // resolve to a live session. See LoginPage for the dead-cookie and outage rows.
 func (a *AdminAuth) loginPageWithoutSession(w http.ResponseWriter, r *http.Request) {
+	if a.scopeUnavailable(w, r) {
+		return
+	}
 	if err := httpx.AdminOf(r).Err; err != nil {
 		a.log.Error("panel: could not resolve the admin session on the sign-in page", "err", err)
 	} else {
@@ -1595,7 +1711,7 @@ func (a *AdminAuth) completeLogin(w http.ResponseWriter, r *http.Request, ip str
 	// (ADR 0031 §5.15).
 	a.log.Info("panel sign-in", "admin_user_id", v.AdminUserID, "ip", ip, "path", "legacy")
 	// A pending app consent (issue #37, ADR 0047 §4.2) lands on its ONE fixed continue path.
-	a.redirect(w, a.landingAfterSignIn(r, "/admin"))
+	a.landAfterSignIn(w, r, "/admin")
 }
 
 // failLogin is the SINGLE exit for every credential failure.
@@ -2160,7 +2276,9 @@ func (a *AdminAuth) renderPanel(w http.ResponseWriter, r *http.Request, status i
 	a.renderWithPolicy(w, r, status, c, adminCSPFor(chrome.DrawsLogo()))
 }
 
-// renderScripted is renderPanel for the ONE panel page that loads a script.
+// renderScripted is renderPanel for the panel pages that load a script: the transactions section (M6-03) and, since
+// M17-17, the Shifts page in an open week the member may plan (the editor's dialogs; every other state of that page
+// is renderPanel's).
 //
 // 🔴 IT IS A SEPARATE ENTRY POINT SO THAT THE WIDENING IS PER-PAGE RATHER THAN
 // PER-PANEL. M6-03 needed a script on the transactions section; giving the whole

@@ -98,7 +98,7 @@ func TestManualRecord_TheSameRecordPressedNTimesIsWrittenOnce(t *testing.T) {
 
 	// A DIFFERENT RECORD IS STILL WRITTEN: another instant, another direction, another author.
 	other := uuid.New()
-	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'Manager', $3, $4, 'manager')`,
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, scope_mode) VALUES ($1, $2, 'Manager', $3, $4, 'manager', 'all')`,
 		other, w.tenant, "m-"+other.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53))
 	for i, e := range []Entry{
 		{TenantID: w.tenant, EmployeeID: w.who, EnteredBy: w.admin, Direction: Out, At: at.Add(time.Minute)},

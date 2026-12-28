@@ -6,14 +6,21 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/db"
 )
 
 // testKey is a fixed, fake TAPPA_OAUTH_HMAC_KEY for the pure tests.
@@ -203,6 +210,256 @@ func TestOAuthScope_IsAClosedSet(t *testing.T) {
 	for _, s := range KnownScopes {
 		if ScopeLabel(s) == "" {
 			t.Errorf("%s has no consent sentence", s)
+		}
+	}
+}
+
+// pendingWords is the pending list as pinned (canonical order). It held 00167's three words, shifts:read and 00175's
+// leave:read from 2026-12-25 until the USER approved their five sentences (2026-12-26, O1): it is empty since.
+var pendingWords = []string{}
+
+// approvedO1 is the five words whose consent sentences the USER approved on 2026-12-26 (O1), each with the sentence as
+// approved -- leave:read's replaced the placeholder that never rendered.
+var approvedO1 = map[string]string{
+	"employment:read":     "See your employees' branch, contract hours, employment details and pay type",
+	"employment:write":    "Change your employees' branch, contract hours, employment details and pay type",
+	"leave:read":          "See when your employees are on approved leave, and whether it is rest, unpaid or paid. The reason is never shown.",
+	"manual-records:read": "Read the time records your managers entered by hand",
+	"shifts:read":         "See your employees' planned shifts",
+}
+
+// TestOAuthScope_PendingUserApprovalIsAGate (karar (koordinatör yetkisiyle, 2026-12-25)): the "USER onayı bekleyen
+// kapsamlar" list is exactly pendingWords; every word of it is in the closed set (the list gates a known word, never
+// admits an unknown one); Authorize refuses a request naming any one of them -- alone or beside an open scope -- as
+// invalid_scope at the registered URI, from a client whose allowed set holds it (the SQL lists accept it); Recheck
+// refuses a pending request carrying any one. CONTROL: an open scope from the same client is VerdictOK and rechecks.
+// O1 (USER 2026-12-26): each of the five approved words carries its approved sentence, is not pending, and is VerdictOK
+// and rechecks, alone and beside an open scope.
+func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
+	if !slices.Equal(pendingUserApproval, pendingWords) {
+		t.Fatalf("the pending list is %v; it was exactly %v when pinned (2026-12-25). A word leaves it only in the "+
+			"change that records the USER's approval of its consent sentence", pendingUserApproval, pendingWords)
+	}
+	for _, w := range pendingUserApproval {
+		if !slices.Contains(KnownScopes, w) || !Known(w) || !PendingUserApproval(w) {
+			t.Errorf("%s is pending but not a word of the closed set (KnownScopes)", w)
+		}
+	}
+	for _, w := range KnownScopes {
+		if PendingUserApproval(w) != slices.Contains(pendingUserApproval, w) {
+			t.Errorf("PendingUserApproval(%s) disagrees with the list", w)
+		}
+	}
+	if PendingUserApproval("webhooks:manage") || PendingUserApproval("") {
+		t.Error("a word outside the closed set reads as pending")
+	}
+	approved := slices.Sorted(maps.Keys(approvedO1))
+	for _, w := range approved {
+		if got := ScopeLabel(w); got != approvedO1[w] {
+			t.Errorf("%s's consent sentence is %q, want the approved %q", w, got, approvedO1[w])
+		}
+		if PendingUserApproval(w) {
+			t.Errorf("%s is approved (O1) but still pending", w)
+		}
+	}
+
+	c, base := authorizeFixture()
+	c.AllowedScopes = Canonical(append(append(c.AllowedScopes, pendingWords...), approved...))
+	lookup := func(context.Context, uuid.UUID) (Client, error) { return c, nil }
+	// The checks are driven through their seam (authorize, recheck; pendingIn), the real list for the real words --
+	// TestOAuthScope_TheGateReadsTheRealList pins that the exported entries pass exactly it -- and, ANTI-VACUITY, a fixed
+	// list holding employees:read, so the refusal loops never run zero cases while the real list is empty (O1).
+	refusals := pendingRefusals()
+	type authorizeCase struct {
+		name, scope string
+		list        []string
+		want        Verdict
+		errWord     string
+	}
+	cases := []authorizeCase{{"CONTROL: an open scope", "timesheets:read", pendingUserApproval, VerdictOK, ""}}
+	for _, g := range refusals {
+		cases = append(cases,
+			authorizeCase{g.name + " alone", g.word, g.list, VerdictRedirectError, ErrorInvalidScope},
+			authorizeCase{g.name + " beside an open one", "timesheets:read " + g.word, g.list, VerdictRedirectError, ErrorInvalidScope})
+	}
+	for _, w := range approved {
+		cases = append(cases,
+			authorizeCase{w + " alone, approved", w, pendingUserApproval, VerdictOK, ""},
+			authorizeCase{w + " beside an open one, approved", "timesheets:read " + w, pendingUserApproval, VerdictOK, ""})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			q := url.Values{}
+			for k, v := range base {
+				q[k] = append([]string(nil), v...)
+			}
+			q.Set("scope", tc.scope)
+			a, err := authorize(context.Background(), q.Encode(), lookup, tc.list)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.Verdict != tc.want || a.Error != tc.errWord || (a.Verdict == VerdictRedirectError && a.RedirectURI != c.RedirectURIs[0]) {
+				t.Fatalf("verdict %v error %q to %q; want %v %q", a.Verdict, a.Error, a.RedirectURI, tc.want, tc.errWord)
+			}
+		})
+	}
+	open := Request{ClientID: c.ID, RedirectURI: c.RedirectURIs[0], Scopes: []string{ScopeTimesheetsRead}}
+	if _, ok := Recheck(c, open); !ok {
+		t.Fatal("CONTROL: an open scope does not recheck")
+	}
+	for _, g := range refusals {
+		pending := open
+		pending.Scopes = Canonical([]string{g.word, ScopeTimesheetsRead})
+		if _, ok := recheck(c, pending, g.list); ok {
+			t.Fatalf("a pending request carrying %s rechecks", g.name)
+		}
+	}
+	for _, w := range approved {
+		r := open
+		r.Scopes = Canonical([]string{w, ScopeTimesheetsRead})
+		if _, ok := Recheck(c, r); !ok {
+			t.Errorf("a request carrying the approved %s does not recheck", w)
+		}
+	}
+}
+
+// pendingRefusal is one word the refusal loops refuse, with the list that holds it.
+type pendingRefusal struct {
+	name, word string
+	list       []string
+}
+
+// pendingRefusals is every word of the real list (with the real list) and, always, the fixed case: employees:read in a list
+// of its own -- so the loops that refuse a pending word run at least one case however empty the real list is.
+func pendingRefusals() []pendingRefusal {
+	out := []pendingRefusal{{"a fixed list's employees:read", ScopeEmployeesRead, []string{ScopeEmployeesRead}}}
+	for _, w := range pendingWords {
+		out = append(out, pendingRefusal{w, w, pendingUserApproval})
+	}
+	return out
+}
+
+// approvedSentences names the known words whose consent sentence the USER approved: the five on main when the guard was
+// written (2026-12-25), the five of O1 (USER 2026-12-26), weeks:write (M17-47 U12: USER 2026-12-26: yes -- it was
+// never pending) and shifts:write (M17-44b S2: USER-approved 2026-12-26 (text page) -- it was never pending either). 🔴 A word moves in
+// here only in the change that records the USER's approval of its sentence, written by the coordinator -- the same change
+// that takes it off pendingUserApproval.
+var approvedSentences = []string{"employees:read", "employees:write", "employment:read", "employment:write", "leave:read",
+	"locations:write", "manual-records:read", "punches:read", "shifts:read", "timesheets:read", "weeks:write", "shifts:write"}
+
+// unapprovedOutsideTheList is every known word whose sentence is not approved and that pending does not hold. It takes the
+// list as an argument so the CONTROL below never writes the package's pendingUserApproval (a parallel reader cannot race).
+func unapprovedOutsideTheList(pending []string) []string {
+	return unapprovedOutside(approvedSentences, pending)
+}
+
+// unapprovedOutside is unapprovedOutsideTheList over an approved list of the caller's (the CONTROL's fixed case).
+func unapprovedOutside(approved, pending []string) []string {
+	var out []string
+	for _, w := range KnownScopes {
+		if !slices.Contains(approved, w) && !slices.Contains(pending, w) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// TestOAuthScope_EveryUnapprovedSentenceIsPending (karar (koordinatör yetkisiyle, 2026-12-25)): every known word is
+// either approved (approvedSentences) or pending (pendingUserApproval), never neither and never both, so a new word fails
+// here until it is listed as pending or its sentence is approved; every approved word is known. CONTROL: the guard run
+// over a copy of the list with any one word dropped names exactly that word (the package's list is only read).
+func TestOAuthScope_EveryUnapprovedSentenceIsPending(t *testing.T) {
+	for _, w := range approvedSentences {
+		if !Known(w) {
+			t.Errorf("%s is approved but not a word of the closed set", w)
+		}
+		if PendingUserApproval(w) {
+			t.Errorf("%s is both approved and pending", w)
+		}
+	}
+	for _, w := range KnownScopes {
+		if PendingUserApproval(w) != slices.Contains(pendingUserApproval, w) {
+			t.Errorf("PendingUserApproval(%s) disagrees with the list the guard reads", w)
+		}
+	}
+	if missing := unapprovedOutsideTheList(pendingUserApproval); len(missing) != 0 {
+		t.Fatalf("%v: a consent sentence neither approved nor pending -- add the word to pendingUserApproval until the "+
+			"USER approves its sentence", missing)
+	}
+	for _, w := range pendingUserApproval {
+		dropped := slices.DeleteFunc(slices.Clone(pendingUserApproval), func(x string) bool { return x == w })
+		if got := unapprovedOutsideTheList(dropped); !slices.Equal(got, []string{w}) {
+			t.Errorf("CONTROL: with %s dropped from the list the guard names %v; want [%s]", w, got, w)
+		}
+	}
+	// ANTI-VACUITY (the loop above runs none while the list is empty, O1): an approved word taken out of the approved
+	// list, and pending nowhere, is named.
+	unlisted := slices.DeleteFunc(slices.Clone(approvedSentences), func(x string) bool { return x == ScopeLeaveRead })
+	if got := unapprovedOutside(unlisted, pendingUserApproval); !slices.Equal(got, []string{ScopeLeaveRead}) {
+		t.Errorf("CONTROL: with leave:read neither approved nor pending the guard names %v; want [leave:read]", got)
+	}
+}
+
+// errApproveReached is approveStore's answer: the approval reached its transaction.
+var errApproveReached = errors.New("approve reached the store")
+
+// approveStore is a Store that counts the transactions asked of it and opens none.
+type approveStore struct{ calls int }
+
+func (s *approveStore) WithTenant(context.Context, uuid.UUID, db.TxFunc) error {
+	s.calls++
+	return errApproveReached
+}
+func (*approveStore) GetOAuthClient(context.Context, uuid.UUID, *string) (db.ResolvedOAuthClient, error) {
+	return db.ResolvedOAuthClient{}, errApproveReached
+}
+func (*approveStore) GetOAuthCodeByHash(context.Context, string) (db.ResolvedOAuthCode, error) {
+	return db.ResolvedOAuthCode{}, errApproveReached
+}
+func (*approveStore) GetOAuthTokenByHash(context.Context, string) (db.ResolvedOAuthToken, error) {
+	return db.ResolvedOAuthToken{}, errApproveReached
+}
+
+type approveTrail struct{}
+
+func (approveTrail) RecordTx(context.Context, pgx.Tx, audit.Event) (uuid.UUID, error) {
+	return uuid.Nil, nil
+}
+
+// TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite (karar (koordinatör yetkisiyle, 2026-12-25)): Approve's belt --
+// an approval naming any word of pendingWords (pending the USER's approval of its consent sentence), alone or beside an
+// open scope, is ErrPendingScope and asks the store for no transaction, so no code is written. CONTROL: the same approval
+// of an open scope reaches the store, and so does each of O1's five approved words (USER 2026-12-26).
+func TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite(t *testing.T) {
+	st := &approveStore{}
+	srv, err := NewServer(testKey, st, approveTrail{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ch := pkcePair(strings.Repeat("v", 43))
+	req := Request{ClientID: uuid.New(), RedirectURI: "https://a.example/cb", ResponseType: ResponseTypeCode, Method: MethodS256,
+		Challenge: ch, State: "s"}
+	// Through the seam (approve; pendingIn), with the real list for the real words and the fixed case always
+	// (pendingRefusals: ANTI-VACUITY while the real list is empty).
+	for _, g := range pendingRefusals() {
+		for _, scopes := range [][]string{{g.word}, Canonical([]string{g.word, ScopeTimesheetsRead})} {
+			req.Scopes = scopes
+			if _, err := srv.approve(context.Background(), uuid.New(), uuid.New(), req, g.list); !errors.Is(err, ErrPendingScope) || st.calls != 0 {
+				t.Fatalf("%v (%s): %v after %d transaction(s); want ErrPendingScope and none", scopes, g.name, err, st.calls)
+			}
+		}
+	}
+	req.Scopes = []string{ScopeTimesheetsRead}
+	if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); errors.Is(err, ErrPendingScope) ||
+		!errors.Is(err, errApproveReached) || st.calls != 1 {
+		t.Fatalf("CONTROL: an open scope's approval: %v after %d transaction(s); want the store reached once", err, st.calls)
+	}
+	for _, w := range slices.Sorted(maps.Keys(approvedO1)) {
+		before := st.calls
+		req.Scopes = []string{w}
+		if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); errors.Is(err, ErrPendingScope) ||
+			!errors.Is(err, errApproveReached) || st.calls != before+1 {
+			t.Errorf("the approved %s's approval: %v after %d transaction(s); want the store reached", w, err, st.calls-before)
 		}
 	}
 }
@@ -512,19 +769,196 @@ func TestOAuthRequest_CookieSealsAndRefusesTampering(t *testing.T) {
 		"plain":             func(r *Request) { r.Method = "plain" },
 		"token":             func(r *Request) { r.ResponseType = "token" },
 		"a short challenge": func(r *Request) { r.Challenge = "x" },
-		"unsorted scopes":   func(r *Request) { r.Scopes = []string{"timesheets:read", "employees:read"} },
-		"no scopes":         func(r *Request) { r.Scopes = nil },
 		"a bad state":       func(r *Request) { r.State = "a\nb" },
 	} {
 		bad := r
 		edit(&bad)
-		sealed, _ := h.SealRequest(bad)
+		sealed, err := h.SealRequest(bad)
+		if err != nil {
+			t.Fatalf("%s: PREMISE: the seal writes a field outside its rule as it stands: %v", name, err)
+		}
 		if _, err := h.OpenRequest(sealed, now); err != ErrRequestInvalid {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// Scopes V6 would not have admitted are never written: the bit set holds a canonical set only.
+	for name, scopes := range map[string][]string{
+		"unsorted scopes":  {"timesheets:read", "employees:read"},
+		"a repeated scope": {"employees:read", "employees:read"},
+		"no scopes":        nil,
+		"an unknown scope": {"webhooks:manage"},
+	} {
+		bad := r
+		bad.Scopes = scopes
+		if sealed, err := h.SealRequest(bad); err != ErrRequestInvalid || sealed != "" {
+			t.Errorf("%s: sealed %q, %v; want nothing and ErrRequestInvalid", name, sealed, err)
+		}
+	}
+	if !strings.Contains(string(raw), `"sb":`+fmt.Sprint(uint64(1)<<1|1)) || strings.Contains(string(raw), `"s":`) {
+		t.Fatalf("the cookie does not carry the scopes as the bit set: %s", raw)
+	}
 	if h.RequestDigest(v) == h.RequestDigest(v+"x") || !h.SameRequest(v, h.RequestDigest(v)) || h.SameRequest(v, h.RequestDigest(v)[1:]) {
 		t.Fatal("the digest")
+	}
+}
+
+// signWire signs a raw JSON body under a label, as SealRequest's value is shaped -- the tests' way to
+// write a body the encoder would not (a wrong type, the earlier shape).
+func signWire(h *Hasher, label, body string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(body)) + "." + base64.RawURLEncoding.EncodeToString(h.mac(label, body))
+}
+
+// TestOAuthRequest_TheScopeBitsAreFrozen (ADR 0047's note of 2026-12-25): the cookie's bit order is its
+// own append-only list. Every position given is frozen below by name; a new scope may only append
+// (here and in scopeBits, in the same change). The list is the closed set and nothing more: no word
+// outside it, none missing, none twice -- and it is not KnownScopes' sorted order.
+func TestOAuthRequest_TheScopeBitsAreFrozen(t *testing.T) {
+	// retired names the positions whose scope left the closed set: each keeps its place and must be
+	// unknown (its bit is refused); every other position must be a known scope. None today.
+	retired := map[int]bool{}
+	frozen := []string{
+		0:  "timesheets:read",
+		1:  "employees:read",
+		2:  "employees:write",
+		3:  "locations:write",
+		4:  "punches:read",
+		5:  "employment:read",
+		6:  "employment:write",
+		7:  "manual-records:read",
+		8:  "shifts:read",  // 00173 (M17-44)
+		9:  "leave:read",   // 00175 (M17-45); the coordinator fixed 9 for leave:read and 10 for weeks:write (2026-12-25)
+		10: "weeks:write",  // 00176 (M17-47)
+		11: "shifts:write", // 00177 (M17-44b)
+	}
+	if len(scopeBits) < len(frozen) {
+		t.Fatalf("scopeBits has %d positions, %d were given: a position was removed", len(scopeBits), len(frozen))
+	}
+	for i, name := range frozen {
+		if scopeBits[i] != name {
+			t.Errorf("bit %d is %q, frozen as %q: a position moved", i, scopeBits[i], name)
+		}
+	}
+	if len(scopeBits) != len(frozen) {
+		t.Errorf("scopeBits appended %v: freeze the new positions here in the same change", scopeBits[len(frozen):])
+	}
+	if len(scopeBits) > 64 {
+		t.Fatalf("%d positions do not fit the cookie's 64-bit set", len(scopeBits))
+	}
+	seen := map[string]bool{}
+	for i, s := range scopeBits {
+		if seen[s] {
+			t.Errorf("%q has two positions", s)
+		}
+		seen[s] = true
+		switch {
+		case retired[i] && Known(s):
+			t.Errorf("bit %d (%q) is named retired but is still in the closed set", i, s)
+		case !retired[i] && !Known(s):
+			t.Errorf("%q has a position but is not in the closed set: name its position in retired, never remove it", s)
+		}
+	}
+	for _, s := range KnownScopes {
+		if !seen[s] {
+			t.Errorf("%q is in the closed set but has no position", s)
+		}
+	}
+	if strings.Join(scopeBits, " ") == strings.Join(KnownScopes, " ") {
+		t.Error("CONTROL: scopeBits is KnownScopes' sorted order; the bit order must not follow the sort")
+	}
+}
+
+// TestOAuthRequest_AnUnreadableScopeSetIsRefused (ADR 0047's note of 2026-12-25): a bit set with no bit,
+// a bit past the list, an extra bit beside known ones, or a value that is not a plain unsigned integer
+// is ErrRequestInvalid -- never a part of the set. Every known bit opens, alone and together; a bit for
+// a scope the client is not registered for opens and Recheck refuses it (V6). A cookie of the earlier
+// shape -- the words under "s" -- is refused under the earlier label and under this one.
+func TestOAuthRequest_AnUnreadableScopeSetIsRefused(t *testing.T) {
+	h := mustHasher(t)
+	_, ch := pkcePair(strings.Repeat("v", 43))
+	now := time.Unix(1_900_000_000, 0)
+	id := uuid.New()
+	w := requestWire{ClientID: id, RedirectURI: "https://a.example/cb", ResponseType: "code", Method: "S256", Challenge: ch,
+		State: "st", Created: now.Unix()}
+	n := uint(len(scopeBits))
+	all := uint64(1)<<n - 1
+	for i := uint(0); i < n; i++ {
+		w.ScopeBits = 1 << i
+		v, err := h.sealWire(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := h.OpenRequest(v, now)
+		if err != nil || strings.Join(got.Scopes, " ") != scopeBits[i] {
+			t.Fatalf("bit %d alone: %v, %v; want [%s]", i, got.Scopes, err, scopeBits[i])
+		}
+	}
+	w.ScopeBits = all
+	v, _ := h.sealWire(w)
+	if got, err := h.OpenRequest(v, now); err != nil || strings.Join(got.Scopes, " ") != strings.Join(KnownScopes, " ") {
+		t.Fatalf("every bit: %v, %v; want the closed set, sorted", got.Scopes, err)
+	}
+	for name, m := range map[string]uint64{
+		"no bit":                    0,
+		"the first bit past":        1 << n,
+		"the last bit of the word":  1 << 63,
+		"every bit":                 ^uint64(0),
+		"known bits and one past":   all | 1<<n,
+		"one known bit and the top": 1 | 1<<63,
+	} {
+		w.ScopeBits = m
+		v, err := h.sealWire(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := h.OpenRequest(v, now); err != ErrRequestInvalid || got.Scopes != nil {
+			t.Errorf("%s (%d): %v, %v; want no scopes and ErrRequestInvalid", name, m, got.Scopes, err)
+		}
+	}
+	head := `{"c":"` + id.String() + `","r":"https://a.example/cb","t":"code","m":"S256","x":"` + ch + `",`
+	tail := `,"st":"st","at":` + fmt.Sprint(now.Unix()) + `}`
+	if _, err := h.OpenRequest(signWire(h, labelRequest, head+`"sb":3`+tail), now); err != nil {
+		t.Fatalf("CONTROL: the hand-signed body does not open: %v", err)
+	}
+	for name, sb := range map[string]string{
+		"negative":           `"sb":-1`,
+		"a fraction":         `"sb":1.5`,
+		"an exponent":        `"sb":1e1`,
+		"a string":           `"sb":"3"`,
+		"an array":           `"sb":[0,1]`,
+		"past 64 bits":       `"sb":18446744073709551616`,
+		"an unknown key":     `"sb":3,"sb0":3`,
+		"the bits and words": `"sb":3,"s":["employees:read","timesheets:read"]`,
+	} {
+		if got, err := h.OpenRequest(signWire(h, labelRequest, head+sb+tail), now); err != ErrRequestInvalid || got.Scopes != nil {
+			t.Errorf("%s: %v, %v; want ErrRequestInvalid", name, got.Scopes, err)
+		}
+	}
+	if got, err := h.OpenRequest(signWire(h, labelRequest, head+tail[1:]), now); err != ErrRequestInvalid || got.Scopes != nil {
+		t.Errorf("no \"sb\" at all (it reads as 0): %v, %v; want ErrRequestInvalid", got.Scopes, err)
+	}
+	old := head + `"s":["employees:read","timesheets:read"]` + tail
+	for name, label := range map[string]string{"under request/v1": "tappa/oauth/request/v1|", "under this label": labelRequest} {
+		if got, err := h.OpenRequest(signWire(h, label, old), now); err != ErrRequestInvalid || got.Scopes != nil {
+			t.Errorf("the earlier shape %s: %v, %v; want ErrRequestInvalid (start again)", name, got.Scopes, err)
+		}
+	}
+	if labelRequest == "tappa/oauth/request/v1|" {
+		t.Fatal("the bit set is signed under the earlier label")
+	}
+	// A bit for a scope the client is not registered for: the cookie opens, the recheck refuses it.
+	w.ScopeBits = 1<<0 | 1<<2 // timesheets:read, employees:write
+	v, _ = h.sealWire(w)
+	got, err := h.OpenRequest(v, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Client{ID: id, RedirectURIs: []string{"https://a.example/cb"}, AllowedScopes: []string{ScopeTimesheetsRead}}
+	if redirectOK, scopesOK := Recheck(c, got); !redirectOK || scopesOK {
+		t.Fatalf("a bit outside the client's set: redirect %v, scopes %v; want true, false", redirectOK, scopesOK)
+	}
+	c.AllowedScopes = []string{ScopeTimesheetsRead, ScopeEmployeesWrite}
+	if _, scopesOK := Recheck(c, got); !scopesOK {
+		t.Fatal("CONTROL: the client registered for both is refused")
 	}
 }
 
@@ -533,13 +967,24 @@ func TestOAuthRequest_CookieSealsAndRefusesTampering(t *testing.T) {
 // and a sealed value that would pass MaxRequestCookieBytes with its name is ErrRequestTooLarge. The
 // worst case V2, V6 and V7 admit fits; one past V7's bound does not.
 //
-// THE WORST CASE IS FIVE SCOPES, not two (phase 3's correction of the comment and the case): the
-// closed set's five words (V6 admits them all for an app registered with all five), a 512-byte
+// THE WORST CASE IS EVERY SCOPE, not two (phase 3's correction of the comment and the case): the
+// closed set's words (V6 admits them all for an app registered with all of them), a 512-byte
 // redirect URI (V2's bound) and a 1024-byte state of '"' -- the character JSON doubles. Measured with
-// the name: 3796 bytes, MaxRequestCookieBytes 3800 -- a margin of 4 bytes. That margin is the reason
-// the bound exists: any widening of V2, V6 (a sixth scope) or V7 is refused by SealRequest
+// the name and five scopes: 3796 bytes under a bound of 3800. 00167 (M17-43) widened the set to eight
+// (79 sealed bytes more: 3875, pinned until the bit set), and the bound went to 3900 in the same change: the margin is the reason
+// the bound exists -- any further widening of V2, V6 or V7 is refused by SealRequest
 // (ErrRequestTooLarge, the consent's error page) rather than written as a cookie a browser may drop
-// (RFC 6265 §6.1's 4096 per cookie is the ceiling 3800 keeps under, with room for the attributes).
+// (RFC 6265 §6.1's 4096 per cookie is the ceiling 3900 keeps under, with room for the attributes).
+//
+// SINCE THE BIT SET (ADR 0047's note of 2026-12-25) the scopes are one integer: the worst case is
+// computed from scopeBits' length -- every bit of the list set -- and from sixteen positions, which
+// must fit too. The list's own case is computed, never pinned: since 00175 (M17-45) it has ten
+// positions, a set of 1023 -- four digits, one more than eight or nine positions' 255 and 511 -- so it
+// seals to 3687 bytes (the arithmetic: the raw base64 of one plaintext byte more, from the plaintext
+// length the 3686 and 3688 imply); since 00176 (M17-47) eleven, a set of 2047 -- still four digits, so 3687 too; since
+// 00177 (M17-44b) twelve, a set of 4095 -- four digits, 3687 again;
+// eight positions seal to 3686 and sixteen (65535, five digits) to 3688.
+// Those three encodings are pinned by position count, not by the list. The bound stays 3900.
 func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 	h := mustHasher(t)
 	_, ch := pkcePair(strings.Repeat("v", 43))
@@ -562,8 +1007,29 @@ func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the worst admitted case: %v", err)
 	}
-	if n := len(RequestCookieName) + 1 + len(worst); n > MaxRequestCookieBytes || n < MaxRequestCookieBytes-64 {
-		t.Fatalf("the worst admitted case is %d bytes with the name, the bound %d -- the comment's 3796 no longer holds", n, MaxRequestCookieBytes)
+	sized := func(positions int) int {
+		w := requestWire{ClientID: r.ClientID, RedirectURI: r.RedirectURI, ResponseType: r.ResponseType, Method: r.Method,
+			Challenge: r.Challenge, ScopeBits: uint64(1)<<uint(positions) - 1, State: r.State, Created: r.Created}
+		v, err := h.sealWire(w)
+		if err != nil {
+			t.Fatalf("the worst case with %d positions: %v", positions, err)
+		}
+		return len(RequestCookieName) + 1 + len(v)
+	}
+	if n := len(RequestCookieName) + 1 + len(worst); n != sized(len(scopeBits)) {
+		t.Fatalf("the worst admitted case is %d bytes, the computed one %d", n, sized(len(scopeBits)))
+	}
+	t.Logf("the worst admitted case with scopeBits' %d positions: %d bytes (the bound %d); with sixteen: %d",
+		len(scopeBits), sized(len(scopeBits)), MaxRequestCookieBytes, sized(max(16, len(scopeBits))))
+	for _, positions := range []int{len(scopeBits), max(16, len(scopeBits))} {
+		if n := sized(positions); n > MaxRequestCookieBytes {
+			t.Fatalf("with %d scopes the worst case is %d bytes, past the bound %d", positions, n, MaxRequestCookieBytes)
+		}
+	}
+	if n8, n10, n11, n12, n16 := sized(8), sized(10), sized(11), sized(12), sized(16); n8 != 3686 || n10 != 3687 || n11 != 3687 ||
+		n12 != 3687 || n16 != 3688 {
+		t.Fatalf("the worst case is %d bytes with eight positions, %d with ten, %d with eleven, %d with twelve and %d with "+
+			"sixteen (the comment's 3686, 3687, 3687, 3687 and 3688)", n8, n10, n11, n12, n16)
 	}
 	r.State = strings.Repeat(`"`, MaxStateBytes+100)
 	if _, err := h.SealRequest(r); err != ErrRequestTooLarge {

@@ -69,6 +69,17 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 		// backlog T14): a minting request started by another site is refused.
 		case pages.TabEmployees:
 			r.With(a.mintGate(armsRosterConfirmation)).Get(s.Href, a.employeesSection)
+			// M17-06: the person card (a scoped read), its edit page and the business's lists (head office).
+			r.Get(employeeCardHref, a.employeeCardPage)
+			// M17-36: the person's work hours as a spreadsheet and as a PDF (the card's gate, then the range).
+			r.Get(employeeCardWorkHoursXLSXHref, a.employeeCardWorkHoursXLSX)
+			r.Get(employeeCardWorkHoursPDFHref, a.employeeCardWorkHoursPDF)
+			r.Get(employeeCardEditHref, a.employeeCardEdit)
+			// Q13 S6: the anonymisation's confirmation page -- 404 while the retention switch is off (anonymise.go).
+			r.Get(employeeCardAnonymiseHref, a.employeeAnonymisePage)
+			// Q13 S7: the retention action's confirmation page -- 404 while the retention switch is off (retention.go).
+			r.Get(employeesRetentionHref, a.employeesRetentionPage)
+			r.Get(employeeListsHref, a.employeeLists)
 		case pages.TabLocations:
 			r.With(a.mintGate(armsLocationsConfirmation)).Get(s.Href, a.locationsSection)
 		case pages.TabReports:
@@ -93,10 +104,34 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 		// GRP-1: both roles; a business in no group reads the empty state (group.go).
 		case pages.TabGroup:
 			r.Get(s.Href, a.groupSection)
+		// M17-16: one unit's week of the plan, and the plan's log (shifts.go) -- scoped reads.
+		case pages.TabShifts:
+			r.Get(s.Href, a.shiftsSection)
+			r.Get(shiftsLogHref, a.shiftsLog)
+			// M17-18: the unit's week as a PDF (shiftspdf.go) -- a scoped read.
+			r.Get(shiftsPDFHref, a.shiftsPDF)
+			// M17-17: the cell editor's fragment and the cover search (shiftedit.go) -- scoped reads.
+			r.Get(shiftsEditorHref, a.shiftsEditor)
+			r.Get(shiftsCoverHref, a.shiftsCover)
+		// M17-24: head office's HR settings (hrsettings.go) -- class 1, a branch manager is refused before it.
+		case pages.TabHR:
+			r.Get(s.Href, a.hrSection)
 		default:
 			r.Get(s.Href, a.section(s.Tab))
 		}
 	}
+	// M17-34: the Work Hours grid (workhours.go) -- the one switch section (pages.SwitchSections), mounted by hand
+	// because it is not a PanelSections row: a scoped read that answers 404 while the parity switch is off; the
+	// week lock's confirmation is head office's (scope.go).
+	r.Get(workHoursHref, a.workHoursSection)
+	r.Get(workHoursLockHref, a.workHoursLockConfirm)
+	// M17-36: the unit's range as a spreadsheet (workhoursexport.go) -- a scoped read, 404 while the switch is off.
+	r.Get(workHoursExportHref, a.workHoursExport)
+	// M17-40: the Overtime page (overtime.go) -- the second switch section, mounted by hand for Work Hours' reason: a
+	// scoped read that answers 404 while the parity switch is off.
+	r.Get(overtimeHref, a.overtimeSection)
+	r.Get(workDayHref, a.workDaySection)
+	r.Get(workDayManualHref, a.workDayManualDialog)
 	r.Get(docketFragmentPath, a.transactionDockets)
 	// 🔴 THE CSV EXPORT IS REGISTERED HERE FOR THE SAME REASON THE FRAGMENT IS, AND
 	// ITS ONE SIDE EFFECT WAS WEIGHED RATHER THAN OVERLOOKED. It is not a section —
@@ -148,6 +183,11 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 	// owner-only by the policy engine inside the handler, mounted only while TAPPA_ADMIN_IDENTITY is on.
 	a.mountGated(r, adminauth.SurfaceAdminInvites, func(r chi.Router) {
 		r.Get(managersHref, a.managersPage)
+	})
+	// THE LINK SCREEN (M17-51, ADR 0037 §4): a read -- the pick list and the confirmation; owner-only inside the
+	// handler. Mounted with the membership list it hangs off (SurfaceMembershipManagement).
+	a.mountGated(r, adminauth.SurfaceMembershipManagement, func(r chi.Router) {
+		r.Get(managersLinkHref, a.managerLinkPage)
 	})
 	// THE LINK BY E-MAIL'S PAGE (M14-22): a read -- the state, and in the browser holding the mailed
 	// link the one press; it spends nothing. Mounted only while TAPPA_ADMIN_IDENTITY is on.
@@ -205,12 +245,82 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// (Adding a person and re-inviting one are in the sibling group at the end of
 		// this function: a suspension does not stop them — ADR 0025 §3.)
 		r.Post(employeeDeactivateHref, a.employeeDeactivate)
+		// M17-07: bringing an archived person back WIDENS who can tap as somebody, so a suspension stops it
+		// (ADR 0025 §3's exception list is not widened).
+		r.Post(employeeUnarchiveHref, a.employeeUnarchive)
 		// THE PHONE APPROVAL (M16-23, employeeapproval.go): both roles, one way, and stopped by a
 		// suspension -- ADR 0025 §3's exception list names no approval.
 		r.Post(employeeApprovalHref, a.employeeApproval)
+		// THE HEADER'S BRANCH CHOICE (M17-04): a preference inside the scope, stopped by a suspension like every
+		// write of this group (ADR 0025 §3's exception list is not widened).
+		r.Post(panelBranchHref, a.handleBranch)
 		// (Signing a person's phones out, T59, is in the sibling group at the end of this
 		// function: a suspension does not stop it -- ADR 0025 §3, user decision 2026-11-09.)
 		r.Post(employeeMoveHref, a.employeeMove)
+		// M17-06: the person card's edits and the business's lists -- head office (class 1), stopped by a
+		// suspension like the move beside them (ADR 0025 §3's exception list is not widened).
+		r.Post(employeeCardNameHref, a.employeeCardName)
+		r.Post(employeeCardEmploymentHref, a.employeeCardEmployment)
+		r.Post(employeeCardPersonalHref, a.employeeCardPersonal)
+		r.Post(employeeCardPayHref, a.employeeCardPay)
+		// Q13 S6: anonymising an archived person -- the owner's, irreversible and not a defence, so a suspension stops
+		// it (ADR 0025 §3's exception list is not widened); 404 while the retention switch is off (anonymise.go).
+		r.Post(employeeCardAnonymiseHref, a.employeeAnonymise)
+		// Q13 S7: anonymising the people past retention -- the owner's, as the card's step; a suspension stops it (ADR
+		// 0025 §3's exception list is not widened); 404 while the retention switch is off (retention.go).
+		r.Post(employeesRetentionHref, a.employeesRetention)
+		r.Post(employeeListsHref, a.employeeListsSave)
+		// M17-14: the shift plan's one write (a replace of a person's days at one unit) -- scoped, checked inside the
+		// write's transaction, and stopped by a suspension (ADR 0025 §3's exception list is not widened).
+		r.Post(shiftDaysHref, a.shiftDaysSave)
+		// M17-15: copying a week and the unit's templates -- scoped and checked inside the write like the replace of days, and
+		// stopped by a suspension (ADR 0025 §3's exception list is not widened).
+		r.Post(shiftsCopyHref, a.shiftsCopy)
+		r.Post(shiftsTemplatesHref, a.shiftsTemplateSave)
+		r.Post(shiftsTemplateApplyHref, a.shiftsTemplateApply)
+		r.Post(shiftsTemplateDeleteHref, a.shiftsTemplateDelete)
+		// Leave's four writes (M17-22): suspended like every write here.
+		r.Post(leaveMarkHref, a.leaveMark)
+		r.Post(leaveConfirmHref, a.leaveConfirm)
+		r.Post(leaveCancelHref, a.leaveCancel)
+		r.Post(leaveDecideHref, a.leaveDecide)
+		// M17-29: voiding a record -- scoped, checked inside the write, and stopped by a suspension (ADR 0025 §3's
+		// exception list is not widened).
+		r.Post(voidsHref, a.punchVoid)
+		// M17-25: the person card's annual allowance rows -- head office's (class 1), stopped by a suspension like the
+		// card's other edits (ADR 0025 §3's exception list is not widened).
+		r.Post(employeeCardAnnualHref, a.employeeCardAnnualAdd)
+		r.Post(employeeCardAnnualDeleteHref, a.employeeCardAnnualDelete)
+		// M17-24: head office's HR settings -- the parameters, a type's numbers and the holidays -- suspended like every
+		// write here (ADR 0025 §3's exception list is not widened).
+		r.Post(hrSettingsSaveHref, a.hrSettingsSave)
+		r.Post(hrTypesHref, a.hrTypeSave)
+		r.Post(hrHolidayAddHref, a.hrHolidayAdd)
+		r.Post(hrHolidayEditHref, a.hrHolidayEdit)
+		r.Post(hrHolidayRemoveHref, a.hrHolidayRemove)
+		r.Post(hrHolidaySeedHref, a.hrHolidaySeed)
+		// M17-16: the Shifts page's two preferences -- the unit (scoped) and the columns (one's own) -- stopped by a
+		// suspension like the header's branch choice (ADR 0025 §3's exception list is not widened).
+		r.Post(shiftsUnitHref, a.shiftsUnitSave)
+		r.Post(shiftsColumnsHref, a.shiftsColumnsSave)
+		// M17-34: the Work Hours page's unit (a preference, scoped) and head office's lock and unlock of a unit's week --
+		// stopped by a suspension like every write here (ADR 0025 §3's exception list is not widened).
+		r.Post(workHoursUnitHref, a.workHoursUnitSave)
+		r.Post(workHoursColumnsHref, a.workHoursColumnsSave)
+		// T21: dismissing the overtime announcement -- one's own preference, stopped by a suspension like the column menus
+		// beside it (ADR 0025 §3's exception list is not widened).
+		r.Post(overtimeAnnouncementHref, a.overtimeAnnouncementDismiss)
+		r.Post(workHoursLockHref, a.workHoursLock)
+		r.Post(workHoursUnlockHref, a.workHoursUnlock)
+		// M17-35: the day modal's bin (scoped) and its two "Day starts at" presses (head office) -- stopped by a
+		// suspension like every write here.
+		r.Post(workDayVoidHref, a.workDayVoid)
+		r.Post(workDayStartOnlyHref, a.workDayStartOnly)
+		r.Post(workDayStartOnwardHref, a.workDayStartOnward)
+		// M17-30: the day modal's manual record (the dialog and the suggestion's Accept) and a pending record's Approve and
+		// Reject -- both scoped, stopped by a suspension like every write here.
+		r.Post(workDayManualHref, a.workDayManualWrite)
+		r.Post(workDayDecideHref, a.workDayDecide)
 		// 🔴 THE ADDRESS CHANGE (M10 EM-6). Here for the ordinary reason — the Origin
 		// check must run AHEAD of the resolver — and owner-only inside the handler.
 		r.Post(employeeEmailHref, a.employeeEmail)
@@ -274,12 +384,19 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// owner-only, stopped by a suspension like the details save beside it.
 		r.Post(accountStaffShiftHref, a.accountStaffShiftSave)
 		r.Post(accountStaffHoursHref, a.accountStaffHoursSave)
+		// M16-51: the owner's "staff may sign in to the app with a password" switch -- the same class.
+		r.Post(accountStaffPasswordHref, a.accountStaffPasswordSave)
 		// 🔴 THE BUSINESS DAY'S TWO PRESSES (M15-07): the review mints a confirmation and
 		// sets its twin cookie -- state -- and the apply rewrites a cutoff that decides how
 		// every later tap of the people it reaches is paired. The business level is
 		// owner-only inside the handler; a suspension stops both (ADR 0025 §3).
 		r.Post(businessDayHref, a.businessDayReview)
 		r.Post(businessDayApplyHref, a.businessDayApply)
+		// M17-28: the dated presses -- a person's history from a day on, a one-day exception and its withdrawal
+		// (daycutoffdated.go). Head office's, stopped by a suspension like the two above.
+		r.Post(businessDayHistoryHref, a.businessDayHistory)
+		r.Post(businessDayExceptionHref, a.businessDayException)
+		r.Post(businessDayExceptionWithdrawHref, a.businessDayExceptionWithdraw)
 		// (Changing one's own password is in the sibling group at the end of this
 		// function: a suspension does not stop it — ADR 0025 §3.)
 		// 🔴 THE INTEGRATION KEYS' WRITES (M11 API-3). Here for the ordinary reason -- the
@@ -313,6 +430,12 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		a.mountGated(r, adminauth.SurfaceMembershipManagement, func(r chi.Router) {
 			r.Post(membersEnableHref, a.membersChange(adminauth.MemberEnable))
 			r.Post(membersMakeOwnerHref, a.membersChange(adminauth.MemberMakeOwner))
+			// M17-51 (ADR 0037 §4: "çözmek durur"): unlinking gives a manager their own decisions back -- it
+			// widens, so a suspension stops it. Its narrowing twin, linking, is in the sibling group below.
+			r.Post(managersUnlinkHref, a.managerUnlink)
+			// M17-04: a manager's mode and branches -- it can widen ('all', a branch added), so a suspension stops
+			// it; one press for both directions (adminauth.Scopes.Set is one transaction, the mode first).
+			r.Post(managersScopeHref, a.managersScope)
 		})
 		// 🔴 THE SIGN-IN ADDRESS CHANGE'S REQUEST AND PRESS (T173), HERE in the group a suspension stops
 		// (K-E15 (a), the user's decision of 2026-11-12): ADR 0025's closed list of exceptions does not
@@ -477,6 +600,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		a.mountGated(r, adminauth.SurfaceMembershipManagement, func(r chi.Router) {
 			r.Post(membersDisableHref, a.membersChange(adminauth.MemberDisable))
 			r.Post(membersMakeManagerHref, a.membersChange(adminauth.MemberMakeManager))
+			// M17-51 (ADR 0037 §4: "Bağ kurmak daraltır, K-26 zinciriyle askıda da geçer"): linking takes a
+			// manager's own decisions away -- a defence, like disabling them.
+			r.Post(managersLinkHref, a.managerLink)
 		})
 	})
 }
@@ -493,10 +619,8 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 var transactionsHref = mustSectionHref(pages.TabTransactions)
 
 func mustSectionHref(tab pages.PanelTab) string {
-	for _, s := range pages.PanelSections {
-		if s.Tab == tab {
-			return s.Href
-		}
+	if s, ok := pages.SectionOf(tab); ok {
+		return s.Href
 	}
 	panic("handler: no panel section for tab " + string(tab))
 }

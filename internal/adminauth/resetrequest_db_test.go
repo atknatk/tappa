@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -103,6 +104,12 @@ func TestIssueForEmail_DeliversToTheAddressOnTheRow(t *testing.T) {
 func TestIssueForEmail_MintsForTheSignInWindowAndNoWider(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329, as TestIssueForEmail_OneWaitBudgetForTheWholeWindow):
+	// internal/db's Down walks (opTx, EXCLUSIVE) hold ACCESS EXCLUSIVE on admin_users and tenants, and each of the
+	// window's mints waits only for what is left of ResetMintLockWait -- one landing mid-window stalled three accounts:
+	// "got 5 link(s) for an address resolving to 11 identities" (CI 51472341484, at 2aed898d). newAdminRow holds the
+	// lock only around its insert. The window is this test's subject; a lock it does not hold is not.
+	holdTablesLock(t)
 	r := cheapResets(t, d)
 	shared := randEmail(t)
 
@@ -114,16 +121,18 @@ func TestIssueForEmail_MintsForTheSignInWindowAndNoWider(t *testing.T) {
 		tenants = append(tenants, tid)
 	}
 
-	grants, _, _, err := r.IssueForEmail(ctx, shared)
+	grants, _, stalled, err := r.IssueForEmail(ctx, shared)
 	if err != nil {
 		t.Fatalf("IssueForEmail: %v", err)
 	}
 	if len(grants) != ResetWindow {
-		t.Fatalf("got %d link(s) for an address resolving to %d identities, want exactly "+
-			"ResetWindow (%d).\nFewer would refuse recovery to somebody who CAN sign in; "+
+		// The stalled count tells a lock held elsewhere (grants + stalled == ResetWindow) from a window of the wrong
+		// width (they do not add up).
+		t.Fatalf("got %d link(s) and %d stalled for an address resolving to %d identities, want exactly "+
+			"ResetWindow (%d) links.\nFewer would refuse recovery to somebody who CAN sign in; "+
 			"more would mint a credential that cannot restore a sign-in, because "+
 			"Authenticate compares only the first %d.",
-			len(grants), planted, ResetWindow, MaxCandidates)
+			len(grants), len(stalled), planted, ResetWindow, MaxCandidates)
 	}
 	// AND THEY ARE THE FIRST ONES, which is what makes the window the SAME window
 	// sign-in uses. The resolver orders by created_at, so the first ResetWindow
@@ -215,7 +224,26 @@ func TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing(t *testing.T) {
 	}
 
 	for i := 0; i < 25; i++ {
-		again, kept, _, err := r.IssueForEmail(ctx, email)
+		again, kept, stalled, err := r.IssueForEmail(ctx, email)
+		// A STALL IS NOT AN ANSWER: the request's lock waits ran out (ResetMintLockWait, 150 ms) before it
+		// read the live links, so it wrote nothing and learned nothing -- on the shared test database
+		// another package's test can hold a lock the issuing transaction reads behind (CI 51549184452:
+		// "request 6 kept []"). The same request is asked again; what is judged is an answer.
+		asked := 1
+		for until := time.Now().Add(liveLinkStallWindow); err == nil && len(stalled) > 0 && len(again) == 0 && len(kept) == 0 &&
+			time.Now().Before(until); {
+			if len(stalled) != 1 || stalled[0].AdminUserID != victim {
+				t.Fatalf("request %d stalled %+v, want at most the victim's account", i+2, stalled)
+			}
+			time.Sleep(50 * time.Millisecond)
+			again, kept, stalled, err = r.IssueForEmail(ctx, email)
+			asked++
+		}
+		// Logged whenever the request was asked again (25 requests: a line each would bury the rest): a request that
+		// always stalls once would stay green, and these lines show it.
+		if asked > 1 {
+			t.Logf("request %d: asked %d time(s); last answer %v, %d minted, %d kept, %d stalled", i+2, asked, err, len(again), len(kept), len(stalled))
+		}
 		if err != nil {
 			t.Fatalf("request %d: %v", i+2, err)
 		}
@@ -236,6 +264,13 @@ func TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing(t *testing.T) {
 		t.Errorf("the owner's link was unusable after 25 requests by somebody else: %v", err)
 	}
 }
+
+// liveLinkStallWindow is how long TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing keeps asking a
+// stalled request again before judging what it got: bounded by time, not by count, because what stalls
+// it is another test's lock, and the longest measured on the same day was a holding Down walk's ACCESS
+// EXCLUSIVE on admin_users and tenants, 593-913 ms (opAtVersion(62)). 10 s is the backfill tests'
+// lock_timeout (bfLockTimeout); a stall writes nothing, so waiting longer costs only time.
+const liveLinkStallWindow = 10 * time.Second
 
 // TestNoticeRecipient_IsTheAddressOnTheRowAndNothingElse is where the "your password
 // was changed" notice (M10 EM-9) gets its address, against REAL Postgres: the

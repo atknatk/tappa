@@ -1173,9 +1173,8 @@ func TestPlaqueConfirmation_RefusesASubjectCarryingTheSeparator(t *testing.T) {
 //	the same declared with `var` rather than `const`   yes      both Tok arms
 //	a value like `"plaque." + "lost"`                  yes      the loud failure above
 //	a name that does NOT match, value "plaque.…"       yes      the VALUE-prefix arm
-//	`Action: "plaque.x"` written inline at the write   yes      TestPlaqueActions_Are
-//	`Action: "plaque." + "x"` (a BinaryExpr)           yes        WrittenOnlyFromThe
-//	                                                            DeclaredConstants,
+//	`Action: "plaque.x"` written inline at the write   yes      TestPlaqueActions_AreWrittenOnlyFromTheDeclaredConstants,
+//	`Action: "plaque." + "x"` (a BinaryExpr)           yes        the same test,
 //	                                                            whose value check is an
 //	                                                            ALLOW-LIST of shapes
 //	a name that does not match AND a value that does   NO       — and it cannot reach

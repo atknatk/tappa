@@ -117,7 +117,7 @@ func (q *Queries) DeferInviteRequest(ctx context.Context, arg DeferInviteRequest
 	return lease_until, err
 }
 
-const deleteInviteRequest = `-- name: DeleteInviteRequest :exec
+const deleteInviteRequest = `-- name: DeleteInviteRequest :execrows
 DELETE FROM invite_requests
 WHERE tenant_id = $1
   AND employee_id = $2
@@ -129,10 +129,16 @@ type DeleteInviteRequestParams struct {
 }
 
 // Takes the employee out of the queue whatever its lease: they were deactivated, or their
-// address was removed -- nothing is left to send.
-func (q *Queries) DeleteInviteRequest(ctx context.Context, arg DeleteInviteRequestParams) error {
-	_, err := q.db.Exec(ctx, deleteInviteRequest, arg.TenantID, arg.EmployeeID)
-	return err
+// address was removed -- nothing is left to send. Since M17-07 also unarchived: a request
+// queued before the archive (deferred by a limit or a closed API, up to its 72 hours) would
+// mint and mail a link the moment the person reads 'invited' again -- an old bond (ADR 0052 K3
+// #3a); the unarchive's trail counts the rows (0 or 1).
+func (q *Queries) DeleteInviteRequest(ctx context.Context, arg DeleteInviteRequestParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteInviteRequest, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const enqueueInviteRequest = `-- name: EnqueueInviteRequest :one

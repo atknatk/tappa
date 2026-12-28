@@ -1230,8 +1230,8 @@ karşılamaz ve karşıladığını iddia etmez.
 >    (kapsam), sıradaki oturumun kararı"* diyordu; **2. tur o işi yaptı** (madde 11) ve
 >    bu satır güncellenmedi — yani kart iki turdur kendi kendisiyle çelişiyordu ve
 >    sıradaki oturum **zaten verilmiş bir kararı açık sanacaktı**. Karar için **madde
->    11 tek doğru kaynaktır**; ürünün bugünkü metnini `TestAccount_TheSignUpConfirmation
->    PointsAtThisScreen` ve `TestAccount_TheNoAnswerCohortIsCalledTheSameThingOnBothScreens`
+>    11 tek doğru kaynaktır**; ürünün bugünkü metnini `TestAccount_TheSignUpConfirmationPointsAtThisScreen`
+>    ve `TestAccount_TheNoAnswerCohortIsCalledTheSameThingOnBothScreens`
 >    pinliyor.
 >    🔴 **VE BU MADDE 3. TURDA BİR KEZ DAHA YANLIŞLANDI — KENDİ DÜZELTMESİYLE.** 3. tur
 >    çelişkiyi **kodu alıntılayarak** kapatmıştı; 4. turun C6 değişikliği (madde 19) o

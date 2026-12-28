@@ -75,7 +75,7 @@ const (
 	labelCode          = "tappa/oauth/code/v1|"
 	labelAccess        = "tappa/oauth/access/v1|"
 	labelRefresh       = "tappa/oauth/refresh/v1|"
-	labelRequest       = "tappa/oauth/request/v1|"
+	labelRequest       = "tappa/oauth/request/v2|" // v2: the scopes as a bit set (ADR 0047, 2026-12-25)
 	labelRequestDigest = "tappa/oauth/request-digest/v1|"
 )
 

@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -42,11 +43,16 @@ import (
 
 	"github.com/atknatk/tappa/internal/apikey"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
+	"github.com/atknatk/tappa/internal/planwire"
 	"github.com/atknatk/tappa/internal/punchwire"
 	"github.com/atknatk/tappa/internal/webhook"
 	"github.com/atknatk/tappa/internal/webhook/delivery"
@@ -702,6 +708,49 @@ func (probeDirectory) DirectoryPage(context.Context, uuid.UUID, tenant.Directory
 	return tenant.DirectoryPage{AsOf: time.Now()}, nil
 }
 
+// probeEmployment answers one employee's employment with every field set (M17-43); closed is a business the
+// sub-resource is closed to, err the domain's refusal, byIDErr a replay's read.
+type probeEmployment struct {
+	closed       bool
+	err, byIDErr error
+}
+
+func probeEmploymentOf() tenant.APIEmployment {
+	ref, typ, reg, pay := "KF-VLT", "full_time", "registered", "hourly"
+	day := workweek.Date{Year: 2026, Month: time.November, Day: 2}
+	return tenant.APIEmployment{EmployeeID: uuid.New(), LocationRef: &ref, UnitFrom: &day, EmploymentType: &typ,
+		RegistrationStatus: &reg, ContractHours: "40", StandardHoursPerDay: "8", PayType: &pay, PayTypeFrom: &day,
+		HireDate: &day, TerminationDate: &day}
+}
+
+func (p probeEmployment) EmploymentOpen(context.Context, uuid.UUID) (bool, error) {
+	return !p.closed, nil
+}
+
+func (p probeEmployment) PutEmploymentTx(ctx context.Context, _ pgx.Tx, _ tenant.EmploymentPut, admit func(context.Context) error) (tenant.EmploymentPutResult, error) {
+	if err := admit(ctx); err != nil {
+		return tenant.EmploymentPutResult{}, err
+	}
+	if p.err != nil {
+		return tenant.EmploymentPutResult{}, p.err
+	}
+	return tenant.EmploymentPutResult{Employment: probeEmploymentOf(), Changed: true}, nil
+}
+
+func (p probeEmployment) APIEmploymentByRef(context.Context, uuid.UUID, string) (tenant.APIEmployment, error) {
+	if p.err != nil {
+		return tenant.APIEmployment{}, p.err
+	}
+	return probeEmploymentOf(), nil
+}
+
+func (p probeEmployment) APIEmploymentByID(context.Context, uuid.UUID, uuid.UUID) (tenant.APIEmployment, error) {
+	if p.byIDErr != nil {
+		return tenant.APIEmployment{}, p.byIDErr
+	}
+	return probeEmploymentOf(), nil
+}
+
 // probeBusiness answers a business with a company code.
 type probeBusiness struct{}
 
@@ -728,6 +777,167 @@ func (probeTimesheets) Timesheet(_ context.Context, _ uuid.UUID, q ledger.Timesh
 	return ledger.TimesheetPage{Period: period, Zone: time.UTC, HasMore: true, Next: &next, People: []ledger.TimesheetPerson{{
 		Employee: ledger.TimesheetEmployee{ID: next, ExternalRef: &ref, EmployeeCode: &code, FirstName: &first, LastName: &last, FullName: "Jane Example"},
 		Hours:    h}}}, nil
+}
+
+// probeManualRecords answers one page with two records -- one at the business's own venue, one at a holding peer's whose
+// membership has ended (no reference, no name) -- so the answer exercises the whole ManualRecord schema; closed is a
+// business whose switch is closed.
+type probeManualRecords struct{ closed bool }
+
+func (p probeManualRecords) ManualRecordsOpen(context.Context, uuid.UUID, time.Duration) (bool, error) {
+	return !p.closed, nil
+}
+
+func (p probeManualRecords) ManualRecords(_ context.Context, _ uuid.UUID, q ledger.ManualRecordsQuery) (ledger.ManualRecordsPage, error) {
+	if p.closed {
+		return ledger.ManualRecordsPage{}, ledger.ErrManualRecordsClosed
+	}
+	period, err := ledger.RangeOf(q.From, q.To, time.UTC)
+	if err != nil {
+		return ledger.ManualRecordsPage{}, err
+	}
+	ref, code, locRef, name := "E-1042", "1042", "KF-VLT", "Valletta"
+	own, peer := uuid.New(), uuid.New()
+	at := period.From.Add(9 * time.Hour)
+	recs := []ledger.ManualRecord{
+		{ID: uuid.New(), Employee: ledger.ManualRecordEmployee{ID: uuid.New(), ExternalRef: &ref, EmployeeCode: &code},
+			Location: ledger.ManualRecordLocation{ID: &own, ExternalRef: &locRef, Name: &name}, Direction: "in",
+			PunchTime: at, RecordedAt: at.Add(time.Hour), Status: ledger.ManualCounted, FromClaim: true},
+		{ID: uuid.New(), Employee: ledger.ManualRecordEmployee{ID: uuid.New()},
+			Location: ledger.ManualRecordLocation{ID: &peer, AtPeer: true}, Direction: "out",
+			PunchTime: at.Add(8 * time.Hour), RecordedAt: at.Add(9 * time.Hour), Status: ledger.ManualVoided},
+	}
+	return ledger.ManualRecordsPage{Period: period, Zone: time.UTC, Records: recs, HasMore: true,
+		Next: &ledger.ManualRecordsCursor{OccurredAt: recs[1].PunchTime, ID: recs[1].ID}}, nil
+}
+
+// probeShifts answers one page with two slices -- a venue unit's day slice, a department's night slice with no
+// reference on its venue -- so the answer exercises the whole Shift schema; it hands the resolved venue to Admit as the
+// reader does, and unknown is a location this business does not hold.
+type probeShifts struct{ unknown bool }
+
+func (p probeShifts) Shifts(_ context.Context, _ uuid.UUID, q ledger.ShiftsQuery) (ledger.ShiftsPage, error) {
+	location := uuid.Nil
+	if q.LocationRef != nil {
+		if p.unknown {
+			return ledger.ShiftsPage{}, ledger.ErrShiftsLocationUnknown
+		}
+		location = uuid.New()
+	}
+	if q.Admit != nil {
+		if err := q.Admit(location); err != nil {
+			return ledger.ShiftsPage{}, err
+		}
+	}
+	ref, code, locRef := "E-1042", "1042", "KF-VLT"
+	at := time.Date(q.From.Year, q.From.Month, q.From.Day, 0, 0, 0, 0, time.UTC)
+	shifts := []ledger.PlannedShift{
+		{ID: uuid.New(), Employee: ledger.ShiftEmployee{ID: uuid.New(), ExternalRef: &ref, EmployeeCode: &code},
+			Location: ledger.ShiftLocation{ID: uuid.New(), ExternalRef: &locRef, Name: "Valletta"}, WorkDate: q.From,
+			Start: 9 * 60, End: 17 * 60, StartsAt: at.Add(9 * time.Hour), EndsAt: at.Add(17 * time.Hour)},
+		{ID: uuid.New(), Employee: ledger.ShiftEmployee{ID: uuid.New()},
+			Location:   ledger.ShiftLocation{ID: uuid.New(), Name: "Kitchen venue"},
+			Department: &ledger.ShiftDepartment{ID: uuid.New(), Name: "Kitchen"}, WorkDate: q.From,
+			Start: 22 * 60, End: 6 * 60, EndsNextDay: true, StartsAt: at.Add(22 * time.Hour), EndsAt: at.Add(30 * time.Hour)},
+	}
+	return ledger.ShiftsPage{Authoritative: true, Zone: time.UTC, Location: location, Shifts: shifts, HasMore: true,
+		Next: &ledger.ShiftsCursor{WorkDate: q.From, Start: shifts[1].Start, ID: shifts[1].ID}}, nil
+}
+
+// probeLeave answers one page with two records -- an approved one with both identifiers, a cancelled one with none --
+// so the answer exercises the whole Leave schema (M17-45).
+type probeLeave struct{}
+
+func (probeLeave) ApprovedForAPI(_ context.Context, _ uuid.UUID, q leave.APIQuery) (leave.APIPage, error) {
+	ref, code := "E-1042", "1042"
+	at := time.Date(q.From.Year, q.From.Month, q.From.Day, 9, 30, 0, 0, time.UTC)
+	entries := []leave.APIEntry{
+		{ID: uuid.New(), Employee: leave.APIEmployee{ID: uuid.New(), ExternalRef: &ref, EmployeeCode: &code}, From: q.From,
+			Through: q.From.AddDays(2), Class: leave.APIClassPaid, Status: leave.APIApproved},
+		{ID: uuid.New(), Employee: leave.APIEmployee{ID: uuid.New()}, From: q.From, Through: q.From, Class: leave.APIClassRest,
+			Status: leave.APICancelled, CancelledAt: &at},
+	}
+	return leave.APIPage{Entries: entries, HasMore: true, Next: &leave.APICursor{Start: entries[1].From, ID: entries[1].ID}}, nil
+}
+
+// probeShiftPlan answers a plan write of two slices, or err (M17-44b). It asks admit first, as the domain asks it
+// right after the mark: a suspended business is refused before anything else of the write.
+type probeShiftPlan struct{ err error }
+
+func (p probeShiftPlan) WritePlanTx(ctx context.Context, _ pgx.Tx, _ uuid.UUID, w planwire.Write, admit func(context.Context) error) (uuid.UUID, error) {
+	if err := admit(ctx); err != nil {
+		return uuid.Nil, p.PlanRefusal(err, workweek.WeekOf(w.Dates[0]))
+	}
+	if p.err != nil {
+		return uuid.Nil, p.PlanRefusal(p.err, workweek.WeekOf(w.Dates[0]))
+	}
+	return uuid.New(), nil
+}
+
+// PlanRefusal is the domain's own translation (it reads no field of the Service), so a probe's domain error reaches
+// the surface as the real writer's would.
+func (probeShiftPlan) PlanRefusal(err error, w workweek.Week) error {
+	return (*shifts.Service)(nil).PlanRefusal(err, w)
+}
+
+// The real writer satisfies the surface's consumer interface (the surface itself may not import the shifts domain).
+var _ ShiftPlan = (*shifts.Service)(nil)
+
+// probePlanEntries answers the slices a write created -- a venue unit's day slice with both identifiers and a
+// department's overnight slice with none -- so the answer exercises the whole Shift schema; replayErr is the replay's
+// read's answer.
+type probePlanEntries struct{ replayErr error }
+
+func (probePlanEntries) slices() []ledger.PlannedShift {
+	ref, code, locRef := "E-1042", "1042", "KF-VLT"
+	day := workweek.Date{Year: 2026, Month: time.November, Day: 9}
+	at := time.Date(2026, time.November, 9, 0, 0, 0, 0, time.UTC)
+	return []ledger.PlannedShift{
+		{ID: uuid.New(), Employee: ledger.ShiftEmployee{ID: uuid.New(), ExternalRef: &ref, EmployeeCode: &code},
+			Location: ledger.ShiftLocation{ID: uuid.New(), ExternalRef: &locRef, Name: "Valletta"}, WorkDate: day,
+			Start: 9 * 60, End: 17 * 60, StartsAt: at.Add(8 * time.Hour), EndsAt: at.Add(16 * time.Hour)},
+		{ID: uuid.New(), Employee: ledger.ShiftEmployee{ID: uuid.New()},
+			Location:   ledger.ShiftLocation{ID: uuid.New(), Name: "Kitchen venue"},
+			Department: &ledger.ShiftDepartment{ID: uuid.New(), Name: "Kitchen"}, WorkDate: day,
+			Start: 22 * 60, End: 6 * 60, EndsNextDay: true, StartsAt: at.Add(21 * time.Hour), EndsAt: at.Add(29 * time.Hour)},
+	}
+}
+
+func (p probePlanEntries) EntryShiftsTx(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) ([]ledger.PlannedShift, error) {
+	return p.slices(), nil
+}
+
+func (p probePlanEntries) EntryShifts(context.Context, uuid.UUID, uuid.UUID) ([]ledger.PlannedShift, error) {
+	if p.replayErr != nil {
+		return nil, p.replayErr
+	}
+	return p.slices(), nil
+}
+
+// probeWeeks answers a venue-week of two units, the venue's own and a department, both locked by the connected system
+// (M17-47), or err; byIDErr is the replay's read's answer.
+type probeWeeks struct{ err, byIDErr error }
+
+func (p probeWeeks) state() worklock.LocationState {
+	venue, dept, name := uuid.New(), uuid.New(), "Kitchen"
+	return worklock.LocationState{State: worklock.LocationLocked, LocationID: venue, Changed: true, Units: []worklock.UnitLock{
+		{Unit: tenant.Unit{LocationID: venue}, Locked: true, Source: worklock.SourceAPI},
+		{Unit: tenant.Unit{LocationID: venue, DepartmentID: &dept}, DepartmentName: &name, Locked: true, Source: worklock.SourceAPI},
+	}}
+}
+
+func (p probeWeeks) SetLocationTx(context.Context, pgx.Tx, worklock.LocationCommand) (worklock.LocationState, error) {
+	if p.err != nil {
+		return worklock.LocationState{}, p.err
+	}
+	return p.state(), nil
+}
+
+func (p probeWeeks) LocationStateOf(context.Context, uuid.UUID, uuid.UUID, workweek.Week) (worklock.LocationState, error) {
+	if p.byIDErr != nil {
+		return worklock.LocationState{}, p.byIDErr
+	}
+	return p.state(), nil
 }
 
 // probe is one request against the shipped surface with fakes set up for one outcome.
@@ -761,7 +971,13 @@ func (p probe) run(t *testing.T) *httptest.ResponseRecorder {
 	r := newRig(t, answer, func(c *Config) {
 		c.Writes = &fakeWrites{}
 		c.Locations, c.Employees, c.Punches, c.Directory = probeLocations{created: true}, probeEmployees{created: true}, probePunches{}, probeDirectory{}
+		c.Employment = probeEmployment{}
 		c.Timesheets = probeTimesheets{}
+		c.ManualRecords = probeManualRecords{}
+		c.Shifts = probeShifts{}
+		c.Leave = probeLeave{}
+		c.Weeks = probeWeeks{}
+		c.ShiftPlan, c.PlanEntries = probeShiftPlan{}, probePlanEntries{}
 		c.Business = probeBusiness{}
 		if p.cfg != nil {
 			p.cfg(c)
@@ -824,6 +1040,16 @@ func surfaceProbes() []probe {
 	loc := func(l probeLocations) func(*Config) { return func(c *Config) { c.Locations = l } }
 	locBody := `{"name":"Valletta","active":true}`
 	empBody := `{"firstName":"Jane","lastName":"Example","email":"jane.example@example.com","active":true}`
+	jobBody := `{"locationRef":"KF-VLT","employmentType":"full_time","contractHours":"40","payType":"hourly","payTypeFrom":"2026-11-02"}`
+	job := func(e probeEmployment) func(*Config) { return func(c *Config) { c.Employment = e } }
+	weeks := func(e probeWeeks) func(*Config) { return func(c *Config) { c.Weeks = e } }
+	const weekPathOf, weekBodyOf = "/v1/locations/KF-VLT/weeks/2026-11-02", `{"locked":true}`
+	plans := func(e probeShiftPlan) func(*Config) { return func(c *Config) { c.ShiftPlan = e } }
+	const planPathOf = "/v1/employees/E-1042/shifts"
+	planBody := func(dates, slices string) string {
+		return `{"location":"KF-VLT","department":null,"dates":` + dates + `,"slices":` + slices + `}`
+	}
+	planBodyOf := planBody(`["2026-11-09"]`, `[{"start":"09:00","end":"17:00"}]`)
 	var out []probe
 	// The three documents.
 	for _, doc := range []string{"/v1/openapi.yaml", "/v1/guide.md", "/v1/guide.tr.md"} {
@@ -843,7 +1069,10 @@ func surfaceProbes() []probe {
 	routes := []route{{"PUT", "/v1/locations/KF-VLT", locBody}, {"GET", "/v1/employees", ""}, {"GET", "/v1/employees/E-1042", ""},
 		{"PUT", "/v1/employees/E-1042", empBody}, {"DELETE", "/v1/employees/E-1042", ""}, {"POST", "/v1/employees/E-1042/resend-activation", ""},
 		{"GET", "/v1/punches?scope=employer", ""}, {"GET", "/v1/directory", ""}, {"GET", "/v1/timesheets?from=2026-11-02&to=2026-11-08", ""},
-		{"GET", "/v1/business", ""}}
+		{"GET", "/v1/business", ""}, {"GET", "/v1/employees/E-1042/employment", ""}, {"PUT", "/v1/employees/E-1042/employment", jobBody},
+		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", ""}, {"GET", "/v1/shifts?from=2026-11-02&to=2026-11-08", ""},
+		{"GET", "/v1/leave?from=2026-11-02&to=2026-11-08", ""}, {"PUT", "/v1/locations/KF-VLT/weeks/2026-11-02", `{"locked":true}`},
+		{"PUT", planPathOf, planBodyOf}}
 	for _, rt := range routes {
 		out = append(out,
 			probe{name: "no key", method: rt.method, path: rt.path, body: rt.body, want: 401, code: CodeUnauthorized},
@@ -856,10 +1085,23 @@ func surfaceProbes() []probe {
 	}
 	// An OAuth access token (issue #37, ADR 0047 §8.2, §8.3): on every route of a scope, a token of
 	// another scope is 403 insufficient_scope; GET /v1/business opens to a token of any scope.
+	// employment:read and employment:write are refused to employees:read and employees:write (the coordinator's
+	// 10 (ii): an old grant does not reach the employment sub-resource).
 	other := map[string][]string{"locations:write": {"employees:write"}, "employees:read": {"timesheets:read"},
-		"employees:write": {"employees:read"}, "punches:read": {"employees:read"}, "timesheets:read": {"punches:read"}}
+		"employees:write": {"employees:read"}, "punches:read": {"employees:read"}, "timesheets:read": {"punches:read"},
+		"employment:read": {"employees:read", "employees:write"}, "employment:write": {"employees:read", "employees:write"},
+		// M17-53: a grant for the feed or the timesheet does not reach the manual records.
+		"manual-records:read": {"punches:read", "timesheets:read"},
+		// M17-44: a grant for the timesheet or the feed does not reach the plan.
+		"shifts:read": {"timesheets:read", "punches:read"},
+		// M17-45: a grant for the timesheet or the plan does not reach the approved leave.
+		"leave:read": {"timesheets:read", "shifts:read"},
+		// M17-47: a grant for the locations does not reach their weeks.
+		"weeks:write": {"locations:write"},
+		// M17-44b: a grant to read the plan does not reach its write.
+		"shifts:write": {"shifts:read"}}
 	for _, rt := range routes {
-		pattern := strings.NewReplacer("/KF-VLT", "/{ref}", "/E-1042", "/{ref}").Replace(strings.SplitN(rt.path, "?", 2)[0])
+		pattern := strings.NewReplacer("/KF-VLT", "/{ref}", "/E-1042", "/{ref}", "/2026-11-02", "/{monday}").Replace(strings.SplitN(rt.path, "?", 2)[0])
 		need, listed := RouteScope(rt.method, pattern)
 		if !listed {
 			panic("the probe route " + rt.method + " " + pattern + " is not in the scope table")
@@ -871,7 +1113,28 @@ func surfaceProbes() []probe {
 		out = append(out, probe{name: "a token of another scope", method: rt.method, path: rt.path, body: rt.body, token: other[need], want: 403, code: CodeInsufficientScope})
 	}
 	k := "key"
+	jobPath := "/v1/employees/E-1042/employment"
 	out = append(out,
+		// GET /v1/employees/{ref}/employment (M17-43)
+		probe{name: "one employment", method: "GET", path: jobPath, auth: k, want: 200},
+		probe{name: "a query parameter", method: "GET", path: jobPath + "?x=1", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a reference never held", method: "GET", path: jobPath, auth: k, cfg: job(probeEmployment{err: tenant.ErrUnknownEmployee}), want: 404, code: CodeNotFound},
+		probe{name: "a business it is closed to", method: "GET", path: jobPath, auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "a reference outside the pattern", method: "GET", path: "/v1/employees/E%2F1042/employment", auth: k, want: 422, code: CodeValidationFailed},
+		// PUT /v1/employees/{ref}/employment
+		probe{name: "an employment", method: "PUT", path: jobPath, body: jobBody, auth: k, want: 200},
+		probe{name: "a replay", method: "PUT", path: jobPath, body: jobBody, auth: k, hdr: idem, cfg: replay, want: 200},
+		probe{name: "malformed JSON", method: "PUT", path: jobPath, body: `{"locationRef":`, auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "terminationDate", method: "PUT", path: jobPath, body: `{"terminationDate":"2026-11-02"}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a null locationRef", method: "PUT", path: jobPath, body: `{"locationRef":null}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a reference never held", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{err: tenant.ErrUnknownEmployee}), want: 404, code: CodeNotFound},
+		probe{name: "a location never held", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{err: tenant.ErrUnknownVenueRef}), want: 404, code: CodeNotFound},
+		probe{name: "a business it is closed to", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "a locked week", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{err: tenant.ErrWeekLocked}), want: 409, code: CodeWeekLocked},
+		probe{name: "an archived employee", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{err: tenant.ErrEmployeeArchived}), want: 422, code: CodeValidationFailed},
+		probe{name: "suspended", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: suspended, want: 403, code: CodeTenantSuspended},
+		probe{name: "a key reused", method: "PUT", path: jobPath, body: jobBody, auth: k, hdr: idem, cfg: mismatch, want: 422, code: CodeIdempotencyKeyReused},
+		probe{name: "a replay whose employee is gone", method: "PUT", path: jobPath, body: jobBody, auth: k, hdr: idem, cfg: func(c *Config) { replay(c); c.Employment = probeEmployment{byIDErr: tenant.ErrUnknownEmployee} }, want: 404, code: CodeNotFound},
 		// PUT /v1/locations/{ref}
 		probe{name: "a new location", method: "PUT", path: "/v1/locations/KF-VLT", body: locBody, auth: k, want: 201},
 		probe{name: "a known location", method: "PUT", path: "/v1/locations/KF-VLT", body: locBody, auth: k, cfg: loc(probeLocations{}), want: 200},
@@ -928,6 +1191,81 @@ func surfaceProbes() []probe {
 		probe{name: "no period", method: "GET", path: "/v1/timesheets", auth: k, want: 400, code: CodeInvalidRequest},
 		probe{name: "an unknown parameter", method: "GET", path: "/v1/timesheets?from=2026-11-02&to=2026-11-08&scope=employer", auth: k, want: 400, code: CodeInvalidRequest},
 		probe{name: "a query string that does not parse", method: "GET", path: "/v1/timesheets?from=2026-11-02&%zz", auth: k, want: 400, code: CodeInvalidRequest},
+		// GET /v1/manual-records (M17-53): the switch's 404 comes before the parameters' 400.
+		probe{name: "a manual records page", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08", auth: k, want: 200},
+		probe{name: "no period", method: "GET", path: "/v1/manual-records", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown parameter", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08&scope=employer", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a query string that does not parse", method: "GET", path: "/v1/manual-records?from=2026-11-02&%zz", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a cursor of another range", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08&cursor=mnl_0_00000000-0000-0000-0000-000000000000_0000000000000000", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a business whose switch is closed", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08", auth: k, cfg: func(c *Config) { c.ManualRecords = probeManualRecords{closed: true} }, want: 404, code: CodeNotFound},
+		probe{name: "a closed switch before a malformed query", method: "GET", path: "/v1/manual-records?x=1", auth: k, cfg: func(c *Config) { c.ManualRecords = probeManualRecords{closed: true} }, want: 404, code: CodeNotFound},
+		probe{name: "suspended is open", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08", auth: k, cfg: suspended, want: 200},
+		// GET /v1/shifts (M17-44): the parameters' 400, then the location's 404, then the cursor's binding (400).
+		probe{name: "a shift plan page", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08", auth: k, want: 200},
+		probe{name: "one location's plan", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&location=KF-VLT", auth: k, want: 200},
+		probe{name: "no period", method: "GET", path: "/v1/shifts", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown parameter", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&scope=employer", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a query string that does not parse", method: "GET", path: "/v1/shifts?from=2026-11-02&%zz", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an empty location", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&location=", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a cursor of another walk", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&cursor=shc_20261102_0540_00000000000000000000000000000000_0000000000000000", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a location never held", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&location=KF-VLT", auth: k, cfg: func(c *Config) { c.Shifts = probeShifts{unknown: true} }, want: 404, code: CodeNotFound},
+		probe{name: "suspended is open", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08", auth: k, cfg: suspended, want: 200},
+		// GET /v1/leave (M17-45): the gate's 404 before the parameters' 400, then the cursor's binding (400).
+		probe{name: "a leave page", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08", auth: k, want: 200},
+		probe{name: "no period", method: "GET", path: "/v1/leave", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a range over 31 days", method: "GET", path: "/v1/leave?from=2026-11-01&to=2026-12-02", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown parameter", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08&location=KF-VLT", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a query string that does not parse", method: "GET", path: "/v1/leave?from=2026-11-02&%zz", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a cursor of another walk", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08&cursor=lvr_2026-11-02_00000000-0000-0000-0000-000000000000_0000000000000000", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a business it is closed to", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08", auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "closed before a malformed query", method: "GET", path: "/v1/leave?x=1", auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "suspended is open", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08", auth: k, cfg: suspended, want: 200},
+		// PUT /v1/locations/{ref}/weeks/{monday} (M17-47): the gate's 404 before the path's and the body's 422.
+		probe{name: "a week", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, want: 200},
+		probe{name: "a replay", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, hdr: idem, cfg: replay, want: 200},
+		probe{name: "malformed JSON", method: "PUT", path: weekPathOf, body: `{"locked":`, auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown field", method: "PUT", path: weekPathOf, body: `{"locked":true,"unit":"x"}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "locked missing", method: "PUT", path: weekPathOf, body: `{}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "locked not a boolean", method: "PUT", path: weekPathOf, body: `{"locked":"yes"}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "not a Monday", method: "PUT", path: "/v1/locations/KF-VLT/weeks/2026-11-03", body: weekBodyOf, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a reference outside the pattern", method: "PUT", path: "/v1/locations/KF%2FVLT/weeks/2026-11-02", body: weekBodyOf, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a week out of range", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrWeekOutOfRange}), want: 422, code: CodeValidationFailed},
+		probe{name: "locking not available", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrNotAvailable}), want: 422, code: CodeValidationFailed},
+		probe{name: "a location never held", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrUnknownVenue}), want: 404, code: CodeNotFound},
+		probe{name: "a business it is closed to", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "a lock made in Taptime", method: "PUT", path: weekPathOf, body: `{"locked":false}`, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrLockedInTaptime}), want: 409, code: CodeWeekLocked},
+		probe{name: "suspended", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: suspended, want: 403, code: CodeTenantSuspended},
+		probe{name: "a key reused", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, hdr: idem, cfg: mismatch, want: 422, code: CodeIdempotencyKeyReused},
+		probe{name: "a replay whose location is gone", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, hdr: idem, cfg: func(c *Config) { replay(c); c.Weeks = probeWeeks{byIDErr: worklock.ErrUnknownUnit} }, want: 404, code: CodeNotFound},
+		probe{name: "a unit being locked", method: "PUT", path: weekPathOf, body: weekBodyOf, auth: k, cfg: weeks(probeWeeks{err: worklock.ErrUnitBusy}), want: 503, code: CodeUnavailable},
+		// PUT /v1/employees/{ref}/shifts (M17-44b): A -- the gate, the body; B -- the domain's refusals, in its order.
+		probe{name: "a plan write", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, want: 200},
+		probe{name: "a plan write that empties the days", method: "PUT", path: planPathOf, body: planBody(`["2026-11-09","2026-11-15"]`, `[]`), auth: k, want: 200},
+		probe{name: "a replay", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, hdr: idem, cfg: replay, want: 200},
+		probe{name: "a business it is closed to", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "a reference outside the pattern", method: "PUT", path: "/v1/employees/E%2F1/shifts", body: planBodyOf, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "malformed JSON", method: "PUT", path: planPathOf, body: `{"location":`, auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown field", method: "PUT", path: planPathOf, body: `{"location":"KF-VLT","department":null,"dates":["2026-11-09"],"slices":[],"label":"x"}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "location missing", method: "PUT", path: planPathOf, body: `{"department":null,"dates":["2026-11-09"],"slices":[]}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "department missing", method: "PUT", path: planPathOf, body: `{"location":"KF-VLT","dates":["2026-11-09"],"slices":[]}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "department not an id", method: "PUT", path: planPathOf, body: `{"location":"KF-VLT","department":"Kitchen","dates":["2026-11-09"],"slices":[]}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "no date", method: "PUT", path: planPathOf, body: planBody(`[]`, `[]`), auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "dates of two weeks", method: "PUT", path: planPathOf, body: planBody(`["2026-11-08","2026-11-09"]`, `[]`), auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "nine slices", method: "PUT", path: planPathOf, body: planBody(`["2026-11-09"]`, `[`+strings.Repeat(`{"start":"01:00","end":"02:00"},`, 8)+`{"start":"03:00","end":"04:00"}]`), auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a slice whose start is its end", method: "PUT", path: planPathOf, body: planBody(`["2026-11-09"]`, `[{"start":"09:00","end":"09:00"}]`), auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a mark cleared since the gate", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrNotConnected}), want: 404, code: CodeNotFound},
+		probe{name: "suspended", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: suspended, want: 403, code: CodeTenantSuspended},
+		probe{name: "a unit never held", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrUnknownUnit}), want: 404, code: CodeNotFound},
+		probe{name: "a department of another location", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrUnitMismatch}), want: 422, code: CodeValidationFailed},
+		probe{name: "a week whose plan has begun", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: &shifts.WeekLockedError{Week: workweek.WeekOf(workweek.Date{Year: 2026, Month: time.November, Day: 9})}}), want: 409, code: CodeWeekLocked},
+		probe{name: "slices that overlap", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrSelfOverlap}), want: 422, code: CodeValidationFailed},
+		probe{name: "a person never held", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrUnknownPerson}), want: 404, code: CodeNotFound},
+		probe{name: "a date outside the employment", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: &shifts.EmploymentError{Date: workweek.Date{Year: 2026, Month: time.November, Day: 9}}}), want: 422, code: CodeValidationFailed},
+		probe{name: "a date with leave", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: &shifts.LeaveOnDayError{Date: workweek.Date{Year: 2026, Month: time.November, Day: 9}}}), want: 422, code: CodeValidationFailed},
+		probe{name: "a shift at another unit", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: &shifts.ClashError{Date: workweek.Date{Year: 2026, Month: time.November, Day: 9}, Venue: "Kitchen venue", Department: "Kitchen", Unit: shifts.Unit{LocationID: uuid.New(), DepartmentID: func() *uuid.UUID { d := uuid.New(); return &d }()}}}), want: 422, code: CodeValidationFailed},
+		probe{name: "no leave half", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, cfg: plans(probeShiftPlan{err: shifts.ErrNoLeaveHalf}), want: 503, code: CodeUnavailable},
+		probe{name: "a key reused", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, hdr: idem, cfg: mismatch, want: 422, code: CodeIdempotencyKeyReused},
+		probe{name: "a replay whose read fails", method: "PUT", path: planPathOf, body: planBodyOf, auth: k, hdr: idem, cfg: func(c *Config) { replay(c); c.PlanEntries = probePlanEntries{replayErr: errors.New("probe")} }, want: 503, code: CodeUnavailable},
 		// GET /v1/business (issue #37)
 		probe{name: "the business", method: "GET", path: "/v1/business", auth: k, want: 200},
 		probe{name: "a query parameter", method: "GET", path: "/v1/business?x=1", auth: k, want: 400, code: CodeInvalidRequest},
@@ -1050,6 +1388,7 @@ func TestOpenAPI_EveryRouteAndErrorDocumented(t *testing.T) {
 		"Forbidden/api_disabled":    problemAPIDisabled, "Forbidden/tenant_suspended": problemTenantSuspended,
 		"NotFound/not_found":         problemEmployeeNotFound,
 		"Conflict/email_unavailable": problemEmailUnavailable, "Conflict/already_activated": problemAlreadyActivated,
+		"Conflict/week_locked":        problemWeekLocked,
 		"Unprocessable/unknown_field": problemUnknownField, "Unprocessable/timezone_mismatch": timezoneMismatch("Europe/Malta"),
 		"Unprocessable/idempotency_key_reused": problemIdempotencyReused,
 		"TooManyRequests/rate_limited":         rateLimited(addressPeriod), "TooManyRequests/deactivation_budget_exceeded": budgetExceeded(1500 * time.Second),

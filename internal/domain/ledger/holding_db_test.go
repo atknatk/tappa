@@ -22,7 +22,9 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -48,7 +50,7 @@ func newHWorld(t *testing.T) *hWorld {
 	t.Helper()
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the holding is written by the owner -- ADR 0027 §1)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the holding is written by the owner -- ADR 0027 §1)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
@@ -199,14 +201,18 @@ func (w *hWorld) row(r hRow) uuid.UUID {
 	if r.context != "" {
 		pc = r.context
 	}
+	var writer any // 00133 (M17-49): a manual record names an active login of its business
+	if r.channel == "manual" {
+		writer = w.admin[r.employer]
+	}
 	var id uuid.UUID
 	if err := w.owner.QueryRow(w.ctx, `
 		INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, ip_match, gps_match, trust,
-		                          queued, policy_context, site_tenant_id, site_location_id, site_tag_uid)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $5 = 'nfc' THEN 1000 END, $8, $9, $10, $4 = 'flag', $11::jsonb, $12, $13, $14)
+		                          queued, policy_context, site_tenant_id, site_location_id, site_tag_uid, entered_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $5 = 'nfc' THEN 1000 END, $8, $9, $10, $4 = 'flag', $11::jsonb, $12, $13, $14, $15)
 		RETURNING id`,
 		r.employer, r.employee, r.at, r.verdict, r.channel, kind, sun, r.ipMatch, r.gpsMatch, r.trust, pc,
-		r.site, w.venue[r.site], tag).Scan(&id); err != nil {
+		r.site, w.venue[r.site], tag, writer).Scan(&id); err != nil {
 		w.t.Fatalf("the employer's row: %v", err)
 	}
 	return id
@@ -263,7 +269,7 @@ func TestEmployerReaders_NineReadersNameTheSite(t *testing.T) {
 		venue, plaque := w.venueName[dir.site], w.plaque[dir.site]
 
 		t.Run(dir.name+"/1 ListPanelTransactions", func(t *testing.T) {
-			page, err := w.r.Day(w.ctx, dir.employer, Filter{Date: day})
+			page, err := w.r.Day(w.ctx, dir.employer, Filter{View: permission.ViewAll(), Date: day})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -282,7 +288,7 @@ func TestEmployerReaders_NineReadersNameTheSite(t *testing.T) {
 			t.Error("the row is not on its day's page")
 		})
 		t.Run(dir.name+"/2 ListFlaggedForReview", func(t *testing.T) {
-			q, err := w.r.Queue(w.ctx, dir.employer, nil)
+			q, err := w.r.Queue(w.ctx, dir.employer, ChannelsBoth, permission.ViewAll(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -296,7 +302,7 @@ func TestEmployerReaders_NineReadersNameTheSite(t *testing.T) {
 			}
 			t.Error("the flagged row is not in the queue")
 		})
-		anomalies, err := w.r.Anomalies(w.ctx, dir.employer, ReportFilter{Day: day})
+		anomalies, err := w.r.Anomalies(w.ctx, dir.employer, ReportFilter{View: permission.ViewAll(), Day: day})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -315,7 +321,7 @@ func TestEmployerReaders_NineReadersNameTheSite(t *testing.T) {
 			// M12-21: e1's HOME is the employer's own venue, so the shift at the peer's venue is
 			// "at another venue" on the Roll -- a duration and a mark, no evidence (K-39).
 			w.exec(`UPDATE employees SET location_id = $2 WHERE tenant_id = $1 AND id = $3`, dir.employer, w.venue[dir.employer], e[0])
-			hours, err := w.r.Hours(w.ctx, dir.employer, ReportFilter{Day: day})
+			hours, err := w.r.Hours(w.ctx, dir.employer, ReportFilter{View: permission.ViewAll(), Day: day})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -378,7 +384,7 @@ func TestEmployerReaders_NineReadersNameTheSite(t *testing.T) {
 					t.Errorf("the site's plaque is on the EMPLOYER's gap list (ADR 0027 §9: not the employer's anomaly)")
 				}
 			}
-			site, err := w.r.Anomalies(w.ctx, dir.site, ReportFilter{})
+			site, err := w.r.Anomalies(w.ctx, dir.site, ReportFilter{View: permission.ViewAll()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -441,11 +447,11 @@ func TestEmployerReaders_NineReadersNameTheSite(t *testing.T) {
 		// the site's venue (their 17th check-ins are open), e3's flagged check-in of the 16th is
 		// older than tap.StaleOpenIn and is not.
 		pass := readerAt(t, w.data, hLocal(t, "2026-09-17", "12:30:00"), nil)
-		employerPass, err := pass.Screen(w.ctx, dir.employer, Filter{})
+		employerPass, err := pass.Screen(w.ctx, dir.employer, Filter{View: permission.ViewAll()})
 		if err != nil {
 			t.Fatal(err)
 		}
-		sitePass, err := pass.Screen(w.ctx, dir.site, Filter{})
+		sitePass, err := pass.Screen(w.ctx, dir.site, Filter{View: permission.ViewAll()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -515,7 +521,7 @@ func TestEmployerReaders_NineReadersNameTheSite(t *testing.T) {
 			// The 16th holds four of the employer's records at the site's venue: three ok, one flag.
 			// They are the employer's own records, so they are counted -- their verdict is the residue
 			// ADR 0027 §13 item 5 names -- and the count equals the list.
-			employer, err := pass.Screen(w.ctx, dir.employer, Filter{Date: day})
+			employer, err := pass.Screen(w.ctx, dir.employer, Filter{View: permission.ViewAll(), Date: day})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -523,10 +529,10 @@ func TestEmployerReaders_NineReadersNameTheSite(t *testing.T) {
 			if employer.Tally != want {
 				t.Errorf("the employer's tally of the 16th: %+v, want %+v", employer.Tally, want)
 			}
-			if n := listed(t, pass, dir.employer, Filter{Date: day}); n != employer.Tally.Records {
+			if n := listed(t, pass, dir.employer, Filter{View: permission.ViewAll(), Date: day}); n != employer.Tally.Records {
 				t.Errorf("the employer's tally says %d, its list shows %d", employer.Tally.Records, n)
 			}
-			site, err := pass.Screen(w.ctx, dir.site, Filter{Date: day})
+			site, err := pass.Screen(w.ctx, dir.site, Filter{View: permission.ViewAll(), Date: day})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -559,7 +565,7 @@ func TestSiteReport_HoldingStaffHaveNoHoursAtTheSite(t *testing.T) {
 	ownKM(hLocal(t, "2026-09-10", "20:00:00"), "in")
 	kfOut := w.row(hRow{employer: w.km, site: w.kf, employee: e, at: hLocal(t, "2026-09-11", "04:00:00"), verdict: "ok", kind: "out"})
 
-	site, err := w.r.Hours(w.ctx, w.kf, ReportFilter{Day: day})
+	site, err := w.r.Hours(w.ctx, w.kf, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +587,7 @@ func TestSiteReport_HoldingStaffHaveNoHoursAtTheSite(t *testing.T) {
 	}
 	_ = kfIn
 	_ = kfOut
-	employer, err := w.r.Hours(w.ctx, w.km, ReportFilter{Day: day})
+	employer, err := w.r.Hours(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,7 +609,7 @@ func TestSiteReport_OwnStaffHoursUnchanged(t *testing.T) {
 		w.kf, kfStaff, w.venue[w.kf], w.plaque[w.kf], hLocal(t, "2026-08-12", "09:00:00"), hLocal(t, "2026-08-12", "13:00:00"))
 	w.row(hRow{employer: w.km, site: w.kf, employee: w.staff[w.km][0], at: hLocal(t, "2026-08-12", "08:00:00"), verdict: "ok", kind: "in"})
 	w.row(hRow{employer: w.km, site: w.kf, employee: w.staff[w.km][0], at: hLocal(t, "2026-08-12", "12:00:00"), verdict: "ok", kind: "out"})
-	site, err := w.r.Hours(w.ctx, w.kf, ReportFilter{Day: day})
+	site, err := w.r.Hours(w.ctx, w.kf, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -632,7 +638,7 @@ func TestSiteReport_ApprovedFlagFoldsToItsLastOutcome(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	site, err := w.r.Hours(w.ctx, w.kf, ReportFilter{Day: day})
+	site, err := w.r.Hours(w.ctx, w.kf, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,7 +662,7 @@ func TestSiteReport_EmployerManualSeparateAndExcluded(t *testing.T) {
 	day := Date{Year: 2026, Month: time.August, Day: 26}
 	w.row(hRow{employer: w.km, site: w.kf, employee: w.staff[w.km][0], at: hLocal(t, "2026-08-26", "09:00:00"), verdict: "ok", kind: "in", channel: "manual"})
 	w.row(hRow{employer: w.km, site: w.kf, employee: w.staff[w.km][0], at: hLocal(t, "2026-08-26", "15:00:00"), verdict: "ok", kind: "out", channel: "manual"})
-	site, err := w.r.Hours(w.ctx, w.kf, ReportFilter{Day: day})
+	site, err := w.r.Hours(w.ctx, w.kf, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -691,7 +697,7 @@ func TestSitePanel_LostPlaqueAlertAtTheSite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	site, err := w.r.Anomalies(w.ctx, w.kf, ReportFilter{})
+	site, err := w.r.Anomalies(w.ctx, w.kf, ReportFilter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -704,7 +710,7 @@ func TestSitePanel_LostPlaqueAlertAtTheSite(t *testing.T) {
 	if len(found) != 1 || found[0].Refusals != 1 || found[0].LocationName != w.venueName[w.kf] {
 		t.Fatalf("KF's alerts for its lost plaque: %+v, want one, one refusal, at its venue", found)
 	}
-	employer, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{})
+	employer, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +739,7 @@ func TestSitePanel_CannotReview(t *testing.T) {
 	if err := review(w.kf, w.admin[w.kf]); !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("KF's review of KM's record: %v, want no row (pgx.ErrNoRows -- review.ErrNotReviewable)", err)
 	}
-	q, err := w.r.Queue(w.ctx, w.kf, nil)
+	q, err := w.r.Queue(w.ctx, w.kf, ChannelsBoth, permission.ViewAll(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -788,7 +794,7 @@ func TestSitePanel_LostPlaqueAlertUsesTheServerClock(t *testing.T) {
 		}
 		return nil
 	}
-	now := alertIn(ReportFilter{})
+	now := alertIn(ReportFilter{View: permission.ViewAll()})
 	if now == nil {
 		t.Fatal("this week (the server's) carries no alert for the refusals")
 	}
@@ -796,7 +802,7 @@ func TestSitePanel_LostPlaqueAlertUsesTheServerClock(t *testing.T) {
 		t.Errorf("the alert's time is %v -- a declared time, not the server's", now.Last)
 	}
 	for _, d := range []Date{{Year: 2099, Month: time.June, Day: 3}, {Year: 2001, Month: time.June, Day: 6}} {
-		if a := alertIn(ReportFilter{Day: d}); a != nil {
+		if a := alertIn(ReportFilter{View: permission.ViewAll(), Day: d}); a != nil {
 			t.Errorf("the declared week %v carries the alert -- the declared time moved it", d)
 		}
 	}
@@ -862,12 +868,16 @@ func TestEmployerReaders_APartnerVenueRowCarriesNoEvidenceSentence(t *testing.T)
 		if c.manual {
 			channel, sun, ctr, siteTag, tag = "manual", nil, nil, nil, nil
 		}
+		var writer any // 00133 (M17-49): a manual record names an active login of its business
+		if c.manual {
+			writer = w.admin[w.km]
+		}
 		const insertRow = `
 			INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, trust, queued, note,
-			                          policy_layer, matched_sid, location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid)
+			                          policy_layer, matched_sid, location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid, entered_by)
 			VALUES ($1, $2, $3, $4, $5, 'in', $6, $7, 50, $4 = 'flag', $8, CASE WHEN $9 <> '' THEN 'guardrail' END, NULLIF($9, ''),
-			        $10, $11, $12, $13, $14) RETURNING id`
-		args := []any{w.km, w.staff[w.km][0], at, verdict, channel, sun, ctr, c.note, c.sid, venue, tag, siteTenant, siteVenue, siteTag}
+			        $10, $11, $12, $13, $14, $15) RETURNING id`
+		args := []any{w.km, w.staff[w.km][0], at, verdict, channel, sun, ctr, c.note, c.sid, venue, tag, siteTenant, siteVenue, siteTag, writer}
 		if _, err := w.inContext(insertRow, args, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, insertRow, args...).Scan(&id)
 		}); err != nil {
@@ -884,11 +894,11 @@ func TestEmployerReaders_APartnerVenueRowCarriesNoEvidenceSentence(t *testing.T)
 	}
 	own := insert(partnerNoteCases[1], "ok", false, "12:00:00")
 
-	page, err := w.r.Day(w.ctx, w.km, Filter{Date: day})
+	page, err := w.r.Day(w.ctx, w.km, Filter{View: permission.ViewAll(), Date: day})
 	if err != nil {
 		t.Fatal(err)
 	}
-	queue, err := w.r.Queue(w.ctx, w.km, nil)
+	queue, err := w.r.Queue(w.ctx, w.km, ChannelsBoth, permission.ViewAll(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -958,7 +968,7 @@ func TestSitePanel_PlaqueGapCountsTheTapOnce(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	site, err := w.r.Anomalies(w.ctx, w.kf, ReportFilter{})
+	site, err := w.r.Anomalies(w.ctx, w.kf, ReportFilter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1003,7 +1013,7 @@ func TestAnomalies_APartnerVenueRowAddsNoEvidenceFigure(t *testing.T) {
 	insert(e[0], true, "base:gps-only-allow", "09:00:00")
 	insert(e[1], true, "base:no-evidence-review", "09:30:00")
 	insert(e[2], false, "base:gps-only-allow", "10:00:00")
-	a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{Day: day})
+	a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1061,7 +1071,7 @@ func TestAnomalies_ThePartnerBucketSaysNothingByItsPlace(t *testing.T) {
 	}
 	breakdown := func(day Date) ([]AnomalyPolicyRule, bool) {
 		t.Helper()
-		a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{Day: day})
+		a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: day})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1137,11 +1147,15 @@ func TestAnomalies_EveryEvidenceFigureLeavesThePartnerOut(t *testing.T) {
 		if channel == "manual" {
 			sun, ctr, ip, gps, ctx, siteTag, tag = nil, nil, nil, nil, nil, nil, nil
 		}
+		var writer any // 00133 (M17-49): a manual record names an active login of its business
+		if channel == "manual" {
+			writer = w.admin[w.km]
+		}
 		w.exec(`INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, ip_match, gps_match, trust,
-		                                  policy_context, location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid)
-		        VALUES ($1, $2, $3, 'ok', $4, 'in', $5, $6, $7, $8, 50, $9::jsonb, $10, $11, $12, $13, $14)`,
+		                                  policy_context, location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid, entered_by)
+		        VALUES ($1, $2, $3, 'ok', $4, 'in', $5, $6, $7, $8, 50, $9::jsonb, $10, $11, $12, $13, $14, $15)`,
 			w.km, employee, hLocal(t, "2026-05-13", fmt.Sprintf("%02d:%02d:00", 6+n/60, n%60)), channel, sun, ctr, ip, gps, ctx,
-			venue, tag, siteTenant, siteVenue, siteTag)
+			venue, tag, siteTenant, siteVenue, siteTag, writer)
 	}
 	insert(aaa, false, false, "nfc")
 	insert(zzz, false, false, "nfc")
@@ -1152,7 +1166,7 @@ func TestAnomalies_EveryEvidenceFigureLeavesThePartnerOut(t *testing.T) {
 		insert(zzz, true, true, "nfc")
 	}
 	insert(zzz, true, false, "manual")
-	a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{Day: Date{Year: 2026, Month: time.May, Day: 13}})
+	a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: Date{Year: 2026, Month: time.May, Day: 13}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1204,11 +1218,15 @@ func TestAnomalies_EveryEvidenceFigureLeavesThePartnerOut(t *testing.T) {
 		if channel == "manual" {
 			sun, ctr, siteTag, tag = nil, nil, nil, nil
 		}
+		var writer any // 00133 (M17-49): a manual record names an active login of its business
+		if channel == "manual" {
+			writer = w.admin[w.km]
+		}
 		w.exec(`INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, ip_match, gps_match, trust,
-		                                  location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid)
-		        VALUES ($1, $2, $3, 'ok', $4, 'in', $5, $6, $7, $8, 50, $9, $10, $11, $12, $13)`,
+		                                  location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid, entered_by)
+		        VALUES ($1, $2, $3, 'ok', $4, 'in', $5, $6, $7, $8, 50, $9, $10, $11, $12, $13, $14)`,
 			w.km, w.staff[w.km][2], hLocal(t, "2026-05-20", fmt.Sprintf("08:%02d:00", k)), channel, sun, ctr, ip, gps,
-			venue, tag, siteTenant, siteVenue, siteTag)
+			venue, tag, siteTenant, siteVenue, siteTag, writer)
 	}
 	yes, no := hBool(true), hBool(false)
 	shapes := []struct{ ip, gps *bool }{{yes, yes}, {yes, no}, {yes, nil}, {no, yes}, {no, no}, {no, nil}, {nil, no}}
@@ -1223,7 +1241,7 @@ func TestAnomalies_EveryEvidenceFigureLeavesThePartnerOut(t *testing.T) {
 	}
 	k++
 	shape(false, nil, nil, "manual", k)
-	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{Day: Date{Year: 2026, Month: time.May, Day: 20}})
+	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: Date{Year: 2026, Month: time.May, Day: 20}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1257,7 +1275,7 @@ func TestAnomalies_EveryEvidenceFigureLeavesThePartnerOut(t *testing.T) {
 	// The shape no writer produces, written by hand: the own venue's remainder says it.
 	k++
 	shape(false, nil, yes, "nfc", k)
-	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{Day: Date{Year: 2026, Month: time.May, Day: 20}})
+	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: Date{Year: 2026, Month: time.May, Day: 20}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1299,7 +1317,7 @@ func TestAnomalies_ThePolicyListIsCutInSQLAndItsOrderIsTotal(t *testing.T) {
 	for range 3 {
 		insert("2026-04-08", "base:gps-only-allow", "guardrail", true)
 	}
-	a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{Day: Date{Year: 2026, Month: time.April, Day: 8}})
+	a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: Date{Year: 2026, Month: time.April, Day: 8}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1317,7 +1335,7 @@ func TestAnomalies_ThePolicyListIsCutInSQLAndItsOrderIsTotal(t *testing.T) {
 
 	insert("2026-04-15", "base:no-evidence-review", "guardrail", false)
 	insert("2026-04-15", "base:no-evidence-review", nil, false)
-	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{Day: Date{Year: 2026, Month: time.April, Day: 15}})
+	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: Date{Year: 2026, Month: time.April, Day: 15}})
 	if err != nil {
 		t.Fatal(err)
 	}

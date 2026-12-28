@@ -69,11 +69,12 @@ func (w *memberWorld) tenant2(name string) uuid.UUID {
 	return w.idWorld.tenant(name)
 }
 
-// person inserts a membership of a fresh address (no identity) with role.
+// person inserts a membership of a fresh address (no identity) with role -- in 'all' mode: these worlds mean head
+// office (M17-04: since 00136 a row born without a mode is a scopeless branch manager).
 func (w *memberWorld) person(tenant uuid.UUID, role string) uuid.UUID {
 	w.t.Helper()
 	id := uuid.New()
-	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'M14-16 Person', $3, $4, $5)`,
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, scope_mode) VALUES ($1, $2, 'M14-16 Person', $3, $4, $5, 'all')`,
 		id, tenant, "m14-16-"+uuid.NewString()+"@identity.example", w.digest, role)
 	return id
 }
@@ -154,7 +155,7 @@ func TestMemberships_DisablingDropsOnlyThisBusinesssSessions(t *testing.T) {
 	rowBBefore := w.snapshot(`SELECT row_to_json(u)::text FROM admin_users u WHERE id = $1`, inB)
 	trailBBefore := w.int(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, b)
 
-	ch, err := w.s.Change(context.Background(), a, w.owner1, inA, MemberDisable)
+	ch, err := w.s.Change(context.Background(), testActor(a, w.owner1), inA, MemberDisable)
 	if err != nil {
 		t.Fatalf("Change(disable) = %v", err)
 	}
@@ -196,7 +197,7 @@ func TestMemberships_DisablingDropsOnlyThisBusinesssSessions(t *testing.T) {
 		}
 	}
 
-	if _, err := w.s.Change(context.Background(), a, w.owner1, inA, MemberEnable); err != nil {
+	if _, err := w.s.Change(context.Background(), testActor(a, w.owner1), inA, MemberEnable); err != nil {
 		t.Fatalf("Change(enable) = %v", err)
 	}
 	if got := w.roleStatus(inA); got != "manager/active" {
@@ -221,14 +222,14 @@ func TestMemberships_DisablingDropsOnlyThisBusinesssSessions(t *testing.T) {
 func TestMemberships_EnablingRevokesASessionThatLandedWhileDisabled(t *testing.T) {
 	w := newMemberWorld(t)
 	mgr := w.person(w.tenant, "manager")
-	if _, err := w.s.Change(context.Background(), w.tenant, w.owner1, mgr, MemberDisable); err != nil {
+	if _, err := w.s.Change(context.Background(), testActor(w.tenant, w.owner1), mgr, MemberDisable); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
 	late := w.liveSession(w.tenant, mgr)
 	if w.touches(w.tenant, late) {
 		t.Fatal("CONTROL: a session of a disabled row passed TouchAdminSession")
 	}
-	ch, err := w.s.Change(context.Background(), w.tenant, w.owner1, mgr, MemberEnable)
+	ch, err := w.s.Change(context.Background(), testActor(w.tenant, w.owner1), mgr, MemberEnable)
 	if err != nil {
 		t.Fatalf("enable: %v", err)
 	}
@@ -257,14 +258,14 @@ func TestMemberships_OwnershipMovesInTwoAuditedSteps(t *testing.T) {
 	heir := w.person(w.tenant, "manager")
 	ctx := context.Background()
 
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, w.owner1, MemberMakeManager); !errors.Is(err, ErrLastOwner) {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), w.owner1, MemberMakeManager); !errors.Is(err, ErrLastOwner) {
 		t.Fatalf("stepping down as the only owner = %v, want ErrLastOwner", err)
 	}
 	if n := len(w.details(w.tenant, ActionMembershipDemoted)); n != 0 {
 		t.Fatalf("a refused step-down wrote %d trail row(s)", n)
 	}
 
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, heir, MemberMakeOwner); err != nil {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), heir, MemberMakeOwner); err != nil {
 		t.Fatalf("step 1 (make owner) = %v", err)
 	}
 	if got := w.details(w.tenant, ActionMembershipPromoted); len(got) != 1 ||
@@ -275,7 +276,7 @@ func TestMemberships_OwnershipMovesInTwoAuditedSteps(t *testing.T) {
 		t.Fatalf("between the steps: %s, want two active owners", got)
 	}
 
-	ch, err := w.s.Change(ctx, w.tenant, w.owner1, w.owner1, MemberMakeManager)
+	ch, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), w.owner1, MemberMakeManager)
 	if err != nil || !ch.Self {
 		t.Fatalf("step 2 (step down) = %+v, %v", ch, err)
 	}
@@ -287,7 +288,7 @@ func TestMemberships_OwnershipMovesInTwoAuditedSteps(t *testing.T) {
 		t.Fatalf("after the transfer: %s, want manager/active owner/active", got)
 	}
 	// The old owner acts no more.
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, heir, MemberDisable); !errors.Is(err, ErrMemberNotOwner) {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), heir, MemberDisable); !errors.Is(err, ErrMemberNotOwner) {
 		t.Errorf("the former owner disabling the new one = %v, want ErrMemberNotOwner", err)
 	}
 }
@@ -323,7 +324,7 @@ func TestMemberships_TheLastActiveOwnerCannotBeDisabledOrDemoted(t *testing.T) {
 		{"another business's owner acting here", otherOwner, mgr, MemberDisable, ErrMemberNotOwner},
 		{"an unknown act", w.owner1, mgr, MembershipAct("delete"), ErrMemberAct},
 	} {
-		if _, err := w.s.Change(ctx, w.tenant, c.actor, c.member, c.act); !errors.Is(err, c.want) {
+		if _, err := w.s.Change(ctx, testActor(w.tenant, c.actor), c.member, c.act); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
@@ -356,7 +357,11 @@ func TestMemberships_TwoStepDownsRaceAndOneIsRefused(t *testing.T) {
 		}
 	}
 	for round := 0; round < 4; round++ {
-		w.exec(`UPDATE admin_users SET role = 'owner', status = 'active' WHERE id = ANY($1)`, []uuid.UUID{w.owner1, owner2})
+		// The round's reset puts the demoted owner back: a promotion 00126 refuses unmarked, so it goes
+		// the maintenance path (M17-05) -- the race below is what this test is about, not the trigger.
+		if err := w.execAside(`UPDATE admin_users SET role = 'owner', status = 'active' WHERE id = ANY($1)`, []uuid.UUID{w.owner1, owner2}); err != nil {
+			t.Fatalf("reset the round: %v", err)
+		}
 		arrived.Store(0)
 		var wg sync.WaitGroup
 		errs := make([]error, 2)
@@ -364,7 +369,7 @@ func TestMemberships_TwoStepDownsRaceAndOneIsRefused(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, errs[i] = w.s.Change(context.Background(), w.tenant, who, who, MemberMakeManager)
+				_, errs[i] = w.s.Change(context.Background(), testActor(w.tenant, who), who, MemberMakeManager)
 			}()
 		}
 		wg.Wait()
@@ -411,7 +416,7 @@ func TestMemberships_TwoOwnersDisablingEachOtherRaceAndOneIsRefused(t *testing.T
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, errs[i] = w.s.Change(context.Background(), w.tenant, p[0], p[1], MemberDisable)
+			_, errs[i] = w.s.Change(context.Background(), testActor(w.tenant, p[0]), p[1], MemberDisable)
 		}()
 	}
 	wg.Wait()
@@ -431,5 +436,47 @@ func TestMemberships_TwoOwnersDisablingEachOtherRaceAndOneIsRefused(t *testing.T
 	}
 	if n := w.int(`SELECT count(*) FROM admin_users WHERE tenant_id = $1 AND role = 'owner' AND status = 'active'`, w.tenant); n != 1 {
 		t.Fatalf("%d active owners, want 1", n)
+	}
+}
+
+// testActor is a verified actor for a test of this package: production code gets one only from Verify
+// (Resolved.Actor); a test names the membership it acts as directly.
+func testActor(tenant, admin uuid.UUID) Actor { return Actor{tenantID: tenant, adminUserID: admin} }
+
+// TestMemberships_MakeManagerKeepsAll (M17-04, the user's decision of 2026-12-14; 00136's comment cites it): "Make
+// manager" demotes an owner to a manager that is still head office -- the press writes no mode and moves no
+// generation, and no scope row appears; the owner narrows it on the Managers page. A manager row born WITHOUT a mode
+// after 00136 is the other half: a branch manager with no branch ('locations', no row), while an owner row born the
+// same way is 'all' (00122's trigger).
+func TestMemberships_MakeManagerKeepsAll(t *testing.T) {
+	w := newMemberWorld(t)
+	ctx := context.Background()
+	heir := w.person(w.tenant, "owner")
+	modeGen := func(id uuid.UUID) string {
+		return w.snapshot(`SELECT scope_mode || '/' || scope_gen || '/' || (SELECT count(*) FROM admin_user_scopes s WHERE s.admin_user_id = a.id)
+		                     FROM admin_users a WHERE a.id = $1`, id)
+	}
+	before := modeGen(heir)
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), heir, MemberMakeManager); err != nil {
+		t.Fatalf("make manager: %v", err)
+	}
+	if got := w.roleStatus(heir); got != "manager/active" {
+		t.Fatalf("after the press: %s, want manager/active", got)
+	}
+	if after := modeGen(heir); after != before || !strings.HasPrefix(after, "all/") || !strings.HasSuffix(after, "/0") {
+		t.Errorf("the demoted owner's mode/generation/rows: %s, was %s -- want 'all', the same generation, no row", after, before)
+	}
+
+	born := uuid.New()
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'M17-04 Born', $3, $4, 'manager')`,
+		born, w.tenant, "m17-04-"+uuid.NewString()+"@identity.example", w.digest)
+	if got := modeGen(born); !strings.HasPrefix(got, "locations/") || !strings.HasSuffix(got, "/0") {
+		t.Errorf("a manager born without a mode: %s, want 'locations' and no scope row", got)
+	}
+	owner := uuid.New()
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'M17-04 Owner', $3, $4, 'owner')`,
+		owner, w.tenant, "m17-04-"+uuid.NewString()+"@identity.example", w.digest)
+	if got := modeGen(owner); !strings.HasPrefix(got, "all/") {
+		t.Errorf("an owner born without a mode: %s, want 'all'", got)
 	}
 }

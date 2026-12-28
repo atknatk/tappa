@@ -21,6 +21,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -29,7 +30,7 @@ func testConfig(t *testing.T) *config.Config {
 	t.Helper()
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping invite DB tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping invite DB tests (real Postgres required)")
 	}
 	return &config.Config{
 		DatabaseURL:   config.NewDSN(raw),
@@ -553,4 +554,39 @@ func TestActivate_WithoutConsentIsRefusedAndBurnsNothing(t *testing.T) {
 			t.Fatalf("err = %v, want ErrConsentMissing", err)
 		}
 	})
+}
+
+// TestIssueAndDeliver_ARefusingGateMintsNothing (M17-04): the caller's Gate runs first inside the minting transaction
+// and its refusal is the press's -- the error comes back as is, nothing is stored, the channel is never called, and
+// no trail row is written. CONTROL: a passing Gate mints as before.
+func TestIssueAndDeliver_ARefusingGateMintsNothing(t *testing.T) {
+	m, d := testManager(t)
+	f := newFixture(t, d, statusInvited, "")
+	refused := errors.New("not in the scope")
+	count := func(q string) int {
+		var n int
+		if err := d.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			return tx.QueryRow(ctx, q, f.tenantID).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	ch := &captureChannel{}
+	_, err := m.IssueAndDeliver(context.Background(), IssueParams{
+		TenantID: f.tenantID, EmployeeID: f.employeeID,
+		Gate: func(context.Context, pgx.Tx) error { return refused },
+	}, ch)
+	if !errors.Is(err, refused) {
+		t.Fatalf("a refusing gate: %v, want its error", err)
+	}
+	if n, a := count(`SELECT count(*) FROM employee_invites WHERE tenant_id = $1`), count(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`); n != 0 || a != 0 || ch.n != 0 {
+		t.Errorf("the refused press stored %d invitations, wrote %d trail rows and called the channel %d times", n, a, ch.n)
+	}
+	if _, err := m.IssueAndDeliver(context.Background(), IssueParams{
+		TenantID: f.tenantID, EmployeeID: f.employeeID,
+		Gate: func(context.Context, pgx.Tx) error { return nil },
+	}, ch); err != nil || ch.n != 1 {
+		t.Errorf("CONTROL: a passing gate: %v, channel called %d times", err, ch.n)
+	}
 }

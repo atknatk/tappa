@@ -143,22 +143,24 @@ func (q *Queries) GetAPIBusiness(ctx context.Context, tenantID uuid.UUID) (GetAP
 
 const getTenantAccount = `-- name: GetTenantAccount :one
 SELECT id, name, vat_number, business_type, timezone,
-       vat_verified, vat_checked_at, created_at, staff_shift_visible, staff_hours_weeks
+       vat_verified, vat_checked_at, created_at, staff_shift_visible, staff_hours_weeks,
+       staff_password_signin
 FROM tenants
 WHERE id = $1
 `
 
 type GetTenantAccountRow struct {
-	ID                uuid.UUID
-	Name              string
-	VatNumber         string
-	BusinessType      string
-	Timezone          string
-	VatVerified       *bool
-	VatCheckedAt      *time.Time
-	CreatedAt         time.Time
-	StaffShiftVisible bool
-	StaffHoursWeeks   *int16
+	ID                  uuid.UUID
+	Name                string
+	VatNumber           string
+	BusinessType        string
+	Timezone            string
+	VatVerified         *bool
+	VatCheckedAt        *time.Time
+	CreatedAt           time.Time
+	StaffShiftVisible   bool
+	StaffHoursWeeks     *int16
+	StaffPasswordSignin bool
 }
 
 // The business's own facts, for the account settings screen (M7-05).
@@ -181,7 +183,8 @@ type GetTenantAccountRow struct {
 // described where they are declared; the display sentence lives in internal/handler.
 //
 // staff_shift_visible (00116, M16-45) is the owner's "these are my staff's real shifts" switch,
-// drawn on this screen beside the business's other facts.
+// drawn on this screen beside the business's other facts; staff_password_signin (00182, M16-51) the
+// owner's "staff may sign in to the app with a password" switch.
 func (q *Queries) GetTenantAccount(ctx context.Context, tenantID uuid.UUID) (GetTenantAccountRow, error) {
 	row := q.db.QueryRow(ctx, getTenantAccount, tenantID)
 	var i GetTenantAccountRow
@@ -196,6 +199,7 @@ func (q *Queries) GetTenantAccount(ctx context.Context, tenantID uuid.UUID) (Get
 		&i.CreatedAt,
 		&i.StaffShiftVisible,
 		&i.StaffHoursWeeks,
+		&i.StaffPasswordSignin,
 	)
 	return i, err
 }
@@ -259,6 +263,55 @@ func (q *Queries) GetTenantClock(ctx context.Context, tenantID uuid.UUID) (GetTe
 	return i, err
 }
 
+const getTenantFeedCorrectionsFrom = `-- name: GetTenantFeedCorrectionsFrom :one
+SELECT feed_corrections_from
+FROM tenants
+WHERE id = $1
+`
+
+// When the operator opened this business's corrections (M17-46's switch, 00166's feed_corrections_from), NULL while
+// closed -- the ONE read of GET /v1/manual-records' switch (M17-53; tenant.FeedCorrections, behind ledger's
+// CorrectionsSwitch). It runs in the manual records read's own transaction, under that read's statement bound
+// (tenant.APIReadTimeout), before the page: a record is listed only when written at or after the instant it answers.
+// §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is RLS's; a business that does not exist, or one
+// RLS hides, is no row -- pgx.ErrNoRows, answered as an outage (503), never as "open" and never as "closed".
+func (q *Queries) GetTenantFeedCorrectionsFrom(ctx context.Context, tenantID uuid.UUID) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, getTenantFeedCorrectionsFrom, tenantID)
+	var feed_corrections_from *time.Time
+	err := row.Scan(&feed_corrections_from)
+	return feed_corrections_from, err
+}
+
+const getTenantRMSConnected = `-- name: GetTenantRMSConnected :one
+SELECT (rms_connected_at IS NOT NULL)::boolean AS connected
+FROM tenants
+WHERE id = $1
+`
+
+// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
+// rms_connected_at). SEVEN READERS: the panel's (M17-55, and M17-54's drawing and early refusals;
+// tenant.Staff.Connected), /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen), since M17-44 GET /v1/shifts'
+// `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own transaction, beside its rows; it gates nothing
+// there, false answers authoritative true), since M17-47 the week lock's writers (worklock: the panel's lock and unlock
+// rules, and the /v1 venue lock, each in its own write's transaction; a row-less business is an error), the Work Hours
+// grid (its presses) and the tap's week lock step (checkin, in a savepoint of the decision's transaction, only while
+// the parity switch is on), and since M17-54 the panel's gate on the connected system's fields (tenant's
+// rmsConnectedTx, in each write's own transaction: writeEmployment, SetPayType, Move and SaveVenue; a row-less business
+// is an error, never "not connected"). M17-44b's closure of the panel's slices reads the mark with its own FOR SHARE
+// statement (LockTenantRMSConnected), not this one. For the gate:
+// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
+// in its own bounded transaction, before the route's work: a mark cleared while a request is past
+// this read lets that one request finish (the gate decides the next request, as the suspension gate
+// does -- ADR 0025 limit 6). §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is
+// RLS's; a business that does not exist, or one RLS hides, is no row -- pgx.ErrNoRows, answered as an
+// outage (503), never as "open".
+func (q *Queries) GetTenantRMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getTenantRMSConnected, tenantID)
+	var connected bool
+	err := row.Scan(&connected)
+	return connected, err
+}
+
 const getTenantStaffHours = `-- name: GetTenantStaffHours :one
 SELECT staff_hours_weeks, timezone
 FROM tenants
@@ -292,6 +345,21 @@ func (q *Queries) GetTenantStaffHoursWeeksForUpdate(ctx context.Context, tenantI
 	var staff_hours_weeks *int16
 	err := row.Scan(&staff_hours_weeks)
 	return staff_hours_weeks, err
+}
+
+const getTenantStaffPasswordSigninForUpdate = `-- name: GetTenantStaffPasswordSigninForUpdate :one
+SELECT staff_password_signin
+FROM tenants
+WHERE id = $1
+FOR UPDATE
+`
+
+// The password sign-in switch BEFORE an owner's change, locked, for the trail's "before" (M16-51).
+func (q *Queries) GetTenantStaffPasswordSigninForUpdate(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getTenantStaffPasswordSigninForUpdate, tenantID)
+	var staff_password_signin bool
+	err := row.Scan(&staff_password_signin)
+	return staff_password_signin, err
 }
 
 const getTenantStaffShiftVisibleForUpdate = `-- name: GetTenantStaffShiftVisibleForUpdate :one
@@ -344,6 +412,55 @@ func (q *Queries) GetTenantSuspended(ctx context.Context, tenantID uuid.UUID) (b
 	return suspended, err
 }
 
+const getTenantWeekLockRange = `-- name: GetTenantWeekLockRange :one
+SELECT timezone, created_at
+FROM tenants
+WHERE id = $1
+`
+
+type GetTenantWeekLockRangeRow struct {
+	Timezone  string
+	CreatedAt time.Time
+}
+
+// The business's zone and its first instant (00001's created_at): the range a connected system's week lock may name
+// (M17-47 choice 1) -- from the week the business was created in, in its own zone, to the business's current week. Read
+// in the /v1 week lock's own transaction, before any statement that carries the asked week (CLAUDE.md §7: the client's
+// date is checked in Go, never sent to a query out of range). §4.5: `id = @tenant_id` is the explicit predicate and
+// app.tenant_id is RLS's; a business with no row is pgx.ErrNoRows, an error, never "in range".
+func (q *Queries) GetTenantWeekLockRange(ctx context.Context, tenantID uuid.UUID) (GetTenantWeekLockRangeRow, error) {
+	row := q.db.QueryRow(ctx, getTenantWeekLockRange, tenantID)
+	var i GetTenantWeekLockRangeRow
+	err := row.Scan(&i.Timezone, &i.CreatedAt)
+	return i, err
+}
+
+const lockTenantRMSConnected = `-- name: LockTenantRMSConnected :one
+SELECT (rms_connected_at IS NOT NULL)::boolean AS connected
+FROM tenants
+WHERE id = $1
+FOR SHARE
+`
+
+// Whether the operator has marked this business connected to its RMS (00166's rms_connected_at), held FOR SHARE to the
+// end of the plan write's transaction (M17-44b choice 6, K-b (i)): op_set_rms_connected's UPDATE waits for a write that
+// read the mark, and a write waits for an UPDATE in flight -- so the mark the write decided on is the mark at its commit,
+// which 00178's closure belt reads again. Both writers read it (the panel's slice arm, CopyWeek, ApplyTemplate; the
+// /v1 replace). FOR SHARE needs UPDATE on a column of tenants (TestShiftsWrite_TheAppMayLockTheTenantRowForShare).
+// §4.5: `id = @tenant_id` is the explicit predicate; no row (RLS hides it, or no such business) is pgx.ErrNoRows -- an
+// outage, never "not connected".
+// THE NAMED COST (GetTenantSuspended's API-4b measurement is the precedent): FOR SHARE conflicts with every UPDATE of
+// the business's tenants row -- op_set_rms_connected, and the owner's own settings saves (UpdateTenantAccount, the
+// staff switches) -- so they wait for the plan writes in flight, and share lockers that keep arriving can be granted
+// past a waiting UPDATE. The card chose it (K-b (i)) so the mark cannot change under a write; the plan writes are
+// short, panel- or RMS-paced, and the tap path never takes this lock.
+func (q *Queries) LockTenantRMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, lockTenantRMSConnected, tenantID)
+	var connected bool
+	err := row.Scan(&connected)
+	return connected, err
+}
+
 const setTenantDayCutoff = `-- name: SetTenantDayCutoff :one
 UPDATE tenants
 SET day_cutoff = $1
@@ -392,6 +509,28 @@ type SetTenantStaffHoursWeeksParams struct {
 // The owner's My hours setting (M16-30): NULL is off, else 1, 2, 4 or 13 whole weeks (00117's CHECK).
 func (q *Queries) SetTenantStaffHoursWeeks(ctx context.Context, arg SetTenantStaffHoursWeeksParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setTenantStaffHoursWeeks, arg.StaffHoursWeeks, arg.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setTenantStaffPasswordSignin = `-- name: SetTenantStaffPasswordSignin :execrows
+UPDATE tenants
+SET staff_password_signin = $1
+WHERE id = $2
+`
+
+type SetTenantStaffPasswordSigninParams struct {
+	StaffPasswordSignin bool
+	TenantID            uuid.UUID
+}
+
+// The owner's "staff may sign in to the app with a password" switch (M16-51, ADR 0051 §2.8, Q56 (b)), and
+// signup.Provision's switching a NEW business on in its registration's transaction. The one column 00182
+// grants on tenants. It opens nothing alone: the business must also be in TAPPA_STAFF_PASSWORD_TENANTS.
+func (q *Queries) SetTenantStaffPasswordSignin(ctx context.Context, arg SetTenantStaffPasswordSigninParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setTenantStaffPasswordSignin, arg.StaffPasswordSignin, arg.TenantID)
 	if err != nil {
 		return 0, err
 	}

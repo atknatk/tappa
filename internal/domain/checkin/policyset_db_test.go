@@ -29,6 +29,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/policy"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -47,7 +48,7 @@ func openPolicyDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping policy-set tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping policy-set tests (real Postgres required)")
 	}
 	cfg := &config.Config{
 		Env:             config.EnvDev,
@@ -56,7 +57,6 @@ func openPolicyDB(t *testing.T) *db.DB {
 		SessionHMACKey:  config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")),
 		InviteHMACKey:   config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
 		TagKEK:          config.NewKey(make([]byte, 32)),
-		RetentionYears:  2,
 		GPSRadiusMeters: 150,
 		Debounce:        60 * time.Second,
 	}

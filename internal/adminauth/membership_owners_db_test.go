@@ -49,7 +49,7 @@ func TestMemberships_ARefusedOwnerIsNoOwnerForTheLastOwnerRule(t *testing.T) {
 		t.Fatalf("PREMISE: %d active owner rows, want 2 (the real owner and the refused one)", n)
 	}
 
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, w.owner1, MemberMakeManager); !errors.Is(err, ErrLastOwner) {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), w.owner1, MemberMakeManager); !errors.Is(err, ErrLastOwner) {
 		t.Fatalf("the real owner stepping down beside a refused owner = %v, want ErrLastOwner", err)
 	}
 	if got := w.roleStatus(w.owner1); got != "owner/active" {
@@ -72,10 +72,10 @@ func TestMemberships_ARefusedOwnerIsNoOwnerForTheLastOwnerRule(t *testing.T) {
 	}
 
 	// Taking the refused row's owner seat away takes no owner who can sign in away.
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, ghost, MemberMakeManager); err != nil {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), ghost, MemberMakeManager); err != nil {
 		t.Fatalf("making the refused owner a manager = %v, want it allowed", err)
 	}
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, ghost, MemberDisable); err != nil {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), ghost, MemberDisable); err != nil {
 		t.Fatalf("disabling the refused row = %v, want it allowed", err)
 	}
 	list, err = w.s.List(ctx, w.tenant)
@@ -90,10 +90,10 @@ func TestMemberships_ARefusedOwnerIsNoOwnerForTheLastOwnerRule(t *testing.T) {
 
 	// CONTROL: a second owner who can sign in -- the step-down goes through.
 	heir := w.person(w.tenant, "manager")
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, heir, MemberMakeOwner); err != nil {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), heir, MemberMakeOwner); err != nil {
 		t.Fatalf("make the heir an owner: %v", err)
 	}
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, w.owner1, MemberMakeManager); err != nil {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), w.owner1, MemberMakeManager); err != nil {
 		t.Fatalf("CONTROL: stepping down beside a real second owner = %v", err)
 	}
 }
@@ -185,7 +185,7 @@ func (w *raceWorld) race(open func(token string) error) (MembershipChange, strin
 	var changeErr error
 	go func() {
 		defer close(changeDone)
-		ch, changeErr = w.s.Change(ctx, w.tenant, w.owner1, w.target, MemberDisable)
+		ch, changeErr = w.s.Change(ctx, testActor(w.tenant, w.owner1), w.target, MemberDisable)
 	}()
 	w.blockedBy(opener, changeDone) // the disable either finished or waits on the opening
 
@@ -287,7 +287,7 @@ func TestMemberships_ASessionOpenedBesideADisableDoesNotOutliveIt(t *testing.T) 
 			if ch.RevokedSessions != 1 {
 				t.Errorf("the disable revoked %d session(s), want the opened one", ch.RevokedSessions)
 			}
-			if _, err := w.s.Change(context.Background(), w.tenant, w.owner1, w.target, MemberEnable); err != nil {
+			if _, err := w.s.Change(context.Background(), testActor(w.tenant, w.owner1), w.target, MemberEnable); err != nil {
 				t.Fatalf("enable: %v", err)
 			}
 			if w.touches(w.tenant, opened) {

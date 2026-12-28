@@ -64,3 +64,15 @@ WHERE tenant_id = @tenant_id
   AND used_at IS NULL
   AND cancelled_at IS NULL
 RETURNING id, expires_at;
+
+-- name: CountAdminInvitesNotErased :one
+-- Q13-S5 (M16-61, ADR 0051 §2.9.9): the business eraser's readback of the panel invitations, in its last transaction
+-- after identity_erase_tenant_invites (00186) -- how many of the business's invitation rows do NOT hold the erasure's
+-- placeholders (the address 'deleted-<invite id>@deleted.invalid', the placeholder name) or are still pending. The
+-- eraser completes the request only at 0. A count, never a value; explicit tenant predicate beside RLS.
+SELECT count(*)::bigint AS left_over
+FROM admin_invites i
+WHERE i.tenant_id = @tenant_id
+  AND (i.email::text <> 'deleted-' || i.id::text || '@deleted.invalid'
+       OR i.full_name <> sqlc.arg(placeholder)::text
+       OR (i.used_at IS NULL AND i.cancelled_at IS NULL));

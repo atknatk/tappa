@@ -41,6 +41,7 @@ import (
 	"github.com/atknatk/tappa/internal/brand"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -66,7 +67,7 @@ func newBrandFixture(t *testing.T) *brandFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping brand write tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping brand write tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {

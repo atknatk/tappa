@@ -48,6 +48,8 @@ import (
 	"github.com/atknatk/tappa/internal/domain/checkin"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/policy"
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/internal/sun"
@@ -227,12 +229,19 @@ func (h *tapHarness) newEmployee(t *testing.T, status string) uuid.UUID {
 			id, h.tenantID, h.locationID, status); e != nil {
 			return e
 		}
-		// His own business day, far from now (M15-04): the harness runs with the switch on.
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, h.tenantID, id, time.Now())
-		return e
+		return nil
 	})
 	if err != nil {
 		t.Fatalf("fixture employee: %v", err)
+	}
+	// His own business day, far from now (M15-04): the harness runs with the switch on. After the commit:
+	// GiveFarDayCutoff dates the value as the owner on another connection (M17-28).
+	err = h.data.WithTenant(context.Background(), h.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), h.tenantID, id, time.Now())
+		return e
+	})
+	if err != nil {
+		t.Fatalf("fixture employee: day cutoff: %v", err)
 	}
 	return id
 }
@@ -1116,7 +1125,7 @@ func TestCheckinDB_ManualChannelRefusesAMissingAuthor(t *testing.T) {
 
 	// POSITIVE CONTROL: with an author it is accepted, so the refusal above is
 	// about entered_by and not about the manual channel being unsupported.
-	author := uuid.New()
+	author := seedManualWriter(t, h.data, h.tenantID, uuid.New()) // 00133 (M17-49): an active login of the business
 	if _, err := svc.Record(context.Background(), checkinRequestForTest(h, tap.ChannelManual, &author)); err != nil {
 		t.Fatalf("a manual record WITH an author was refused: %v", err)
 	}
@@ -1964,11 +1973,12 @@ func (h *tapHarness) seedAgedRecord(t *testing.T, employeeID uuid.UUID, age time
 // in for a capability the product lacks any more.
 func (h *tapHarness) seedRecordWithSplitClocks(t *testing.T, employeeID uuid.UUID, occurredAgo, createdAgo time.Duration, channel, direction string) {
 	t.Helper()
+	var enteredBy *uuid.UUID // a manual row names who entered it: an active login of the business (00133, M17-49)
+	if channel == "manual" {
+		writer := seedManualWriter(t, h.data, h.tenantID, uuid.New())
+		enteredBy = &writer
+	}
 	err := ownerTenantTx(t, h.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		enteredBy := &employeeID // a manual row must name who entered it
-		if channel != "manual" {
-			enteredBy = nil
-		}
 		_, e := tx.Exec(ctx,
 			`INSERT INTO transactions (tenant_id, employee_id, location_id, tag_uid, type,
 			                           occurred_at, created_at, verdict, channel, trust, entered_by)
@@ -2017,6 +2027,35 @@ func (h *tapHarness) verdictBreakdown(t *testing.T, employeeID uuid.UUID) map[st
 	return out
 }
 
+// ageInThisWeek is age, or less, so that a record aged by it from now is still in this week of the business's zone:
+// Hours reads the default week from its local Monday 00:00, so a check-in before that midnight leaves the check-out
+// a seam (StartedEarlier) and nothing awaiting -- red on Mondays just after 00:00. Inside the week's first 70 s it
+// waits them out, so the record is still more than 60 s (the person debounce) older than the tap.
+func (h *tapHarness) ageInThisWeek(t *testing.T, age time.Duration) time.Duration {
+	t.Helper()
+	var name string
+	if err := ownerTenantTx(t, h.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT timezone FROM tenants WHERE id = $1`, h.tenantID).Scan(&name)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		t.Fatalf("the business's zone %q: %v", name, err)
+	}
+	now := time.Now()
+	monday := workweek.WeekAt(now, zone).Monday()
+	since := now.Sub(time.Date(monday.Year, monday.Month, monday.Day, 0, 0, 0, 0, zone))
+	if since >= age+time.Minute {
+		return age
+	}
+	if since < 70*time.Second {
+		time.Sleep(70*time.Second - since)
+		since = 70 * time.Second
+	}
+	return since - 5*time.Second
+}
+
 // TestCheckinDB_AFlaggedTapWithASilentScreenIsStillFlaggedQueuedAndNotCounted is the data half of
 // the user's §9 decision of 2026-11-02: the employee's screen says nothing of approval, and
 // nothing below the screen moved. A real flagged check-out off the network, closing a flagged
@@ -2025,7 +2064,7 @@ func (h *tapHarness) verdictBreakdown(t *testing.T, employeeID uuid.UUID) map[st
 func TestCheckinDB_AFlaggedTapWithASilentScreenIsStillFlaggedQueuedAndNotCounted(t *testing.T) {
 	h := newTapHarness(t)
 	in := "in"
-	h.seedAgedRecord(t, h.employeeID, 10*time.Minute, &in, "flag", false)
+	h.seedAgedRecord(t, h.employeeID, h.ageInThisWeek(t, 10*time.Minute), &in, "flag", false)
 
 	w := h.postFrom(t, h.nfcContext(uint32(h.startCtr)+1), h.sessionCookieFor(t), "198.51.100.9:5000", nil)
 	if w.Code != http.StatusOK {
@@ -2046,14 +2085,14 @@ func TestCheckinDB_AFlaggedTapWithASilentScreenIsStillFlaggedQueuedAndNotCounted
 	if err != nil {
 		t.Fatal(err)
 	}
-	queue, err := reader.Queue(context.Background(), h.tenantID, nil)
+	queue, err := reader.Queue(context.Background(), h.tenantID, ledger.ChannelsBoth, permission.ViewAll(), nil)
 	if err != nil {
 		t.Fatalf("the queue: %v", err)
 	}
 	if !slices.ContainsFunc(queue.Records, func(r ledger.Record) bool { return r.ID == rec.ID }) {
 		t.Errorf("the flagged tap %s is not in the manager's queue", rec.ID)
 	}
-	hours, err := reader.Hours(context.Background(), h.tenantID, ledger.ReportFilter{})
+	hours, err := reader.Hours(context.Background(), h.tenantID, ledger.ReportFilter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatalf("the hours: %v", err)
 	}

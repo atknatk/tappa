@@ -100,6 +100,10 @@ func TestWithRequestID_CorrelatesAHandlerLineWithItsAccessRecord(t *testing.T) {
 // field to every access record.
 // ---------------------------------------------------------------------------
 
+// mintedShape is a minted request id: crypto/rand.Text, 26 characters of the RFC 4648 base32 alphabet
+// (mintRequestID, requestlog.go).
+var mintedShape = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+
 // TestRequestID_AnOversizedHeaderCannotFloodTheLog.
 //
 // 🔴 MEASURED BEFORE THE FIX, with a real listener and the production router: a
@@ -135,7 +139,11 @@ func TestRequestID_AnOversizedHeaderCannotFloodTheLog(t *testing.T) {
 	if len(id) > httpx.MaxRequestIDLen {
 		t.Fatalf("request_id is %d characters, over the %d cap", len(id), httpx.MaxRequestIDLen)
 	}
-	if strings.Contains(id, "AAAA") {
+	// The header is over the cap, so the record must hold a MINTED id: rand.Text()'s shape, 26 characters of
+	// base32 (A-Z, 2-7). 'A' is one of its letters, so the old "AAAA" turned up in it by chance; the shape
+	// refuses any id built around the caller's bytes (a prefix, a separator, a cut to the cap), and a run of
+	// twelve 'A' -- or an id of nothing but them -- refuses the caller's bytes inside that shape.
+	if !mintedShape.MatchString(id) || strings.Contains(id, strings.Repeat("A", 12)) || strings.Trim(id, "A") == "" {
 		t.Fatalf("the caller's bytes reached the record: %q", id)
 	}
 }

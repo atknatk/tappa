@@ -255,6 +255,26 @@ func TestRedline_T137_TheBodyWhitelistIsPinned(t *testing.T) {
 		// Issue #37 phase 1 (ADR 0047 §14.4): 00063's shape -- the two kind CHECKs re-added NOT VALID or
 		// VALIDATED, in the Up and in the Down.
 		"db/migrations/00107_register_oauth_clients_from_the_operator.sql",
+		// M17-05 (ADR 0052 K6, ADR 0051 §2's shape): the Up's DO block revoking the personal details from the
+		// two BYPASSRLS ops roles, each in its own IF EXISTS branch.
+		"db/migrations/00123_add_the_employee_card_tables.sql",
+		"db/migrations/00144_record_leave_in_one_model.sql",
+		// M17-42 (ADR 0054): 00063's shape -- the kind CHECK re-added NOT VALID or VALIDATED, in the Up and
+		// in the Down.
+		"db/migrations/00166_mark_a_connected_business.sql",
+		// M17-43 (S4): 00107's shape -- the kind CHECK re-added NOT VALID or VALIDATED with the scope change's kind,
+		// in the Up and in the Down.
+		"db/migrations/00167_write_employment_from_the_api.sql",
+		// M16-51 (ADR 0051 §2.2 [B3-N11]): 00077's shape -- a DO block's two guarded REVOKEs, taking ADR
+		// 0048's BYPASSRLS readers off the two staff password tables where those roles exist.
+		"db/migrations/00182_add_staff_passwords.sql",
+		// M16-55 (ADR 0051 §2.9.6): 00107's shape -- the two kind CHECKs re-added NOT VALID or VALIDATED, in the
+		// Up and in the Down.
+		"db/migrations/00185_create_business_deletion_requests.sql",
+		// Q13 Parti 28: 00182's shape -- a DO block's guarded REVOKEs on ADR 0048's BYPASSRLS readers, where those roles
+		// exist; its four GRANTs only turn a table-level SELECT the role already holds into the column list of every
+		// column but the withheld one (transaction_voids.reason, business_deletion_requests.confirm_to).
+		"db/migrations/00189_keep_two_free_text_columns_from_the_ops_roles.sql",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the WARN names %v, want %v", got, want)

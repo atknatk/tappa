@@ -53,6 +53,37 @@ templ PanelNotice(tone Tone, heading string) {
 	</div>
 }
 
+// PanelNoticeUnlabelled is PanelNotice without its opening word: the same frame, mark, role and type, the heading first.
+// It exists for a notice whose first words are fixed by a user approval (T21's announcement, which begins with its own
+// heading: coordinator decision 2026-12-24) and which reports no state -- so the "state is a word" rule above has no state
+// to name. It is a second component rather than a parameter so that PanelNotice's callers render byte for byte as before;
+// it shares the tone's class functions, so the two cannot drift apart in colour.
+templ PanelNoticeUnlabelled(tone Tone, heading string) {
+	<div role={ panelNoticeRole(tone) } class={ panelNoticeClass(tone) }>
+		<span class={ panelNoticeMarkClass(tone) } aria-hidden="true">
+			<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+				switch tone {
+					case ToneOK:
+						<path d="M5 12.5l4.5 4.5L19 7.5"></path>
+					case ToneWarn:
+						<path d="M12 7v6"></path>
+						<circle cx="12" cy="17" r="0.6"></circle>
+					default:
+						<path d="M7 7l10 10M17 7L7 17"></path>
+				}
+			</svg>
+		</span>
+		<div class="flex min-w-0 flex-col gap-1">
+			if heading != "" {
+				<p class="font-display text-base font-bold tracking-tight">{ heading }</p>
+			}
+			<div class="text-sm leading-normal">
+				{ children... }
+			</div>
+		</div>
+	</div>
+}
+
 // PanelNoticeLabel is the word a PanelNotice opens with. An unknown tone reads as the
 // alert, the same way its frame does: a tone nobody named is not quietly a success.
 func PanelNoticeLabel(t Tone) string {

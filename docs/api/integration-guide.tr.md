@@ -1,6 +1,6 @@
 # Taptime entegrasyon API'si — entegrasyon rehberi
 
-Rehber 5. baskı (2026-11-15), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
+Rehber 13. baskı (2026-12-26), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
 `GET /v1/guide.tr.md` adresinde sunar; asıl metin olan İngilizcesi — bölüm bölüm aynı belge —
 `GET /v1/guide.md` adresindedir. Makinenin okuduğu sözleşme `GET /v1/openapi.yaml` adresindeki
 OpenAPI 3.1 belgesidir; bu rehber onu açıklar ve ikisinin aynı şeyi söylediği her yerde ikisi
@@ -126,7 +126,11 @@ onun için taşıdığı `punchId`'yi ve dokunuşun şu an bir punch olup olmad�
 ### 1.5 API'nin yapmadıkları (sürüm 1)
 
 - Punch yazmaz, punch iptal etmez ya da düzeltmez: düzeltmeler işveren tarafından Taptime
-  panelinde yapılır ve bir v1 punch'ı hiç değişmez (`version` hep `1` kalır).
+  panelinde yapılır ve akışa girmiş bir punch hiç değişmez. Taptime işletme için akışta
+  düzeltmeleri açtıysa, işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir
+  (`version` `2`, `status` `voided`); açmadıysa `version` hep `1` kalır.
+- Bağlı sistemi olan bir işletme haftalarını API ile kilitler ([bölüm 4.1](#locations-weeks)): kilitli bir
+  haftadaki düzeltme hafta açılana dek bekler.
 - Departmanlar için ayrı uçları yoktur (KM'nin bir departmanı bir lokasyondur) ve bir lokasyonu
   silemez.
 - Webhook'u yönetmez: uç nokta, adresi ve imza anahtarı işletme sahibinindir, Taptime panelindedir.
@@ -223,6 +227,7 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 | `not_found` | 404 | Böyle bir kaynak yok (ayrıca: bilinmeyen bir yol ya da yolun almadığı bir yöntem). |
 | `email_unavailable` | 409 | İşletmenin başka bir aktif çalışanı bu e-posta adresine sahip. |
 | `already_activated` | 409 | Çalışan zaten aktive olmuş. |
+| `week_locked` | 409 | Ev lokasyonu kilitli bir haftada değişecekti; hiçbir şey değişmedi ([5.7](#employees-employment)). Ya da lokasyonun bir birimi Taptime'da konmuş bir kilit taşıyor ([4.1](#locations-weeks)). Ya da bir plan yazmasının haftası başlamış ([9.8](#timesheets-plan-write)). |
 | `idempotency_key_reused` | 422 | Idempotency-Key başka bir istekle kullanılmış. |
 | `validation_failed` | 422 | Sözleşmenin reddettiği bir gövde alanı ya da yolun referansı. |
 | `timezone_mismatch` | 422 | Lokasyonun saat dilimi işletmeninki olmalı. |
@@ -236,7 +241,7 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 |---|---|
 | `field` | `validation_failed`, `timezone_mismatch`: hatalı gövde alanı ya da yolun referansı için `ref`. |
 | `reason` | Neden — bir sonraki tabloya bakın. |
-| `parameter` | Hatalı sorgu parametresi (`limit`, `cursor`, `scope`, `updatedSince`). |
+| `parameter` | Hatalı sorgu parametresi (`limit`, `cursor`, `scope`, `updatedSince`, `location`). |
 | `parameters` | Birlikte hatalı sorgu parametreleri (`from` ve `to`). |
 | `allowed` | Ucun kabul ettiği adlar. |
 | `header` | Hatalı başlık (`Content-Encoding`, `Idempotency-Key`). |
@@ -247,6 +252,9 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 | `retryAfterSeconds` | `Retry-After` ile aynı. |
 | `businessTimezone` | İşletmenin kendi saat dilimi (`timezone_mismatch`). |
 | `scope` | Rotanın gerektirdiği OAuth kapsamı (`insufficient_scope`). |
+| `date` | Bir plan yazmasının retinin ilgili olduğu tarih ([9.8](#timesheets-plan-write)). |
+| `location` | Öteki birimin lokasyon referansı ya da `null` (`clashes_with_another_unit`). |
+| `department` | Öteki birimin departman `id`'si ya da lokasyonun kendi birimi için `null` (`clashes_with_another_unit`). |
 
 `reason`'ın değerleri:
 
@@ -263,6 +271,18 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 | `malformed_json` | `invalid_request` | Gövde tek bir JSON nesnesi değil. |
 | `invalid_utf8` | `invalid_request` | Gövde UTF-8 değil ya da bir dize eşsiz bir surrogate kaçışı taşıyor. |
 | `unencoded_plus` | `invalid_request` | Bir anın `+`'sı kodlanmadan gönderilmiş (boşluk olarak gelir). |
+| `not_a_monday` | `validation_failed` | Yoldaki `{monday}` bir Pazartesi değil. |
+| `week_out_of_range` | `validation_failed` | Hafta işletmenin ilk haftasından önce ya da bugünkü haftasından sonra. |
+| `locking_not_available` | `validation_failed` | İşletme henüz hafta kilitleyemiyor. |
+| `locked_in_taptime` | `week_locked` | Lokasyonun bir birimi Taptime'da konmuş bir kilit taşıyor; hiçbir şey açılmadı. |
+| `dates_not_one_week` | `validation_failed` | Bir plan yazmasının `dates`'i tek bir haftada değil. |
+| `start_is_end` | `validation_failed` | Bir vardiyanın `start`'ı `end`'idir. |
+| `unit_mismatch` | `validation_failed` | Departman lokasyonun departmanlarından biri değil. |
+| `plan_week_begun` | `week_locked` | Hafta başlamış, planı kilitli; hiçbir şey yazılmadı. |
+| `slices_overlap` | `validation_failed` | Gönderilen vardiyalar birbiriyle çakışıyor. |
+| `outside_employment` | `validation_failed` | Bir tarih çalışanın istihdamının dışında (`details.date`). |
+| `leave_on_day` | `validation_failed` | Çalışanın bir tarihte izni var (`details.date`). |
+| `clashes_with_another_unit` | `validation_failed` | Bir vardiya çalışanın başka bir birimdeki vardiyasıyla çakışıyor (`details.date`, `details.location`, `details.department`). |
 
 Bir **503 `unavailable`** her zaman Taptime'ın hatasıdır, sizin değil: kısa ve giderek uzayan bir
 beklemeyle yeniden deneyin. Aynı Idempotency-Key ile yeniden denenen bir yazma güvenlidir (başarısız
@@ -389,9 +409,10 @@ takvim günüdür, `YYYY-MM-DD` ([9.1](#timesheets-period)).
 <a id="identifiers"></a>
 ### 3.8 Kimlikler, referanslar ve zamanlar
 
-- Taptime'ın kimlikleri: `emp_` (çalışan), `loc_` (lokasyon), `pch_` (punch) ve `dlv_` (webhook
-  teslimi) ve ardından bir UUID; `tag_` ve ardından plaketin 14 onaltılık karakteri. Bunları
-  içini yorumlamadığınız dizeler olarak saklayın.
+- Taptime'ın kimlikleri: `emp_` (çalışan), `loc_` (lokasyon), `dep_` (departman), `pch_` (punch),
+  `shf_` (planlı bir vardiyanın bir sürümü, [9.6](#timesheets-shifts)), `lve_` (onaylı bir izin kaydı,
+  [9.7](#timesheets-leave)) ve `dlv_` (webhook teslimi) ve ardından bir UUID; `tag_` ve ardından plaketin 14 onaltılık karakteri. Bunları içini yorumlamadığınız
+  dizeler olarak saklayın.
 - **Sizin referanslarınız** (`externalRef`, bir yolun `{ref}`'i) `A-Z`, `a-z`, `0-9`, `.`, `_`,
   `~` ve `-` karakterlerinden 1 ile 64 arası, bir harf ya da rakamla başlayan karakterdir. Yolda bir
   referans yüzde kodlanabilir: **bir kez** çözülür ve sonra kalıba uymalıdır (`%41BC`, `ABC`'dir;
@@ -474,6 +495,29 @@ curl -sS -X PUT "$TAPTIME_API/v1/locations/KF-VLT" \
 
 KM, `DEP-1` ("Production") departmanını aynı biçimde yazar: KM'nin bir departmanı bir lokasyondur.
 
+<a id="locations-weeks"></a>
+### 4.1 Haftayı kilitlemek
+
+`PUT /v1/locations/{ref}/weeks/{monday}`, `{"locked": true}` gövdesiyle bir lokasyonun bir haftasını kilitler,
+`{"locked": false}` ile açar. Kapsamı `weeks:write`'tır.
+
+- Yalnız bağlı sistemi olan bir işletmede açılır; başka yerde **404 `not_found`**, bilinmeyen yolun
+  cevabıdır.
+- `{monday}` haftanın Pazartesi'sidir, `YYYY-MM-DD`; başka bir gün 422 `validation_failed` alır, `reason`
+  `not_a_monday`. Hafta, işletmenin saat diliminde, işletmenin oluşturulduğu haftadan bugünkü haftasına kadar olmalıdır:
+  değilse `week_out_of_range`.
+- **Kilit lokasyonun bütün departmanlarını kapsar**, lokasyonun kendi birimi dahil. Haftayı kilitlemek saatlerini
+  dondurur ve haftayı Taptime'da düzeltmeye ve onaya kapatır. Zaten kilitli bir birim olduğu gibi kalır.
+- **Kilitten sonra gelen giriş ve çıkışlar kaydedilir** ve müdür incelemesine düşer; böyle bir kayıt hafta açılana dek
+  karar bekler.
+- **Açmak haftayı, bordrodan sonra bile, yeniden açar — ama yalnız sizin kilitlerinizi.** Lokasyonun bir birimi
+  Taptime'da konmuş bir kilit taşırken hiçbir şey açılmaz: **409 `week_locked`**, `reason` `locked_in_taptime`.
+- Zaten istenen durumdaki bir hafta hiçbir şey yazmaz ve 200'dür. Cevap lokasyonun birimleridir — lokasyonun kendi
+  birimi için `department` `null` — her biri `locked` ve `source` (`api`, `panel` ya da `null`) ile, ve `state`:
+  `locked`, `unlocked` ya da `partial`.
+- İşletme henüz hafta kilitleyemiyorsa cevap 422 `validation_failed`, `reason` `locking_not_available`'dır.
+  İşletme askıdayken bu uç 403 `tenant_suspended`'dır ([bölüm 11](#suspension)).
+
 <a id="employees"></a>
 ## 5. Çalışanlar ve aktivasyon
 
@@ -504,7 +548,8 @@ KM, `DEP-1` ("Production") departmanını aynı biçimde yazar: KM'nin bir depar
   `employeeCode`'u `77` olan bir çalışan `employeeCode` olmadan yazılırsa `employeeCode: null` ile
   cevaplanır — sonraki punch'ları ve bir ortak şirketin rehberi de `null` taşır. Tuttuğunuz her
   alanı her seferinde gönderin. (Öteki isteğe bağlı alan `externalRef`'in kendine ait bir değeri
-  yoktur: gönderilmezse yoldaki referanstır.)
+  yoktur: gönderilmezse yoldaki referanstır.) İstihdam alt kaynağı da yerine koyar, iki
+  adlandırılmış istisnayla ([5.7](#employees-employment)).
 - **Adres**: tek, düz bir ASCII adres (görünen ad yok, boşluk yok, en çok 254 karakter).
   İşletmenin bir yöneticisinin adresi **422** alır (`reason` `administrator_address`). İşletmenin
   başka bir **aktif** çalışanındaki adres **409 `email_unavailable`** alır: hiçbir şey
@@ -648,6 +693,50 @@ dokunuşları reddedilir, geçmişi kalır.
 - `GET /v1/employees/{ref}` referanstaki aktif çalışanı, aktif olan yoksa en son pasifleştirilmiş
   olanı cevaplar; işletme referansı hiç tutmadıysa 404.
 
+<a id="employees-employment"></a>
+### 5.7 İstihdam: ev lokasyonu, sözleşme ve ödeme tipi
+
+`PUT /v1/employees/{ref}/employment` bir çalışanın ev lokasyonunu, istihdam bilgilerini ve ödeme
+tipini yazar, `GET /v1/employees/{ref}/employment` okur. İkisi de yalnız RMS'ine bağlı bir
+işletmeye açılır; başka her işletmede kimlik ve kapsam kontrolünü geçen istek, bilinmeyen rota
+mesajıyla **404 `not_found`** alır, yolun kapsamı olmayan token ise önce
+**403 `insufficient_scope`** alır. Kendi kapsamları vardır, `employment:write` ve `employment:read`
+([13.2](#oauth-scopes)).
+`employees:write` onları açmaz.
+
+| Alan | Tür | |
+|---|---|---|
+| `locationRef` | dize, isteğe bağlı | Ev lokasyonunun referansı ([bölüm 4](#locations)). Gönderilmezse ev lokasyonu korunur. |
+| `employmentType` | `full_time`, `part_time`, `probation` ya da `null` | Gönderilmezse `null`. |
+| `registrationStatus` | `registered`, `unregistered` ya da `null` | Gönderilmezse `null`. Deneme süresindeki bir çalışanın kayıt durumu yoktur. |
+| `contractHours` | ondalık dize ya da `null` | Haftalık saat, `"0"` ile `"9999.99"` arası, en çok iki ondalık. Gönderilmezse `"0"`. |
+| `standardHoursPerDay` | ondalık dize ya da `null` | `"0"`'dan büyük, en çok `"24"`. Gönderilmezse `"8"`. |
+| `payType` | `hourly`, `daily` ya da `monthly` | `payTypeFrom` ile birlikte gönderilir. Gönderilmezse ödeme tipi korunur. |
+| `payTypeFrom` | tarih | `payType`'ın sayıldığı ilk gün, `YYYY-MM-DD`. |
+| `hireDate` | tarih ya da `null` | `YYYY-MM-DD`. Gönderilmezse `null`. |
+
+- **Bir `PUT` yerine koyar, iki adlandırılmış istisnayla**: gönderilmeyen bir `locationRef` ev
+  lokasyonunu, gönderilmeyen bir `payType` ödeme tipini korur; gönderilmeyen her öteki alan boşalır.
+  `locationRef` ya da `payType` için açık bir `null` **422** alır (`reason` `type`); `payTypeFrom`
+  olmadan `payType`, ya da `payType` olmadan `payTypeFrom`, 422 alır (`reason` `required`).
+- Saatler **dizedir**: `"37.5"`, asla `37.5` değil — bir JSON sayısı 422 alır.
+- **Yeni bir `locationRef` çalışanı hemen taşır** ve departmanını boşaltır (işletme Taptime
+  panelinde bir departman seçer). Ev birimi **sonraki Pazartesi'den** sayılır — ya da henüz ev birimi
+  olmayan bir çalışan için, işletmenin kilitlediği en geç haftadan sonra, işe giriş haftasının
+  Pazartesi'sinden (`hireDate` yoksa bu haftanınkinden). Kilitli bir haftada sayılacak bir değişiklik
+  **409 `week_locked`** alır ve hiçbir şeyi değiştirmez. Cevaptaki `unitFrom`, en yeni ev biriminin
+  sayıldığı Pazartesi'dir.
+- İşletmenin tutmadığı bir `locationRef` — başka bir işletmeninki dahil — **404 `not_found`** alır
+  (*"This business has no location with that reference."*); hiçbir şey değişmez.
+- Bir dönemin başladığı gün olan bir `payTypeFrom` o dönemi yerinde değiştirir; onu kapsayan dönem
+  bir gün önce biter. Aynı günden aynı tip hiçbir şeyi değiştirmez. Cevaptaki `payType` ve
+  `payTypeFrom` en yeni dönemindir.
+- `terminationDate` **salt okunurdur** — arşivlenmiş bir çalışanın son çalışma günü. Bir `PUT`
+  gövdesinde 422 alır (`reason` `unknown_field`). Arşivlenmiş bir çalışana `PUT` 422 alır (`field`
+  `ref`); `GET` onları okur.
+- Aynı gövde yeniden hiçbir şeyi değiştirmez: **200**. İşletme askıdayken bir `PUT` **403
+  `tenant_suspended`** alır.
+
 <a id="feed"></a>
 ## 6. Punch akışı
 
@@ -668,7 +757,8 @@ Punch, Taptime'ın **saydığı** bir dokunuştur:
 Başka hiçbir şey punch değildir ve başka hiçbir şey akışta yoktur:
 
 - **aktivasyon dokunuşu** ([5.2](#employees-activation));
-- bir yöneticinin Taptime panelinde girdiği **manuel kayıt** — manuel kayıtlar sizin sisteminizindir;
+- bir yöneticinin Taptime panelinde girdiği **manuel kayıt** — manuel kayıtları
+  `GET /v1/manual-records` ile okuyun ([9.5](#timesheets-manual));
 - **reddedilmiş** bir dokunuş (ör. pasifleştirilmiş bir çalışanınki ya da işletmenin kendisinin ya
   da bir ortak şirketin **kayıp ya da emekli bir plaketine** dokunuş) ve bir **pratik** dokunuşu;
 - aynı kişinin **60 saniye** içindeki **tekrar** dokunuşu — telefonların beyan ettiği anlarda
@@ -724,8 +814,8 @@ anından itibaren reddedilir.
 | Alan | |
 |---|---|
 | `id` | `pch_…` — punch; iki kapsamda ve iki şirketin akışında aynı. |
-| `version` | v1'de her zaman `1`. |
-| `status` | v1'de her zaman `valid`: hiçbir punch iptal edilmez (`voided` hiç üretilmez). |
+| `version` | `1`; işverenin iptal ettiği bir punch için `2`, yalnız Taptime işletme için akışta düzeltmeleri açtıysa. |
+| `status` | `valid`; bir punch'ın `2` sürümünde `voided`: işveren onu iptal etti. Düzeltmeler açık değilken `voided` hiç üretilmez. |
 | `punchTime` | Dokunuşun anı (UTC): telefonun beyan ettiği an, beyan etmediyse Taptime'ın kendi anı — bugün her zaman Taptime'ınki ([6.1](#feed-what)). |
 | `recordedAt` | Punch'ın akışa girdiği an (UTC); onaylanan bir flag için onayın anı. |
 | `channel` | `nfc` ya da `qr`. |
@@ -766,6 +856,12 @@ anından itibaren reddedilir.
   bir sistem 16 saat öder.
 - API ile oluşturulan bir çalışanın Taptime'da ev lokasyonu yoktur; bu yüzden Taptime'ın kendi
   raporları onun punch'larını "başka bir lokasyonda" diye işaretlemez.
+- `voided` bir öğe aynı punch'tır: aynı `id`, `version` `2` ve `1` sürümünün alanları olduğu
+  gibi; `recordedAt` iptal edildiği andır. Punch'ı sayımlarınızdan çıkarın. Akışta punch'tan sonra
+  kendi yeri vardır; bu yüzden punch'ı çoktan geçmiş bir imleç de onu okur ve webhook onu bir punch
+  gibi teslim eder. Bir punch en çok bir kez iptal edilir. Taptime bir işletme için düzeltmeleri
+  ancak entegratörü sisteminin `version` `2` ve `voided` okuduğunu doğruladıktan sonra açar;
+  açılmadan önce ya da kapalıyken yapılan bir iptal hiç gelmez.
 
 <a id="feed-paging"></a>
 ### 6.4 Akışı okumak
@@ -796,8 +892,8 @@ repeat:
 - Akışın sonunun ötesindeki bir imleç **400** alır. Sunucunun verdiği bir imleç için bu, yalnız
   Taptime'ın verisi sayaçları ileri alınmadan bir yedekten geri yüklendiğinde olur: durun ve
   Taptime'a bildirin — sessizce beklemeyin.
-- `id` + `version` ile tekilleştirin: akış her punch'ı kapsam başına bir kez verir, ama bir webhook
-  onu yeniden teslim edebilir ([bölüm 10.7](#webhook-duplicates)).
+- `id` + `version` ile tekilleştirin: akış bir punch'ın her sürümünü kapsam başına bir kez verir,
+  ama bir webhook onu yeniden teslim edebilir ([bölüm 10.7](#webhook-duplicates)).
 
 Hikâyede KF `location` kapsamını okur: bir KM çalışanı olan Joe Valletta'da giriş yaptı, Jane (KF)
 de.
@@ -1171,6 +1267,223 @@ yüzden KF'nin sayfası tam değildir. Joe orada yoktur — süresi KM'nindir:
 - Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç
   açık kalır ([11](#suspension)).
 
+<a id="timesheets-parity"></a>
+### 9.4 Çiftlerle sayılan işletmeler
+
+Taptime işletmeleri birer birer çalışma süresini saymanın ikinci bir yoluna geçiriyor: **iş günü içindeki
+çiftler**. Bir işletmeye geçişten en az bir bordro dönemi önce haber verilir; geçtiği gün önceki dönemleri de
+yeni yolla okunur, yani daha önce okuduğunuz rakamlar değişebilir. Uç, alanlar ve `complete`'in kuralı kalır;
+alanların anlamı şöyle olur:
+
+- Bir **iş günü** işletmenin gün dönümü saatinde (bir duvar saati; işletme başkasını koymadıysa 05:00)
+  başlar ve ertesi günün dönümünde biter. Bir kayıt, yönü ne olursa olsun, içine düştüğü iş günündendir;
+  dönemin günleri iş günleridir, yani gece yarısından sonra ve dönümden önce yapılan bir kayıt bir önceki
+  gündendir.
+- Bir iş günü içinde kayıtlar zaman sırasıyla çiftlenir — birinci ikinciyle, üçüncü dördüncüyle — her biri
+  hangi yönle kaydedilmiş olursa olsun; aralarında 5 dakikadan az olan iki kayıt bir kez sayılır. Bir günün
+  süresi çiftlerinin toplamıdır ve en uzun vardiya sınırı yoktur.
+- `workedMinutes` (ve bir günün `workedMinutes`'ı) iş gününün çiftlerinin süresidir; `shifts` 0 dakikadan
+  uzun çiftleri, `manualShifts` bir müdürün elle girdiği bir kaydı olanları sayar.
+- Kayıt sayısı tek olan bir iş gününün son kaydı açıktır ve gün o kayda süre saymaz. Kayıt giriş olarak
+  kaydedildiyse gün `openEntries`'tedir (ve günün `open`'ıdır); çıkış olarak kaydedildiyse `checkInMissing`'tedir
+  (ve günün `checkInMissing`'idir). İkisi aynı günü asla birlikte saymaz.
+- `awaitingMinutes`, iş günü başına, bir müdürün onayını bekleyen kayıtlar onaylansaydı günün sayacağı
+  süreden bugün saydığı sürenin çıkarılmasıdır — asla 0'ın altında değildir.
+- Bir müdürün iptal ettiği kayıt hiçbir rakamda yoktur. İş günü çıkarılamayan bir kayıt hiçbir günde
+  değildir ve çalışanı sayfayı `complete` olmaktan çıkarır.
+
+<a id="timesheets-manual"></a>
+### 9.5 Manuel kayıtlar
+
+`GET /v1/manual-records?from=…&to=…`, işletmenin müdürlerinin Taptime panelinde **elle** girdiği
+kayıtları — bir müdürün yazdığı bir giriş ya da çıkış, ya da bir müdür bir çalışanın talebini onayladığında
+talebin yazdığı kayıt — zamanı dönemin günlerine düşenleri, her birinin **okuduğunuz andaki durumuyla**
+yanıtlar. Akış hiçbir manuel kayıt taşımaz ([6.1](#feed-what)); Taptime'da yapılan bir düzeltme sisteminize
+bu yolla ulaşır. Her kaydı `id`'siyle tutun ve durumunu en son okumanızdan alın.
+
+```sh
+curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **İşletme başına açılır.** Taptime işletme için düzeltmeleri açana dek — iptal edilmiş bir punch'ın
+  `2` sürümünü de getiren anahtar ([6.3](#feed-punch)) — uç **404 `not_found`**'dur, sorgu ne olursa
+  olsun, asla boş bir sayfa değil. Açıldıktan sonra açılış anından
+  itibaren girilen kayıtları listeler; daha önce girilmiş bir kayıt sisteminizin kaydettiği gibi kalır.
+- **Kayıt:** `id` (`pch_…`, bir punch'ınki gibi), `employee` (`id`, `externalRef`, `employeeCode` — çalışanın
+  okuma anındaki hâli), `location` (`id`, `externalRef`, `name`), `direction` (`in` ya da `out`),
+  `punchTime` (müdürün girdiği saat), `recordedAt` (girildiği an), `status` ve `fromClaim` (onaylanmış bir
+  talep yazdıysa `true`). Not, bir kararın ya da iptalin gerekçesi ve kaydı kimin girdiği yoktur.
+- **`status`:** `counted` — sayılır (olduğu gibi girilmiş, ya da işaretlenip onaylanmış); `awaiting` —
+  işaretli, henüz karar yok, hiçbir rakamda değil; `rejected` — işaretli ve reddedilmiş, hiçbir rakamda
+  değil; `voided` — bir müdür iptal etmiş, hiçbir rakamda değil, önceden ne olursa olsun.
+- **Dönem**, [9.1](#timesheets-period)'deki gibi `from` ve `to`'dur — işletmenin saat dilimindeki takvim
+  tarihleri, ikisi de dahil, en çok 31 gün. Bir kayıt **kendi** saatinin takvim gününe aittir, vardiyasının
+  başladığı güne değil: dönemin son akşamını kapatan 02:00'daki bir çıkış sonraki dönemin okumasındadır,
+  `/v1/timesheets` ise o vardiyayı bu dönemde sayar. Böyle bir kaydı eşlemek için dönemin sonundan bir gün
+  ötesini okuyun.
+- **Bir ortağın mekânı** ([1.2](#overview-companies)): işletmenin bir grup ortağının mekânında girdiği
+  kayıt bir anahtarla listelenir, `location`'ı ortağın mekânıdır — grup sürdükçe `id`, `externalRef` ve
+  `name` ile, bittikten sonra yalnız `id` ile. Bir tokenın okuması bu kayıtları dışarıda bırakır.
+- **Sayfalar:** kayıtlar (`punchTime`, `id`) sırasıyla gelir, sayfa başına en çok `limit` (varsayılan
+  500, en çok 1000). `hasMore` `false` olana dek `nextCursor`'ı **aynı** `from` ve `to` ile `cursor`
+  olarak gönderin; başka bir dönemle ya da başka bir işletmeden gelen imleç **400 `invalid_request`**'tir.
+  Bir sayfa yürüyüşün anlık görüntüsü değildir: iki sayfa arasında iptal edilen bir kayıt sonrakinde
+  `voided` okunur, yürüyüş sırasında imlecin gerisine girilen bir kayıt dönemin bir sonraki okumasında
+  gelir. Dönemi baştan sona okuyun, sonra `id` ile eşleyin.
+- **Bir dönemi ancak haftaları Taptime'da kilitlendikten sonra kapatın.** Bir kayıt sonradan girilebilir,
+  karara bağlanabilir ya da iptal edilebilir; kilitli bir hafta bunların hiçbirini almaz. O ana dek açık
+  dönemi ödemeden önce yeniden okuyun.
+- **Okumanın üç kenarı.** Taptime düzeltmeleri açtığı anda girilmekte olan bir kayıt hiçbir okumada
+  listelenmeyebilir. Taptime dönemin tek bir kaydını okuyamazsa ya da grubun ortaklarının mekânları
+  tek okumaya sığmayacak kadar çoksa okumanın tamamı **503 `unavailable`**'dır — bir kaydı dışarıda
+  bırakan bir sayfa asla; yeniden deneyin, aynı dönem hata vermeyi sürdürürse Taptime'a bildirin.
+  Grup bittiği için adını artık paylaşmayan bir ortak mekân böyle bir hata sayılmaz: kaydı yukarıdaki
+  gibi yalnız `id` ile listelenir. Uzun bir dönemin okuması daha uzun sürer; API'nin okuma sınırına
+  ulaşırsa o da **503 `unavailable`**'dır, o zaman daha kısa bir dönem okuyun.
+- Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
+  kalır ([11](#suspension)). Bir tokenın `manual-records:read`'e ihtiyacı vardır
+  ([13.2](#oauth-scopes)).
+
+<a id="timesheets-shifts"></a>
+### 9.6 Vardiya planı
+
+`GET /v1/shifts?from=…&to=…`, işletmenin **planlanmış vardiyalarını** yanıtlar: Taptime'da yapılan vardiya
+planının plan günü döneme düşen her dilimini, planın **okuduğunuz andaki hâliyle**. Hiçbir şey yazmaz ve
+çalışılan süre değildir — o, puantajındır ([9](#timesheets)).
+
+```sh
+curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **Dönem**, planın kendi takvim günleri olan `from` ve `to`'dur, ikisi de dahil, en çok 31 gün —
+  [9.1](#timesheets-period)'deki gibi, saat dilimi dönüşümü olmadan. Bir dilim **başladığı** güne
+  aittir: 22:00–06:00 gece dilimi ilk günündedir.
+- **Dilim:** `id` (`shf_…`), `employee` (`id`, `externalRef`, `employeeCode`), `location` (`id`,
+  `externalRef`, `name`), `department` (`id` (`dep_…`) ve `name`, ya da mekânın kendi birimi için
+  `null`), `workDate`, `start` ve `end` (`HH:MM`, işletmenin duvar saati), `endsNextDay` ve `startsAt`,
+  `endsAt` (iki an, UTC). `end`, `start`'tan önce ya da ona eşitse — `00:00`'da biten dahil —
+  `endsNextDay` `true`'dur ve bitiş ertesi gündedir. Dilimi kimin ne zaman yazdığı, kontrat ya da
+  fazla mesai rakamı ve gün etiketi yoktur: gün etiketleri ve izin günleri bu okumada değildir.
+- **Yaz saati:** plan `workDate`, `start` ve `end`'dir; `startsAt` ve `endsAt` onlardan işletmenin
+  saat diliminde (`period.timeZone`) türetilir ve ikisi ayrışıyor gibi göründüğünde plan duvar
+  saatidir. İki kez gelen bir duvar saati (sonbahar) **erken** anıdır; saatlerin atladığı bir duvar
+  saati (ilkbahar) değişimin anıdır, atlanan saatin sonu. Bu yüzden tamamen atlanan saatin içindeki bir
+  dilim aynı anda başlar ve biter, ona giren bir dilim de hiç yaşanmayan kısım kadar kısadır. Sonbahar
+  değişimini aşan bir dilim anlarda duvar saatlerinin söylediğinden bir saat uzundur (22:00–06:00 9
+  saattir), ilkbahar değişimini aşan bir saat kısadır (7 saat).
+- **Dönemi baştan sona okuyun, sonra eşleyin.** `id` dilimin bu **sürümüdür**: bir müdür bir günü
+  yeniden yazdığında o günün her dilimi, değişmeyen de, yeni bir `id` alır. Bir dilimi (`employee`,
+  `workDate`, `start`, `end`, `location`, `department`) ile eşleyin ve dönemin kopyanızı okuduğunuzla
+  değiştirin.
+- **`authoritative`**, işletmenin kayıttaki planını Taptime tuttuğunda `true`'dur. RMS'ine bağlı bir
+  işletmede `false`'tur: orada kayıt RMS'in planıdır ve bu okuma Taptime'ın **karşılaştırmak** için
+  kopyasıdır — RMS'in planını onunla değiştirmek için asla değil. Orada planın vardiyalarını
+  bağlı sistem API ile yazar ([9.8](#timesheets-plan-write)); Taptime paneli yazmaz.
+- **Tek lokasyon:** isteğe bağlı `location` bir lokasyonun `externalRef`'idir; okuma o zaman o
+  lokasyonun bütün birimleridir — mekânın kendisi ve her departmanı. Pasif bir lokasyon yine bir
+  lokasyondur. Boş ya da bozuk bir `location`, `details.parameter` `location` ile **400
+  `invalid_request`**'tir; işletmenin tutmadığı bir referans **404 `not_found`**'dur. Referansı olmayan
+  bir lokasyon yalnız `location` verilmediğinde listelenir.
+- **Kim:** dönemde dilimi olan herkes, arşivlenmiş olan dahil.
+- **Sayfalar:** dilimler (`workDate`, `start`, `id`) sırasıyla gelir, sayfa başına en çok `limit`
+  (varsayılan 500, en çok 1000). `hasMore` `false` olana dek `nextCursor`'ı **aynı** `from`, `to` ve
+  `location` ile `cursor` olarak gönderin; başka bir dönemin, başka bir lokasyonun ya da başka bir
+  işletmenin imleci **400 `invalid_request`**'tir. Yürüyüş sırasında yeniden yazılan bir gün dönemin bir
+  sonraki okumasında doğru gelir.
+- Yalnız `from`, `to`, `location`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme
+  askıdayken bu uç açık kalır ([11](#suspension)). Bir tokenın `shifts:read`'e ihtiyacı vardır
+  ([13.2](#oauth-scopes)).
+
+<a id="timesheets-leave"></a>
+### 9.7 Onaylı izin
+
+`GET /v1/leave?from=…&to=…`, işletmenin **onaylı iznini** yanıtlar: işletmenin onaya ulaşmış ve dönemin bir
+gününe değen her izin kaydını, her biri **sınıfıyla** ve **okuduğunuz andaki durumuyla**. Hiçbir şey
+yazmaz.
+
+```sh
+curl -sS "$TAPTIME_API/v1/leave?from=2026-11-02&to=2026-11-08" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **İşletme başına açılır.** Yalnız RMS'ine bağlı bir işletmede — istihdam alt kaynağını açan işaret
+  ([5.7](#employees-employment)). Başka her işletmede uç, sorgu ne olursa olsun **404 `not_found`**'dur,
+  asla boş bir sayfa değil.
+- **Kayıt:** `id` (`lve_…`), `employee` (`id`, `externalRef`, `employeeCode` — çalışanın okuma anındaki
+  hâliyle), `from` ve `through` (ilk ve son günü, ikisi de dahil), `class`, `status` ve `cancelledAt`.
+  Gerekçe, not ya da belge yoktur; onu kimin yazdığı, onayladığı ya da iptal ettiği ve ne zaman onaylandığı
+  da yoktur.
+- **Sınıf, asla tip değil.** `class` `paid` (ücretli izin), `unpaid` (ücretsiz izin) ya da `rest`
+  (dinlenme günü) olur. Kaydın izin tipi telde yoktur: bir okumanın ondan söylediği yalnız sınıftır.
+- **`status`:** `approved` — kayıt geçerlidir ve `cancelledAt` `null`'dır; `cancelled` — onaylanmış ve
+  sonradan iptal edilmiştir, `cancelledAt` iptalin anıdır (UTC). İptal edilen kayıt `cancelled` olarak
+  **listede kalır**. Onaya hiç ulaşmamış bir kayıt listelenmez.
+- **Dönem**, takvim günleri olan `from` ve `to`'dur, ikisi de dahil, en çok 31 gün —
+  [9.1](#timesheets-period)'deki gibi. Günlerinden biri döneme düşen kayıt listelenir: `from`'dan önce
+  başlayan ya da `to`'dan sonra biten bir kayıt kendi `from` ve `through`'su ile bütün olarak listelenir.
+- **Dönemi yeniden okuyun, sonra `id` ile eşleyin.** Bir kayıt siz okuduktan sonra onaylanabilir ya da
+  iptal edilebilir: ödemeden önce açık dönemi yeniden okuyun ve her kaydın durumunu son okumanızdan alın.
+- **Bir dönemi ancak haftaları Taptime'da kilitlendikten sonra kapatın.** Kilitli bir hafta yeni izin
+  de iptal de almaz; o zamana dek dönem hâlâ değişebilir.
+- **Sayfalar:** kayıtlar (`from`, `id`) sırasıyla gelir, sayfa başına en çok `limit` (varsayılan 500, en
+  çok 1000). `hasMore` `false` olana dek `nextCursor`'ı **aynı** `from` ve `to` ile `cursor` olarak
+  gönderin; başka bir dönemin ya da başka bir işletmenin imleci **400 `invalid_request`**'tir. Bir sayfa
+  yürüyüşün anlık görüntüsü değildir: yürüyüş sırasında iptal edilen bir kayıt o yürüyüşte tam bir kez
+  vardır, imlecin gerisinde onaylanan bir kayıt da dönemin bir sonraki okumasında gelir.
+- **Tamamlanamayan bir okuma** bütünüyle **503 `unavailable`**'dır — asla bir kaydı dışarıda bırakan bir
+  sayfa değil; yeniden deneyin.
+- Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
+  kalır ([11](#suspension)). Bir tokenın `leave:read`'e ihtiyacı vardır ([13.2](#oauth-scopes)). Bir
+  anahtar onu kapsamsız okur.
+
+<a id="timesheets-plan-write"></a>
+### 9.8 Vardiya planını yazmak
+
+`PUT /v1/employees/{ref}/shifts`, bir çalışanın bir haftanın günlerindeki **tek bir birimdeki planlı vardiyalarını**
+değiştirir. Bağlı sistemi olan bir işletmede planın vardiyaları o sistemden gelir: Taptime'a böyle ulaşırlar ve orada
+Taptime paneli onları yazmaz (gün etiketlerini ve izni o tutar). Kapsamı `shifts:write`'tır.
+
+```sh
+curl -sS -X PUT "$TAPTIME_API/v1/employees/E-1042/shifts" \
+  -H "Authorization: Bearer $TAPTIME_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: plan-E-1042-2026-11-09" \
+  --data-binary '{"location": "KF-VLT", "department": null, "dates": ["2026-11-09"], "slices": [{"start": "09:00", "end": "17:00"}]}'
+```
+
+- **İşletme başına açılır.** Yalnız bağlı sistemi olan bir işletmede — istihdam alt kaynağını açan işaret
+  ([5.7](#employees-employment)). Başka her işletmede uç **404 `not_found`**'dur.
+- **Birim:** `location`, bir lokasyonun `externalRef`'i, ve `department`: [9.6](#timesheets-shifts)'nın verdiği
+  biçimde bir departmanın `id`'si (`dep_…`) ya da lokasyonun kendi birimi için `null`. İkisi de zorunludur.
+- **Günler:** `dates`, **tek** bir haftanın, Pazartesi'den Pazar'a, 1 ile 7 arası farklı günü (`YYYY-MM-DD`). İki
+  haftanın günleri 422 `validation_failed`, `reason` `dates_not_one_week`'tir.
+- **Vardiyalar:** `slices`, tam olarak `start` ve `end` taşıyan 0 ile 8 arası nesne (`HH:MM`, işletmenin duvar
+  saati). Başlangıçta ya da ondan önce biten bir bitiş ertesi gündedir (22:00–06:00 ve `00:00`'da biten); bitişine
+  eşit bir başlangıç `start_is_end`'dir. Aynı vardiyalar gönderilen her tarihe yazılır; `[]` günleri boşaltır.
+- **Ekleme değil, değiştirme.** Gönderilen her tarihte çalışanın **o birimdeki** vardiyaları tam olarak `slices`
+  olur. Başka birimlerdeki ve başka tarihlerdeki vardiyaları kalır. Her yazma vardiyalarına yeni `id`'ler verir,
+  değişmeyene de: bir vardiyayı [9.6](#timesheets-shifts)'daki gibi alanlarıyla eşleyin.
+- **Cevap** (200), yazmanın doğurduğu vardiyalardır; `data` altında, [9.6](#timesheets-shifts)'nın biçiminde ve
+  sırasıyla. Aynı Idempotency-Key ile bir yeniden deneme, arada ne yazılmış olursa olsun aynı vardiyaları yanıtlar.
+- **Bir haftanın planı hafta başlarken kilitlenir** — işletmenin saat diliminde Pazartesi 00:00. Bir haftayı
+  başlamadan önce yazın: başlamış bir haftaya yazma **409 `week_locked`**, `reason` `plan_week_begun`'dur.
+- **Retler**, bu sırayla; hiçbiri bir şey yazmaz:
+  1. lokasyon ya da departman işletmenin değil — **404 `not_found`**; departman lokasyonun değil — 422, `reason`
+     `unit_mismatch`;
+  2. hafta başlamış — 409 `week_locked`, `reason` `plan_week_begun`;
+  3. gönderilen vardiyalar birbiriyle çakışıyor — 422, `reason` `slices_overlap`;
+  4. çalışan işletmenin değil ya da arşivli — **404 `not_found`**; bir tarih istihdamının dışında — 422, `reason`
+     `outside_employment`, `details.date` ile;
+  5. çalışanın bir tarihte izni var — 422, `reason` `leave_on_day`, `details.date` ile. İzin Taptime'ındır; bir
+     dinlenme günü vardiyayı reddetmez;
+  6. bir vardiya çalışanın aynı gün başka bir birimdeki vardiyasıyla çakışıyor — 422, `reason`
+     `clashes_with_another_unit`, `details.date`, `details.location` (o birimin lokasyon referansı ya da `null`) ve
+     `details.department` (departmanının `id`'si ya da `null`) ile.
+- İşletme askıdayken bu uç 403 `tenant_suspended`'dır ([11](#suspension)). Bir tokenın `shifts:write`'a ihtiyacı
+  vardır ([13.2](#oauth-scopes)); `shifts:read` onu açmaz. Bir anahtar kapsamsız yazar.
+
 <a id="webhooks"></a>
 ## 10. Webhook'lar
 
@@ -1361,7 +1674,7 @@ Taptime'ın, bir entegrasyonun varsayabileceğinden farkları. Her madde açıkl
 
 1. Aktivasyon dokunuşu **punch değildir**: ilk punch, çalışanın ikinci dokunuşudur. Aktivasyon yalnız çalışanın **kendi şirketinin** bir plaketinde tamamlanır. ([5.2](#employees-activation))
 2. `flag` olarak karara bağlanmış bir dokunuş akışa yalnız **işveren şirketin bir yöneticisi onaylarsa**, onay anında girer; reddedilen hiç gelmez. ([6.1](#feed-what))
-3. v1'de `version` her zaman `1`'dir ve `voided` hiç üretilmez. ([6.3](#feed-punch))
+3. `version` `1`'dir ve `voided` hiç üretilmez; Taptime işletme için akışta düzeltmeleri açtıysa işverenin iptal ettiği bir punch `version` `2`, `status` `voided` olarak yeniden gelir. ([6.3](#feed-punch))
 4. Ek alanlar: `channel` (`nfc` | `qr`), `direction` (`in` | `out` — işverende kaydedilen yön) ve `directionSource` (`auto` | `employee` — onun Taptime'ın dokunuş anında hesapladığı yön olup olmadığı); `tagId` her iki kanalda doludur. ([6.3](#feed-punch))
 5. `punchTime` dokunuşun anıdır — telefonun beyan ettiği an, beyan etmediyse Taptime'ın kendi anı (Taptime'ın dokunuş sayfası bugün hiçbir an beyan etmez); beyan edilen bir an varsayılan olarak 120 saniyeye kadar gecikmeyle `ok`'tur (işletme bunu değiştirebilir), tavan 72 saattir; `recordedAt` sunucunun kaydettiği andır. ([6.1](#feed-what))
 6. 60 saniye içindeki tekrar dokunuş punch değildir — kişi bazlı, **iki şirketin plaketleri arasında da** — ve 60 saniye beyan edilen anlarda ya da Taptime'ın kendi saatinde, hangisi yakınsa, sayılır: bir istemci çevrimdışı bir kuyruktan iki dokunuşu arka arkaya gönderirse ikincisi, beyan edilen anları daha uzak olsa da, kaybolur. ([6.1](#feed-what))
@@ -1390,6 +1703,7 @@ Taptime'ın, bir entegrasyonun varsayabileceğinden farkları. Her madde açıkl
 29. Rehber (`GET /v1/directory`) **sayfalıdır** (`cursor`, en çok 1000). ([8.2](#directory-walk))
 30. Bir KF lokasyonunda başlayıp **bir KM plaketinde** biten bir KM vardiyasında KF (`scope=location`) yalnız **girişi** alır; çıkış bir KM lokasyonu punch'ıdır ve KM'nin iki kapsamında gelir. Her punch **işverende** kaydedilen `direction`'ı taşır (`in`/`out`); entegrasyonun onu hesaplaması gerekmez — yalnız `directionSource: employee` taşıyan bir punch kendinden önceki punch'la eşlenmez ([6.3](#feed-punch)). Lokasyonun şirketinin Taptime paneli bir grup çalışanının dokunuşlarını listeler ama sürelerini hesaplamaz ("süre işverende"). ([6.5](#feed-working-time))
 31. **`scope=location` ile çalışma süresi hesaplayan entegrasyon dikkat:** bir ortak şirketin çalışanının sizin lokasyonlarınızdaki punch'ları işverenin aradaki olaylarını (öbür şirketin plaketlerindeki dokunuşları) içermez; giriş ve çıkışı yalnız bu kapsamdan eşlemek süreyi **fazla** sayabilir. **Bu `direction` ile de geçerlidir:** her punch'ın yönü doğrudur, ama eksik olan **aradaki olaylardır** — sizin lokasyonunuzdaki bir `in`'in eşi orada hiç görünmeyebilir ya da başka bir lokasyonun `out`'u olabilir. Bir grup çalışanının süresi için işveren şirketin verisi (onun `employer` kapsamı) esastır. ([6.5](#feed-working-time))
+32. **Çiftlerle sayılan bir işletme `/v1/timesheets`'i başka anlamlarla okur:** geçtiği günden itibaren (en az bir bordro dönemi önce haber verilir) `workedMinutes` bir iş gününün çiftlerinin süresidir, `openEntries` ve `checkInMissing` son kaydı açık iş günlerini o kaydın kaydedildiği yöne göre sayar ve önceki dönemler de aynı yolla okunur; uç, alanlar ve `complete`'in kuralı kalır. ([9.4](#timesheets-parity))
 
 <a id="oauth"></a>
 ## 13. OAuth ile bağlanan uygulamalar
@@ -1432,6 +1746,13 @@ kaydedilmesini isteyin.
 | `employees:write` | `PUT /v1/employees/{ref}`, `DELETE /v1/employees/{ref}`, `POST /v1/employees/{ref}/resend-activation` |
 | `locations:write` | `PUT /v1/locations/{ref}` |
 | `punches:read` | `GET /v1/punches` (akış ve geçmiş sorgusu) |
+| `employment:read` | `GET /v1/employees/{ref}/employment` |
+| `employment:write` | `PUT /v1/employees/{ref}/employment` |
+| `manual-records:read` | `GET /v1/manual-records` |
+| `shifts:read` | `GET /v1/shifts` |
+| `leave:read` | `GET /v1/leave` |
+| `weeks:write` | `PUT /v1/locations/{ref}/weeks/{monday}` |
+| `shifts:write` | `PUT /v1/employees/{ref}/shifts` |
 
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).
@@ -1590,7 +1911,8 @@ Erişim tokenını bir anahtar gibi gönderin: `Authorization: Bearer <token>`, 
   yine çalışır ve Taptime onları yeniden açınca aynı tokenlar çalışır.
 - **Bir holding ortağının verisi tokenla hiç gelmez** ([1.2](#overview-companies)): rehber yalnız
   işletmenin kendi çalışanlarını listeler, akış ve geçmiş sorgusu yalnız işletmenin kendi punch'larını
-  taşır — grubun şirketleri arasındaki bir punch iki kapsamda da dışarıda kalır. Çizelge zaten
+  taşır — grubun şirketleri arasındaki bir punch iki kapsamda da dışarıda kalır; manuel kayıtlar bir ortağın
+  mekânında girilenleri dışarıda bırakır. Çizelge zaten
   işletmenin kendi çalışanlarınındır. Bir anahtarla yanıtlar 6 ile 8 arasındaki bölümlerin dediği gibidir.
 - Oran sınırları ([3.4](#rate-limits)): bir token istemci adresinin bütçesine bir anahtar gibi sayılır ve
   kabul edildiğinde geri verilir — kabul edilen bir token bunun yerine bağlantı başına (dakikada 600) ve
@@ -1647,3 +1969,11 @@ başına dakikada 600.
 | 3 | 2026-10-22 | §6.3: bir punch `directionSource`'u (`auto` \| `employee` \| `null`) taşır — `direction`'ı kimin: Taptime'ın dokunuş anında hesapladığı yön mü, değil mi. Örnekler ve imzanın bilinen cevabı onu taşır. §3: sürüm 1 içinde yanıtlara ve webhook gövdelerine alan eklenebilir — tanımadığınızı yok sayın. 1. ve 2. baskının yanıt şemaları kapalıydı (`additionalProperties: false`); bu baskı bütün yanıt ve webhook şemalarını açar; istek gövdeleri kapalı kalır. |
 | 4 | 2026-11-14 | §9 yeni: `GET /v1/timesheets`, işletmenin kendi çalışanlarının bir bordro dönemindeki sayılan çalışma süresi, yerel gün gün — Taptime'ın kendi raporunun rakamları. 9 ile 12 arasındaki bölümler artık 10 ile 13 arasıdır. §3.1: `details.maxDays`; §3.5: `timesheetMaxDays`. |
 | 5 | 2026-11-15 | §13 yeni: OAuth ile bağlanan uygulamalar — kayıt, yetkilendirme isteği ve onay, kod takası, yenileme, iptal, kapsamlar, `GET /v1/business` ve tokenla `/v1`'de değişenler; "Bu rehberdeki değişiklikler" artık §14'tür. §2.2: `X-Request-Id` OAuth öneklerini de reddeder. §3.4, §3.5: `requestsPerGrantPerMinute`, `requestsPerAppPerMinute`. §1.5: API'de OAuth vardır. |
+| 6 | 2026-12-24 | §5.7 yeni: `GET` ve `PUT /v1/employees/{ref}/employment` — RMS'ine bağlı bir işletmede bir çalışanın ev lokasyonu, istihdam bilgileri ve ödeme tipi, yeni kapsamlar `employment:read` ve `employment:write` altında (§13.2; `manual-records:read` ayrılmıştır). §3.1: `week_locked` (409). §5.1: istihdam alt kaynağının "bir `PUT` yerine koyar" kuralına iki istisnası. |
+| 7 | 2026-12-24 | §6.3: işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir — `version` `2`, `status` `voided`, aynı `id` ve ilk sürümün alanları — yalnız Taptime'ın düzeltmeleri açtığı bir işletmede, entegratörü sisteminin bunları okuduğunu doğruladıktan sonra; aksi hâlde hiçbir şey değişmez. §1.5, §6.4 ve §12'nin 3. maddesi bunu söyler. |
+| 8 | 2026-12-25 | §9.5 yeni: `GET /v1/manual-records` — işletmenin müdürlerinin bir dönemde elle girdiği kayıtlar, her biri okuma anındaki durumuyla (`counted`, `awaiting`, `rejected`, `voided`) ve `fromClaim` ile; Taptime işletme için düzeltmeleri açtığında, `manual-records:read` kapsamı altında (§13.2). §6.1: manuel kayıtlar artık orada okunur, sisteminize bırakılmaz. |
+| 9 | 2026-12-25 | §9.6 yeni: `GET /v1/shifts` — işletmenin bir dönemdeki planlanmış vardiyaları, planın okuma anındaki hâliyle, her dilim duvar saati ve iki anıyla, ve `authoritative` (kayıttaki planı Taptime mı tutuyor), yeni kapsam `shifts:read` altında (§13.2). §3.1: `location` artık `details.parameter`'ın bir değeridir. §3.8: iki yeni kimlik, `dep_` ve `shf_`. |
+| 10 | 2026-12-25 | §9.7 yeni: `GET /v1/leave` — işletmenin bir dönemdeki onaylı izni, her kayıt sınıfıyla (`paid`, `unpaid` ya da `rest`, asla izin tipi değil) ve okuma anındaki durumuyla (`approved`, ya da `cancelledAt` ile `cancelled`), RMS'ine bağlı bir işletmede, yeni kapsam `leave:read` altında (§13.2). §3.8: bir yeni kimlik, `lve_`. §5.7, §9.5, §9.6, §9.7 ve §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read` henüz verilemez — onay cümleleri kullanıcının kararını bekliyor; birini adlandıran bir yetkilendirme isteği onay sayfası gösterilmeden `invalid_scope` ile reddedilir. |
+| 11 | 2026-12-26 | §5.7, §9.5, §9.6, §9.7 ve §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read` artık verilebilir: onay cümleleri onaylandı ve onunla kaydedilmiş bir uygulamadan gelen, birini adlandıran bir yetkilendirme isteği onay sayfasını gösterir. |
+| 12 | 2026-12-26 | §4.1 yeni: `PUT /v1/locations/{ref}/weeks/{monday}` — bağlı sistemi olan bir işletme bir lokasyonun bir haftasını, bütün departmanlarıyla birlikte, yeni kapsam `weeks:write` altında (§13.2) kilitler ve açar; kilitten sonra gelen girişler ve çıkışlar incelenmek üzere bir yöneticiye düşer. §1.5: kilitli bir haftadaki düzeltme, hafta açılana dek bekler. §3.1: `week_locked` Taptime'da konmuş bir kilit yüzünden reddedilen açmayı da karşılar; `reason`'ın dört yeni değeri — `not_a_monday`, `week_out_of_range`, `locking_not_available` ve `locked_in_taptime`. |
+| 13 | 2026-12-26 | §9.8 yeni: `PUT /v1/employees/{ref}/shifts` — bağlı sistem, bağlı sistemi olan bir işletmede bir çalışanın bir haftanın günlerindeki tek bir birimdeki planlı vardiyalarını değiştirir, yeni kapsam `shifts:write` altında (§13.2); bir haftanın planı hafta başlarken kilitlenir. §3.1: `date`, `location` ve `department` artık `details`'in anahtarlarıdır, `reason`'ın sekiz yeni değeri var ve `week_locked` bir plan yazmasının başlamış haftasını da yanıtlar. §9.6: orada planın vardiyalarını bağlı sistem yazar, Taptime paneli yazmaz. |

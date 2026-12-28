@@ -12,6 +12,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -66,7 +67,7 @@ import (
 // employee side's wiring with no compile error at the call site. Two narrow
 // interfaces, two concrete values, one package.
 type panelVenues interface {
-	Screen(ctx context.Context, tenantID uuid.UUID) (tenant.VenueScreen, error)
+	Screen(ctx context.Context, tenantID uuid.UUID, view permission.View) (tenant.VenueScreen, error)
 	// Venue and Department resolve ONE row by id. They are the fallback behind the
 	// capped Screen lists: a row past venuePageLimit is still the tenant's, and
 	// venueForms says why answering it from the slice alone made the product state
@@ -124,6 +125,20 @@ func (a *AdminAuth) saveVenue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// M17-54: a venue with a ref on a connected business keeps the connected system's name; its evidence, shift and
+	// Wi-Fi are still saved here. The early refusal reads the venue only when the business is connected, and it compares
+	// the name the domain would store (tenant.CleanName, SaveVenue's venueName) with the stored one -- the domain's own
+	// comparison, so the two walls refuse the same presses.
+	if sub.VenueID != uuid.Nil && a.connection != nil && a.rmsConnected(r) {
+		if ven, err := a.venues.Venue(r.Context(), id.TenantID(), sub.VenueID); err == nil && ven.ExternalRef != "" &&
+			tenant.CleanName(sub.Name) != ven.Name {
+			a.log.Info("panel venue save refused: the connected system's name", "venue_id", sub.VenueID)
+			form := venueFormFromSubmission(sub, r)
+			form.Name, form.NameFromRMS = ven.Name, true
+			a.renderVenueFormAgain(w, r, form, "name", components.RMSOwnedSentence)
+			return
+		}
+	}
 	saved, err := a.venues.SaveVenue(r.Context(), tenant.VenueCommand{
 		TenantID: id.TenantID(),
 		VenueID:  sub.VenueID,
@@ -142,6 +157,13 @@ func (a *AdminAuth) saveVenue(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, tenant.ErrUnknownVenue):
 		a.log.Warn("panel venue save refused: no such venue in this tenant")
 		a.redirect(w, venueReturn("", "unknown-venue"))
+		return
+	case errors.Is(err, tenant.ErrRMSOwned):
+		// M17-54: the domain's own refusal (or 00179's belt) of the connected system's name.
+		a.log.Info("panel venue save refused: the connected system's name", "venue_id", sub.VenueID)
+		form := venueFormFromSubmission(sub, r)
+		form.NameFromRMS = true
+		a.renderVenueFormAgain(w, r, form, "name", components.RMSOwnedSentence)
 		return
 	case errors.Is(err, tenant.ErrNameHiddenCharacter):
 		a.log.Warn("panel venue save refused: a new name carries a refused character", "venue_id", sub.VenueID)
@@ -295,13 +317,17 @@ func (a *AdminAuth) readVenueBody(w http.ResponseWriter, r *http.Request) bool {
 // that read fails the manager is shown a problem page rather than a form floating
 // over nothing — the failure is ours and saying so is §4.6.
 func (a *AdminAuth) renderVenueFormAgain(w http.ResponseWriter, r *http.Request, form components.VenueFormView, field, msg string) {
-	screen, err := a.venues.Screen(r.Context(), httpx.AdminOf(r).TenantID())
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	screen, err := a.venues.Screen(r.Context(), httpx.AdminOf(r).TenantID(), view)
 	if err != nil {
 		a.log.Error("panel: could not re-read the venues after a rejected form", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
 		return
 	}
-	plaques, err := a.locationsPlaques(r)
+	plaques, err := a.locationsPlaques(r, view)
 	if err != nil {
 		a.log.Error("panel: could not re-read the plaques after a rejected form", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
@@ -337,13 +363,17 @@ func (a *AdminAuth) renderVenueFormAgain(w http.ResponseWriter, r *http.Request,
 // the manager is redirected with the same word the save path uses.
 func (a *AdminAuth) renderDepartmentFormAgain(w http.ResponseWriter, r *http.Request, sub departmentSubmission, field, msg string) {
 	id := httpx.AdminOf(r)
-	screen, err := a.venues.Screen(r.Context(), id.TenantID())
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	screen, err := a.venues.Screen(r.Context(), id.TenantID(), view)
 	if err != nil {
 		a.log.Error("panel: could not re-read the venues after a rejected form", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
 		return
 	}
-	plaques, err := a.locationsPlaques(r)
+	plaques, err := a.locationsPlaques(r, view)
 	if err != nil {
 		a.log.Error("panel: could not re-read the plaques after a rejected form", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
@@ -419,6 +449,12 @@ func (a *AdminAuth) locationsShell(r *http.Request, screen tenant.VenueScreen, p
 		CloseHref:         locationsHref,
 		VenueAction:       venueSaveHref,
 		DepartmentAction:  departmentSaveHref,
+	}
+	// A BRANCH MANAGER IS OFFERED NO NEW VENUE AND NO NEW DEPARTMENT (M17-04, ADR 0052 Ç1: both writes are class 1),
+	// and it is decided HERE, at the source: the venue form's side column and the venue's detail copy the link
+	// (formPage, openVenue), so a link cleared only at the end would survive in its copies (audit round 2, item 6).
+	if permission.Branch(reviewActor(httpx.AdminOf(r).Admin)) {
+		v.AddVenueHref, v.AddDepartmentHref = "", ""
 	}
 	v.Venues = venueRowViews(screen, venueOnWall(plaques))
 	for i := range v.Venues {
@@ -541,6 +577,11 @@ func (a *AdminAuth) departmentByID(r *http.Request, tenantID, departmentID uuid.
 			return d, true, nil
 		}
 	}
+	// A BRANCH MANAGER'S PAGE LISTS EVERY ROW OF ITS VIEW (M17-04): a row the list did not hold is another branch's
+	// and is answered as one that does not exist -- the by-id read below is head office's (a row past the cap).
+	if !a.headOffice(r) {
+		return tenant.Department{}, false, nil
+	}
 	dep, err := a.venues.Department(r.Context(), tenantID, departmentID)
 	switch {
 	case err == nil:
@@ -654,6 +695,30 @@ func (a *AdminAuth) deleteVenue(w http.ResponseWriter, r *http.Request) {
 		a.log.Warn("panel venue delete refused: no such venue in this tenant")
 		a.redirect(w, venueReturn("", "unknown-venue"))
 		return
+	case errors.Is(err, tenant.ErrVenueInManagerScope):
+		// M17-03: a manager's location scope names the venue. Nothing was removed; an owner takes the
+		// venue out of that scope first (ON DELETE RESTRICT -- a deleted branch never widens a manager).
+		a.log.Warn("panel venue delete refused: the venue is in a manager's location scope")
+		a.redirect(w, venueReturn("", "venue-in-scope"))
+		return
+	case errors.Is(err, tenant.ErrVenueInUnitHistory):
+		// M17-08: an employee's dated unit history names the venue (00127's ON DELETE RESTRICT key).
+		// Nothing was removed and nothing will clear the way: a unit seen in history stays.
+		a.log.Warn("panel venue delete refused: an employee's unit history names the venue")
+		a.redirect(w, venueReturn("", "venue-in-history"))
+		return
+	case errors.Is(err, tenant.ErrVenueInShiftPlan):
+		// M17-12: a planned shift, a shift log entry or a saved template names the venue (00142's ON DELETE
+		// RESTRICT keys). Nothing was removed; the plan and its log are never deleted, so the venue stays.
+		a.log.Warn("panel venue delete refused: a shift plan names the venue")
+		a.redirect(w, venueReturn("", "venue-in-shift-plan"))
+		return
+	case errors.Is(err, tenant.ErrVenueInLeave):
+		// M17-20: a person's leave record names the venue (00144's ON DELETE RESTRICT key). Nothing was removed;
+		// a leave record is never deleted, so the venue stays.
+		a.log.Warn("panel venue delete refused: a leave record names the venue")
+		a.redirect(w, venueReturn("", "venue-in-leave"))
+		return
 	case errors.Is(err, tenant.ErrVenueInUse):
 		// 🔴 THE RACE, AND IT IS A SENTENCE RATHER THAN A FAILURE. The screen offered
 		// the control because nothing pointed at the venue when it rendered; something
@@ -728,6 +793,21 @@ func (a *AdminAuth) deleteDepartment(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, tenant.ErrUnknownDepartment):
 		a.log.Warn("panel department delete refused: no such department in this tenant")
 		a.redirect(w, venueReturn("", "unknown-department"))
+		return
+	case errors.Is(err, tenant.ErrDepartmentInUnitHistory):
+		// M17-08: the department's twin of venue-in-history.
+		a.log.Warn("panel department delete refused: an employee's unit history names the department")
+		a.redirect(w, venueReturn("", "department-in-history"))
+		return
+	case errors.Is(err, tenant.ErrDepartmentInShiftPlan):
+		// M17-12: the department's twin of venue-in-shift-plan.
+		a.log.Warn("panel department delete refused: a shift plan names the department")
+		a.redirect(w, venueReturn("", "department-in-shift-plan"))
+		return
+	case errors.Is(err, tenant.ErrDepartmentInLeave):
+		// M17-20: the department's twin of venue-in-leave.
+		a.log.Warn("panel department delete refused: a leave record names the department")
+		a.redirect(w, venueReturn("", "department-in-leave"))
 		return
 	case errors.Is(err, tenant.ErrDepartmentInUse):
 		a.log.Warn("panel department delete refused: something was placed here after the screen rendered")

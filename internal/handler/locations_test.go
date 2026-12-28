@@ -3143,6 +3143,145 @@ func TestVenueRemoval_TheRaceIsASentenceAndNotAFailure(t *testing.T) {
 	}
 }
 
+// TestVenueRemoval_AUnitInSomeonesHistoryIsItsOwnSentence (M17-08): the domain refusing a removal because
+// an employee's dated unit history names the venue or the department (00127's ON DELETE RESTRICT keys)
+// answers a sentence of its own -- the row stays, and nothing can clear the way -- not a 500, not the race's
+// "something was added" and not the scope's "an owner can take it out".
+func TestVenueRemoval_AUnitInSomeonesHistoryIsItsOwnSentence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		action string
+		err    error
+		word   string
+	}{
+		{"a venue in the history", venueDeleteHref, tenant.ErrVenueInUnitHistory, "venue-in-history"},
+		{"a department in the history", departmentDeleteHref, tenant.ErrDepartmentInUnitHistory, "department-in-history"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := twoVenues()
+			id, param := f.firstVenueID(), "venue"
+			if tc.action == departmentDeleteHref {
+				id, param = f.firstDepartmentID(), "department"
+			}
+			f.refs = map[uuid.UUID]tenant.References{id: {}} // the screen's count does not read the history
+			f.deleteErr = tc.err
+			b := venueBrowser(t, f)
+			armed := htmlOf(t, b.do(http.MethodGet, locationsHref+"?"+param+"="+id.String()+"&confirm=remove", nil))
+			token := confirmTokenFrom(t, armed)
+			rec := b.do(http.MethodPost, tc.action, url.Values{"id": {id.String()}, confirmField: {token}})
+			if rec.Code == http.StatusInternalServerError {
+				t.Fatal("a unit in someone's history answered 500")
+			}
+			loc := rec.Header().Get("Location")
+			if !strings.Contains(loc, "problem="+tc.word) {
+				t.Fatalf("redirected to %q, want the %s word", loc, tc.word)
+			}
+			body := htmlOf(t, b.do(http.MethodGet, loc, nil))
+			if !strings.Contains(body, "placement history names it, so nothing was removed") ||
+				!strings.Contains(body, "It is in someone&#39;s history") {
+				t.Errorf("the page does not say the history keeps the row:\n%s", body)
+			}
+			if strings.Contains(body, "no longer empty") || strings.Contains(body, "location scope") {
+				t.Error("the page tells another refusal's story for a unit in the history")
+			}
+		})
+	}
+}
+
+// TestVenueRemoval_AUnitInAShiftPlanIsItsOwnSentence (M17-12): the domain refusing a removal because a
+// planned shift, a shift log entry or a saved template names the venue or the department (00142's ON DELETE
+// RESTRICT keys) answers a sentence of its own -- not a 500, not the race's "something was added", not the
+// scope's and not the unit history's.
+func TestVenueRemoval_AUnitInAShiftPlanIsItsOwnSentence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		action string
+		err    error
+		word   string
+	}{
+		{"a venue in a shift plan", venueDeleteHref, tenant.ErrVenueInShiftPlan, "venue-in-shift-plan"},
+		{"a department in a shift plan", departmentDeleteHref, tenant.ErrDepartmentInShiftPlan, "department-in-shift-plan"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := twoVenues()
+			id, param := f.firstVenueID(), "venue"
+			if tc.action == departmentDeleteHref {
+				id, param = f.firstDepartmentID(), "department"
+			}
+			f.refs = map[uuid.UUID]tenant.References{id: {}} // the screen's count does not read the plan
+			f.deleteErr = tc.err
+			b := venueBrowser(t, f)
+			armed := htmlOf(t, b.do(http.MethodGet, locationsHref+"?"+param+"="+id.String()+"&confirm=remove", nil))
+			token := confirmTokenFrom(t, armed)
+			rec := b.do(http.MethodPost, tc.action, url.Values{"id": {id.String()}, confirmField: {token}})
+			if rec.Code == http.StatusInternalServerError {
+				t.Fatal("a unit in a shift plan answered 500")
+			}
+			loc := rec.Header().Get("Location")
+			if !strings.Contains(loc, "problem="+tc.word) {
+				t.Fatalf("redirected to %q, want the %s word", loc, tc.word)
+			}
+			body := htmlOf(t, b.do(http.MethodGet, loc, nil))
+			if !strings.Contains(body, "A shift plan names it, so nothing was removed") ||
+				!strings.Contains(body, "It is in a shift plan") {
+				t.Errorf("the page does not say the shift plan keeps the row:\n%s", body)
+			}
+			if strings.Contains(body, "no longer empty") || strings.Contains(body, "location scope") ||
+				strings.Contains(body, "placement history") {
+				t.Error("the page tells another refusal's story for a unit in a shift plan")
+			}
+		})
+	}
+}
+
+// TestVenueRemoval_AUnitInALeaveRecordIsItsOwnSentence (M17-20): the domain refusing a removal because a person's
+// leave record names the venue or the department (00144's ON DELETE RESTRICT keys) answers a sentence of its own --
+// not a 500, not the race's, not the shift plan's.
+func TestVenueRemoval_AUnitInALeaveRecordIsItsOwnSentence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		action string
+		err    error
+		word   string
+	}{
+		{"a venue in a leave record", venueDeleteHref, tenant.ErrVenueInLeave, "venue-in-leave"},
+		{"a department in a leave record", departmentDeleteHref, tenant.ErrDepartmentInLeave, "department-in-leave"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := twoVenues()
+			id, param := f.firstVenueID(), "venue"
+			if tc.action == departmentDeleteHref {
+				id, param = f.firstDepartmentID(), "department"
+			}
+			f.refs = map[uuid.UUID]tenant.References{id: {}} // the screen's count does not read leave
+			f.deleteErr = tc.err
+			b := venueBrowser(t, f)
+			armed := htmlOf(t, b.do(http.MethodGet, locationsHref+"?"+param+"="+id.String()+"&confirm=remove", nil))
+			token := confirmTokenFrom(t, armed)
+			rec := b.do(http.MethodPost, tc.action, url.Values{"id": {id.String()}, confirmField: {token}})
+			if rec.Code == http.StatusInternalServerError {
+				t.Fatal("a unit in a leave record answered 500")
+			}
+			loc := rec.Header().Get("Location")
+			if !strings.Contains(loc, "problem="+tc.word) {
+				t.Fatalf("redirected to %q, want the %s word", loc, tc.word)
+			}
+			body := htmlOf(t, b.do(http.MethodGet, loc, nil))
+			if !strings.Contains(body, "Someone&#39;s leave names it, so nothing was removed") &&
+				!strings.Contains(body, "Someone's leave names it, so nothing was removed") {
+				t.Errorf("the page does not say a leave record keeps the row:\n%s", body)
+			}
+			if !strings.Contains(body, "It is in someone&#39;s leave") && !strings.Contains(body, "It is in someone's leave") {
+				t.Errorf("the page does not carry the leave heading:\n%s", body)
+			}
+			if strings.Contains(body, "no longer empty") || strings.Contains(body, "A shift plan names it") ||
+				strings.Contains(body, "placement history") {
+				t.Error("the page tells another refusal's story for a unit in a leave record")
+			}
+		})
+	}
+}
+
 // TestVenueRemoval_AForeignIdIsRefused (§4.5). The sentence is TRUE here: the domain
 // really did look, and really found nothing in this business.
 func TestVenueRemoval_AForeignIdIsRefused(t *testing.T) {
@@ -3434,8 +3573,8 @@ func confirmActionsFromSource(t *testing.T) []string {
 // by `confirm-stale`. Substring matching has now made a net look wider than it is
 // twice in this task.
 //
-// THE BINDING ITSELF is held by TestConfirmation_IsBoundToTheACTIONAndNotOnlyToThe
-// Subject, which went RED under that same mutation across all six pairs.
+// THE BINDING ITSELF is held by TestConfirmation_IsBoundToTheACTIONAndNotOnlyToTheSubject,
+// which went RED under that same mutation across all six pairs.
 func TestVenueRemoval_AConfirmationForOneRowDoesNotOpenAnothersGate(t *testing.T) {
 	f := twoVenues()
 	venueID, deptID := f.firstVenueID(), f.firstDepartmentID()

@@ -208,10 +208,28 @@ var classRoutes = map[string]classRoute{
 	"C247": {"POST", "/operator/apps/{id}/disable", 303}, "C248": {"PUT", "/operator/apps", 405},
 	"C249": {"GET", "/operator/apps/{id}/rotate", 405}, "C250": {"GET", "/operator/apps/{id}/redirects", 405},
 	"C251": {"GET", "/operator/apps/{id}/disable", 405}, "C252": {"POST", "/operator/apps/{id}/disable", 400},
+	// M17-42's RMS marks on the tenant overview (tenantrms_test.go, TestOperatorHeaders_TheRMSClassesCarryThePolicy).
+	"C253": {"POST", "/operator/tenants/{id}/rms", 303}, "C254": {"POST", "/operator/tenants/{id}/rms", 303},
+	"C255": {"POST", "/operator/tenants/{id}/rms", 403}, "C256": {"POST", "/operator/tenants/{id}/rms", 404},
+	"C257": {"POST", "/operator/tenants/{id}/rms", 503}, "C258": {"POST", "/operator/tenants/{id}/rms", 303},
+	"C259": {"GET", "/operator/tenants/{id}/rms", 405},
+	"C260": {"POST", "/operator/tenants/{id}/rms/clear", 303}, "C261": {"POST", "/operator/tenants/{id}/rms/clear", 404},
+	"C262": {"POST", "/operator/tenants/{id}/rms/clear", 503}, "C263": {"GET", "/operator/tenants/{id}/rms/clear", 405},
+	"C264": {"POST", "/operator/tenants/{id}/rms/feed", 303}, "C265": {"POST", "/operator/tenants/{id}/rms/feed", 404},
+	"C266": {"POST", "/operator/tenants/{id}/rms/feed", 503}, "C267": {"GET", "/operator/tenants/{id}/rms/feed", 405},
+	"C268": {"POST", "/operator/tenants/{id}/rms/feed/close", 303}, "C269": {"POST", "/operator/tenants/{id}/rms/feed/close", 404},
+	"C270": {"POST", "/operator/tenants/{id}/rms/feed/close", 503}, "C271": {"GET", "/operator/tenants/{id}/rms/feed/close", 405},
+	// M16-55's business deletion requests (deletions_test.go, TestOperatorHeaders_TheDeletionClassesCarryThePolicy).
+	"C272": {"GET", "/operator/deletions", 200}, "C273": {"POST", "/operator/deletions/{id}/approve", 303},
+	"C274": {"POST", "/operator/deletions/{id}/cancel", 303}, "C275": {"POST", "/operator/deletions/{id}/renotify", 303},
+	"C276": {"POST", "/operator/deletions", 405}, "C277": {"GET", "/operator/deletions/{id}/approve", 405},
+	"C278": {"GET", "/operator/deletions/{id}/cancel", 405}, "C279": {"GET", "/operator/deletions/{id}/renotify", 405},
+	"C280": {"POST", "/operator/deletions/{id}/approve", 404}, "C281": {"POST", "/operator/deletions/{id}/approve", 400},
+	"C282": {"POST", "/operator/deletions/{id}/cancel", 400}, // the cancel's box (M16-55 final review, Q13-S2)
 }
 
 // classCount is the number of classes of the header tables, C1 to C<classCount>.
-const classCount = 252
+const classCount = 282 // C272-C282: M16-55's business deletion requests (C253-C262 as written, Q13-S2; C282 the cancel's box)
 
 // routeOf is a request's method and path as a chi route: the query dropped, the prefix
 // itself written as the pattern chi.Walk reports for the console ("/operator/"), a path
@@ -219,7 +237,8 @@ const classCount = 252
 // routes any one segment there to {id}), and one segment followed by /plaques written as
 // the plaque screen's (OP-13), by /billing as the billing screen's (OP-12), by /vat as the VAT
 // screen's (OP-16), by /integration or /integration/close as the integration API's two writes'
-// (M11 API-13a), or by /suspend or /reinstate as the suspension's two writes' (OP-15 C); and a path
+// (M11 API-13a), by /suspend or /reinstate as the suspension's two writes' (OP-15 C), or by /rms,
+// /rms/clear, /rms/feed or /rms/feed/close as the RMS marks' four writes' (M17-42); and a path
 // under /operator/holdings/ written as the membership route's or the removal route's pattern (M11
 // API-1a).
 func routeOf(l driveLog) string {
@@ -245,6 +264,13 @@ func routeOf(l driveLog) string {
 			p = operator.Prefix + "/tenants/{id}/suspend"
 		case seg != "" && tail == "reinstate":
 			p = operator.Prefix + "/tenants/{id}/reinstate"
+		case seg != "" && (tail == "rms" || tail == "rms/clear" || tail == "rms/feed" || tail == "rms/feed/close"):
+			p = operator.Prefix + "/tenants/{id}/" + tail
+		}
+	}
+	if rest, ok := strings.CutPrefix(p, operator.Prefix+"/deletions/"); ok {
+		if parts := strings.Split(rest, "/"); len(parts) == 2 && (parts[1] == "approve" || parts[1] == "cancel" || parts[1] == "renotify") {
+			p = operator.Prefix + "/deletions/{id}/" + parts[1]
 		}
 	}
 	if rest, ok := strings.CutPrefix(p, operator.Prefix+"/apps/"); ok {

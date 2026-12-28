@@ -434,6 +434,124 @@ func deletionRequestedLetter(employeeName, day string, deactivated bool) letter 
 	}
 }
 
+// businessShown is a business deletion letter's name for the business: the name only for a VIES-verified
+// business and only through nameShown, "your business" otherwise.
+func businessShown(name string, verified bool) string {
+	if verified {
+		if n, ok := nameShown(name); ok {
+			return n
+		}
+	}
+	return "your business"
+}
+
+// businessDeletionRequestedLetter is the requester's receipt (M16-55, ADR 0051 §2.9.5, K-A, K-D).
+// ⚠️ DRAFT WORDING, pending the user's approval (and the lawyer's, with Q13 -- the card's text gate).
+func businessDeletionRequestedLetter(business string, verified bool, day string) letter {
+	return letter{
+		subject: subjectBusinessDeletionRequested,
+		heading: "We received your request to delete your business",
+		before: []string{
+			greetingWithoutName,
+			"On " + day + " you asked us to delete " + businessShown(business, verified) + " from Taptime. " +
+				"We will complete it within 30 days and email this address when it is done.",
+			"You were signed out of this business's panel. Your other businesses on Taptime are not affected.",
+			"When the deletion is complete, the personal data of the business's owners and staff — names, " +
+				"email addresses, passwords and sign-in credentials — is erased. Clock-in and billing records " +
+				"are kept for as long as the law requires. Names already in a partner business's records stay " +
+				"there, and our backups drop the erased data within 30 days.",
+		},
+		action:  "See what happens next",
+		after:   []string{"If you did not ask for this, contact Taptime straight away."},
+		closing: "You get this email because you asked to delete a business you own on Taptime.",
+	}
+}
+
+// businessDeletionOwnersLetter is the other owners' notice (M16-55, ADR 0051 §2.9.5). It names no person:
+// the requester's name is text the business stores, and the notice goes to every other owner.
+// ⚠️ DRAFT WORDING, pending the user's approval.
+func businessDeletionOwnersLetter(business string, verified bool, day string) letter {
+	return letter{
+		subject: subjectBusinessDeletionOwners,
+		heading: "An owner asked to delete your business",
+		before: []string{
+			greetingWithoutName,
+			"On " + day + " another owner of " + businessShown(business, verified) + " asked us to delete the " +
+				"business from Taptime. Taptime reviews the request and completes it within 30 days.",
+			"When the deletion is complete, the personal data of the business's owners and staff is erased. " +
+				"Clock-in and billing records are kept for as long as the law requires.",
+		},
+		action:  "Open Taptime",
+		after:   []string{"If this is unexpected, contact Taptime straight away."},
+		closing: "You get this email because you own this business on Taptime.",
+	}
+}
+
+// staffNames gives the staff letters' greeting and business: the names only for a VIES-verified business
+// and only through nameShown (invitationLetter's rule), neutral words otherwise.
+func staffNames(employeeName, businessName string, verified bool) (greeting, business string) {
+	greeting, business = greetingWithoutName, inviterWithoutName
+	if verified {
+		if n, ok := nameShown(employeeName); ok {
+			greeting = "Hello " + n + ","
+		}
+		if n, ok := nameShown(businessName); ok {
+			business = n
+		}
+	}
+	return greeting, business
+}
+
+// staffPasswordLinkLetter is the staff app password's link (M16-51, ADR 0051 §2.3): one letter for the
+// first password and a forgotten one. It promises nothing the flow does not do: choosing a password sets
+// up no phone -- the first touch at the workplace after signing in does: the plaque, a live QR screen or a
+// manager's approval (ADR 0051 §2.4).
+func staffPasswordLinkLetter(employeeName, businessName string, verified bool, life string) letter {
+	greeting, business := staffNames(employeeName, businessName, verified)
+	return letter{
+		subject: subjectStaffPasswordLink,
+		heading: "Set your app password",
+		before: []string{
+			greeting,
+			business + " lets you sign in to the Taptime app with this email address. Use the link below to " +
+				"choose your password.",
+		},
+		action: "Choose a password",
+		after: []string{
+			"The link works once and stays valid for " + life + ". Asking again sends no new link while " +
+				"this one still works.",
+			"After you sign in to the app, finish setting up your phone at work, the way the app shows you.",
+		},
+		closing: "If you did not ask for this, you can ignore this email — nothing changes unless the link is used.",
+	}
+}
+
+// staffPasswordSetLetter is the "your app password was set" notice (M16-51): its job is the case where
+// the person did NOT set it. Its one link is the bare password page, which says how to set a new one and
+// changes nothing.
+func staffPasswordSetLetter(employeeName, businessName string, verified bool) letter {
+	greeting, business := staffNames(employeeName, businessName, verified)
+	if business == inviterWithoutName {
+		business = "your employer"
+	}
+	return letter{
+		subject: subjectStaffPasswordSet,
+		heading: "Your app password was set",
+		before: []string{
+			greeting,
+			"The password you use to sign in to the Taptime app for " + business + " with this email address " +
+				"was just set.",
+		},
+		action: "See how to change it",
+		after: []string{
+			"If you set it, there is nothing more to do.",
+			"If you did not, someone else may be able to read your email. Ask for a new link from the Taptime " +
+				"app's sign-in screen, choose a new password, and tell your manager.",
+		},
+		closing: "This email is only a notice. Its one link opens a page that changes nothing.",
+	}
+}
+
 // nameMarks is the punctuation a shown name may carry besides letters, marks,
 // digits, spaces and a sentence-ending ".".
 const nameMarks = "&'’-–—,()!"

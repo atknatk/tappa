@@ -209,11 +209,19 @@ templ reportReceipt(v ReportsView) {
 					// gives different daily columns for the same week and a reader cannot tell
 					// which one they are looking at. §5's overnight shift is the case that makes
 					// the two differ.
-					<p>
-						{ shiftCount(v.Totals.Shifts) } across { peopleCount(v.PeopleTotal) }. A shift
-						counts on the day it STARTED, so an overnight shift belongs to the evening it
-						began.
-					</p>
+					if v.Parity {
+						<p>
+							{ shiftCount(v.Totals.Shifts) } across { peopleCount(v.PeopleTotal) }. Hours count on
+							the business day they were worked, from the day's cut-off time, so an overnight shift
+							belongs to the evening it began.
+						</p>
+					} else {
+						<p>
+							{ shiftCount(v.Totals.Shifts) } across { peopleCount(v.PeopleTotal) }. A shift
+							counts on the day it STARTED, so an overnight shift belongs to the evening it
+							began.
+						</p>
+					}
 					if v.PracticeTaps > 0 {
 						<p>{ trainingCount(v.PracticeTaps) }.</p>
 					}
@@ -228,6 +236,9 @@ templ reportReceipt(v ReportsView) {
 					}
 					if v.Unattributable > 0 {
 						<p>{ unattributableLine(v.Unattributable) }</p>
+					}
+					if v.Unbucketed > 0 {
+						<p>{ unbucketedLine(v.Unbucketed) }</p>
 					}
 					if v.ShiftFromToday > 0 {
 						<p>{ shiftFromTodayLine(v.ShiftFromToday) }</p>
@@ -709,6 +720,14 @@ func outWithoutInLine(n int) string {
 		return "1 checkout has no open check-in for it to close, so no hours are counted for the shift it ends; it is listed on Odd shapes under \"Check-in missing\"."
 	}
 	return itoa(n) + " checkouts have no open check-in for them to close, so no hours are counted for the shifts they end; they are listed on Odd shapes under \"Check-in missing\"."
+}
+
+// unbucketedLine is the parity path's records whose business day could not be worked out (M17-32 choice 7).
+func unbucketedLine(n int) string {
+	if n == 1 {
+		return "1 record could not be placed on a business day, so the total is incomplete. It is still on The Pass."
+	}
+	return itoa(n) + " records could not be placed on a business day, so the total is incomplete. They are still on The Pass."
 }
 
 // unattributableLine covers the record §4.6 requires to exist and no chain can hold:

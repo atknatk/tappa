@@ -1018,7 +1018,7 @@ func TestActivationRequests_ListShowsOnlyWhatAnApprovalCouldComplete(t *testing.
 	var list []store.ListOpenActivationRequestsRow
 	if err := w.arQ(t, ctx, tx, func(q *store.Queries) error {
 		var e error
-		list, e = q.ListOpenActivationRequests(ctx, w.tenant)
+		list, e = q.ListOpenActivationRequests(ctx, store.ListOpenActivationRequestsParams{TenantID: w.tenant, ScopeAll: true})
 		return e
 	}); err != nil {
 		t.Fatal(err)

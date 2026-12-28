@@ -79,10 +79,11 @@ import (
 // TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector.
 // ============================================================================
 
-// truncateTargets are the append-only tables -- 00021's six, 00068's two and 00097's one -- and the statement
-// that empties each. Three of them are written with CASCADE because a FK child would otherwise
-// refuse the statement before any trigger could fire (transaction_reviews under
-// transactions; transactions under policy_versions; punch_claim_decisions under punch_claims --
+// truncateTargets are the append-only tables -- 00021's six, 00068's two, 00097's one, 00127's one, 00142's two,
+// 00144's two and 00160's three -- and the statement that empties each. Six of them are written with CASCADE because a FK child would
+// otherwise refuse the statement before any trigger could fire (transaction_reviews under
+// transactions; transactions under policy_versions; punch_claim_decisions under punch_claims; shift_log under
+// planned_shifts; leave_records and leave_steps under shift_log (00144); leave_steps under leave_records --
 // measured at 00068: "cannot truncate a table referenced in a foreign key constraint") -- and CASCADE is also the
 // interesting shape, see TestAppendOnly_TruncateCascadeIsRefusedToo.
 var truncateTargets = []struct {
@@ -102,6 +103,29 @@ var truncateTargets = []struct {
 	{"punch_claim_decisions", "TRUNCATE punch_claim_decisions"},
 	// 00097 (T27): the plan each billing month is priced under. No table references it.
 	{"tenant_plan_history", "TRUNCATE tenant_plan_history"},
+	// 00127 (M17-08): every employee's dated home unit. No table references it.
+	{"employee_unit_assignments", "TRUNCATE employee_unit_assignments"},
+	// 00142 (M17-12): the shift plan and its log. The log's children name a planned row, hence CASCADE; the
+	// named table's guard fires first, so the message names planned_shifts. The log references only itself.
+	{"planned_shifts", "TRUNCATE planned_shifts CASCADE"},
+	// 00144 (M17-20) keys leave_records and leave_steps to shift_log (a plan label's parent entry), hence CASCADE
+	// here too; the named table's guard fires first.
+	{"shift_log", "TRUNCATE shift_log CASCADE"},
+	// 00144 (M17-20): a person's leave and its lifecycle. The steps name a record, hence CASCADE on the record.
+	{"leave_records", "TRUNCATE leave_records CASCADE"},
+	{"leave_steps", "TRUNCATE leave_steps"},
+	// 00147 (M17-29): a record's void. No table references it.
+	{"transaction_voids", "TRUNCATE transaction_voids"},
+	// 00160 (M17-28): the dated business day -- a person's cutoff history, their one-day exceptions and the cascade's
+	// tier history. No table references them.
+	{"employee_day_cutoff_history", "TRUNCATE employee_day_cutoff_history"},
+	{"employee_day_cutoff_exceptions", "TRUNCATE employee_day_cutoff_exceptions"},
+	{"day_cutoff_tier_history", "TRUNCATE day_cutoff_tier_history"},
+	// 00161 (M17-31): a unit's week lock and its snapshot. The snapshot's rows name an event, hence CASCADE on the event;
+	// the named table's guard fires first.
+	{"work_week_locks", "TRUNCATE work_week_locks CASCADE"},
+	{"work_week_lock_days", "TRUNCATE work_week_lock_days"},
+	{"work_week_lock_people", "TRUNCATE work_week_lock_people"},
 }
 
 // SQLSTATEs the retry loop classifies on, named rather than matched on message
@@ -131,7 +155,44 @@ const (
 // red as predicted (CI run 44256973388: 40 x 25ms = 1s, not below 1s). 20ms holds
 // until 50 relations. The retry budget barely moves: probeBackoff caps at 200ms
 // after attempt 10 instead of 8, so 180 attempts still span ~33s.
-const probeLockTimeout = 20 * time.Millisecond
+//
+// 20 -> 15ms (2026-12-12): M17-10's admin_preferences (00128, a tenant table with
+// keys to tenants and admin_users) took the closure to exactly 50, and the gate went
+// red as predicted (50 x 20ms = 1s, not below 1s; measured on the M17-10 scratch
+// database). 15ms holds until 66 relations -- room for M17's later tenant tables;
+// probeBackoff now caps at 200ms after attempt 14, the same ~33s budget.
+//
+// M17-12 (00142, 2026-12-20) adds four tenant tables keyed to tenants, employees, locations, departments and
+// admin_users: about 54 relations, still under 66 -- the constant stays.
+//
+// M17-20 (00144, 2026-12-21) adds six tenant tables keyed to tenants, employees, locations, departments, admin_users
+// and shift_log: about 60 relations, still under 66 -- the constant stays. The next phase's tables will cross it;
+// the gate below says so by name.
+//
+// M17-28 (00160, 2026-12-22) adds three tenant tables keyed to tenants, employees, locations, departments and
+// admin_users: 63 relations, 63 x 15ms = 945ms. M17-29 (00147) takes it to 64.
+//
+// DERIVED FROM THE COUNT (M17-31, 00161, 2026-12-22): the week lock's three tables (the event keyed to tenants,
+// locations, departments and admin_users; the two snapshot tables to tenants and the event) take the closure to 67,
+// measured on the M17-31 scratch database -- 67 x 15ms = 1005ms, not below 1s, the crossing m17-devir.md §5 named. The
+// constant is no longer a remembered number moved by hand: it is probeHeadroom of deadlock_timeout spread over the
+// measured closure, in whole milliseconds -- 750ms / 67 = 11ms (737ms worst case). A card that adds a tenant table
+// writes the new count into tenantsClosureRelations (the gate below fails on a stale one, naming the count) and the
+// constant follows; the inequality gate still reads both operands from the live database.
+const (
+	probeDeadlockTimeout = time.Second // the server's deadlock_timeout; the gate below reads it and fails if it moved
+	probeHeadroom        = 3           // of 4: a quarter of the detector's window is left to the rest of the probe
+	probeLockTimeout     = probeDeadlockTimeout * probeHeadroom / 4 / tenantsClosureRelations / time.Millisecond * time.Millisecond
+)
+
+// tenantsClosureRelations is the closure as measured, written down (the third eye's round 2: a bound alone hides the
+// number). A migration that adds a table keyed to the closure updates it -- the gate's message names the new count.
+// 60 at 00144; 00160's three tables, each keyed to tenants and referenced by nothing, make it 63; 00147's
+// transaction_voids (keyed to tenants, referenced by nothing) makes the stack of M17-28 and M17-29 64 -- each branch
+// counted its own +n from 60, the merge adds both: 60 + 3 + 1; 00161's three (M17-31) make it 67; Q13-S2's three --
+// 00182's employee_passwords and employee_password_links and 00185's business_deletion_requests (M16-51, M16-55) --
+// make it 70.
+const tenantsClosureRelations = 70
 
 // probeAttempts is the retry budget, and it is dated rather than derived because
 // nothing mechanical can pin "generous enough".
@@ -577,6 +638,17 @@ func TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector(t *testing.T) 
 	if relations < 2 {
 		t.Fatalf("the cascade closure of tenants is %d relation(s) -- the query has gone blind, "+
 			"and a blind left operand makes this inequality pass for free", relations)
+	}
+
+	// probeLockTimeout is derived from tenantsClosureRelations and probeDeadlockTimeout (M17-31): both are checked
+	// against the live database here, so a stale count or a moved deadlock_timeout is red by name.
+	if deadlock != probeDeadlockTimeout {
+		t.Errorf("deadlock_timeout is %v and probeDeadlockTimeout says %v: probeLockTimeout is derived from it -- "+
+			"write the server's value down", deadlock, probeDeadlockTimeout)
+	}
+	if relations != tenantsClosureRelations {
+		t.Errorf("the cascade closure of tenants is %d relations, and tenantsClosureRelations says %d: write the measured "+
+			"count down (probeLockTimeout follows it; ADR 0052's M17-31 note)", relations, tenantsClosureRelations)
 	}
 
 	worst := time.Duration(relations) * probeLockTimeout

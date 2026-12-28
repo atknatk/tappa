@@ -196,6 +196,8 @@ func suspensionExceptions(identity bool) map[string]string {
 		// M14-16: the two membership presses that narrow who can act for the business.
 		out["POST "+membersDisableHref] = "disabling a membership (a defence, K-26's reasoning; ADR 0025's M14 note, M14-16)"
 		out["POST "+membersMakeManagerHref] = "making an owner a manager (a defence, K-26's reasoning; ADR 0025's M14 note, M14-16)"
+		// M17-51 (ADR 0037 §4): linking a sign-in to its employee record narrows what the manager may decide.
+		out["POST "+managersLinkHref] = "linking a manager to their employee record (a defence, K-26's reasoning; ADR 0037 §4, M17-51)"
 	}
 	return out
 }
@@ -225,7 +227,7 @@ func refusalEvents(tr *fakeTrail) []audit.Event {
 //	                            everybody would pass the first row
 //
 // and an exception, suspended, answers neither 403 nor a refusal row. Every exception
-// must be a route the router serves, and there must be exactly twelve -- twenty-three with
+// must be a route the router serves, and there must be exactly fourteen -- twenty-six with
 // the panel identity flag on, which mounts its surfaces (ADR 0025's M14 note); the walk runs
 // under both.
 //
@@ -238,10 +240,10 @@ func refusalEvents(tr *fakeTrail) []audit.Event {
 // code review's -- no completeness claim.
 func TestSuspensionRoutes_EveryPanelWriteIsGatedOrANamedException(t *testing.T) {
 	tenant, admin, session := uuid.New(), uuid.New(), uuid.New()
-	for identity, want := range map[bool]int{false: 14, true: 25} {
+	for identity, want := range map[bool]int{false: 14, true: 26} {
 		if n := len(suspensionExceptions(identity)); n != want {
 			t.Fatalf("the exception list (identity flag %v) has %d entries; ADR 0025 §3 names eight, "+
-				"K-26 three, T59 one, ADR 0047 two (an app consent's refusal; a connected app's Disconnect, K-26) and, under the flag, its M14 note's eleven so far (M14-10, M14-11, M14-18's five, M14-16's two, M14-22's two)", identity, n)
+				"K-26 three, T59 one, ADR 0047 two (an app consent's refusal; a connected app's Disconnect, K-26) and, under the flag, its M14 note's eleven so far (M14-10, M14-11, M14-18's five, M14-16's two, M14-22's two) and ADR 0037 §4's link (M17-51)", identity, n)
 		}
 	}
 
@@ -458,22 +460,12 @@ func TestSuspensionStrip_EverySectionShowsItInTheBusinesssTimezone(t *testing.T)
 	tenant, admin, session := uuid.New(), uuid.New(), uuid.New()
 	render := func(code *db.SuspensionReason, accounts *fakeAccounts, href string) string {
 		t.Helper()
-		h, err := NewAdminAuth(suspendedIdentity(tenant, admin, session, code), &fakeTrail{}, newFakeLedger(), newFakeLedger(),
-			&fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{}, &fakePlaques{}, &fakeRecorder{}, newFakeRules(),
-			newFakeScribe(), newFakeBooks(), accounts, newFakeBrands(), newFakeBrandWriter(), nil, &fakeNotices{},
-			adminTestConfig(), discardLogger())
-		if err != nil {
-			t.Fatalf("NewAdminAuth: %v", err)
-		}
-		r := chi.NewRouter()
-		h.Mount(r)
-		registerPanel(r, h)
-		rec, tripped := suspensionDrive(r, http.MethodGet, href)
-		if tripped != nil || rec.Code != http.StatusOK {
-			t.Fatalf("GET %s = %d (%v)", href, rec.Code, tripped)
-		}
-		return rec.Body.String()
+		return suspensionPanelPage(t, suspendedIdentity(tenant, admin, session, code), accounts, href)
 	}
+	// THE <h1> IS THE LAYOUT'S (admin.templ): drawn exactly when the section's chrome has a Heading --
+	// its Title, else its declared section's label. Each section's expectation is that rule's answer for
+	// its own tab, not a count typed here; drew and want are counted for the anti-vacuity below.
+	drew, want := 0, 0
 	for _, s := range pages.PanelSections {
 		t.Run(s.Href, func(t *testing.T) {
 			page := render(codePtr(db.SuspensionNonPayment), newFakeAccount(), s.Href)
@@ -485,18 +477,33 @@ func TestSuspensionStrip_EverySectionShowsItInTheBusinesssTimezone(t *testing.T)
 			if strings.Contains(page, "7 Oct 2026") {
 				t.Errorf("%s dates the suspension in UTC although the business's timezone was read", s.Href)
 			}
-			// THE TONE (2nd round, F3): the strip is the product's WARNING notice --
-			// saffron frame, saffron ground, ink words (tappa-brand: a warning is
-			// saffron; tomato is a refusal or a danger). Read off the <section> that
-			// carries the strip's heading.
-			if class := stripSectionClass(t, page); !strings.Contains(class, "border-saffron") ||
-				!strings.Contains(class, "bg-saffron-lite") || strings.Contains(class, "tomato") {
-				t.Errorf("%s: the strip's notice is %q, want the saffron warning tone", s.Href, class)
+			// THE TONE (2nd round, F3) AND THE PLACE: the strip is the product's WARNING
+			// notice -- saffron frame, saffron ground, ink words (tappa-brand: a warning is
+			// saffron; tomato is a refusal or a danger) -- and it is the first thing in the
+			// content well, ahead of the page's <h1> (admin.templ's panel-well). Read off the
+			// frame that carries the strip's heading.
+			for _, p := range stripProblems(page) {
+				t.Errorf("%s: %s", s.Href, p)
+			}
+			_, heads := pages.PanelChrome{Tab: s.Tab}.Heading()
+			if heads {
+				want++
+			}
+			if strings.Contains(page, "<h1") {
+				drew++
+			}
+			if p := h1Mismatch(page, heads); p != "" {
+				t.Errorf("%s: %s", s.Href, p)
 			}
 			if open := render(nil, newFakeAccount(), s.Href); strings.Contains(open, suspensionHeading) {
 				t.Errorf("an unsuspended business's %s shows the suspension strip", s.Href)
 			}
 		})
+	}
+	// ANTI-VACUITY: the "ahead of the <h1>" half is read only where a page has one.
+	if want == 0 || drew != want {
+		t.Errorf("%d section(s) drew an <h1>, the layout's rule wants %d (and at least one): the strip's place "+
+			"before the heading was read on the wrong set", drew, want)
 	}
 	broken := newFakeAccount()
 	broken.readErr = errors.New("the settings read failed")
@@ -506,28 +513,183 @@ func TestSuspensionStrip_EverySectionShowsItInTheBusinesssTimezone(t *testing.T)
 	}
 }
 
-// stripSectionClass is the class attribute of the notice frame that holds the strip's
-// heading: the last role-carrying element opened before the heading's text. Since the
-// panel redesign the strip is components.PanelNotice, whose frame is a <div> with a
-// role (status for the warning tone) ahead of its class; components.Notice's <section>
-// is no longer drawn by the panel.
-func stripSectionClass(t *testing.T, page string) string {
+// h1Mismatch says how page breaks the layout's heading rule for a section whose chrome does (heads) or does
+// not have a Heading; "" when it keeps it.
+func h1Mismatch(page string, heads bool) string {
+	switch drawn := strings.Contains(page, "<h1"); {
+	case heads && !drawn:
+		return "the layout draws an <h1> for this section (its chrome has a Heading), and the page has none"
+	case !heads && drawn:
+		return "the page draws an <h1> although its chrome has no Heading"
+	}
+	return ""
+}
+
+// TestH1Mismatch_SeesEitherBreak is h1Mismatch's mutation set (the panel-pins lens, LOW 3): a page that lost
+// the heading the rule wants, and one that drew a heading the rule does not, are both named; a page that keeps
+// the rule either way is the CONTROL.
+func TestH1Mismatch_SeesEitherBreak(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		page  string
+		heads bool
+		bad   bool
+	}{
+		{`<main><h1 class="x">Shifts</h1></main>`, true, false},
+		{`<main><p>no heading</p></main>`, false, false},
+		{`<main><p>no heading</p></main>`, true, true},
+		{`<main><h1>Shifts</h1></main>`, false, true},
+	} {
+		if got := h1Mismatch(c.page, c.heads); (got != "") != c.bad {
+			t.Errorf("h1Mismatch(%q, heads=%v) = %q, want a finding: %v", c.page, c.heads, got, c.bad)
+		}
+	}
+	if _, ok := (pages.PanelChrome{Tab: pages.PanelSections[0].Tab}).Heading(); !ok {
+		t.Error("PREMISE: a declared section's chrome has no Heading -- the layout's rule changed")
+	}
+	if _, ok := (pages.PanelChrome{Tab: "no-such-tab"}).Heading(); ok {
+		t.Error("PREMISE: an undeclared tab with no title has a Heading -- the layout's rule changed")
+	}
+}
+
+// suspensionPanelPage is the body of GET href on a panel whose session is id, answered 200.
+func suspensionPanelPage(t *testing.T, id *fakeAdmins, accounts *fakeAccounts, href string) string {
 	t.Helper()
+	h, err := NewAdminAuth(id, &fakeTrail{}, newFakeLedger(), newFakeLedger(),
+		&fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{}, &fakePlaques{}, &fakeRecorder{}, newFakeRules(),
+		newFakeScribe(), newFakeBooks(), accounts, newFakeBrands(), newFakeBrandWriter(), nil, &fakeNotices{},
+		adminTestConfig(), discardLogger())
+	if err != nil {
+		t.Fatalf("NewAdminAuth: %v", err)
+	}
+	r := chi.NewRouter()
+	h.Mount(r)
+	registerPanel(r, h)
+	rec, tripped := suspensionDrive(r, http.MethodGet, href)
+	if tripped != nil || rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d (%v)", href, rec.Code, tripped)
+	}
+	return rec.Body.String()
+}
+
+// stripNoticeFrame opens every components.PanelNotice frame: a <div> with its role (status
+// for the ok and warning tones, alert for the refusal tone) ahead of its class.
+const stripNoticeFrame = `<div role="`
+
+// panelWellOpen is the content well's opening tag (pages/admin.templ).
+const panelWellOpen = `<div class="panel-well">`
+
+// stripFrame is the notice frame that holds the strip's heading: the last frame of any role
+// opened before the heading's text -- its offset, its role and its class. Any role, so a strip
+// drawn in another tone is read as itself, never as an earlier warning notice of the page.
+func stripFrame(page string) (start int, role, class string, problem string) {
 	at := strings.Index(page, ">"+suspensionHeading+"<")
 	if at < 0 {
-		t.Fatalf("no strip heading in the page")
+		return 0, "", "", "no strip heading in the page"
 	}
-	const frame = `<div role="status" class="`
-	open := strings.LastIndex(page[:at], frame)
-	if open < 0 {
-		t.Fatalf("the strip's heading is not inside a %s...> notice frame", frame)
+	start = strings.LastIndex(page[:at], stripNoticeFrame)
+	if start < 0 {
+		return 0, "", "", "the strip's heading is not inside a " + stripNoticeFrame + `…" class="…"> notice frame`
 	}
-	rest := page[open+len(frame):]
+	rest := page[start+len(stripNoticeFrame):]
 	end := strings.IndexByte(rest, '"')
 	if end < 0 {
-		t.Fatalf("an unterminated class attribute")
+		return 0, "", "", "an unterminated role attribute"
 	}
-	return rest[:end]
+	role, rest = rest[:end], rest[end:]
+	const classAttr = `" class="`
+	if !strings.HasPrefix(rest, classAttr) {
+		return 0, "", "", "the strip's frame carries no class right after its role"
+	}
+	rest = rest[len(classAttr):]
+	if end = strings.IndexByte(rest, '"'); end < 0 {
+		return 0, "", "", "an unterminated class attribute"
+	}
+	return start, role, rest[:end], ""
+}
+
+// stripProblems is what is wrong with the strip on page: its tone (the warning: role status,
+// saffron frame and ground, no tomato) and its place (the content well's first child, ahead of
+// the page's <h1> where it has one).
+func stripProblems(page string) []string {
+	start, role, class, problem := stripFrame(page)
+	if problem != "" {
+		return []string{problem}
+	}
+	var out []string
+	if role != "status" || !strings.Contains(class, "border-saffron") || !strings.Contains(class, "bg-saffron-lite") ||
+		strings.Contains(class, "tomato") {
+		out = append(out, fmt.Sprintf("the strip's notice is role %q, class %q; want the saffron warning tone", role, class))
+	}
+	well := strings.Index(page, panelWellOpen)
+	if well < 0 {
+		return append(out, "no "+panelWellOpen+" content well in the page")
+	}
+	first := well + len(panelWellOpen)
+	first += len(page[first:]) - len(strings.TrimLeft(page[first:], " \t\r\n"))
+	if start != first {
+		out = append(out, "the strip is not the content well's first child")
+	}
+	if h1 := strings.Index(page, "<h1"); h1 >= 0 && h1 < start {
+		out = append(out, "the strip comes after the page's <h1>")
+	}
+	return out
+}
+
+// TestSuspensionStrip_ThePinsCatchAStripMovedOrRetoned is the mutation set of stripProblems (the
+// panel redesign's two deferred findings on this test, M12-48), injected into a suspended
+// business's real page: the real page alone has no problem (the CONTROL); each mutant has the
+// one it is built to show.
+func TestSuspensionStrip_ThePinsCatchAStripMovedOrRetoned(t *testing.T) {
+	// The first section whose page draws an <h1>, so the "ahead of the <h1>" mutant has one to pass.
+	id := suspendedIdentity(uuid.New(), uuid.New(), uuid.New(), codePtr(db.SuspensionNonPayment))
+	page := ""
+	for _, s := range pages.PanelSections {
+		if p := suspensionPanelPage(t, id, newFakeAccount(), s.Href); strings.Contains(p, "<h1") {
+			page = p
+			break
+		}
+	}
+	if page == "" {
+		t.Fatalf("PREMISE: no section of a suspended business's panel draws an <h1>")
+	}
+	if p := stripProblems(page); len(p) != 0 {
+		t.Fatalf("CONTROL: the real page has problems: %v", p)
+	}
+	start, role, class, _ := stripFrame(page)
+	if role != "status" {
+		t.Fatalf("PREMISE: the strip is role %q, want status", role)
+	}
+	frameOpen := stripNoticeFrame + role + `" class="` + class + `"`
+	if !strings.HasPrefix(page[start:], frameOpen) {
+		t.Fatalf("PREMISE: the strip's frame opens with %q", frameOpen)
+	}
+	tomato := strings.NewReplacer("saffron", "tomato").Replace(class)
+	retoned := page[:start] + stripNoticeFrame + `alert" class="` + tomato + `"` + page[start+len(frameOpen):]
+	h1 := strings.Index(page, "<h1")
+	h1End := h1 + strings.Index(page[h1:], "</h1>") + len("</h1>")
+	const frameClose = "</p></div></div></div>" // the last line, the text box, the words column, the frame
+	closeAt := strings.Index(page[start:], frameClose)
+	stripEnd := start + closeAt + len(frameClose)
+	if closeAt < 0 || !strings.Contains(page[start:stripEnd], suspensionHeading) || h1 < stripEnd {
+		t.Fatalf("PREMISE: the strip's frame closes with %q before the page's <h1>", frameClose)
+	}
+	moved := page[:start] + page[stripEnd:h1End] + page[start:stripEnd] + page[h1End:]
+	for _, m := range []struct{ what, page, want string }{
+		{"an element ahead of the strip in the well", page[:start] + "<p>first</p>" + page[start:], "not the content well's first child"},
+		{"the strip after the page's <h1>", moved, "after the page's <h1>"},
+		{"the strip in the refusal tone", retoned, "want the saffron warning tone"},
+		// The old reader looked for role="status" alone: with the strip in the refusal tone it read
+		// this earlier warning notice's saffron frame and passed.
+		{"the strip in the refusal tone behind a warning notice", retoned[:start] +
+			`<div role="status" class="border-saffron bg-saffron-lite"><p>another notice</p></div>` + retoned[start:],
+			"want the saffron warning tone"},
+	} {
+		got := strings.Join(stripProblems(m.page), "\n")
+		if !strings.Contains(got, m.want) {
+			t.Errorf("%s: problems %q, want one saying %q", m.what, got, m.want)
+		}
+	}
 }
 
 // TestSuspensionSentences_OnlyTwoReasonsHaveTheirOwnSentence pins ADR 0025 §3's
@@ -832,10 +994,11 @@ func TestSuspensionChain_TheGateIsTheLastRingOfProtectWriting(t *testing.T) {
 	// M14-10a (ADR 0031 §5.5): the form binding is a ring of BOTH chains, after the
 	// session budget and BEFORE the suspension ring, so a stale page's POST is refused
 	// without the suspension gate writing its refusal row into the other business.
-	if got, want := ringsOf("ProtectWriting"), []string{"floodGate", "sameOriginGate", "requireAdmin", "sessionGate", "formBindingGate", "suspensionGate"}; !slices.Equal(got, want) {
+	// M17-04: the scope's class (scopeGate) is the ring before the suspension ring, in both chains.
+	if got, want := ringsOf("ProtectWriting"), []string{"floodGate", "sameOriginGate", "requireAdmin", "sessionGate", "formBindingGate", "scopeGate", "suspensionGate"}; !slices.Equal(got, want) {
 		t.Errorf("ProtectWriting is %v, want %v", got, want)
 	}
-	if got, want := ringsOf("protectWritingThroughSuspension"), []string{"floodGate", "sameOriginGate", "requireAdmin", "sessionGate", "formBindingGate"}; !slices.Equal(got, want) {
+	if got, want := ringsOf("protectWritingThroughSuspension"), []string{"floodGate", "sameOriginGate", "requireAdmin", "sessionGate", "formBindingGate", "scopeGate"}; !slices.Equal(got, want) {
 		t.Errorf("protectWritingThroughSuspension is %v, want %v", got, want)
 	}
 	// The declaration's name is not a selector, so the one selector is mountWriting's
@@ -912,7 +1075,7 @@ func TestSuspensionChain_TheGateIsTheLastRingOfProtectWriting(t *testing.T) {
 	sort.Strings(exempt)
 	want := []string{"Post accountKeepAll", "Post accountLinkConfirm", "Post accountLinkRequest", "Post accountPasswordSave", "Post accountSignOutEverywhere", "Post accountUndo",
 		"Post accountUnlink", "Post accountVerifyConfirm", "Post accountVerifyRequest", "Post adminSwitch", "Post apiKeyRevoke", "Post apiKeyRevokeAll", "Post appDisconnect", "Post employeeAdd",
-		"Post employeeInvite", "Post employeeSignOutPhones", "Post manualEntryRecord", "Post manualEntryReview", "Post oauthDeny"}
+		"Post employeeInvite", "Post employeeSignOutPhones", "Post managerLink", "Post manualEntryRecord", "Post manualEntryReview", "Post oauthDeny"}
 	if !slices.Equal(exempt, want) {
 		t.Errorf("the exempt group registers %v, want exactly %v", exempt, want)
 	}

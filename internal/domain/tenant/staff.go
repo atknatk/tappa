@@ -56,6 +56,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -63,7 +64,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -170,6 +174,11 @@ var (
 	// stops being readable. Telling the manager "that is where they already work" is
 	// also the true sentence, and section 4.6 asks for the true one.
 	ErrSamePlacement = errors.New("tenant: that is already this employee's placement")
+
+	// ErrHeadOfficeOnly: the move's actor is not the owner or head office (M17-37 gate 11, defence in depth). The
+	// panel's route answers a branch manager before the domain is reached (scopeHeadOffice); this is the same
+	// refusal inside the transaction, so a second caller that forgot the route's gate cannot move anybody.
+	ErrHeadOfficeOnly = errors.New("tenant: only the owner or head office moves a person")
 )
 
 // Person is one employee as the panel's action card reads them.
@@ -204,6 +213,8 @@ type Person struct {
 	DepartmentName string
 	// ExternalRef is the integration identity (migration 00037), "" when unbound.
 	ExternalRef string
+	// Anonymised is 00181's marker (Q13 S6): the person was anonymised and does not come back from the archive.
+	Anonymised bool
 }
 
 // Deactivated reports whether this person's taps are already being refused.
@@ -297,6 +308,27 @@ type Staff struct {
 	// repeat check and the trail write (staffdeletion.go) -- a test's window for a concurrent
 	// request to reach the same check. nil in production.
 	afterDeletionChecked func(ctx context.Context)
+	// afterLinkMarked, when set, runs inside a link or unlink transaction right after the actor is marked and
+	// BEFORE any lock (managerlink.go) -- a test's window to let a concurrent decision hold the person first and
+	// measure that no lock the link takes before the employee row conflicts with the decision's owner lock. nil in production.
+	afterLinkMarked func(ctx context.Context)
+	// afterRetentionLock, when set, runs inside a retention press's or job batch's transaction between the batch's lock
+	// and the count read after it (retention.go) -- a test's window to archive a person or start a second press while
+	// the first holds its rows. nil in production.
+	afterRetentionLock func(ctx context.Context)
+	// now is the server's clock the unit history's Mondays are worked out from (units.go), in the
+	// business's zone. time.Now in production; a test sets an instant.
+	now func() time.Time
+	// weeks takes a move's unit keys (M17-31: worklock.Holder in production, HoldWeeks). nil holds nothing -- 00161's
+	// belt still refuses a unit row in a locked week, as an undeclared write.
+	weeks WeekHolder
+}
+
+// HoldWeeks puts the week lock's unit keys in front of Move (M17-31 choice 9; cmd/tappa wires worklock.Holder). It
+// returns s for the wiring's one line.
+func (s *Staff) HoldWeeks(h WeekHolder) *Staff {
+	s.weeks = h
+	return s
 }
 
 // NewStaff wires it. A nil database or a nil trail is REFUSED rather than
@@ -315,7 +347,7 @@ func NewStaff(data Database, trail Trail, log *slog.Logger) (*Staff, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Staff{data: data, trail: trail, log: log}, nil
+	return &Staff{data: data, trail: trail, log: log, now: time.Now}, nil
 }
 
 // Person loads one employee for the action card.
@@ -359,6 +391,11 @@ type AddCommand struct {
 	// ActorID is the ADMIN doing the adding, from the signed panel session and NEVER
 	// from the request (requireActor's argument).
 	ActorID uuid.UUID
+	// Actor is the same admin as the verified panel session (adminauth.Actor in
+	// production; M17-08): the first unit row names it as its writer and the
+	// transaction marks it first. It must be TenantID's and ActorID's, or nothing is
+	// written (ErrNoCardActor).
+	Actor CardActor
 
 	// FullName is the only text that is REQUIRED, because full_name is the only one
 	// of the three that is NOT NULL.
@@ -378,6 +415,39 @@ type AddCommand struct {
 	// DepartmentID is nil for "no department", which is a first-class placement
 	// (00003: a bar does not model departments) rather than a missing argument.
 	DepartmentID *uuid.UUID
+
+	// THE ADD FORM'S CARD FIELDS (M17-06, HR-REF §1.3.3, §1.3.5), all optional for head office. A BRANCH MANAGER'S
+	// add (the matrix's ProbationOnly) requires every one of them, and the job title (PositionID, or Role when the
+	// business keeps no positions) and the email address -- refused by field (CardFieldError, ErrBranchAddField) inside the
+	// write, after the scope and the address checks. HireDate also dates the first unit row (the hire week's Monday).
+	HireDate   *time.Time
+	PositionID *uuid.UUID
+	Gender     string
+	BirthDate  *time.Time
+	Mobile     string
+}
+
+// ErrBranchAddField: a branch manager's add left out a field their form requires (HR-REF §1.3.5); the
+// CardFieldError around it names the field.
+var ErrBranchAddField = errors.New("tenant: a branch manager's add needs that field")
+
+// branchAddMissing names the first field a branch manager's add left out, in the form's order; "" when none.
+func branchAddMissing(c AddCommand, role *string, email *string) string {
+	switch {
+	case c.PositionID == nil && role == nil:
+		return "position_id"
+	case c.Gender == "":
+		return "gender"
+	case c.BirthDate == nil:
+		return "birth_date"
+	case strings.TrimSpace(c.Mobile) == "":
+		return "phone_primary"
+	case email == nil:
+		return "email"
+	case c.HireDate == nil:
+		return "hire_date"
+	}
+	return ""
 }
 
 // addDetail is the audit row's jsonb payload for a hire.
@@ -395,11 +465,38 @@ type addDetail struct {
 	DepartmentID string `json:"department_id"`
 	HasEmail     bool   `json:"has_email"`
 	HasRole      bool   `json:"has_role"`
+	// UnitFrom is the Monday the first unit row counts from (M17-08), in the
+	// business's zone: the hire week's.
+	UnitFrom string `json:"unit_from"`
+	// CardFields NAMES the card fields the add set (M17-06 round 2): hire_date, position_id, employment_type and the
+	// personal fields' names -- never a value (§7, ADR 0052 K6: the trail row is append-only).
+	CardFields []string `json:"card_fields,omitempty"`
 	// Status is what the row was BORN with, read back from the database rather than
 	// assumed. It is the whole point of recording this act: 'invited' means the
 	// person still has to activate, and anything else here would be evidence that the
 	// statement started naming a column it must not (see db/queries/employees.sql).
 	Status string `json:"status"`
+}
+
+// addCardFields names the card fields an add sets, sorted -- names only.
+func addCardFields(c AddCommand, employment bool) []string {
+	var out []string
+	for _, f := range []struct {
+		set  bool
+		name string
+	}{
+		{c.BirthDate != nil, "birth_date"},
+		{employment, "employment_type"},
+		{c.Gender != "", "gender"},
+		{c.HireDate != nil, "hire_date"},
+		{strings.TrimSpace(c.Mobile) != "", "phone_primary"},
+		{c.PositionID != nil, "position_id"},
+	} {
+		if f.set {
+			out = append(out, f.name)
+		}
+	}
+	return out
 }
 
 // Add puts somebody on the roster and records that it did, in ONE transaction.
@@ -444,6 +541,9 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 	if err := requireActor(c.TenantID, c.ActorID); err != nil {
 		return Person{}, err
 	}
+	if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
+		return Person{}, err
+	}
 	// A ZERO VENUE IS REFUSED HERE RATHER THAN SENT TO THE DATABASE, where it would
 	// match no location and come back as the same sentinel anyway. Doing it early
 	// keeps "the manager picked nothing" and "the manager picked something that is
@@ -459,36 +559,56 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 	}
 
 	var out Person
+	var unitFrom workweek.Date
 	err = s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// THE ACTOR IS NAMED FIRST (M17-08): 00127's trigger checks that the unit row's
+		// writer is the transaction's verified actor.
+		if err := c.Actor.Mark(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
+		}
 		q := store.New(tx)
+		// THE SCOPE, INSIDE THE WRITE (M17-04, ADR 0052 Ç1): a branch manager adds a person only to a venue of its
+		// scope, and the person is born on probation (the matrix's ProbationOnly). A venue outside the scope answers
+		// ErrUnknownPlacement -- exactly a venue that is not this business's: no row, no trail row. It runs BEFORE the
+		// administrator-address refusal, so an out-of-scope venue answers nothing about the address (M17-04 audit S1).
+		actor, err := adminauth.ReadActor(ctx, tx, c.TenantID, c.ActorID)
+		if err != nil {
+			return fmt.Errorf("read the adding account: %w", adminauth.ScopeUnavailable(err))
+		}
+		dec := permission.Decide(actor, permission.ActEmployeeAdd, permission.Target{Locations: []uuid.UUID{c.LocationID}})
+		if !dec.Allow {
+			return ErrUnknownPlacement
+		}
+		// ADR 0037 §6 (M17-51): a manager does not add a row with the address of a panel login of this business --
+		// the second half of "deactivate my linked row, open a fresh unlinked one". An owner may (the carry below
+		// keeps a link the owner made). The role is read only for an administrator's address.
+		if email != nil {
+			if err := refuseAdministratorAddress(ctx, q, c.TenantID, c.ActorID, *email); err != nil {
+				return err
+			}
+		}
+		var employment *string
+		if dec.ProbationOnly {
+			if field := branchAddMissing(c, role, email); field != "" {
+				return &CardFieldError{Field: field, Err: ErrBranchAddField}
+			}
+			p := EmploymentProbation
+			employment = &p
+		}
+		if c.HireDate != nil && (civilDay(*c.HireDate).Before(earliestCardDate) || c.HireDate.Year() > 9999) {
+			return cardFieldErr("hire_date")
+		}
 		row, err := q.CreateEmployee(ctx, store.CreateEmployeeParams{
-			TenantID:     c.TenantID,
-			LocationID:   c.LocationID,
-			DepartmentID: c.DepartmentID,
-			FullName:     name,
-			Role:         role,
-			Email:        email,
+			TenantID:       c.TenantID,
+			LocationID:     c.LocationID,
+			DepartmentID:   c.DepartmentID,
+			FullName:       name,
+			Role:           role,
+			Email:          email,
+			EmploymentType: employment,
 		})
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				// The INSERT ... SELECT matched no location inside this tenant, so the
-				// venue is foreign, invented or gone -- or the department did not resolve
-				// to one inside the chosen venue. CreateDepartment's shape: a refusal with
-				// a sentence rather than a 23503 the handler reads out of a driver string.
-				return ErrUnknownPlacement
-			}
-			if isEmailTaken(err) {
-				return ErrEmailTaken
-			}
-			if isForeignKeyViolation(err) {
-				// 🔴 THE COMPOSITE KEYS ANSWERING RATHER THAN THE PREDICATE. Reaching here
-				// means the SELECT admitted the pair and the KEY refused it, which is the
-				// race (a venue removed between the two) or a defect in the predicate
-				// above. Either way it is the manager's placement that cannot be written,
-				// so they are told that -- not shown a 500 -- and §4.5 held either way.
-				return ErrUnknownPlacement
-			}
-			return fmt.Errorf("create employee: %w", err)
+			return createEmployeeError(err)
 		}
 		out = Person{
 			ID:           row.ID,
@@ -496,6 +616,49 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 			Status:       row.Status,
 			LocationID:   row.LocationID,
 			DepartmentID: row.DepartmentID,
+		}
+		// THE ADD FORM'S CARD FIELDS (M17-06), in the add's own transaction: a hire with half its card is a
+		// false statement like a hire with no trail row.
+		if c.HireDate != nil || c.PositionID != nil {
+			if _, err := q.SetNewEmployeeHire(ctx, store.SetNewEmployeeHireParams{
+				HireDate: pgDate(c.HireDate), PositionID: c.PositionID, TenantID: c.TenantID, ID: row.ID,
+			}); err != nil {
+				return employmentWriteErr(err)
+			}
+		}
+		if c.Gender != "" || c.BirthDate != nil || strings.TrimSpace(c.Mobile) != "" {
+			gender, mobile := c.Gender, c.Mobile
+			p := noPersonalDetails
+			if gender != "" {
+				p.Gender = &gender
+			}
+			if strings.TrimSpace(mobile) != "" {
+				p.PhonePrimary = &mobile
+			}
+			p.BirthDate = c.BirthDate
+			if err := insertNewPersonal(ctx, q, c.TenantID, row.ID, p); err != nil {
+				return err
+			}
+		}
+		// THE FIRST UNIT ROW, in this transaction (M17-08): from the hire week's Monday -- this week's when the
+		// form carried no hire date (M17-06) -- in the business's zone. The panel always places the people it
+		// adds, so no row is a fault, not a unit-less person.
+		today, err := s.businessToday(ctx, q, c.TenantID)
+		if err != nil {
+			return err
+		}
+		hire := workweek.Date{}
+		if c.HireDate != nil {
+			h := civilDay(*c.HireDate)
+			hire = workweek.Date{Year: h.Year(), Month: h.Month(), Day: h.Day()}
+		}
+		unitFrom = workweek.HireWeek(hire, today).Monday()
+		written, err := writeUnit(ctx, q, c.Actor, c.TenantID, row.ID, unitFrom)
+		if err != nil {
+			return err
+		}
+		if !written {
+			return errors.New("the new employee has no home venue to date a unit from")
 		}
 		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: c.TenantID,
@@ -508,6 +671,8 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 				HasEmail:     email != nil,
 				HasRole:      role != nil,
 				Status:       row.Status,
+				UnitFrom:     unitFrom.String(),
+				CardFields:   addCardFields(c, employment != nil),
 			},
 		}); err != nil {
 			return err
@@ -537,15 +702,27 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 // outside any emoji or word, and turned an inner TAB into a space; only the bidi controls were
 // refused. Now each of those is a sentence the manager reads (TestStaffAdd_TheNameRuleIsTheVenueRule).
 //
-// THERE IS NO NAME ON FILE TO EXEMPT: Add opens a row, and the panel has no rename of a person --
-// so the venue rule's "the name on file is never refused" has nothing to apply to here. The API's
-// writes (staffapi.go) keep it for first_name and last_name.
+// THE NAME ON FILE IS NOT EXEMPT: Add opens a row, and the card's rename (Staff.Rename, M17-06) is a new
+// name typed whole, so the venue rule's "the name on file is never refused" has nothing to apply to here. The
+// API's writes (staffapi.go) keep it for first_name and last_name.
+//
+// M17-06: the panel's name is also title-cased (panelNameCase); /v1's is stored as sent
+// (TestPanelName_IsNormalisedAndTheAPIsIsNot pins the difference).
 func panelPersonName(raw string) (string, error) {
 	s := CleanName(raw)
 	if NameHasHiddenCharacters(s) {
 		return "", hiddenName{sentinel: ErrEmployeeName}
 	}
-	return personName(s)
+	name, err := personName(s)
+	if err != nil {
+		return "", err
+	}
+	// M17-06 (HR-REF §1.2.1 (3)): the panel's add and rename normalise the case; /v1's apiPersonName does not.
+	name = panelNameCase(name)
+	if utf8.RuneCountInString(name) > MaxEmployeeNameRunes {
+		return "", ErrEmployeeName
+	}
+	return name, nil
 }
 
 // personName cleans and bounds a stored employee name.
@@ -705,6 +882,36 @@ func optionalRole(raw string) (*string, error) {
 	return &s, nil
 }
 
+// createEmployeeError maps the panel add's CreateEmployee failure to the sentence it owes the manager (a function of
+// its own so the mapping is tested without a database: M17-51 round 3).
+func createEmployeeError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The INSERT ... SELECT matched no location inside this tenant, so the
+		// venue is foreign, invented or gone -- or the department did not resolve
+		// to one inside the chosen venue. CreateDepartment's shape: a refusal with
+		// a sentence rather than a 23503 the handler reads out of a driver string.
+		return ErrUnknownPlacement
+	}
+	if isEmailTaken(err) {
+		return ErrEmailTaken
+	}
+	if isLinkArm(err) {
+		// 00135's born arm (M17-51): see ErrBornLinkRefused.
+		return ErrBornLinkRefused
+	}
+	if isForeignKeyViolation(err) {
+		// 🔴 THE COMPOSITE KEYS ANSWERING RATHER THAN THE PREDICATE. Reaching here
+		// means the SELECT admitted the pair and the KEY refused it, which is the
+		// race (a venue removed between the two) or a defect in the predicate
+		// above. Either way it is the manager's placement that cannot be written,
+		// so they are told that -- not shown a 500 -- and §4.5 held either way.
+		return ErrUnknownPlacement
+	}
+	// 00132's own-card belt on the born row: the add carried a linked manager's own link (00135) and the row is born
+	// with a protected field (the employment type).
+	return fmt.Errorf("create employee: %w", ownCardBelt(err))
+}
+
 // optionalEmail cleans an address. "" means absent and yields nil.
 //
 // 🔴 THE ""-TO-nil FOLD IS THE WHOLE FUNCTION AND IT IS NOT COSMETIC. The unique
@@ -781,6 +988,16 @@ type DeactivateCommand struct {
 	// administrative act with no actor is an unattributable trail row, and
 	// audit_log.actor_id is exactly the column that exists to answer "who".
 	ActorID uuid.UUID
+	// Actor is the same admin as the verified panel session (adminauth.Actor in production; M17-07): the
+	// archive writes termination_date, one of 00132's protected fields, so the transaction is marked first --
+	// and 00137's safety net checks the same mark on a linked row. It must be TenantID's and ActorID's, or
+	// nothing is written (ErrNoCardActor).
+	Actor CardActor
+	// TerminationDate is the last working day (M17-07, ADR 0052 K3; inclusive -- M17-09). nil is today in the
+	// business's zone. It may not be after today (the archive takes effect now: a later day would count as
+	// employed a stretch whose taps are already refused) nor before the person's hire date (an inverted window
+	// that HR-REF's payroll predicate still counts in -- the M17-09 hand-off), nor before 1900 (the card's floor).
+	TerminationDate *workweek.Date
 }
 
 // deactivateDetail is the audit row's jsonb payload.
@@ -798,6 +1015,9 @@ type deactivateDetail struct {
 	// 'active'. It is the FROM half of the transition, read inside the same
 	// transaction as the write, so it describes the row that actually changed.
 	PreviousStatus string `json:"previous_status"`
+	// TerminationDate is the last working day the archive wrote (M17-07), YYYY-MM-DD. A day is not one of the
+	// card's personal fields (ADR 0052 K6); the person is the row's target.
+	TerminationDate string `json:"termination_date"`
 }
 
 // Deactivate ends somebody's employment and records that it did, in ONE
@@ -827,6 +1047,17 @@ func (s *Staff) Deactivate(ctx context.Context, c DeactivateCommand) (Person, er
 	var out Person
 	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
+		// THE MARK FIRST (M17-07): the statement below writes termination_date, a field 00132's belt protects, and
+		// 00137's safety net reads the same mark on a linked row. Unmarked, the database refuses the write.
+		if err := c.Actor.Mark(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
+		}
+		// ADR 0037 §6 (M17-51): a manager does not deactivate the row linked to their own login (the first of the
+		// three presses that would shed the link); an owner may. The row is locked first, so the link read is the
+		// one the UPDATE below sees; admin_users is read plainly (managerlink.go's lock order).
+		if err := refuseOwnLinkedRow(ctx, q, c.TenantID, c.ActorID, c.EmployeeID); err != nil {
+			return err
+		}
 		// THE READ IS INSIDE THE WRITE'S TRANSACTION so the trail's "previous status"
 		// is the status of the row the UPDATE is about to change, not of a snapshot
 		// taken a round trip earlier.
@@ -841,10 +1072,19 @@ func (s *Staff) Deactivate(ctx context.Context, c DeactivateCommand) (Person, er
 			return fmt.Errorf("load employee: %w", err)
 		}
 		out = person(before)
+		if before.Status == statusDeactivated {
+			// A second press: nothing to date and nothing to write (the statement's own predicate says the same).
+			return ErrAlreadyDeactivated
+		}
+		last, err := s.lastWorkingDay(ctx, q, c)
+		if err != nil {
+			return err
+		}
 
 		row, err := q.DeactivateEmployee(ctx, store.DeactivateEmployeeParams{
-			TenantID: c.TenantID,
-			ID:       c.EmployeeID,
+			TenantID:        c.TenantID,
+			ID:              c.EmployeeID,
+			TerminationDate: pgDay(last),
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -865,7 +1105,7 @@ func (s *Staff) Deactivate(ctx context.Context, c DeactivateCommand) (Person, er
 			ActorID:  &c.ActorID,
 			Action:   ActionEmployeeDeactivated,
 			Target:   c.EmployeeID.String(),
-			Detail:   deactivateDetail{PreviousStatus: before.Status},
+			Detail:   deactivateDetail{PreviousStatus: before.Status, TerminationDate: last.String()},
 		}); err != nil {
 			return err
 		}
@@ -887,6 +1127,10 @@ type MoveCommand struct {
 	TenantID   uuid.UUID
 	EmployeeID uuid.UUID
 	ActorID    uuid.UUID
+	// Actor is the same admin as the verified panel session (adminauth.Actor in
+	// production; M17-08): a unit row the move writes names it as its writer. It must
+	// be TenantID's and ActorID's, or nothing is written (ErrNoCardActor).
+	Actor CardActor
 	// LocationID is the destination venue. It is REQUIRED: a move places somebody,
 	// and the panel never takes a venue away (K-14's venue-less rows are API-managed;
 	// moving one gives it a home venue).
@@ -911,6 +1155,9 @@ type moveDetail struct {
 	ToLocationID     string `json:"to_location_id"`
 	FromDepartmentID string `json:"from_department_id"`
 	ToDepartmentID   string `json:"to_department_id"`
+	// UnitFrom is the Monday the move's unit row counts from (M17-08): the next
+	// Monday in the business's zone. "" when the move wrote none (the same unit).
+	UnitFrom string `json:"unit_from"`
 }
 
 // Move re-places somebody and records it, in ONE transaction.
@@ -923,9 +1170,52 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 	if err := c.validate(); err != nil {
 		return Person{}, err
 	}
+	if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
+		return Person{}, err
+	}
 	var out Person
-	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+	// THE UNIT KEYS FIRST (M17-31 choices 6, 9): the person's unit-week of the move -- the old unit and the new one in
+	// the week the new row counts from -- shared, before the actor's mark, the read below and MoveEmployee's row lock.
+	weeks := func(ctx context.Context, q *store.Queries) ([]UnitWeek, error) {
+		return s.moveWeeks(ctx, q, c)
+	}
+	err := HeldWrite(ctx, s.data, s.weeks, c.TenantID, weeks, func(ctx context.Context, tx pgx.Tx, locked []UnitWeek) error {
+		out = Person{}
+		// THE ACTOR IS NAMED FIRST AFTER THE KEYS (M17-08): a unit row's writer is the transaction's verified actor
+		// (00127's trigger). It takes no lock.
+		if err := c.Actor.Mark(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
+		}
 		q := store.New(tx)
+		// HEAD OFFICE ALONE (M17-37 gate 11): the matrix asked of the membership read in this transaction, before this
+		// transaction reads the person -- the domain tells a refused actor nothing about them (an unknown person and the
+		// person's own placement answer the same refusal; TestStaffMove_ABranchManagerIsRefusedInTheDomain). It is the
+		// second wall, and a named cost comes with its place: before it, HeldWrite's key pass reads the person's home
+		// unit (moveWeeks) and takes the old and new units' keys shared, so an actor this refuses may first wait up to
+		// the hold's bound or get ErrUnitBusy (M17-31 LOW 1's InScope precedent), and the panel's handler may draw the
+		// business-day review (moveNeedsCutoffReview). The route's gate (scopeHeadOffice) is what keeps a branch manager
+		// from those; this wall acts only if that gate is lost. A membership that cannot be read is an error, never
+		// "allowed".
+		actor, err := adminauth.ReadActorOn(ctx, q, c.TenantID, c.ActorID)
+		if err != nil {
+			return fmt.Errorf("move: read the actor: %w", err)
+		}
+		if !permission.HeadOffice(actor) {
+			return ErrHeadOfficeOnly
+		}
+		// THE CONNECTED SYSTEM'S PLACEMENT (M17-54 choice 3): a person with a ref is not moved to another venue with a
+		// ref on a connected business. Before the own-row rule (choice 8): it is the row's fact, not the actor's. It
+		// locks the person's row in the mode refuseOwnLinkedRow and MoveEmployee take anyway.
+		if err := refuseRMSMove(ctx, q, c); err != nil {
+			return err
+		}
+		// ADR 0037's self-decision rule, as archive and unarchive apply it (M17 Phase A audit): a manager does not
+		// move the row linked to their own login -- a move changes their own business day, the shift their lateness
+		// is measured against and their dated home unit (M17-08). An owner may. The row lock is the one MoveEmployee
+		// takes anyway, so the link read is the one the UPDATE sees.
+		if err := refuseOwnLinkedRow(ctx, q, c.TenantID, c.ActorID, c.EmployeeID); err != nil {
+			return err
+		}
 		before, err := q.GetPanelEmployeeForAction(ctx, store.GetPanelEmployeeForActionParams{
 			TenantID: c.TenantID,
 			ID:       c.EmployeeID,
@@ -949,6 +1239,9 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 			DepartmentID: c.DepartmentID,
 		})
 		if err != nil {
+			if belt := rmsBelt(err); errors.Is(belt, ErrRMSOwned) {
+				return belt
+			}
 			if errors.Is(err, pgx.ErrNoRows) {
 				// The employee was found a moment ago inside this transaction, so zero
 				// rows here means the PLACEMENT did not resolve: the statement's join
@@ -960,6 +1253,30 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 		out.LocationID = row.LocationID
 		out.DepartmentID = row.DepartmentID
 
+		// THE DATED UNIT (M17-08): a changed unit counts from the NEXT Monday in the
+		// business's zone -- this week stays with the old unit (HR-REF §1.2.2). The
+		// same unit, or no venue (no unit), writes nothing.
+		var unitFrom workweek.Date
+		if row.LocationID != nil && !sameUnit(before.LocationID, before.DepartmentID, row.LocationID, row.DepartmentID) {
+			today, err := s.businessToday(ctx, q, c.TenantID)
+			if err != nil {
+				return err
+			}
+			from := workweek.TransferWeek(today).Monday()
+			// THE WEEK LOCK, AT THE UNIT STEP (choice 9): a move whose week is locked in the old or the new unit
+			// writes nothing (the profile's UPDATE above rolls back with it).
+			if len(locked) > 0 {
+				return Locked(locked[0])
+			}
+			written, err := writeUnit(ctx, q, c.Actor, c.TenantID, c.EmployeeID, from)
+			if err != nil {
+				return err
+			}
+			if written {
+				unitFrom = from
+			}
+		}
+
 		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: c.TenantID,
 			ActorID:  &c.ActorID,
@@ -970,12 +1287,19 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 				ToLocationID:     idText(row.LocationID),
 				FromDepartmentID: idText(before.DepartmentID),
 				ToDepartmentID:   idText(row.DepartmentID),
+				UnitFrom:         unitFrom.String(),
 			},
 		}); err != nil {
 			return err
 		}
 		return nil
 	})
+	if week, ok := WeekBelt(err); ok {
+		return out, week
+	}
+	if errors.Is(err, ErrWeekLocked) || errors.Is(err, ErrUnitChanged) || errors.Is(err, ErrUnitBusy) {
+		return out, err
+	}
 	if err != nil {
 		return out, wrap("move", err)
 	}
@@ -985,8 +1309,67 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 	return out, nil
 }
 
+// moveWeeks is a move's unit-weeks: the week its new unit row would count from (the next Monday in the business's
+// zone), in the person's unit that Monday before the move and in the new one. A first row (no unit yet) is the new unit
+// alone.
+func (s *Staff) moveWeeks(ctx context.Context, q *store.Queries, c MoveCommand) ([]UnitWeek, error) {
+	today, err := s.businessToday(ctx, q, c.TenantID)
+	if errors.Is(err, ErrNoUnitDay) {
+		return nil, nil // the move writes no unit row then (its own answer); nothing to hold
+	}
+	if err != nil {
+		return nil, err
+	}
+	week := workweek.TransferWeek(today)
+	set := []UnitWeek{{Unit: Unit{LocationID: c.LocationID, DepartmentID: c.DepartmentID}, Week: week}}
+	old, ok, err := HomeUnitOn(ctx, q, c.TenantID, c.EmployeeID, week.Monday())
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		set = append(set, UnitWeek{Unit: old, Week: week})
+	}
+	return NormalUnitWeeks(set), nil
+}
+
 func (c DeactivateCommand) validate() error {
-	return requireIDs(c.TenantID, c.EmployeeID, c.ActorID)
+	if err := requireIDs(c.TenantID, c.EmployeeID, c.ActorID); err != nil {
+		return err
+	}
+	if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
+		return err
+	}
+	if c.TerminationDate != nil && (!c.TerminationDate.Valid() || c.TerminationDate.Before(earliestTerminationDate)) {
+		return ErrTerminationDate
+	}
+	return nil
+}
+
+// earliestTerminationDate is the card's floor for a day (employeecard.go's earliestCardDate, 1900-01-01).
+var earliestTerminationDate = workweek.Date{Year: 1900, Month: time.January, Day: 1}
+
+// lastWorkingDay is the archive's termination_date (M17-07): the command's day, or today in the business's zone,
+// held between the person's hire date and today. Read inside the write's transaction, with the row locked.
+func (s *Staff) lastWorkingDay(ctx context.Context, q *store.Queries, c DeactivateCommand) (workweek.Date, error) {
+	today, err := s.businessToday(ctx, q, c.TenantID)
+	if err != nil {
+		return workweek.Date{}, err
+	}
+	last := today
+	if c.TerminationDate != nil {
+		last = *c.TerminationDate
+	}
+	if last.After(today) {
+		return workweek.Date{}, ErrTerminationInFuture
+	}
+	card, err := q.GetEmployeeEmployment(ctx, store.GetEmployeeEmploymentParams{TenantID: c.TenantID, ID: c.EmployeeID})
+	if err != nil {
+		return workweek.Date{}, fmt.Errorf("read the hire date: %w", err)
+	}
+	if hire := dayOf(card.HireDate); hire != nil && last.Before(workweek.DateIn(*hire, time.UTC)) {
+		return workweek.Date{}, ErrTerminationBeforeHire
+	}
+	return last, nil
 }
 
 func (c MoveCommand) validate() error {
@@ -1050,7 +1433,33 @@ func wrap(op string, err error) error {
 		errors.Is(err, ErrExternalRef),
 		errors.Is(err, ErrExternalRefTaken),
 		errors.Is(err, ErrSameExternalRef),
-		errors.Is(err, ErrExternalRefRequired):
+		errors.Is(err, ErrExternalRefRequired),
+		// M17-51's two remedies (ADR 0037 §6, managerlink.go).
+		errors.Is(err, ErrOwnLinkedRow),
+		errors.Is(err, ErrEmailIsAnAdministrators),
+		errors.Is(err, ErrBornLinkRefused),
+		// M17-07's archive and unarchive (unarchive.go).
+		errors.Is(err, ErrNoCardActor),
+		errors.Is(err, ErrTerminationDate),
+		errors.Is(err, ErrTerminationInFuture),
+		errors.Is(err, ErrTerminationBeforeHire),
+		errors.Is(err, ErrNotArchived),
+		errors.Is(err, ErrUnarchiveExternalRef),
+		errors.Is(err, ErrUnarchiveEmailTaken),
+		errors.Is(err, ErrUnarchiveExternalRefTaken),
+		// Q13 S6's anonymisation (anonymise.go) and its refusal of an unarchive.
+		errors.Is(err, ErrUnarchiveAnonymised),
+		errors.Is(err, ErrAnonymiseActive),
+		errors.Is(err, ErrAlreadyAnonymised),
+		errors.Is(err, ErrAnonymiseNameMismatch),
+		errors.Is(err, ErrAnonymiseNotPermitted),
+		// Q13 S7's retention action (retention.go).
+		errors.Is(err, ErrRetentionPeriod),
+		errors.Is(err, ErrRetentionNobody),
+		errors.Is(err, ErrRetentionCountMismatch),
+		errors.Is(err, ErrRetentionBusy),
+		// M17-54: the connected system's field (rmsowned.go).
+		errors.Is(err, ErrRMSOwned):
 		return err
 	default:
 		return fmt.Errorf("tenant: %s: %w", op, err)
@@ -1067,6 +1476,7 @@ func person(row store.GetPanelEmployeeForActionRow) Person {
 		LocationName:   deref(row.LocationName),
 		DepartmentName: deref(row.DepartmentName),
 		ExternalRef:    deref(row.ExternalRef),
+		Anonymised:     row.Anonymised,
 	}
 }
 

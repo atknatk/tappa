@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -20,11 +21,12 @@ import (
 // whose person tapped at Rusty Bar yesterday) is reported level by level; another business --
 // with a shift its own 05:00 cuts -- is not in the first's check, and the first's not in its.
 //
-// And RLS under the check's five statements (CLAUDE.md §6: an isolation test carries NO filter
+// And RLS under the check's six statements (CLAUDE.md §6: an isolation test carries NO filter
 // that would answer for RLS): in the first business's context, each read the check runs -- the
-// business, the venues, the departments, the people and the venues they tapped at -- is asked for
-// the OTHER business's id; the explicit predicate then matches the other's rows, so the zero rows
-// are RLS's. In the other's own context the same five reads return its rows.
+// business, the venues, the departments, the people, the people's units today (M17-28: the branch
+// and the department are the unit's, not the profile's) and the venues they tapped at -- is asked
+// for the OTHER business's id; the explicit predicate then matches the other's rows, so the zero
+// rows are RLS's. In the other's own context the same six reads return its rows.
 func TestDayCutoffDB_TheCheckReadsEveryLevelOfItsOwnBusinessAlone(t *testing.T) {
 	f := newCutoffFixture(t, nil)
 	other := newCutoffFixture(t, nil)
@@ -33,7 +35,7 @@ func TestDayCutoffDB_TheCheckReadsEveryLevelOfItsOwnBusinessAlone(t *testing.T) 
 	bakery := f.department(plant, "Bakery", "04:00", "12:00")
 	f.person("Rita Zammit", &plant, &bakery)
 	gzira := f.venue("Gzira", "", "", false)
-	f.exec(`UPDATE locations SET day_cutoff = '01:00' WHERE tenant_id = $1 AND id = $2`, f.tenant, gzira)
+	f.dateTier("location", gzira, "01:00")
 	rusty := f.venue("Rusty Bar", "18:00", "02:00", true)
 	maria := f.person("Maria Borg", &gzira, nil)
 	f.tap(maria, rusty, time.Now().Add(-24*time.Hour), "in")
@@ -73,6 +75,8 @@ func TestDayCutoffDB_TheCheckReadsEveryLevelOfItsOwnBusinessAlone(t *testing.T) 
 		t.Errorf("the other business's check = %+v, want its own Night Bakery alone", theirs)
 	}
 
+	// Today (UTC): after every fixture unit's start (fixtures.FixtureDayFrom's Monday), so every unit is in force.
+	today := pgtype.Date{Time: time.Now().UTC().Truncate(24 * time.Hour), Valid: true}
 	if err := f.data.WithTenant(context.Background(), f.tenant, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
 		if _, err := q.GetDayCutoffBusiness(ctx, other.tenant); !errors.Is(err, pgx.ErrNoRows) {
@@ -95,9 +99,13 @@ func TestDayCutoffDB_TheCheckReadsEveryLevelOfItsOwnBusinessAlone(t *testing.T) 
 		if err != nil {
 			return err
 		}
-		if len(vs)+len(ds)+len(ps)+len(ts) != 0 {
-			t.Errorf("in this business's context the other's venues %d, departments %d, people %d, touched venues %d were read",
-				len(vs), len(ds), len(ps), len(ts))
+		us, err := q.ListEmployeeUnitAssignmentsUpTo(ctx, store.ListEmployeeUnitAssignmentsUpToParams{TenantID: other.tenant, AsOf: today})
+		if err != nil {
+			return err
+		}
+		if len(vs)+len(ds)+len(ps)+len(ts)+len(us) != 0 {
+			t.Errorf("in this business's context the other's venues %d, departments %d, people %d, touched venues %d, units %d were read",
+				len(vs), len(ds), len(ps), len(ts), len(us))
 		}
 		return nil
 	}); err != nil {
@@ -127,9 +135,13 @@ func TestDayCutoffDB_TheCheckReadsEveryLevelOfItsOwnBusinessAlone(t *testing.T) 
 		if err != nil {
 			return err
 		}
-		if len(vs) != 1 || len(ds) != 1 || len(ps) != 1 || len(ts) != 1 {
-			t.Errorf("the other business reads venues %d, departments %d, people %d, touched venues %d of its own, want 1 each",
-				len(vs), len(ds), len(ps), len(ts))
+		us, err := q.ListEmployeeUnitAssignmentsUpTo(ctx, store.ListEmployeeUnitAssignmentsUpToParams{TenantID: other.tenant, AsOf: today})
+		if err != nil {
+			return err
+		}
+		if len(vs) != 1 || len(ds) != 1 || len(ps) != 1 || len(ts) != 1 || len(us) != 1 {
+			t.Errorf("the other business reads venues %d, departments %d, people %d, touched venues %d, units %d of its own, want 1 each",
+				len(vs), len(ds), len(ps), len(ts), len(us))
 		}
 		return nil
 	}); err != nil {

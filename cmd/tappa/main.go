@@ -51,15 +51,22 @@ import (
 	"github.com/atknatk/tappa/internal/domain/billing"
 	"github.com/atknatk/tappa/internal/domain/checkin"
 	"github.com/atknatk/tappa/internal/domain/claim"
+	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/legal"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/review"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/signup"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/void"
+	"github.com/atknatk/tappa/internal/domain/workhours/grid"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/encode"
 	"github.com/atknatk/tappa/internal/handler"
+	"github.com/atknatk/tappa/internal/handler/myleave"
+	"github.com/atknatk/tappa/internal/handler/operator"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/mail"
@@ -69,6 +76,7 @@ import (
 	"github.com/atknatk/tappa/internal/webhook/delivery"
 	"github.com/atknatk/tappa/internal/webhook/endpoints"
 	"github.com/atknatk/tappa/web"
+	"github.com/atknatk/tappa/web/templates/pages"
 )
 
 // httpShutdownGrace is how long the server drains in-flight requests after a signal.
@@ -161,6 +169,13 @@ func run() error {
 	config.AnnounceBusinessDay(slog.Default(), cfg.BusinessDayFrom, time.Now())
 	// The panel identity flag's state (ADR 0031 §8), the same way: a line in both states.
 	config.AnnounceAdminIdentity(slog.Default(), cfg.AdminIdentity)
+	// The parity switch's size (FD-1, M17-37): the count only, never the ids.
+	config.AnnounceParity(slog.Default(), cfg.Parity)
+	// The retention switch's state (Q13 S1): "off" or "set", never the number. Set, it turns on the card's anonymise
+	// step (S6) and the retention page (S7) -- and, with the auto list, the daily job; anonymisation is irreversible.
+	config.AnnounceRetention(slog.Default(), cfg.Retention)
+	// Q13 S7's automatic job (U6 (b)): "on" or "off", never the businesses or the period.
+	config.AnnounceRetentionJob(slog.Default(), cfg.Retention, cfg.RetentionAuto)
 
 	// 🔴 A DELIVERY MODE THE CONFIGURATION ACCEPTS AND THIS BUILD DOES NOT IMPLEMENT
 	// STOPS THE BOOT HERE, before the database is dialled (M10 EM-3). Since M10 EM-7B
@@ -313,7 +328,12 @@ func run() error {
 	// reported first. It is handed the legal texts' snapshot (OP-10), which its legal
 	// screen refreshes, and the VIES checker above (OP-16); the operator's pool stays inside
 	// openOperatorSurface.
-	operatorSurface, closeOperator, err := openOperatorSurface(ctx, cfg, texts, vies, slog.Default())
+	// The business deletion's erasure notice (M16-55, ADR 0051 §2.9.7; Q13-S5): the in-process eraser queue when
+	// TAPPA_BUSINESS_ERASURE is on, nil -- the operator surface's no-op default -- when it is off. The queue's worker
+	// starts below, once the trail exists; the operator surface holds the queue only through the interface.
+	erasureQueue := tenant.NewErasureQueue(slog.Default())
+	erasure := erasureNoticeFor(cfg.BusinessErasure, erasureQueue)
+	operatorSurface, closeOperator, err := openOperatorSurface(ctx, cfg, texts, vies, erasure, slog.Default())
 	if err != nil {
 		return err
 	}
@@ -415,6 +435,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// M17-33: the claim's anchor follows the same switch as the hours (ADR 0053 §2.6).
+	claims.UseParity(cfg.Parity.On)
 	tap, err := handler.NewTap(verifier, directory, sessions, checkins, claims, activation, trail, cfg, slog.Default())
 	if err != nil {
 		return err
@@ -466,6 +488,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// THE PARITY PATH (M17-32, FD-1): the reader asks the release switch once per request and reads the business's
+	// hours through parity or the chain. Off for every business not on TAPPA_PARITY_TENANTS.
+	records.UseParity(cfg.Parity.On)
+	// THE MANUAL RECORDS' SWITCH (M17-53): GET /v1/manual-records answers a business only once the operator opened its
+	// corrections (M17-46's tenants.feed_corrections_from); without this every business is the closed switch's 404.
+	records.UseCorrectionsSwitch(tenant.FeedCorrections{})
+	// THE QUEUES' "WEEK LOCKED" BADGE (M17-47q): the ledger names the reader, worklock supplies it.
+	records.UseWeekLocks(worklock.Badges{})
 	// My hours in the staff app (M16-31): the panel's own reader, so a person's week is the
 	// report's arithmetic for them.
 	if err := app.ServeHours(records); err != nil {
@@ -495,6 +525,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Q13-S5: the business eraser runs only with TAPPA_BUSINESS_ERASURE on; its worker ends with ctx (an erasure
+	// in flight rolls back and stays "approved, not completed").
+	if cfg.BusinessErasure {
+		eraser, err := tenant.NewBusinessEraser(data, trail, slog.Default())
+		if err != nil {
+			return err
+		}
+		go erasureQueue.Run(ctx, eraser)
+	}
+	// M17-31: a move takes the week lock's unit keys first (worklock.Holder).
+	staff.HoldWeeks(worklock.Holder{})
 	// The locations section's venue and department side — its reads and its writes
 	// (M6-06 phase A): venue
 	// configuration and department management. It takes the SAME audit recorder as
@@ -811,6 +852,31 @@ func run() error {
 	if err := app.ServeDeletion(staff, ownerNotices); err != nil {
 		return err
 	}
+	// THE STAFF APP PASSWORD (M16-51, ADR 0051 §2.2, §2.3): the link service is built always and shares
+	// the ONE work gate (its cost-12 digest is password work like every other); the person notices -- a
+	// bounded background queue of their own around the ONE breaker, sending only under
+	// TAPPA_INVITE_DELIVERY=email, the switch of every letter to an employee's own address -- are built
+	// always too (M16-52 and M16-55 add kinds). The HTTP surface exists only while
+	// TAPPA_STAFF_PASSWORD_TENANTS names a business (openStaffPasswords); both queues drain at shutdown.
+	staffSigninService, err := adminauth.NewStaffPasswords(data, cfg, adminauth.WithWorkGate(passwordWork))
+	if err != nil {
+		return err
+	}
+	personNotices, err := handler.NewEmailPersonNotices(breaker, cfg.InviteDelivery == config.InviteDeliveryEmail, staffSigninService, cfg.BaseURL, trail, slog.Default())
+	if err != nil {
+		return err
+	}
+	staffLinks := handler.NewEmailStaffLinks(breaker, cfg.InviteDelivery == config.InviteDeliveryEmail)
+	staffSigninFlow, err := openStaffPasswords(cfg, staffSigninService, staffLinks, personNotices, trail, app, slog.Default())
+	if err != nil {
+		return err
+	}
+	// A nil Mounter while off (NewRouter skips it); the flow's Drain is nil-safe, so it is drained either way.
+	var staffSigninPage httpx.Mounter
+	if staffSigninFlow != nil {
+		staffSigninPage = staffSigninFlow
+	}
+	slog.Info("staff app sign-in", "enabled", staffSigninFlow != nil)
 
 	// THE PANEL IS GIVEN THE RECOVERY FLOW AS ITS CHANGE NOTIFIER (M10 EM-9), which is
 	// why the recovery flow is wired ABOVE it: a change of one's own password from the
@@ -838,6 +904,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// M17-31: a business-day change in a locked week is refused (coarse by level).
+	dayCutoffs.CheckWeeks(worklock.CutoffCheck)
 	panelOptions = append(panelOptions, handler.BusinessDays(dayCutoffs))
 	// The Spike's "Time claims" (M15-18): the list from the panel's read side, the focus and the
 	// decision from the same claim service the tap surface submits through.
@@ -942,6 +1010,103 @@ func run() error {
 		return err
 	}
 	panelOptions = append(panelOptions, handler.AdminMemberships(memberships))
+	// THE MANAGER LINK (M17-51, ADR 0037 §4): the owner's link screen, the Managers page's link column, the panel
+	// home's band -- the employees' own service, whose Link and Unlink are one of the link's two writers.
+	panelOptions = append(panelOptions, handler.ManagerLinks(staff))
+	// THE SCOPE ON EVERY PANEL SURFACE (M17-04, ADR 0052 Ç1): a branch manager's selected branch (M17-10's
+	// panel.branch) and the owner's mode-and-scope press on the Managers page.
+	panelPrefs, err := adminauth.NewPreferences(data)
+	if err != nil {
+		return err
+	}
+	panelOptions = append(panelOptions, handler.PanelPreferences(panelPrefs))
+	// M17-06: the person card's screens (employeecard.go) -- the same Staff the roster writes through.
+	panelOptions = append(panelOptions, handler.EmployeeCard(staff))
+	// Q13 S6: the owner's "anonymise this person" on the card -- offered only while the retention period is
+	// configured (the Q13 legal gate; off, its routes answer 404 and the card draws nothing of it).
+	panelOptions = append(panelOptions, handler.PersonAnonymisation(staff, cfg.Retention.Set()))
+	// Q13 S7: the owner's "anonymise people past retention" on People -- the same gate, and the period it measures by.
+	retentionDays, retentionOn := cfg.Retention.Days()
+	panelOptions = append(panelOptions, handler.RetentionAction(staff, retentionDays, retentionOn))
+	// M17-55 (U9): the connection mark the Work Hours and Overtime pages, the card's Work hours and the files read.
+	// M17-54 reads the same option: it draws the connected system's fields read only and refuses their presses early
+	// (fail-open on a failed read: the domain reads the mark again in each write's own transaction).
+	panelOptions = append(panelOptions, handler.Connection(staff))
+	managerScopes, err := adminauth.NewScopes(data, trail)
+	if err != nil {
+		return err
+	}
+	panelOptions = append(panelOptions, handler.ManagerScopes(managerScopes))
+	// LEAVE'S WRITE PATH (M17-22, ADR 0052 Ç4): mark, confirm, cancel and decide, in one model.
+	leaveWrites, err := leave.New(data, trail)
+	if err != nil {
+		return err
+	}
+	// THE EMPLOYEE'S OWN LEAVE REQUEST (M17-56, U5): GET and POST /me/leave, the tap session's page. The person is the
+	// session's (the same verifier as the tap); the write is the leave service's, born pending, marked with the requester.
+	myLeave, err := myleave.New(leaveWrites, sessions, trail, cfg, slog.Default())
+	if err != nil {
+		return err
+	}
+	panelOptions = append(panelOptions, handler.LeaveWrites(leaveWrites), handler.HRSettings(leaveWrites))
+	// THE LEAVE SCREENS (M17-25): the card's annual section and allowance writes, the review page's pending block.
+	panelOptions = append(panelOptions, handler.LeaveScreens(leaveWrites))
+	// THE VOID OF A RECORD (M17-29, ADR 0052 Ç3): the parity release switch's first caller (FD-1) -- off for a
+	// business, the route answers 404 and no void is born.
+	punchVoids, err := void.New(data, trail, cfg.Parity.On, slog.Default())
+	if err != nil {
+		return err
+	}
+	panelOptions = append(panelOptions, handler.PunchVoids(punchVoids))
+	// THE SHIFT PLAN'S WRITE (M17-14, ADR 0052): a replace of a person's days at one unit, under the plan lock. A day
+	// label is a planned leave record of the same model (M17-23, Ç4): leave is the label arm's other half (WithLeave),
+	// the grid's label reader (WithLabels) and the plan log's label lines (WithLogLabels).
+	shiftPlan, err := shifts.New(data, shifts.WithLabels(leaveWrites), shifts.WithLeave(leaveWrites), shifts.WithLogLabels(leaveWrites), shifts.WithTrail(trail))
+	if err != nil {
+		return err
+	}
+	panelOptions = append(panelOptions, handler.ShiftPlan(shiftPlan))
+	// THE SHIFTS PAGE (M17-16): the same service's reads, the members' column preferences and the business's leave
+	// divisor (M17-23: the contract split's).
+	panelOptions = append(panelOptions, handler.ShiftGrid(shiftPlan), handler.ShiftBulk(shiftPlan), handler.PanelColumns(panelPrefs), handler.HRDivisor(leaveWrites))
+	// M17-17: the Shifts page's editor and cover search (shifts) and its day types (leave's one gate and counter reader).
+	panelOptions = append(panelOptions, handler.ShiftEditor(shiftPlan), handler.ShiftLeave(leaveWrites))
+	// THE WORK HOURS PAGE (M17-34, ADR 0052/0053): the grid's reader over the single path (leave's labels, the Q70 bit)
+	// is also the week lock's Freezer -- the snapshot is the figures the page draws. The page and the lock exist only
+	// for a business on the parity release switch (FD-1), asked through the ledger reader's one key.
+	workHoursGrid, err := grid.New(data, leaveWrites, slog.Default())
+	if err != nil {
+		return err
+	}
+	// M17-38: the overtime reader's sources -- the same parity switch, leave's credit source (grid.Credits) and the
+	// week source: grid.SnapshotWeeks scores a locked week from its snapshot (T7 (a), T10 (a)).
+	workHoursGrid.UseOvertime(records.UsesParity, leaveWrites, grid.SnapshotWeeks{})
+	weekLocks, err := worklock.New(data, trail, records.UsesParity, workHoursGrid, slog.Default())
+	if err != nil {
+		return err
+	}
+	// M17-47 (ADR 0054 D6): the tap engine's step after the verdict asks the same switch the week lock's writers ask.
+	checkins.UseWeekLockSwitch(records.UsesParity)
+	// The pre-lock list's leave counts are the leave domain's (M17-31 choice 13).
+	weekLocks.CountLeave(leaveWrites)
+	weekLocks.CountDays(workHoursGrid)
+	// M17-35: the day modal reads through the same grid reader (one path: the modal's figures are the row's), its leave
+	// section through leave's quick reader and its bins through the void's own gate (Voidable).
+	panelOptions = append(panelOptions, handler.WorkHours(handler.WorkHoursDeps{
+		Grid: workHoursGrid, Units: shiftPlan, Lock: weekLocks, On: records.UsesParity, Invalid: grid.ErrInvalid,
+		Export: workHoursGrid, Person: workHoursGrid, TooMany: grid.ErrTooMany,
+		Day: workHoursGrid, Leave: leaveWrites, Voidable: punchVoids, UnknownPerson: grid.ErrUnknownPerson,
+		Manual: entries, Reviews: reviewer,
+	}))
+	// THE OVERTIME PAGE (M17-40): the month's rows from the employees' own service (the view in the statement), the
+	// figures from the overtime reader above, the business's day from the plan's service, behind the same switch.
+	// T5's rule (b) is set at the page's call site; the instant is the request's (Now nil: time.Now).
+	panelOptions = append(panelOptions, handler.Overtime(handler.OvertimeDeps{
+		Rows: staff, Figures: workHoursGrid, Today: shiftPlan, On: records.UsesParity, TooMany: grid.ErrTooMany,
+	}))
+	// THE OVERTIME RELEASE'S ANNOUNCEMENT (T21 (a)): behind the Overtime page's own gate above (the same switch), for head
+	// office alone, dismissed per membership in the members' preferences (migration 00165).
+	panelOptions = append(panelOptions, handler.PanelAnnouncements(panelPrefs))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())
@@ -964,6 +1129,25 @@ func run() error {
 		return err
 	}
 
+	// "DELETE A BUSINESS ACCOUNT" (M16-55, ADR 0051 §2.9): /account-deletion. The employee section always; the
+	// owner form only under TAPPA_BUSINESS_DELETION=on -- then the panel's own Manager proves ownership with
+	// the panel sign-in's budgets (SignInBudgets: the same limiters), the request is the business's own
+	// transaction (tenant.BusinessDeletions), and the receipt and the other owners' notice ride the two
+	// notice queues. Off, nothing but the config is handed in: no password comparison can be reached.
+	var accountDeletion *handler.AccountDeletion
+	if cfg.BusinessDeletion {
+		deletions, err := tenant.NewBusinessDeletions(data, trail, slog.Default())
+		if err != nil {
+			return err
+		}
+		if accountDeletion, err = handler.NewAccountDeletion(cfg, admins, deletions, personNotices, ownerNotices, panelAuth.SignInBudgets(), slog.Default()); err != nil {
+			return err
+		}
+	} else if accountDeletion, err = handler.NewAccountDeletion(cfg, nil, nil, nil, nil, handler.SignInBudgets{}, slog.Default()); err != nil {
+		return err
+	}
+	slog.Info("business deletion owner form", "enabled", cfg.BusinessDeletion)
+
 	// The PUBLIC surface (M7-01): the landing page at / and the four legal documents
 	// under /legal. Until this line the root of the site answered 404 — the router
 	// registered /healthz and /static/* at the top level and nothing else (2026-11-27:
@@ -984,6 +1168,8 @@ func run() error {
 	// IT IS MOUNTED LAST for readability only — chi matches on the pattern, not on
 	// registration order, and these paths overlap with nothing above.
 	marketing := handler.NewMarketing(texts, slog.Default(), cfg.APIHost, cfg.BaseURL)
+	// M16-55: /legal/cookies lists the business deletion step cookie only while its owner form is on.
+	marketing.ServeBusinessDeletion(cfg.BusinessDeletion)
 
 	// 🔴 THE SIGN-UP WIZARD (M7-02) — THE FIRST PATH IN THIS PROCESS THAT CREATES A
 	// TENANT. Until this line, `INSERT INTO tenants` existed only in the seed fixture
@@ -1026,6 +1212,9 @@ func run() error {
 	// The identity event log's 90 days (R17) and, since 00103, the address change links a day after they
 	// were spent, cancelled or expired (T294, ADR 0044 §5.9): identity_sweep_events, beside the drafts'.
 	go sweepIdentityEventsEvery(ctx, data, identityEventSweepPeriod, slog.Default())
+	// Q13 S7's automatic job (U6 (b), option A): only when BOTH TAPPA_RETENTION_DAYS and TAPPA_RETENTION_AUTO_TENANTS
+	// are set; it never takes a row linked to a panel sign-in (retentionjob.go).
+	startRetentionJob(ctx, cfg, staff, pages.AnonymisedName, slog.Default())
 
 	// READINESS (M8-01). /healthz is registered by the router itself and is given
 	// nothing; this is the endpoint that IS given the pool, because "can this process
@@ -1058,7 +1247,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	integrationAPI, err := openAPISurface(cfg, data, work, venues, staff, extensions, records, slog.Default(), oauthServer)
+	integrationAPI, err := openAPISurface(cfg, data, work, venues, staff, extensions, records, leaveWrites, weekLocks, shiftPlan, slog.Default(), oauthServer)
 	if err != nil {
 		return err
 	}
@@ -1091,7 +1280,7 @@ func run() error {
 	srv := &http.Server{
 		Addr:        cfg.Addr,
 		BaseContext: assetContext(assets),
-		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen),
+		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, myLeave, staffSigninPage, accountDeletion),
 		// NO WriteTimeout, deliberately (WL-9 round 3): a recorded tap's confirmation
 		// may be written up to resultBrandWait after httpx.RequestTimeout, and a shorter
 		// WriteTimeout hands the client EOF while the access record says 200 (measured;
@@ -1128,7 +1317,7 @@ func run() error {
 		// attendance record, and records are never lost (CLAUDE.md §4). The reset
 		// outbox drains beside them; the deferred closes above run after both.
 		slog.Info("shutting down")
-		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, ownerNotices}, handler.ResetDrainGrace)
+		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, ownerNotices, personNotices, staffSigninFlow}, handler.ResetDrainGrace)
 	}
 }
 
@@ -1328,4 +1517,13 @@ func announceKEKRotationWindow(ctx context.Context, open bool, log *slog.Logger)
 			warn()
 		}
 	}
+}
+
+// erasureNoticeFor is the operator surface's erasure notice: the queue when the switch is on, a NIL interface
+// (the surface's no-op default) when it is off -- never a typed nil.
+func erasureNoticeFor(on bool, q *tenant.ErasureQueue) operator.ErasureNotice {
+	if !on || q == nil {
+		return nil
+	}
+	return q
 }

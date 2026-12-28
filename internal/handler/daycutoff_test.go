@@ -46,6 +46,24 @@ type fakeBusinessDays struct {
 	checks  []uuid.UUID
 	sets    []tenant.SetCutoffCommand
 	moves   []tenant.MoveCutoffCommand
+	// M17-28's dated presses.
+	datedErr   error
+	histories  []tenant.PersonCutoffCommand
+	exceptions []tenant.ExceptionCutoffCommand
+}
+
+func (f *fakeBusinessDays) SetPersonFrom(_ context.Context, c tenant.PersonCutoffCommand) (tenant.DatedCutoffChange, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.histories = append(f.histories, c)
+	return tenant.DatedCutoffChange{To: c.Value}, f.datedErr
+}
+
+func (f *fakeBusinessDays) SetException(_ context.Context, c tenant.ExceptionCutoffCommand) (tenant.DatedCutoffChange, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.exceptions = append(f.exceptions, c)
+	return tenant.DatedCutoffChange{To: c.Value}, f.datedErr
 }
 
 func (f *fakeBusinessDays) Review(_ context.Context, c tenant.CutoffReviewCommand) (tenant.CutoffReview, error) {
@@ -113,6 +131,12 @@ func (f *fakeBusinessDays) counts() (reviews, sets, moves int) {
 // dayBrowser is the panel with a session of the given role and the business-day service.
 func dayBrowser(t *testing.T, role string, days *fakeBusinessDays, staff *fakeStaff, trail *fakeTrail) *browser {
 	t.Helper()
+	return dayBrowserLogging(t, role, days, staff, trail, slog.New(slog.DiscardHandler))
+}
+
+// dayBrowserLogging is dayBrowser with the panel's logger given, for a test that reads what was logged.
+func dayBrowserLogging(t *testing.T, role string, days *fakeBusinessDays, staff *fakeStaff, trail *fakeTrail, log *slog.Logger) *browser {
+	t.Helper()
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 		return adminauth.Resolved{
 			SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
@@ -126,7 +150,7 @@ func dayBrowser(t *testing.T, role string, days *fakeBusinessDays, staff *fakeSt
 	h, err := NewAdminAuth(admins, trail, newFakeLedger(), newFakeLedger(), &fakeReviewer{},
 		staff, &fakeInviter{}, &fakeVenues{}, &fakePlaques{}, &fakeRecorder{}, newFakeRules(),
 		newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(), newFakeBrandWriter(),
-		nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler), opts...)
+		nil, &fakeNotices{}, adminTestConfig(), log, opts...)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}
@@ -222,6 +246,12 @@ func TestBusinessDay_TheFirstPressWritesNothingAndTheConfirmedOneWritesOnce(t *t
 	if got.TenantID != panelTestTenant || got.ActorID != panelTestAdmin || got.Level != tenant.CutoffBranch ||
 		got.SubjectID != venue || got.Value == nil || *got.Value != 5*time.Hour {
 		t.Fatalf("Set got %+v", got)
+	}
+	// M17-49: the command carries the session's own adminauth.Actor (a person's cutoff is a protected card
+	// field; the domain marks the write with it). This double's session is hand-built, so its Actor is the
+	// zero one -- the value is measured end to end in TestBusinessDayDB_APersonsCutoffIsWrittenWithTheSessionsActor.
+	if _, ok := got.Actor.(adminauth.Actor); !ok {
+		t.Fatalf("Set got no session actor (%T)", got.Actor)
 	}
 	// The cookie was cleared on the way in: the same form again is refused and writes nothing.
 	rec = b.do(http.MethodPost, businessDayApplyHref, form)

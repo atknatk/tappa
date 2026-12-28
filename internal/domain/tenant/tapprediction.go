@@ -19,11 +19,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/domain/dayread"
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -64,13 +64,17 @@ func (d *Directory) predictTapFacts(ctx context.Context, q *store.Queries, tenan
 	if err != nil {
 		return tapFacts{}, fmt.Errorf("load the person's day: %w", err)
 	}
-	if tap.EmployeeStatus(emp.Status) != tap.EmployeeActive || !emp.EffectiveDayCutoff.Valid {
-		// NOT NULL through tenants.day_cutoff, so an invalid value is a broken invariant; it is
-		// "no business day" for the engine (checkin's gather) and "no prediction" here.
+	if tap.EmployeeStatus(emp.Status) != tap.EmployeeActive {
 		return tapFacts{}, nil
 	}
 	now := d.clock()
-	cutoff := d.DayCutoff(now, time.Duration(emp.EffectiveDayCutoff.Microseconds)*time.Microsecond, emp.TenantTimezone)
+	// The tap's own read (internal/domain/dayread, M17-28): the dated resolver at now, through the
+	// one switch gate. No cutoff -- the switch off, or a day that does not resolve -- is "no
+	// business day" for the engine (checkin's gather) and "no prediction" here.
+	cutoff, err := dayread.Cutoff(ctx, q, tenantID, employeeID, emp.TenantTimezone, d.businessDayFrom, now, now, dayread.Tap)
+	if err != nil {
+		return tapFacts{}, fmt.Errorf("load the person's day: %w", err)
+	}
 	if cutoff == nil {
 		return tapFacts{}, nil
 	}

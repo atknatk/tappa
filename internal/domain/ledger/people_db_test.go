@@ -18,7 +18,9 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // peopleDB is the application pool, or a skip when no database is configured.
@@ -26,7 +28,7 @@ func peopleDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -211,15 +213,15 @@ func TestStatusTally_CountsWhatTheRosterLists(t *testing.T) {
 		name string
 		f    RosterFilter
 	}{
-		{"no filter", RosterFilter{}},
-		{"venue", RosterFilter{LocationID: ptrUUID(b.venues["Bar"])}},
-		{"department", RosterFilter{DepartmentID: ptrUUID(b.departments["Line"])}},
-		{"name", RosterFilter{Name: "an"}},
-		{"name with a wildcard", RosterFilter{Name: "%_"}},
-		{"venue and name", RosterFilter{LocationID: ptrUUID(b.venues["Kitchen"]), Name: "a"}},
+		{"no filter", RosterFilter{View: permission.ViewAll()}},
+		{"venue", RosterFilter{View: permission.ViewAll(), LocationID: ptrUUID(b.venues["Bar"])}},
+		{"department", RosterFilter{View: permission.ViewAll(), DepartmentID: ptrUUID(b.departments["Line"])}},
+		{"name", RosterFilter{View: permission.ViewAll(), Name: "an"}},
+		{"name with a wildcard", RosterFilter{View: permission.ViewAll(), Name: "%_"}},
+		{"venue and name", RosterFilter{View: permission.ViewAll(), LocationID: ptrUUID(b.venues["Kitchen"]), Name: "a"}},
 		// The status filter narrows the list and NOT the chips: each chip is what picking it
 		// would show.
-		{"status is not a chip filter", RosterFilter{Status: StatusActive, Name: "a"}},
+		{"status is not a chip filter", RosterFilter{View: permission.ViewAll(), Status: StatusActive, Name: "a"}},
 	}
 	everyone := StatusCounts{}
 	for _, p := range people {
@@ -252,7 +254,7 @@ func TestStatusTally_CountsWhatTheRosterLists(t *testing.T) {
 	}
 	// Anti-vacuity: the cases above must disagree with each other somewhere, or a tally that
 	// ignored its filters would pass.
-	if s, _ := r.Roster(context.Background(), b.id, RosterFilter{Name: "%_"}); s.Tally.Matching.Total() != 1 {
+	if s, _ := r.Roster(context.Background(), b.id, RosterFilter{View: permission.ViewAll(), Name: "%_"}); s.Tally.Matching.Total() != 1 {
 		t.Errorf("the wildcard name matches %d people, want exactly the one named with them", s.Tally.Matching.Total())
 	}
 }
@@ -313,7 +315,7 @@ func TestRLS_StatusTally_AnotherTenantsPeopleAreNotCounted(t *testing.T) {
 		var rows []store.CountPanelEmployeesByStatusRow
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
 			var err error
-			rows, err = store.New(tx).CountPanelEmployeesByStatus(ctx, store.CountPanelEmployeesByStatusParams{TenantID: b.id})
+			rows, err = store.New(tx).CountPanelEmployeesByStatus(ctx, store.CountPanelEmployeesByStatusParams{ScopeAll: true, TenantID: b.id})
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -341,7 +343,7 @@ func TestRoster_AFailedTallyCostsTheChipsAndNeverTheRoster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := r.Roster(context.Background(), b.id, RosterFilter{})
+	s, err := r.Roster(context.Background(), b.id, RosterFilter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatalf("Roster returned %v: a failed chip count took the roster with it", err)
 	}
@@ -360,7 +362,7 @@ func TestRoster_AFailedTallyCostsTheChipsAndNeverTheRoster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, err := ok.Roster(context.Background(), b.id, RosterFilter{}); err != nil || s.Tally.State != Measured || s.Tally.Everyone.Of(StatusActive) != 1 {
+	if s, err := ok.Roster(context.Background(), b.id, RosterFilter{View: permission.ViewAll()}); err != nil || s.Tally.State != Measured || s.Tally.Everyone.Of(StatusActive) != 1 {
 		t.Errorf("control: %+v, %v", s.Tally, err)
 	}
 }
@@ -372,7 +374,9 @@ func TestRoster_AFailedTallyCostsTheChipsAndNeverTheRoster(t *testing.T) {
 func TestStatusTally_SharesTheRostersPredicates(t *testing.T) {
 	list := querySource(t, "employees.sql", "ListPanelEmployees")
 	count := querySource(t, "employees.sql", "CountPanelEmployeesByStatus")
-	predicate := regexp.MustCompile(`\(sqlc\.narg\('(\w+)'\)::\w+ IS NULL\s+OR [^()]*(?:\([^()]*\)[^()]*)*\)`)
+	// Two levels of parentheses inside the predicate: the search's position-name EXISTS (M17-06) nests a
+	// sqlc.narg(...) inside its subquery.
+	predicate := regexp.MustCompile(`\(sqlc\.narg\('(\w+)'\)::\w+ IS NULL\s+OR (?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`)
 	shared := map[string]string{}
 	for _, m := range predicate.FindAllStringSubmatch(list, -1) {
 		shared[m[1]] = strings.Join(strings.Fields(m[0]), " ")
@@ -447,10 +451,11 @@ func (p *peopleTenant) tap(r peopleTap) uuid.UUID {
 	}
 	// The id is the database's (00088, T163: tappa_app cannot name it), so it is read back.
 	var id uuid.UUID
-	const insert = `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, type, verdict, channel, practice, queued)
-	        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6 = 'flag') RETURNING id`
+	writer := writerFor(p.t, p.data, p.id, r.channel)
+	const insert = `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, type, verdict, channel, practice, queued, entered_by)
+	        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6 = 'flag', $9) RETURNING id`
 	if err := p.data.WithTenant(context.Background(), p.id, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, insert, p.id, r.who, venue, r.at, kind, r.verdict, r.channel, r.practice).Scan(&id)
+		return tx.QueryRow(ctx, insert, p.id, r.who, venue, r.at, kind, r.verdict, r.channel, r.practice, writer).Scan(&id)
 	}); err != nil {
 		p.t.Fatalf("%s: %v", insert, err)
 	}
@@ -502,7 +507,7 @@ func TestRoster_EachRowCarriesItsRoleAndLastTap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := r.Roster(context.Background(), b.id, RosterFilter{})
+	s, err := r.Roster(context.Background(), b.id, RosterFilter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +559,7 @@ func TestRoster_AFailedLastTapReadCostsTheTapsAndNeverTheRoster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := r.Roster(context.Background(), b.id, RosterFilter{})
+	s, err := r.Roster(context.Background(), b.id, RosterFilter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatalf("Roster returned %v: a failed last-tap read took the roster with it", err)
 	}
@@ -571,7 +576,7 @@ func TestRoster_AFailedLastTapReadCostsTheTapsAndNeverTheRoster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, err := ok.Roster(context.Background(), b.id, RosterFilter{}); err != nil || s.LastTaps != Measured || s.People[0].LastTap == nil {
+	if s, err := ok.Roster(context.Background(), b.id, RosterFilter{View: permission.ViewAll()}); err != nil || s.LastTaps != Measured || s.People[0].LastTap == nil {
 		t.Errorf("control: %v, %v", s.LastTaps, err)
 	}
 }
@@ -631,7 +636,7 @@ func TestRLS_LastTaps_AnotherTenantsRecordsAreNotRead(t *testing.T) {
 		var rows []store.ListLastTapsForEmployeesRow
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
 			var err error
-			rows, err = store.New(tx).ListLastTapsForEmployees(ctx, store.ListLastTapsForEmployeesParams{TenantID: b.id, EmployeeIds: both})
+			rows, err = store.New(tx).ListLastTapsForEmployees(ctx, store.ListLastTapsForEmployeesParams{TenantID: b.id, EmployeeIds: both, ScopeAll: true})
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -686,7 +691,7 @@ func TestRecentTaps_TheLastSevenNewestFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := r.RecentTaps(context.Background(), b.id, who)
+	got := r.RecentTaps(context.Background(), b.id, who, permission.ViewAll())
 	if got.State != Measured || len(got.Taps) != RecentTapCount {
 		t.Fatalf("state %v with %d taps, want Measured and %d", got.State, len(got.Taps), RecentTapCount)
 	}
@@ -709,7 +714,7 @@ func TestRecentTaps_TheLastSevenNewestFirst(t *testing.T) {
 	// Somebody with no record is a MEASURED empty strip; an id of no one here is the same.
 	none := b.person(peoplePerson{name: "Never tapped", venue: "Bar"})
 	for _, id := range []uuid.UUID{none, uuid.New()} {
-		if got := r.RecentTaps(context.Background(), b.id, id); got.State != Measured || len(got.Taps) != 0 {
+		if got := r.RecentTaps(context.Background(), b.id, id, permission.ViewAll()); got.State != Measured || len(got.Taps) != 0 {
 			t.Errorf("%v: state %v with %d taps, want a measured empty strip", id, got.State, len(got.Taps))
 		}
 	}
@@ -729,7 +734,7 @@ func TestRecentTaps_AFailedReadSaysSoAndNeverEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := r.RecentTaps(context.Background(), b.id, who); got.State != ReadFailed || len(got.Taps) != 0 {
+	if got := r.RecentTaps(context.Background(), b.id, who, permission.ViewAll()); got.State != ReadFailed || len(got.Taps) != 0 {
 		t.Errorf("state %v with %d taps, want ReadFailed and none", got.State, len(got.Taps))
 	}
 	if logged.errors() != 1 {
@@ -739,7 +744,7 @@ func TestRecentTaps_AFailedReadSaysSoAndNeverEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ok.RecentTaps(context.Background(), b.id, who); got.State != Measured || len(got.Taps) != 1 {
+	if got := ok.RecentTaps(context.Background(), b.id, who, permission.ViewAll()); got.State != Measured || len(got.Taps) != 1 {
 		t.Errorf("control: %v with %d taps", got.State, len(got.Taps))
 	}
 }
@@ -774,7 +779,7 @@ func TestRLS_RecentTaps_AnotherTenantsRecordsAreNotRead(t *testing.T) {
 		var rows []store.ListRecentTapsForEmployeeRow
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
 			var err error
-			rows, err = store.New(tx).ListRecentTapsForEmployee(ctx, store.ListRecentTapsForEmployeeParams{TenantID: b.id, EmployeeID: &bWho})
+			rows, err = store.New(tx).ListRecentTapsForEmployee(ctx, store.ListRecentTapsForEmployeeParams{TenantID: b.id, EmployeeID: &bWho, ScopeAll: true})
 			return err
 		}); err != nil {
 			t.Fatal(err)

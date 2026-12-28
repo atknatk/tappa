@@ -19,10 +19,12 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"sort"
@@ -44,10 +46,12 @@ import (
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/review"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/policy"
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -164,6 +168,21 @@ type panelHarnessOptions struct {
 	// harness keeps the real one) -- so a test can act inside the Manager's own transaction, right
 	// before one statement (T179).
 	wrapAdminData func(*db.DB) adminauth.Database
+	// businessDays wires the business day block with the REAL tenant.DayCutoffs over this database,
+	// as cmd/tappa does -- so a person-level write runs with the verified session's actor (M17-49).
+	businessDays bool
+	// scribe, when set, is the rule writer double the panel is given (default: one that permits) -- so a test can
+	// refuse the invitation gate (M17-51 round 1).
+	scribe *fakeScribe
+	// card wires the person card's screens with the REAL tenant.Staff over this database (M17-06), as cmd/tappa
+	// does. Off by default: the People page of every other test stays the page it was.
+	card bool
+	// trustedProxies, when set, mounts httpx.RealIP over these hops first on the harness router, as
+	// httpx.NewRouter does with cfg.TrustedProxies -- so a test can speak as a client behind a trusted
+	// proxy (X-Forwarded-For), and every per-address budget and adminauth's work source key on that
+	// client exactly as they do in production. nil keeps the bare router (ClientIP's fallback: the TCP
+	// peer, and no work source).
+	trustedProxies []netip.Prefix
 }
 
 func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
@@ -171,7 +190,7 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 	channel := o.resetChannel
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping panel end-to-end tests (real Postgres required). " +
+		dbenv.Skip(t, "DATABASE_URL not set; skipping panel end-to-end tests (real Postgres required). "+
 			"Run `make test` — a bare `go test` skips this silently and proves nothing.")
 	}
 	// The rows below are COMMITTED: hold the operator-tables lock shared while this harness lives
@@ -190,6 +209,9 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 	// round rather than the check being relaxed for tests. chi accepts routes added
 	// before the first request is served.
 	r := chi.NewRouter()
+	if o.trustedProxies != nil {
+		r.Use(httpx.RealIP(o.trustedProxies))
+	}
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 
@@ -311,6 +333,21 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 		t.Fatalf("adminauth.NewMemberships: %v", err)
 	}
 	opts = append(opts, AdminMemberships(memberships))
+	// The real manager link (M17-51), as cmd/tappa always gives it.
+	opts = append(opts, ManagerLinks(staff))
+	// The real preferences and scope service (M17-04), as cmd/tappa always gives them.
+	prefs, err := adminauth.NewPreferences(data)
+	if err != nil {
+		t.Fatalf("adminauth.NewPreferences: %v", err)
+	}
+	scopes, err := adminauth.NewScopes(data, trail)
+	if err != nil {
+		t.Fatalf("adminauth.NewScopes: %v", err)
+	}
+	opts = append(opts, PanelPreferences(prefs), ManagerScopes(scopes))
+	if o.card {
+		opts = append(opts, EmployeeCard(staff))
+	}
 	if o.claims {
 		svc, err := claim.New(data, trail, entries, fixtures.BusinessDaySwitchOn(), slog.New(slog.DiscardHandler))
 		if err != nil {
@@ -322,6 +359,17 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 			panelSvc = o.wrapClaims(svc)
 		}
 		opts = append(opts, PunchClaims(records, panelSvc))
+	}
+	if o.businessDays {
+		dir, err := tenant.NewDirectory(data, nil)
+		if err != nil {
+			t.Fatalf("tenant.NewDirectory: %v", err)
+		}
+		days, err := tenant.NewDayCutoffs(data, trail, dir, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatalf("tenant.NewDayCutoffs: %v", err)
+		}
+		opts = append(opts, BusinessDays(days))
 	}
 	if o.invitations != nil {
 		cfg.InviteDelivery = config.InviteDeliveryEmail
@@ -351,7 +399,11 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 	if o.wrapTrail != nil {
 		panelTrail = o.wrapTrail(trail)
 	}
-	h, err := NewAdminAuth(admins, panelTrail, records, records, reviewer, staff, invites, venues, plaques, entries, rules, newFakeScribe(), books, newFakeAccount(), newFakeBrands(), newFakeBrandWriter(), nil, resetFlow, cfg, panelLog, opts...)
+	scribe := o.scribe
+	if scribe == nil {
+		scribe = newFakeScribe()
+	}
+	h, err := NewAdminAuth(admins, panelTrail, records, records, reviewer, staff, invites, venues, plaques, entries, rules, scribe, books, newFakeAccount(), newFakeBrands(), newFakeBrandWriter(), nil, resetFlow, cfg, panelLog, opts...)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}
@@ -685,6 +737,12 @@ func TestPanelE2E_SignInAndOut(t *testing.T) {
 		if sec.GroupOnly {
 			continue // GRP-1: drawn for a holding member alone; this business is in no group (group_db_test.go)
 		}
+		if sec.ShiftsOnly {
+			continue // M17-16: drawn only with the plan's reader; this harness wires none (shifts_test.go)
+		}
+		if sec.HROnly {
+			continue // M17-24: drawn only with the HR settings service; this harness wires none (hrsettings_test.go)
+		}
 		// htmlText, not the raw label: "Venues & plaques" reaches the page as
 		// "Venues &amp; plaques", and the first version of this loop compared the
 		// unescaped string and failed on exactly that section.
@@ -956,7 +1014,17 @@ func TestPanelE2E_TimingIsFlatOverHTTP(t *testing.T) {
 	_, page := p.get(t, "/admin/login")
 	csrf := csrfFrom(t, page)
 
-	// ⚠️ SAMPLES WERE 2 AND ARE NOW 1 (M7-02, orchestrator decision 2026-08-13 —
+	// ✅ SAMPLES ARE 2 AGAIN (2026-12-24), AS THE NOTE BELOW SAID TO DO IF THIS FLAKED. CI 51477986209 (at 37ce4f8b)
+	// read 2.07 s, 1.98 s and 2.08 s in three cells and 37.79 s in one (100 bytes, known): 19.10x against the 4x gate.
+	// One cell 18x its siblings is a stall of the runner, not of the work -- the hole this guards made the over-long
+	// known cell FASTER (5.53 ms against 295 ms), never slower, and the other three cells agree within 5%. At n=2 the
+	// minimum drops a single stalled sample; the gate is unchanged (httpTimingGate, pinned by
+	// TestHTTPTimingGate_IsBetweenTheNoiseAndTheSignal). The budget allows it: 4 cells x 2 = 8 failed logins from one
+	// address, under adminAttemptLimit's 10 (n=3's twelfth request was the 429 below), and far under the work budget.
+	// Cost: four more cost-12 logins, about 8 s on CI. The figures are written to the run's Summary page too (T331's
+	// ciSummary), so a pass still records its spread.
+	//
+	// ⚠️ SAMPLES WERE 2 AND WERE THEN 1 (M7-02, orchestrator decision 2026-08-13 —
 	// deliberate M6-01 scope). The three things that decision needs on the record:
 	//
 	//	WHAT IT WAS   one observation per cell was doubled purely to damp scheduler
@@ -980,10 +1048,10 @@ func TestPanelE2E_TimingIsFlatOverHTTP(t *testing.T) {
 	// earlier n=3 made the twelfth request answer 429 instead of 401 — the rate limiter
 	// working as designed, and a reminder that a timing probe is itself abuse-shaped.
 	//
-	// The estimator is the MINIMUM, which at n=1 is the single observation. It stays a
-	// minimum rather than a mean because scheduler noise only ever adds, so the
-	// smallest reading is the closest to the work actually done.
-	const samples = 1
+	// The estimator is the MINIMUM. It stays a minimum rather than a mean because
+	// scheduler noise only ever adds, so the smallest reading is the closest to the
+	// work actually done.
+	const samples = 2
 	median := func(email, password string) time.Duration {
 		var d []time.Duration
 		for i := 0; i < samples; i++ {
@@ -1030,6 +1098,13 @@ func TestPanelE2E_TimingIsFlatOverHTTP(t *testing.T) {
 	}
 	ratio := float64(slowest) / float64(fastest)
 	t.Logf("HTTP spread across all four cells: slowest/fastest = %.2fx", ratio)
+	// Before the gate, so a red run's figures are kept too (T331): the cells' names, their minima, n and the ratio.
+	mins := make([]string, len(cells))
+	for i, c := range cells {
+		mins[i] = fmt.Sprintf("%s %v", strings.TrimSpace(c.name), c.med)
+	}
+	ciSummary(t, fmt.Sprintf("handler TestPanelE2E_TimingIsFlatOverHTTP: spread %.2fx, n=%d per cell (min), cells: %s",
+		ratio, samples, strings.Join(mins, "; ")))
 
 	// The band is wide because this measures a whole HTTP + Postgres round trip
 	// under -race, where the audit's signal was 53x. Anything near 1 is right;
@@ -1046,6 +1121,30 @@ func TestPanelE2E_TimingIsFlatOverHTTP(t *testing.T) {
 
 // httpTimingGate bounds the spread across the four HTTP cells.
 const httpTimingGate = 4.0
+
+// ciSummary appends one line to the CI job's summary when the runner offers one (GITHUB_STEP_SUMMARY), as
+// internal/adminauth's does (T331). Best effort: a summary that cannot be opened or written is logged and never fails
+// the test.
+func ciSummary(t *testing.T, line string) {
+	t.Helper()
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Logf("the CI summary: %v", err)
+		return
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Logf("close the CI summary: %v", err)
+		}
+	}()
+	if _, err := fmt.Fprintln(f, line); err != nil {
+		t.Logf("write the CI summary: %v", err)
+	}
+}
 
 // TestHTTPTimingGate_IsBetweenTheNoiseAndTheSignal pins that gate as a RELATION,
 // for the reason its adminauth twin gives: the tempting repair for a flaky timing

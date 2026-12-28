@@ -129,7 +129,11 @@ func TestGroupDB_TheTabAndThePageFollowTheLiveMembership(t *testing.T) {
 		t.Logf("the harness's admin cannot be made a manager here (%v); the manager's view is group_test.go's", err)
 	} else {
 		member("manager")
-		exec(`UPDATE admin_users SET role = 'owner' WHERE id = $1`, p.adminID)
+		// Back to owner by the maintenance path (M17-05): a promotion 00126 refuses unless an owner other
+		// than the row is the actor, and the harness's admin is the business's one owner. The Group page is
+		// what this test is about; the mode trigger is not (the demotion kept the mode 'all').
+		exec(`BEGIN; SET LOCAL session_replication_role = replica;
+		      UPDATE admin_users SET role = 'owner' WHERE id = '` + p.adminID.String() + `'; COMMIT`)
 	}
 
 	// KF leaves H.

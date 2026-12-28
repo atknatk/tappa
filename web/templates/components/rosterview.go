@@ -193,6 +193,8 @@ type RosterActionsView struct {
 	NoHome bool
 	// Initials is the card's square, drawing only (Initials).
 	Initials string
+	// CardHref opens the person card (M17-06); "" in a build without the card's service.
+	CardHref string
 
 	// THE SUMMARY (M12-20). Every line below is "" when the summary was not read or
 	// its read failed, and SummaryFailed says which: a card that cannot say when
@@ -277,6 +279,10 @@ type RosterActionsView struct {
 	// TestEmployeesSection_OffersNoActionTheServerWouldRefuse exists to catch.
 	RecordHref string
 
+	// HeadOfficeOnly is true for a branch manager (M17-04, ADR 0052 Ç1): moving and deactivating a person are the
+	// owner's or head office's, so the card draws neither form -- one sentence says who can -- instead of buttons
+	// the server would refuse.
+	HeadOfficeOnly bool
 	// CanDeactivate is false for somebody already deactivated — pressing it again
 	// writes nothing, and offering it would suggest otherwise.
 	CanDeactivate bool
@@ -298,6 +304,28 @@ type RosterActionsView struct {
 	ConfirmToken     string
 	ConfirmField     string
 	DeactivateAction string
+	// TerminationField and Today are the archive's last working day (M17-07): the date input's name and its
+	// default and ceiling -- today in the business's zone, YYYY-MM-DD. Empty is today too; the server checks.
+	TerminationField string
+	Today            string
+
+	// THE WAY BACK FROM AN ARCHIVE (M17-07, ADR 0052 K3). CanUnarchive is true only where the POST would go
+	// ahead: an archived person, a head-office viewer, a row no integration manages (#3b -- ExternalRef set
+	// draws a sentence instead). Unarchiving is the second step (UnarchiveHref is the first, a link);
+	// UnarchiveToken is the value that step minted, posted under ConfirmField to UnarchiveAction.
+	CanUnarchive bool
+	// Anonymised is the row's 00181 marker (Q13 S6), whatever the step's switch says: an anonymised person is drawn
+	// neither the way back nor the integration's sentence (an anonymised row with no home venue carries a placeholder
+	// reference), and the template picks this branch first. AnonymisedMarker is the pill's word drawn there (the
+	// handler gives pages.AnonymisedMarker; "" draws none). The roster template's comment above the branch is ONE line
+	// on purpose: each comment line there renders a space, and the panel mode's card is pinned by its bytes
+	// (TestRosterActions_ThePanelModeCardIsPinned).
+	Anonymised       bool
+	AnonymisedMarker string
+	Unarchiving      bool
+	UnarchiveToken   string
+	UnarchiveHref    string
+	UnarchiveAction  string
 
 	// THE SIGN-OUT (backlog T59): "Sign out their phones", for a lost or stolen phone -- the
 	// browser sessions AND the native-app devices (M16-09). CanSignOut is true only for somebody
@@ -334,7 +362,10 @@ type RosterActionsView struct {
 	// mayChangeEmployeeEmail); a manager sees the address and the sentence that says
 	// who can change it, never a form the server would refuse.
 	CanChangeEmail bool
-	EmailAction    string
+	// ManagerInviteHref is "Invite as manager" (M17-51): the Managers page with this person's name and address read
+	// by the server. Empty for anybody the Managers page would refuse, and for a deactivated person.
+	ManagerInviteHref string
+	EmailAction       string
 
 	// ExternalRef is the integration identity on file, "" when unbound (M11 API-1,
 	// K-18). It is the customer's own HR/ERP key for this person -- data, not a
@@ -393,6 +424,19 @@ type RosterFilterView struct {
 	// that slice's order (panel redesign: the status select became links). Each keeps
 	// the name, venue and department filters and drops the cursor.
 	Chips []RosterChipView
+
+	// Card is the directory's card filters (M17-06, HR-REF §1.3.1): nil in a build without the person card's
+	// service, and then the bar is the one it was.
+	Card *RosterCardFilter
+}
+
+// RosterCardFilter is the employment and pay type filters of the People directory (M17-06). Employment carries
+// the type and, for the two registrable types, the registration status: "full_time.registered".
+type RosterCardFilter struct {
+	Employment  string
+	Pay         string
+	Employments []OptionView
+	Pays        []OptionView
 }
 
 // RosterChipView is one status chip: a link, not a control that acts.
@@ -427,4 +471,13 @@ type MiniTapView struct {
 	// and Word is what the template prints.
 	Verdict string
 	Word    string
+}
+
+// nameFilterHint is the name box's placeholder: with the card's service the box also matches the employee code and
+// the job title (M17-06, HR-REF §1.3.1).
+func nameFilterHint(card bool) string {
+	if card {
+		return "Name, code or job title"
+	}
+	return "Part of a name"
 }

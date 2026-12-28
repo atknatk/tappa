@@ -21,6 +21,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/oauth"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -35,7 +36,7 @@ import (
 func TestAPIWiring_TheDirectoryRunsThroughTheShippedSurface(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the owner opens K-22's gate)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the owner opens K-22's gate)")
 	}
 	ctx := context.Background()
 	mac := make([]byte, 32)
@@ -67,7 +68,7 @@ func TestAPIWiring_TheDirectoryRunsThroughTheShippedSurface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	surface, err := openAPISurface(cfg, data, &noticed{}, venues, staff, nil, ledgerFor(t, data), quiet, grantsFor(t, data))
+	surface, err := openAPISurface(cfg, data, &noticed{}, venues, staff, nil, ledgerFor(t, data), nil, nil, nil, quiet, grantsFor(t, data))
 	if err != nil || surface == nil {
 		t.Fatalf("openAPISurface: %v %v", surface, err)
 	}
@@ -139,6 +140,8 @@ func ledgerFor(t *testing.T, data *db.DB) *ledger.Reader {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// As run() wires it (M17-53): the manual records read answers a business once its corrections are on.
+	r.UseCorrectionsSwitch(tenant.FeedCorrections{})
 	return r
 }
 

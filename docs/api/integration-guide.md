@@ -1,6 +1,6 @@
 # Taptime integration API — integration guide
 
-Guide edition 5 (2026-11-15), for API version 1. This guide is served by the API itself, without a
+Guide edition 13 (2026-12-26), for API version 1. This guide is served by the API itself, without a
 key, at `GET /v1/guide.md`; its Turkish translation, the same document section by section, at
 `GET /v1/guide.tr.md`. The machine-readable contract is the OpenAPI 3.1 document at
 `GET /v1/openapi.yaml`; this guide explains it, and where they say the same thing they agree.
@@ -125,7 +125,11 @@ An `Idempotency-Key` works as on every write ([3.3](#idempotency)).
 ### 1.5 What the API does not do (version 1)
 
 - It does not write punches, and it does not cancel or correct them: corrections are made in the
-  Taptime panel, by the employer, and a v1 punch is never changed (`version` stays `1`).
+  Taptime panel, by the employer, and a punch already in the feed is never changed. When Taptime has
+  turned on corrections in the feed for the business, a punch the employer voids comes again as its
+  next version (`version` `2`, `status` `voided`); otherwise `version` stays `1`.
+- A business with a connected system locks its weeks through the API ([section 4.1](#locations-weeks)): a
+  correction in a locked week waits until the week is unlocked.
 - It has no endpoints for departments as such (a KM department is a location), and it cannot delete
   a location.
 - It does not manage the webhook: the endpoint, its address and its signing key are the business
@@ -223,6 +227,7 @@ Each operation of the OpenAPI document lists, in `x-error-codes`, exactly the co
 | `not_found` | 404 | No such resource (also: an unknown path, or a method the path does not take). |
 | `email_unavailable` | 409 | Another active employee of the business has this e-mail address. |
 | `already_activated` | 409 | The employee has activated already. |
+| `week_locked` | 409 | The home location would change in a locked week; nothing was changed ([5.7](#employees-employment)). Or a unit of the location holds a lock made in Taptime ([4.1](#locations-weeks)). Or a plan write's week has begun ([9.8](#timesheets-plan-write)). |
 | `idempotency_key_reused` | 422 | The Idempotency-Key was used with a different request. |
 | `validation_failed` | 422 | A body field, or the path's reference, the contract refuses. |
 | `timezone_mismatch` | 422 | A location's time zone must be its business's. |
@@ -236,7 +241,7 @@ The keys of `details`:
 |---|---|
 | `field` | `validation_failed`, `timezone_mismatch`: the body field at fault, or `ref` for the path's reference. |
 | `reason` | Why — see the next table. |
-| `parameter` | The query parameter at fault (`limit`, `cursor`, `scope`, `updatedSince`). |
+| `parameter` | The query parameter at fault (`limit`, `cursor`, `scope`, `updatedSince`, `location`). |
 | `parameters` | The query parameters at fault together (`from` and `to`). |
 | `allowed` | The names the endpoint accepts. |
 | `header` | The header at fault (`Content-Encoding`, `Idempotency-Key`). |
@@ -247,6 +252,9 @@ The keys of `details`:
 | `retryAfterSeconds` | The same as `Retry-After`. |
 | `businessTimezone` | The business's own time zone (`timezone_mismatch`). |
 | `scope` | The OAuth scope the route needs (`insufficient_scope`). |
+| `date` | The date a plan write's refusal is about ([9.8](#timesheets-plan-write)). |
+| `location` | The other unit's location reference, or `null` (`clashes_with_another_unit`). |
+| `department` | The other unit's department `id`, or `null` for the location's own unit (`clashes_with_another_unit`). |
 
 The values of `reason`:
 
@@ -263,6 +271,18 @@ The values of `reason`:
 | `malformed_json` | `invalid_request` | The body is not one JSON object. |
 | `invalid_utf8` | `invalid_request` | The body is not UTF-8, or a string carries an unpaired surrogate escape. |
 | `unencoded_plus` | `invalid_request` | An instant's `+` was sent unencoded (it arrives as a space). |
+| `not_a_monday` | `validation_failed` | The path's `{monday}` is not a Monday. |
+| `week_out_of_range` | `validation_failed` | The week is before the business's first week or after its current week. |
+| `locking_not_available` | `validation_failed` | The business cannot lock weeks yet. |
+| `locked_in_taptime` | `week_locked` | A unit of the location holds a lock made in Taptime; nothing was unlocked. |
+| `dates_not_one_week` | `validation_failed` | A plan write's `dates` are not all in one week. |
+| `start_is_end` | `validation_failed` | A shift's `start` is its `end`. |
+| `unit_mismatch` | `validation_failed` | The department is not one of the location's. |
+| `plan_week_begun` | `week_locked` | The week has begun, so its plan is locked; nothing was written. |
+| `slices_overlap` | `validation_failed` | The shifts sent overlap each other. |
+| `outside_employment` | `validation_failed` | A date is outside the employee's employment (`details.date`). |
+| `leave_on_day` | `validation_failed` | The employee has leave on a date (`details.date`). |
+| `clashes_with_another_unit` | `validation_failed` | A shift overlaps the employee's shift at another unit (`details.date`, `details.location`, `details.department`). |
 
 A **503 `unavailable`** is Taptime's failure, never yours: retry it after a short, growing wait. A
 write retried with the same Idempotency-Key is safe (a failed write recorded nothing). A request
@@ -386,9 +406,9 @@ dates, `YYYY-MM-DD` ([9.1](#timesheets-period)).
 <a id="identifiers"></a>
 ### 3.8 Identifiers, references and times
 
-- Taptime's identifiers: `emp_` (employee), `loc_` (location), `pch_` (punch) and `dlv_` (webhook
-  delivery) followed by a UUID; `tag_` followed by the plaque's 14 hexadecimal characters. Keep
-  them as opaque strings.
+- Taptime's identifiers: `emp_` (employee), `loc_` (location), `dep_` (department), `pch_` (punch),
+  `shf_` (a version of a planned shift, [9.6](#timesheets-shifts)), `lve_` (an approved leave record,
+  [9.7](#timesheets-leave)) and `dlv_` (webhook delivery) followed by a UUID; `tag_` followed by the plaque's 14 hexadecimal characters. Keep them as opaque strings.
 - **Your references** (`externalRef`, the `{ref}` of a path) are 1 to 64 characters of `A-Z`,
   `a-z`, `0-9`, `.`, `_`, `~` and `-`, starting with a letter or a digit. In a path a reference may
   be percent-encoded: it is decoded **once** and must then match (`%41BC` is `ABC`; an encoded
@@ -468,6 +488,29 @@ curl -sS -X PUT "$TAPTIME_API/v1/locations/KF-VLT" \
 
 KM puts its department `DEP-1` ("Production") the same way: a KM department is a location.
 
+<a id="locations-weeks"></a>
+### 4.1 Locking a week
+
+`PUT /v1/locations/{ref}/weeks/{monday}` with the body `{"locked": true}` locks one week of a location, and
+`{"locked": false}` unlocks it. Its scope is `weeks:write`.
+
+- It opens only for a business with a connected system; elsewhere it is **404 `not_found`**, the
+  unknown-route answer.
+- `{monday}` is the week's Monday, `YYYY-MM-DD`; any other day is 422 `validation_failed` with `reason`
+  `not_a_monday`. The week must be from the week the business was created in to its current week, in its time zone:
+  otherwise `week_out_of_range`.
+- **A lock covers every department of the location**, the location's own unit included. Locking a week freezes its
+  hours and closes it to corrections and approvals in Taptime. A unit already locked is left as it is.
+- **Clock-ins and clock-outs that arrive after the lock are recorded** and go to a manager for review; such a record
+  waits for a decision until the week is unlocked.
+- **Unlocking reopens the week, even after payroll — but only your own locks.** While a unit of the location holds a
+  lock made in Taptime nothing is unlocked: **409 `week_locked`**, `reason` `locked_in_taptime`.
+- A week already in the asked state writes nothing and is 200. The answer is the location's units — `department`
+  `null` for the location's own unit — each with `locked` and `source` (`api`, `panel` or `null`), and `state`:
+  `locked`, `unlocked` or `partial`.
+- While the business cannot lock weeks yet the answer is 422 `validation_failed`, `reason` `locking_not_available`.
+  While the business is suspended this endpoint is 403 `tenant_suspended` ([section 11](#suspension)).
+
 <a id="employees"></a>
 ## 5. Employees and activation
 
@@ -497,7 +540,8 @@ KM puts its department `DEP-1` ("Production") the same way: a KM department is a
   whose `employeeCode` is `77`, put without `employeeCode`, is answered with `employeeCode: null` —
   and their next punches and a partner company's directory carry `null` too. Send every field you
   hold, every time. (`externalRef`, the other optional field, holds nothing of its own: left out,
-  it is the reference in the path.)
+  it is the reference in the path.) The employment sub-resource replaces too, with two named
+  exceptions ([5.7](#employees-employment)).
 - **The address**: one plain ASCII address (no display name, no spaces, at most 254 characters).
   An address of an administrator of the business is **422** (`reason` `administrator_address`). An
   address another **active** employee of the business holds is **409 `email_unavailable`**: nothing
@@ -640,6 +684,49 @@ are refused from then on, and their history stays.
 - `GET /v1/employees/{ref}` answers the active employee under the reference or, when none is
   active, the most recently deactivated one; 404 when the business never held the reference.
 
+<a id="employees-employment"></a>
+### 5.7 Employment: home location, contract and pay type
+
+`PUT /v1/employees/{ref}/employment` sets, and `GET /v1/employees/{ref}/employment` reads, one
+employee's home location, employment details and pay type. Both open only for a business connected
+to its RMS; for any other business a request that passes the credential and scope checks gets
+**404 `not_found`** with the unknown-route message, and a token without the path's scope gets
+**403 `insufficient_scope`** first. They have scopes of their own, `employment:write` and `employment:read`
+([13.2](#oauth-scopes)).
+`employees:write` does not open them.
+
+| Field | Type | |
+|---|---|---|
+| `locationRef` | string, optional | The home location's reference ([section 4](#locations)). Left out, the home location is kept. |
+| `employmentType` | `full_time`, `part_time`, `probation` or `null` | Left out, `null`. |
+| `registrationStatus` | `registered`, `unregistered` or `null` | Left out, `null`. An employee on probation has none. |
+| `contractHours` | decimal string or `null` | Weekly hours, `"0"` to `"9999.99"`, at most two decimals. Left out, `"0"`. |
+| `standardHoursPerDay` | decimal string or `null` | Above `"0"`, at most `"24"`. Left out, `"8"`. |
+| `payType` | `hourly`, `daily` or `monthly` | Sent with `payTypeFrom`. Left out, the pay type is kept. |
+| `payTypeFrom` | date | The day `payType` counts from, `YYYY-MM-DD`. |
+| `hireDate` | date or `null` | `YYYY-MM-DD`. Left out, `null`. |
+
+- **A `PUT` replaces, with two named exceptions**: a left-out `locationRef` keeps the home location
+  and a left-out `payType` keeps the pay type; every other field left out is cleared. An explicit
+  `null` for `locationRef` or `payType` is **422** (`reason` `type`); `payType` without
+  `payTypeFrom`, or `payTypeFrom` without `payType`, is 422 (`reason` `required`).
+- Hours are **strings**: `"37.5"`, never `37.5` — a JSON number is 422.
+- **A new `locationRef` moves the employee now** and clears their department (the business chooses
+  one in the Taptime panel). Their home unit counts **from next Monday** — or, for an employee with
+  no home unit yet, from their hire week's Monday (this week's without `hireDate`), after the latest
+  week the business has locked. A change that would count in a locked week is **409 `week_locked`**
+  and changes nothing. `unitFrom` in the answer is the Monday the newest home unit counts from.
+- A `locationRef` the business does not hold — another business's included — is **404
+  `not_found`** (*"This business has no location with that reference."*); nothing is changed.
+- A `payTypeFrom` on which a period starts changes that period in place; a period covering it ends
+  the day before. The same type from the same day changes nothing. `payType` and `payTypeFrom` in
+  the answer are the newest period's.
+- `terminationDate` is **read-only** — the last working day of an archived employee. In a `PUT` body
+  it is 422 (`reason` `unknown_field`). A `PUT` for an archived employee is 422 (`field` `ref`);
+  `GET` reads them.
+- The same body again changes nothing: **200**. While the business is suspended a `PUT` is **403
+  `tenant_suspended`**.
+
 <a id="feed"></a>
 ## 6. The punch feed
 
@@ -658,7 +745,8 @@ A punch is a tap Taptime **counts**:
 Nothing else is a punch, and nothing else is in the feed:
 
 - the **activation touch** ([5.2](#employees-activation));
-- a **manual record** a manager enters in the Taptime panel — manual records are your system's;
+- a **manual record** a manager enters in the Taptime panel — read manual records with
+  `GET /v1/manual-records` ([9.5](#timesheets-manual));
 - a **refused** tap (for example a deactivated employee's, or a touch of a **lost or retired
   plaque**, the business's own or a partner company's) and a **practice** tap;
 - a **repeat** of the same person within **60 seconds** — in the instants the phones declared
@@ -714,8 +802,8 @@ across them are refused from the end on.
 | Field | |
 |---|---|
 | `id` | `pch_…` — the punch, the same in both scopes and both companies' feeds. |
-| `version` | Always `1` in v1. |
-| `status` | Always `valid` in v1: no punch is cancelled (`voided` is never produced). |
+| `version` | `1`; `2` for a punch the employer voided, only when Taptime has turned on corrections in the feed for the business. |
+| `status` | `valid`; `voided` on a punch's version `2`: the employer voided it. Without corrections turned on, `voided` is never produced. |
 | `punchTime` | The instant of the tap (UTC): the one the phone declared, or Taptime's own when it declared none — today always Taptime's ([6.1](#feed-what)). |
 | `recordedAt` | The instant the punch entered the feed (UTC); for an approved flag, the approval's. |
 | `channel` | `nfc` or `qr`. |
@@ -757,6 +845,13 @@ across them are refused from the end on.
   two pays 16 hours.
 - An employee created through the API has no home location in Taptime, so Taptime's own reports do
   not mark their punches as "at another location".
+- A `voided` item is the same punch again: the same `id`, `version` `2`, and the fields of its
+  version `1` as they were; `recordedAt` is when it was voided. Take the punch out of your counts.
+  It has its own place in the feed, after the punch, so a cursor already past the punch still reads
+  it, and the webhook delivers it like a punch. A punch is voided at most once. Taptime turns
+  corrections on for a business only after its integrator confirms that their system reads
+  `version` `2` and `voided`; a void made before they were turned on, or while they were off, never
+  comes.
 
 <a id="feed-paging"></a>
 ### 6.4 Reading the feed
@@ -787,8 +882,8 @@ repeat:
 - A cursor past the end of the feed is **400**. For a cursor the server handed out, that happens
   only if Taptime's data was restored from a backup without its counters being moved on: stop and
   tell Taptime — do not wait silently.
-- Deduplicate by `id` + `version`: the feed answers each punch once per scope, but a webhook can
-  deliver it again ([section 10.7](#webhook-duplicates)).
+- Deduplicate by `id` + `version`: the feed answers each version of a punch once per scope, but a
+  webhook can deliver it again ([section 10.7](#webhook-duplicates)).
 
 In the story, KF reads its `location` scope: Joe, an employee of KM, touched in at Valletta, and so
 did Jane (KF).
@@ -1159,6 +1254,223 @@ counts no time, so KF's page is not complete. Joe is not on it — his time is K
 - Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is
   suspended this endpoint stays open ([11](#suspension)).
 
+<a id="timesheets-parity"></a>
+### 9.4 Businesses counted by pairs
+
+Taptime is moving businesses, one at a time, to a second way of counting working time: **pairs within a
+business day**. A business is told at least one pay period before it moves; on the day it moves, its earlier
+periods are read the new way too, so figures you have already read can change. The endpoint, the fields and
+`complete`'s rule stay; what the fields mean becomes:
+
+- A **business day** starts at the business's day cut-off (a wall-clock time, 05:00 unless the business set
+  another) and ends at the next day's. A record belongs to the business day it falls in, whatever its
+  direction; the period's days are business days, so a record made after midnight and before the cut-off is
+  the previous day's.
+- Within a business day the records are paired in time order — the first with the second, the third with
+  the fourth — whatever direction each was recorded with; two records less than 5 minutes apart count once. A
+  day's time is the sum of its pairs, and there is no longest shift.
+- `workedMinutes` (and a day's `workedMinutes`) is the time of the business day's pairs; `shifts` counts the
+  pairs of more than 0 minutes and `manualShifts` those with a record a manager entered by hand.
+- A business day with an odd number of records has an open last record, and it counts that record no time.
+  If the record was recorded as a check-in, the day is in `openEntries` (and is the day's `open`); if as a
+  check-out, in `checkInMissing` (and the day's `checkInMissing`). The two never count the same day.
+- `awaitingMinutes` is, per business day, the time the day would count if the records waiting for a
+  manager's approval were approved, less the time it counts now — never below 0.
+- A record a manager voided is in no figure. A record whose business day cannot be worked out is in no day,
+  and its employee makes the page not `complete`.
+
+<a id="timesheets-manual"></a>
+### 9.5 Manual records
+
+`GET /v1/manual-records?from=…&to=…` answers the records the business's managers entered **by hand** in
+the Taptime panel — a check-in or a check-out a manager typed, or one an employee's claim wrote when a
+manager approved it — whose time falls on the period's days, each with its **status as it is when you
+read it**. The feed carries no manual record ([6.1](#feed-what)); this is how a correction made in
+Taptime reaches your system. Keep each record by its `id` and take its status from your latest read.
+
+```sh
+curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **Opened per business.** Until Taptime turns on corrections for the business — the switch that also
+  brings a voided punch's version `2` ([6.3](#feed-punch)) — the endpoint is **404 `not_found`**, whatever
+  the query, never an empty page. Once open, it lists the records entered
+  from the opening on; a record entered before stays as your system recorded it.
+- **The record:** `id` (`pch_…`, as a punch's), `employee` (`id`, `externalRef`, `employeeCode` — as the
+  employee is when read), `location` (`id`, `externalRef`, `name`), `direction` (`in` or `out`),
+  `punchTime` (the time the manager entered), `recordedAt` (when it was entered), `status` and
+  `fromClaim` (`true` when an approved claim wrote it). No note, no reason of a decision or a void,
+  and not who entered it.
+- **`status`:** `counted` — it counts (entered as it is, or flagged and approved); `awaiting` — flagged,
+  no decision yet, in no figure; `rejected` — flagged and refused, in no figure; `voided` — a manager
+  voided it, in no figure, whatever it was before.
+- **The period** is `from` and `to` as in [9.1](#timesheets-period) — calendar dates in the business's
+  time zone, both inclusive, at most 31 days. A record belongs to the calendar day of **its own** time,
+  not to the day its shift started: a 02:00 check-out that closes the period's last evening is in the
+  next period's read, while `/v1/timesheets` counts that shift in this period. To match such a record,
+  read one day past the period's end.
+- **A partner's venue** ([1.2](#overview-companies)): a record the business entered at a group
+  partner's venue is listed with a key, its `location` the partner's venue — by `id`, `externalRef` and
+  `name` while the group lasts, by `id` alone after it ends. A token's read leaves these records out.
+- **Pages:** records come in (`punchTime`, `id`) order, at most `limit` a page (500 by default, at most
+  1000). Pass `nextCursor` as `cursor` with the **same** `from` and `to` until `hasMore` is `false`; a
+  cursor with another period, or from another business, is **400 `invalid_request`**. A page is not a
+  snapshot of the walk: a record voided between two pages reads `voided` on the later one, and a record
+  entered behind the cursor during a walk comes on the next read of the period. Read the period from
+  start to end, then match by `id`.
+- **Close a period only after its weeks are locked in Taptime.** A record can be entered, decided or
+  voided later; a locked week takes none of these. Until then, read the open period again before you
+  pay.
+- **Three edges of the read.** A record being entered at the very moment Taptime turns corrections on
+  can be left out of every read. If Taptime cannot read one record of the period, or the group's
+  partners hold more venues than one read takes, the whole read is **503 `unavailable`** — never a
+  page that leaves a record out; retry, and if the same period keeps failing, tell Taptime. A
+  partner's venue whose name the group no longer shares — the group has ended — is not such a
+  failure: its record is listed by `id` alone, as above. A read of a long period takes longer, and if
+  it reaches the API's read limit it is **503 `unavailable`** too; read a shorter period then.
+- Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is
+  suspended this endpoint stays open ([11](#suspension)). A token needs `manual-records:read`
+  ([13.2](#oauth-scopes)).
+
+<a id="timesheets-shifts"></a>
+### 9.6 The shift plan
+
+`GET /v1/shifts?from=…&to=…` answers the business's **planned shifts**: every slice of the shift plan
+made in Taptime whose plan day falls in the period, as the plan is **when you read it**. It writes
+nothing, and it is not the time worked — that is the timesheet's ([9](#timesheets)).
+
+```sh
+curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **The period** is `from` and `to`, the plan's own calendar days, both inclusive, at most 31 days —
+  as in [9.1](#timesheets-period), with no time zone conversion. A slice belongs to the day it
+  **starts**: a 22:00–06:00 night slice is on its first day.
+- **The slice:** `id` (`shf_…`), `employee` (`id`, `externalRef`, `employeeCode`), `location` (`id`,
+  `externalRef`, `name`), `department` (`id` (`dep_…`) and `name`, or `null` for the venue's own unit),
+  `workDate`, `start` and `end` (`HH:MM`, the business's wall clock), `endsNextDay` and `startsAt`,
+  `endsAt` (the two instants, UTC). `endsNextDay` is `true` when `end` is at or before `start` — an end
+  at `00:00` among them — and the end is then on the next day. Not who wrote the slice or when, no
+  contract or overtime figure, no day label: day labels and leave days are not in this read.
+- **Daylight saving:** the plan is `workDate`, `start` and `end`; `startsAt` and `endsAt` are
+  derived from them in the business's time zone (`period.timeZone`), and where the two seem to
+  disagree the wall clock is the plan. A wall clock that comes twice (autumn) is its **earlier**
+  instant; one the clocks skip (spring) is the instant of the change, the end of the skipped hour. So
+  a slice wholly inside the skipped hour starts and ends at the same instant, and one that enters it
+  is shorter by the part that never happened. A slice across the autumn change is one hour longer in
+  instants than its wall clocks say (22:00–06:00 is 9 hours), one across the spring change one hour
+  shorter (7 hours).
+- **Read the period from start to end, then match.** `id` is this **version** of the slice: when a
+  manager rewrites a day, every slice of it gets a new `id`, an unchanged one too. Match a slice by
+  (`employee`, `workDate`, `start`, `end`, `location`, `department`) and replace your copy of the
+  period with what you read.
+- **`authoritative`** is `true` when Taptime holds the business's plan of record. For a business
+  connected to its RMS it is `false`: there the RMS's plan is the record, and this read is Taptime's
+  copy to **compare** with — never one to replace the RMS's plan with. There the connected system writes the
+  plan's shifts through the API ([9.8](#timesheets-plan-write)), and the Taptime panel does not.
+- **One location:** `location`, optional, is a location's `externalRef`; the read is then every unit
+  of that location — the venue's own and each of its departments. An inactive location is still a
+  location. An empty or malformed `location` is **400 `invalid_request`** with `details.parameter`
+  `location`; a reference the business does not hold is **404 `not_found`**. A location without a
+  reference is listed only when `location` is absent.
+- **Who:** every person with a slice in the period, an archived one included.
+- **Pages:** slices come in (`workDate`, `start`, `id`) order, at most `limit` a page (500 by default,
+  at most 1000). Pass `nextCursor` as `cursor` with the **same** `from`, `to` and `location` until
+  `hasMore` is `false`; a cursor of another period, another location or another business is **400
+  `invalid_request`**. A day rewritten during a walk comes right on the next read of the period.
+- Only `from`, `to`, `location`, `cursor` and `limit` are accepted ([3.7](#query)). While the business
+  is suspended this endpoint stays open ([11](#suspension)). A token needs `shifts:read`
+  ([13.2](#oauth-scopes)).
+
+<a id="timesheets-leave"></a>
+### 9.7 Approved leave
+
+`GET /v1/leave?from=…&to=…` answers the business's **approved leave**: every leave record of the business that
+reached approval and touches a day of the period, each with its **class** and its **status as it is when you read
+it**. It writes nothing.
+
+```sh
+curl -sS "$TAPTIME_API/v1/leave?from=2026-11-02&to=2026-11-08" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **Opened per business.** Only for a business connected to its RMS — the mark that opens the employment
+  sub-resource ([5.7](#employees-employment)). For any other business the endpoint is **404 `not_found`**,
+  whatever the query, never an empty page.
+- **The record:** `id` (`lve_…`), `employee` (`id`, `externalRef`, `employeeCode` — as the employee is when
+  read), `from` and `through` (its first and last day, both inclusive), `class`, `status` and `cancelledAt`. No
+  reason, note or document, not who wrote, approved or cancelled it, and not when it was approved.
+- **The class, never the type.** `class` is `paid` (paid leave), `unpaid` (unpaid leave) or `rest` (a rest day).
+  The record's type of leave is not on the wire: the class is all a read tells of it.
+- **`status`:** `approved` — the record stands, and `cancelledAt` is `null`; `cancelled` — it was approved and
+  later cancelled, and `cancelledAt` is the cancellation's instant (UTC). A cancelled record **stays listed**, as
+  `cancelled`. A record that never reached approval is not listed.
+- **The period** is `from` and `to`, calendar days, both inclusive, at most 31 days — as in
+  [9.1](#timesheets-period). A record is listed when one of its days falls in the period: one that starts before
+  `from` or ends after `to` is listed whole, with its own `from` and `through`.
+- **Read the period again, then match by `id`.** A record can be approved or cancelled after you read it: read
+  the open period again before you pay, and take each record's status from your latest read.
+- **Close a period only after its weeks are locked in Taptime.** A locked week takes no new leave and no
+  cancellation; until then the period can still change.
+- **Pages:** records come in (`from`, `id`) order, at most `limit` a page (500 by default, at most 1000). Pass
+  `nextCursor` as `cursor` with the **same** `from` and `to` until `hasMore` is `false`; a cursor with another
+  period, or from another business, is **400 `invalid_request`**. A page is not a snapshot of the walk: a record
+  cancelled during a walk is in it exactly once, and a record approved behind the cursor comes on the next read of
+  the period.
+- **A read that cannot complete** is **503 `unavailable`** as a whole — never a page that leaves a record out;
+  retry.
+- Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is suspended this
+  endpoint stays open ([11](#suspension)). A token needs `leave:read` ([13.2](#oauth-scopes)). A key
+  reads it without a scope.
+
+<a id="timesheets-plan-write"></a>
+### 9.8 Writing the shift plan
+
+`PUT /v1/employees/{ref}/shifts` replaces an employee's **planned shifts at one unit** on days of one week. For a
+business with a connected system the plan's shifts come from that system: this is how they reach Taptime, and the
+Taptime panel does not write them there (it keeps the day labels and the leave). Its scope is `shifts:write`.
+
+```sh
+curl -sS -X PUT "$TAPTIME_API/v1/employees/E-1042/shifts" \
+  -H "Authorization: Bearer $TAPTIME_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: plan-E-1042-2026-11-09" \
+  --data-binary '{"location": "KF-VLT", "department": null, "dates": ["2026-11-09"], "slices": [{"start": "09:00", "end": "17:00"}]}'
+```
+
+- **Opened per business.** Only for a business with a connected system — the mark that opens the employment
+  sub-resource ([5.7](#employees-employment)). For any other business the endpoint is **404 `not_found`**.
+- **The unit:** `location`, a location's `externalRef`, and `department`: a department's `id` (`dep_…`) as
+  [9.6](#timesheets-shifts) gives it, or `null` for the location's own unit. Both are required.
+- **The days:** `dates`, 1 to 7 different days of **one** week, Monday to Sunday (`YYYY-MM-DD`). Days of two weeks
+  are 422 `validation_failed`, `reason` `dates_not_one_week`.
+- **The shifts:** `slices`, 0 to 8 objects with exactly `start` and `end` (`HH:MM`, the business's wall clock). An
+  end at or before the start is on the next day (22:00–06:00, and an end at `00:00`); a start equal to its end is
+  `start_is_end`. The same shifts are written on every date sent; `[]` empties the days.
+- **Replace, not add.** On every date sent, the employee's shifts at **that unit** become exactly `slices`. Their
+  shifts at other units and on other dates stay. Every write gives its shifts new `id`s, an unchanged one too: match
+  a shift by its fields, as in [9.6](#timesheets-shifts).
+- **The answer** (200) is the shifts the write created, under `data`, in [9.6](#timesheets-shifts)'s shape and order.
+  A retry with the same Idempotency-Key answers the same shifts, whatever was written since.
+- **A week's plan locks when the week begins** — Monday 00:00 in the business's time zone. Write a week before it
+  starts: a write to a week that has begun is **409 `week_locked`**, `reason` `plan_week_begun`.
+- **The refusals**, in this order; each writes nothing:
+  1. the location or the department is not the business's — **404 `not_found`**; the department is not the
+     location's — 422, `reason` `unit_mismatch`;
+  2. the week has begun — 409 `week_locked`, `reason` `plan_week_begun`;
+  3. the shifts sent overlap each other — 422, `reason` `slices_overlap`;
+  4. the employee is not the business's, or is archived — **404 `not_found`**; a date is outside their employment —
+     422, `reason` `outside_employment`, with `details.date`;
+  5. the employee has leave on a date — 422, `reason` `leave_on_day`, with `details.date`. The leave is Taptime's; a
+     rest day does not refuse a shift;
+  6. a shift overlaps the employee's shift at another unit on the same day — 422, `reason`
+     `clashes_with_another_unit`, with `details.date`, `details.location` (that unit's location reference, or `null`)
+     and `details.department` (its department's `id`, or `null`).
+- While the business is suspended this endpoint is 403 `tenant_suspended` ([11](#suspension)). A token needs
+  `shifts:write` ([13.2](#oauth-scopes)); `shifts:read` does not open it. A key writes without a scope.
+
 <a id="webhooks"></a>
 ## 10. Webhooks
 
@@ -1350,7 +1662,7 @@ explained.
 
 1. The activation touch is **not a punch**: the first punch is the employee's second touch. Activation completes only at a plaque of the employee's **own company**. ([5.2](#employees-activation))
 2. A tap judged `flag` enters the feed only **when a manager of the employer company approves it**, at the approval; a rejected one never comes. ([6.1](#feed-what))
-3. In v1 `version` is always `1`, and `voided` is never produced. ([6.3](#feed-punch))
+3. `version` is `1` and `voided` is never produced, unless Taptime has turned on corrections in the feed for the business: then a punch the employer voids comes again as `version` `2`, `status` `voided`. ([6.3](#feed-punch))
 4. Extra fields: `channel` (`nfc` | `qr`), `direction` (`in` | `out` — the direction recorded at the employer) and `directionSource` (`auto` | `employee` — whether it is the direction Taptime computed at the tap); `tagId` is filled in on both channels. ([6.3](#feed-punch))
 5. `punchTime` is the instant of the tap — the one the phone declared, or Taptime's own when it declared none (Taptime's tap page declares none today); a declared instant is `ok` up to 120 seconds late by default (the business can change this), and the ceiling is 72 hours; `recordedAt` is the instant the server recorded it. ([6.1](#feed-what))
 6. A repeat touch within 60 seconds is not a punch — per person, **across the two companies' plaques too** — and the 60 seconds are counted in the declared instants or on Taptime's own clock, whichever is closer: should a client send two touches back to back from an offline queue, the second is lost, even when their declared instants are further apart. ([6.1](#feed-what))
@@ -1379,6 +1691,7 @@ explained.
 29. The directory (`GET /v1/directory`) is **paged** (`cursor`, at most 1000). ([8.2](#directory-walk))
 30. In a KM shift that starts at a KF location and ends **at a KM plaque**, KF (`scope=location`) receives only the **in**; the out is a punch at a KM location and comes in both of KM's scopes. Every punch carries the `direction` recorded **at the employer** (`in`/`out`); the integration does not have to work it out — except that a punch with `directionSource: employee` is not paired with the punch before it ([6.3](#feed-punch)). The Taptime panel of the location's company lists a group employee's touches but does not compute their time ("time is the employer's"). ([6.5](#feed-working-time))
 31. **An integration that computes working time with `scope=location`, beware:** a partner company's employee's punches at your locations do not include the employer's events in between (touches at the other company's plaques); pairing in and out from this scope alone can count the time **too long**. **This holds with `direction` too:** each punch's direction is right, but what is missing are the **events in between** — the pair of an `in` at your location may never appear there, or may be an `out` at another location. For a group employee's time, the employer company's data (its `employer` scope) is the record. ([6.5](#feed-working-time))
+32. **A business counted by pairs reads `/v1/timesheets` with other meanings:** from the day it moves (told at least one pay period before), `workedMinutes` is the time of a business day's pairs, `openEntries` and `checkInMissing` count the business days whose last record is open, by the direction that record was recorded with, and earlier periods are read the same way; the endpoint, the fields and `complete`'s rule stay. ([9.4](#timesheets-parity))
 
 <a id="oauth"></a>
 ## 13. Apps connecting with OAuth
@@ -1420,6 +1733,13 @@ registered as well.
 | `employees:write` | `PUT /v1/employees/{ref}`, `DELETE /v1/employees/{ref}`, `POST /v1/employees/{ref}/resend-activation` |
 | `locations:write` | `PUT /v1/locations/{ref}` |
 | `punches:read` | `GET /v1/punches` (the feed and the history query) |
+| `employment:read` | `GET /v1/employees/{ref}/employment` |
+| `employment:write` | `PUT /v1/employees/{ref}/employment` |
+| `manual-records:read` | `GET /v1/manual-records` |
+| `shifts:read` | `GET /v1/shifts` |
+| `leave:read` | `GET /v1/leave` |
+| `weeks:write` | `PUT /v1/locations/{ref}/weeks/{monday}` |
+| `shifts:write` | `PUT /v1/employees/{ref}/shifts` |
 
 - **No scope implies another**: `employees:write` does not open `GET /v1/employees`.
 - `GET /v1/business` opens to a token of any scope ([13.9](#oauth-api)).
@@ -1578,8 +1898,8 @@ Send the access token as a key is sent: `Authorization: Bearer <token>`, on `$TA
   refresh still works, and once Taptime turns them on again the same tokens work.
 - **A holding partner's data never comes with a token** ([1.2](#overview-companies)): the directory
   lists the business's own employees alone, and the feed and the history query carry the business's
-  own punches alone — a punch across the group's companies is left out in both scopes. The timesheet is
-  the business's own employees' anyway. With a key the answers are as sections 6 to 8 say.
+  own punches alone — a punch across the group's companies is left out in both scopes; the manual records
+  leave out the ones entered at a partner's venue. The timesheet is the business's own employees' anyway. With a key the answers are as sections 6 to 8 say.
 - Rate limits ([3.4](#rate-limits)): a token is counted on the client address's budget like a key, and
   given back when it is accepted — an accepted token is counted per connection (600 a minute) and per
   app across all its connections (6000 a minute) instead. Tokens that are refused spend the address's
@@ -1635,3 +1955,11 @@ once its credentials are accepted.
 | 3 | 2026-10-22 | §6.3: a punch carries `directionSource` (`auto` \| `employee` \| `null`) — whose `direction` it is: the one Taptime computed at the tap, or not. The examples and the signature's known answer carry it. §3: within version 1 answers and webhook bodies can gain fields — ignore one you do not know. The answer schemas of editions 1 and 2 were closed (`additionalProperties: false`); this edition opens every answer and webhook schema; request bodies stay closed. |
 | 4 | 2026-11-14 | §9 is new: `GET /v1/timesheets`, the counted working time of the business's own employees over a pay period, per local day — the figures of Taptime's own report. Sections 9 to 12 are now 10 to 13. §3.1: `details.maxDays`; §3.5: `timesheetMaxDays`. |
 | 5 | 2026-11-15 | §13 is new: apps connecting with OAuth — registration, the authorization request and the consent, the code exchange, refreshing, revoking, the scopes, `GET /v1/business` and what differs on `/v1` with a token; "Changes to this guide" is now §14. §2.2: `X-Request-Id` refuses the OAuth prefixes too. §3.4, §3.5: `requestsPerGrantPerMinute`, `requestsPerAppPerMinute`. §1.5: the API has OAuth. |
+| 6 | 2026-12-24 | §5.7 is new: `GET` and `PUT /v1/employees/{ref}/employment` — an employee's home location, employment details and pay type, for a business connected to its RMS, under the new scopes `employment:read` and `employment:write` (§13.2; `manual-records:read` is reserved). §3.1: `week_locked` (409). §5.1: the employment sub-resource's two exceptions to "a `PUT` replaces". |
+| 7 | 2026-12-24 | §6.3: a punch the employer voids comes again as its next version — `version` `2`, `status` `voided`, the same `id` and the first version's fields — only for a business Taptime has turned corrections on for, after its integrator confirmed their system reads them; otherwise nothing changes. §1.5, §6.4 and §12 item 3 say so. |
+| 8 | 2026-12-25 | §9.5 is new: `GET /v1/manual-records` — the records the business's managers entered by hand in a period, each with its status when read (`counted`, `awaiting`, `rejected`, `voided`) and `fromClaim`, once Taptime turns on corrections for the business, under the scope `manual-records:read` (§13.2). §6.1: manual records are read there, not left to your system. |
+| 9 | 2026-12-25 | §9.6 is new: `GET /v1/shifts` — the business's planned shifts in a period, as the plan is when read, each slice with its wall clock and its two instants, and `authoritative` (whether Taptime holds the plan of record), under the new scope `shifts:read` (§13.2). §3.1: `location` is a value of `details.parameter`. §3.8: two more identifiers, `dep_` and `shf_`. |
+| 10 | 2026-12-25 | §9.7 is new: `GET /v1/leave` — the business's approved leave in a period, each record with its class (`paid`, `unpaid` or `rest`, never the type of leave) and its status when read (`approved`, or `cancelled` with `cancelledAt`), for a business connected to its RMS, under the new scope `leave:read` (§13.2). §3.8: one more identifier, `lve_`. §5.7, §9.5, §9.6, §9.7 and §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` are not grantable yet — their consent sentences are waiting for approval, and an authorization request that names one is refused with `invalid_scope` before the consent page is shown. |
+| 11 | 2026-12-26 | §5.7, §9.5, §9.6, §9.7 and §13.2: `employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` can be granted: their consent sentences are approved, and an authorization request that names one, from an app registered with it, shows the consent page. |
+| 12 | 2026-12-26 | §4.1 is new: `PUT /v1/locations/{ref}/weeks/{monday}` — a business with a connected system locks and unlocks a week of a location, every department of it at once, under the new scope `weeks:write` (§13.2); clock-ins and clock-outs that arrive after the lock go to a manager for review. §1.5: a correction in a locked week waits until the week is unlocked. §3.1: `week_locked` also answers an unlock refused over a lock made in Taptime, and four new values of `reason` — `not_a_monday`, `week_out_of_range`, `locking_not_available` and `locked_in_taptime`. |
+| 13 | 2026-12-26 | §9.8 is new: `PUT /v1/employees/{ref}/shifts` — the connected system replaces an employee's planned shifts at one unit on days of one week, for a business with a connected system, under the new scope `shifts:write` (§13.2); the plan of a week locks when the week begins. §3.1: `date`, `location` and `department` are keys of `details`, eight more values of `reason`, and `week_locked` also answers a plan write's begun week. §9.6: there the connected system writes the plan's shifts, and the Taptime panel does not. |

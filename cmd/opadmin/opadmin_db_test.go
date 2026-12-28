@@ -50,6 +50,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/operatorauth"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // operatorTablesTestLock is internal/db's opTx lock; TestHarness_TheTablesLockIsTheOneInternalDBTakes
@@ -64,7 +65,7 @@ func ownerDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; opadmin's SQL is applied as the owner (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; opadmin's SQL is applied as the owner (real Postgres required -- CLAUDE.md §8)")
 	}
 	return dsn
 }

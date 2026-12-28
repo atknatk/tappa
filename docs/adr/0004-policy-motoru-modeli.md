@@ -163,6 +163,11 @@ birebir. Guardrail katmanı **§5 satır 1–5'in üst kümesidir**: `sys:tenant
 kendisini koruyan yetkilendirme guardrail'idir (K2, Y-C). CLAUDE.md §5 guardrail'i
 zaten "**§4 + §5 satır 1–5**" olarak tanımlar; bu üst küme o tanımın içindedir.
 
+> **Not (2026-12-14, ADR 0037 T148-6).** `sys:no-self-review`'ın Y-C karşılaştırması (`reviewer_id == employee_id`) iki ayrı
+> kimlik uzayını karşılaştırdığı için hiç tutmuyordu (ADR 0037 §1). M17-49'dan beri guardrail, karar veren girişin kaydın
+> kişisinin bağlı olduğu giriş (`employees.admin_user_id`) olup olmadığına bakar. Bağlı sahip geçer, rolü olmayan geçemez.
+> Kural `sys:` sınıfında kalır. Kalıbın alan katmanı ve DB tetikleyicileri ADR 0037 §4 ve §14'tedir.
+
 ### 5. Guardrail sırası NORMATİFTİR
 
 > ⚠️ **Bu madde [ADR 0007](0007-guardrail-sirasi-ve-guvenlik-uyarisi.md) ile

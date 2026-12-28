@@ -30,6 +30,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/mail"
 	"github.com/atknatk/tappa/internal/webhook"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // queueRig is one business, the API's employee domain and a queue worker around a fake relay.
@@ -575,7 +576,7 @@ func (r *queueRig) due(employee uuid.UUID) {
 	r.t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		r.t.Skip("DATABASE_MIGRATE_URL is required to age the invitations")
+		dbenv.Skip(r.t, "DATABASE_MIGRATE_URL is required to age the invitations")
 	}
 	owner, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {
@@ -912,7 +913,7 @@ func ownerExecQ(t *testing.T, sql string, args ...any) {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required (the owner opens K-22's gate)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required (the owner opens K-22's gate)")
 	}
 	conn, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {

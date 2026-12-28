@@ -16,9 +16,10 @@ import (
 type Class string
 
 const (
-	// ClassInvalidAddress: Message.To breaks the recipient rule (validRecipient):
+	// ClassInvalidAddress: Message.To breaks the recipient rule (ValidRecipient):
 	// not one bare printable-ASCII address of at most 254 bytes that net/mail
-	// parses back to itself, or it contains "=?". Decided before any dial.
+	// parses back to itself, or it contains "=?", or its domain is the reserved
+	// .invalid name (refusesReservedDomain). Decided before any dial.
 	ClassInvalidAddress Class = "invalid_address"
 	// ClassInvalidMessage: the Subject breaks validSubject (empty, invalid UTF-8,
 	// a control character, U+2028/U+2029, or "=?"), the Ref breaks validRef, a

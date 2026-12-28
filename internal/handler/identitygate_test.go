@@ -32,6 +32,7 @@ func gatedPanel(t *testing.T, flag bool, admins *fakeAdmins) http.Handler {
 	h.Mount(r)
 	registerPanel(r, h)
 	reached := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	withProbeRoutes(h, scopeFree, "GET /admin/zz-gated", "POST /admin/zz-gated")
 	h.mountGated(r, adminauth.SurfaceSwitch, func(r chi.Router) {
 		r.With(h.Protect()).Get("/admin/zz-gated", reached)
 		r.With(h.ProtectWriting()).Post("/admin/zz-gated", reached)

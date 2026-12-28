@@ -162,6 +162,7 @@ func TestShiftSnapshot00095_TheCheckAdmitsTheTapsThreeShapesAndRefusesEveryOther
 	d := appDB(t)
 	w := bdNewWorld(t, d)
 	person := bdEmployee(t, d, w, &w.branchA, nil)
+	writer := bdWriter(t, d, w) // a manual row's writer (00133, M17-49)
 	rollback := errors.New("roll back")
 	type snap struct {
 		source     *string
@@ -214,12 +215,16 @@ func TestShiftSnapshot00095_TheCheckAdmitsTheTapsThreeShapesAndRefusesEveryOther
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := d.WithTenant(context.Background(), w.tenant, func(ctx context.Context, tx pgx.Tx) error {
-				_, e := store.New(tx).InsertTransaction(ctx, store.InsertTransactionParams{
+				p := store.InsertTransactionParams{
 					TenantID: w.tenant, EmployeeID: &person, LocationID: &w.branchA, Type: tc.direction,
 					OccurredAt: time.Now().UTC(), Verdict: tc.verdict, Channel: tc.channel,
 					ShiftSource: tc.snap.source, ShiftStart: tc.snap.start, ShiftEnd: tc.snap.end,
 					ShiftOvernight: tc.snap.overnight, ShiftTimezone: tc.snap.zone,
-				})
+				}
+				if tc.channel == "manual" {
+					p.EnteredBy = &writer
+				}
+				_, e := store.New(tx).InsertTransaction(ctx, p)
 				if e != nil {
 					return e
 				}
@@ -407,9 +412,11 @@ func TestShiftSnapshot00095_TheAlterScansNothing(t *testing.T) {
 // (lockForDowns), and the Down may take no strong lock outside it.
 func TestShiftSnapshot00095_TheDownRefusesASnapshotAndOtherwiseGivesBack(t *testing.T) {
 	ctx, tx := opTx(t)
+	dsReadCommitted(t, ctx, tx) // the walk sets transactions rows aside more than once
 	up, down := opMigrationSections(t, shiftSnapshotFile)
-	// qrLiveDownTables since M16-19: the walk below starts with 00113's and 00112's Downs (qlDown).
-	lockForDowns(t, ctx, tx, qrLiveDownTables)
+	// qrLiveDownTables since M16-19: the walk below starts with 00113's and 00112's Downs (qlDown); since M17-46
+	// with 00168's before them (qlWalkTables).
+	lockForDowns(t, ctx, tx, qlWalkTables)
 	head := ssRead(t, ctx, tx)
 
 	t.Run("a snapshot refuses the Down", func(t *testing.T) {
@@ -475,8 +482,8 @@ func TestShiftSnapshot00095_TheDownRefusesASnapshotAndOtherwiseGivesBack(t *test
 			if want := cgString(t, sp, cgAllColumnsBut); at94.appInsert != want {
 				t.Errorf("after 00095's Down tappa_app INSERTs\n %s\nwant every column but id and created_at\n %s", at94.appInsert, want)
 			}
-			if extra := strongTableLocksOutside(t, ctx, sp, qrLiveDownTables); len(extra) > 0 {
-				t.Errorf("the Downs took a strong lock on %v, outside the three 00112's names", extra)
+			if extra := strongTableLocksOutside(t, ctx, sp, qlWalkTables); len(extra) > 0 {
+				t.Errorf("the Downs took a strong lock on %v, outside the tables 00168's and 00112's name", extra)
 			}
 			opRunSection(t, ctx, sp, up, "00095 Up again")
 			clUp(t, ctx, sp)

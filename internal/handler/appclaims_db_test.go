@@ -18,13 +18,15 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/claim"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/test/dbenv"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 func TestAppClaimsDB_ListSendAndTheContextsHolder(t *testing.T) {
 	h := newAppHarness(t)
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the fixture's check-in is written as the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the fixture's check-in is written as the owner")
 	}
 	if err := h.app.ServeClaims(h.claims, h.cfg); err != nil {
 		t.Fatal(err)
@@ -37,8 +39,10 @@ func TestAppClaimsDB_ListSendAndTheContextsHolder(t *testing.T) {
 	t.Cleanup(func() { _ = owner.Close(context.Background()) })
 
 	// A check-in 30 hours ago with no clock-out: stale, so it takes a claim. Its business day is the
-	// person's 05:00 cutoff in the business's zone.
-	if _, err := owner.Exec(ctx, `UPDATE employees SET day_cutoff = '05:00' WHERE tenant_id = $1 AND id = $2`, h.tenantID, h.employeeID); err != nil {
+	// person's 05:00 cutoff in the business's zone -- dated (M17-28: the tap and the claim read the person's dated
+	// row, not employees.day_cutoff; fixtures.DatePersonCutoff writes both), newer than the harness's far one.
+	five := 5 * time.Hour
+	if err := fixtures.DatePersonCutoff(ctx, fixtureOwner(t), h.tenantID, h.employeeID, &five); err != nil {
 		t.Fatal(err)
 	}
 	var zone string

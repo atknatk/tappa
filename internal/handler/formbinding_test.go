@@ -161,6 +161,7 @@ func formBindingAuthUnder(t *testing.T, identity bool, admins *fakeAdmins, probe
 	r := chi.NewRouter()
 	a.Mount(r)
 	if probe != nil {
+		withProbeRoutes(a, scopeFree, "POST /admin/test-probe", "POST /admin/test-probe-open")
 		r.With(a.ProtectWriting()).Post("/admin/test-probe", probe)
 		r.With(a.protectWritingThroughSuspension()).Post("/admin/test-probe-open", probe)
 	}
@@ -217,6 +218,16 @@ var nonPanelPostActions = map[string]bool{
 	// M16-23: the activation wizard's manager-approval forms -- the phone's own, no panel session
 	// (activateapproval.go; the synchronizer token in the activation cookie is their guard).
 	`"/activate/approval"`: true, `"/activate/approval/collect"`: true,
+	// M17-56: the employee's own leave request -- the phone's own page, no panel session (myleave.go; the
+	// session-bound form token is its guard).
+	`"/me/leave"`: true,
+	// M16-51: the staff app password page -- the e-mailed link is its credential, no panel session
+	// (staffpassword.go; the synchronizer token in the link cookie is its guard).
+	`"/staff/password"`: true,
+	// M16-55: "Delete a business account" -- the panel's e-mail and password (step 1) and the signed step
+	// cookie (step 2) are its credential, no panel session (accountdeletion.go; the synchronizer token in the
+	// step cookie is its guard).
+	`{ templ.SafeURL(accountDeletionHref(v.App)) }`: true,
 }
 
 // boundAction is how a bound form writes its action (components.Bound on the render ctx).

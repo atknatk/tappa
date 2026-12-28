@@ -190,6 +190,13 @@ simulate-day:
 seed-timesheets: require-db-env
 	go test -tags timesheetseed -count=1 -timeout=30m -v -run '^TestSeedDB_MaltaCalculatorTestWeek$$' ./internal/domain/checkin
 
+## seed-shifts: KF St Julians -- uc haftalik vardiya plani, planin kendi yazmalariyla, sahip olarak (M17-19)
+# Yalniz dev veritabani (TAPPA_ENV=dev + loopback DSN + dev seed'i; ayrinti internal/domain/shifts/planseed_db_test.go).
+# Build tag'in arkasinda: `make test` onu kosmaz, `make lint` derler. Ilk hafta replace-day, ondan sablon, ikinci hafta
+# kopya (suresi basilir -- M17-15 madde 12), ucuncu hafta sablondan. Bir pencere bir kez planlanir; dolu haftayi reddeder.
+seed-shifts: require-db-env
+	go test -tags planseed -count=1 -timeout=10m -v -run '^TestSeedDB_KFStJuliansPlan$$' ./internal/domain/shifts
+
 ## sandbox-local: yerel sandbox -- yeni veritabani + yetkiler + migration + .sandbox-local/<db>.env (API-14)
 # Yalniz loopback; var olan veritabanini ya da env dosyasini reddeder (hicbir sey silinmez). Anahtarlar
 # taze uretilir, hicbiri basilmaz. Tarif: deploy/README.md "Sandbox (API-11)" §9.
@@ -392,7 +399,7 @@ require-db-env:
 # TestMakeTest_TheRaceOptOutIsAClosedList keeps this list these two.
 # HOW IT WORKS, AND IT IS NOT DOCUMENTED: go build puts its own -race first and the per-package
 # flags after it, so the compiler sees `-race -race=false` and the last one wins (measured with
-# go build -n, the same on go1.26.10, go1.26.11 and go1.27.1). Check it again on a toolchain bump (the T180
+# go build -n, the same on go1.26.10, go1.26.11, go1.26.12 and go1.27.1). Check it again on a toolchain bump (the T180
 # day). A change can only show as slower runs or a red build, never as a silently weaker detector:
 # -race stays on every other package whatever this line does.
 RACE_OPT_OUT := -gcflags=golang.org/x/crypto/blowfish=-race=false -gcflags=regexp/...=-race=false
@@ -547,8 +554,10 @@ cover: require-db-env
 	go tool cover -func=coverage.out | tail -1
 
 ## lint: vet + staticcheck
+# The second vet compiles the plan seed behind its build tag (make seed-shifts) in CI; nothing runs it there.
 lint:
 	go vet ./...
+	go vet -tags planseed ./internal/domain/shifts
 	go run honnef.co/go/tools/cmd/staticcheck@2025.1.1 ./...
 
 ## fmt: gofmt + templ fmt

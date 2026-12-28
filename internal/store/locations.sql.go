@@ -519,6 +519,30 @@ func (q *Queries) GetLocationForTap(ctx context.Context, arg GetLocationForTapPa
 	return i, err
 }
 
+const getLocationIDByExternalRef = `-- name: GetLocationIDByExternalRef :one
+SELECT id
+FROM locations
+WHERE tenant_id = $1
+  AND external_ref = $2
+`
+
+type GetLocationIDByExternalRefParams struct {
+	TenantID    uuid.UUID
+	ExternalRef *string
+}
+
+// The venue this business has bound to the integrator's ref, NOT locked (M17-43): the employment PUT names a home
+// venue by its ref and resolves it before it takes its unit keys. A ref another business holds -- a holding peer's
+// included -- is no row here (RLS and the explicit predicate), the same answer as a ref nobody holds, so the 404 tells
+// the caller nothing about other businesses (the card's Kabul 6). M17-44: GET /v1/shifts' `location` filter resolves
+// its ref here too, in the shifts read's own transaction; a venue whose external_ref is NULL is never found by it.
+func (q *Queries) GetLocationIDByExternalRef(ctx context.Context, arg GetLocationIDByExternalRefParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getLocationIDByExternalRef, arg.TenantID, arg.ExternalRef)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getLocationWiFi = `-- name: GetLocationWiFi :one
 SELECT id, tenant_id, name, wifi_ssid
 FROM locations
@@ -703,13 +727,17 @@ SELECT l.id, l.name, l.static_ips, l.gps_lat, l.gps_lng,
            AND d.location_id = l.id) AS department_count
 FROM locations l
 WHERE l.tenant_id = $1
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager's venues are the request's view -- before the LIMIT.
+  AND ($2::boolean OR l.id = ANY($3::uuid[]))
 ORDER BY l.name, l.id
-LIMIT $2
+LIMIT $4
 `
 
 type ListPanelLocationsParams struct {
-	TenantID uuid.UUID
-	RowLimit int32
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	RowLimit       int32
 }
 
 type ListPanelLocationsRow struct {
@@ -781,7 +809,12 @@ type ListPanelLocationsRow struct {
 // bound rests on, and it does not move.) The bound below is therefore a CEILING that says
 // so when it is reached, not a pager.
 func (q *Queries) ListPanelLocations(ctx context.Context, arg ListPanelLocationsParams) ([]ListPanelLocationsRow, error) {
-	rows, err := q.db.Query(ctx, listPanelLocations, arg.TenantID, arg.RowLimit)
+	rows, err := q.db.Query(ctx, listPanelLocations,
+		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

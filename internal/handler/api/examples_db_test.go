@@ -96,7 +96,7 @@ type exampleStory map[string]exampleAnswer
 
 func runExampleStory(t *testing.T) exampleStory {
 	t.Helper()
-	w := newPunchWorld(t, unmetered)
+	w := newPunchWorld(t, unmetered, wiredEmployment(t))
 	r := w.r
 	story := exampleStory{}
 	ctx := context.Background()
@@ -223,7 +223,7 @@ func runExampleStory(t *testing.T) exampleStory {
 	// person tier, in each employer's own context; nothing of it reaches an example's body.
 	for _, b := range []punchBiz{kf, km} {
 		if err := r.d.WithTenant(ctx, b.id, func(ctx context.Context, tx pgx.Tx) error {
-			_, e := fixtures.GiveFarDayCutoff(ctx, tx, b.id, b.emp, time.Now())
+			_, e := fixtures.GiveFarDayCutoff(ctx, tx, r.owner, b.id, b.emp, time.Now())
 			return e
 		}); err != nil {
 			t.Fatalf("the employee's day cutoff: %v", err)
@@ -365,6 +365,74 @@ func runExampleStory(t *testing.T) exampleStory {
 	ping := posts[len(posts)-1]
 	story["webhook ping"] = exampleAnswer{header: ping.header, body: ping.body}
 	t.Logf("example webhook ping:\n%s", ping.body)
+
+	// The shift plan (section 9.6, M17-44), before employment marks KF connected to its RMS: KF's page is the plan of
+	// record (authoritative true). An owner writes Jane's slice at Valletta's venue unit on the timesheet's day,
+	// 09:00-17:00, as the panel's replace-day writes it (shifts_db_test.go's planSlice).
+	w.planSlice(kf, kf.emp, kf.venue, nil, day, "09:00", "17:00")
+	plan := r.do(http.MethodGet, "/v1/shifts?"+tq, kf.raw, "")
+	must("listShifts", plan.Code, http.StatusOK, plan.Body.String())
+	record("listShifts 200", plan, plan.Body.Bytes(), nil, tq)
+
+	// Employment (section 5.7, M17-43), LAST so no answer above sees Jane's home venue: the operator marks KF connected
+	// to its RMS (00166 -- the sub-resource opens only there), KF places Jane at Valletta, full time, paid hourly, from
+	// her hire week's Monday (she has no home unit yet), and reads it back.
+	w.exec(`UPDATE tenants SET rms_connected_at = clock_timestamp() WHERE id = $1`, kf.id)
+	t.Cleanup(func() {
+		if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET rms_connected_at = NULL WHERE id = $1`, kf.id); err != nil {
+			t.Errorf("cleanup the RMS mark: %v", err)
+		}
+	})
+	jobBody := `{"locationRef":"KF-VLT","employmentType":"full_time","registrationStatus":"registered","contractHours":"40",` +
+		`"standardHoursPerDay":"8","payType":"hourly","payTypeFrom":"2026-11-02","hireDate":"2026-11-02"}`
+	putAnswer := r.do(http.MethodPut, employmentPathOf("E-1042"), kf.raw, jobBody)
+	must("putEmployment", putAnswer.Code, http.StatusOK, putAnswer.Body.String())
+	record("putEmployment 200", putAnswer, putAnswer.Body.Bytes(), []byte(jobBody), "")
+	getAnswer := r.do(http.MethodGet, employmentPathOf("E-1042"), kf.raw, "")
+	must("getEmployment", getAnswer.Code, http.StatusOK, getAnswer.Body.String())
+	record("getEmployment 200", getAnswer, getAnswer.Body.Bytes(), nil, "")
+
+	// The manual records (section 9.5, M17-53), after employment: the operator turns KF's corrections on (00166's
+	// switch; KF is connected above), and a manager of KF enters Jane's check-out by hand at her home venue on the
+	// timesheet's day (a minute past its local midnight: on the day, never ahead of now) -- written after the opening,
+	// so it is listed, counted, and no claim wrote it.
+	w.exec(`UPDATE tenants SET feed_corrections_from = clock_timestamp() WHERE id = $1`, kf.id)
+	t.Cleanup(func() {
+		if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL WHERE id = $1`, kf.id); err != nil {
+			t.Errorf("cleanup the corrections switch: %v", err)
+		}
+	})
+	w.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type, queued, entered_by, practice)
+	        SELECT e.tenant_id, e.id, e.location_id,
+	               (date_trunc('day', j.occurred_at AT TIME ZONE n.timezone) + interval '1 minute') AT TIME ZONE n.timezone,
+	               'ok', 'manual', 'out', false, $3, false
+	          FROM employees e, transactions j, tenants n
+	         WHERE e.tenant_id = $1 AND e.external_ref = 'E-1042' AND j.id = $2 AND n.id = e.tenant_id`, kf.id, joeIn, kf.admin)
+	manualAnswer := r.do(http.MethodGet, "/v1/manual-records?"+tq, kf.raw, "")
+	must("listManualRecords", manualAnswer.Code, http.StatusOK, manualAnswer.Body.String())
+	record("listManualRecords 200", manualAnswer, manualAnswer.Body.Bytes(), nil, tq)
+
+	// The approved leave (section 9.7, M17-45), after employment: KF is connected above (the read opens only there). A
+	// manager's approved annual day of Jane's on the timesheet's day -- its class is paid, its type is not on the wire.
+	w.approvedLeave(kf, day)
+	leaveAnswer := r.do(http.MethodGet, "/v1/leave?"+tq, kf.raw, "")
+	must("listLeave", leaveAnswer.Code, http.StatusOK, leaveAnswer.Body.String())
+	record("listLeave 200", leaveAnswer, leaveAnswer.Body.Bytes(), nil, tq)
+
+	// The connected system's plan (section 9.8, M17-44b), after employment: KF is connected above (the write opens only
+	// there). Jane's slice at Valletta's own unit on next week's Monday, 09:00-17:00 -- a week ahead, because a week's
+	// plan locks when the week begins. Before the week lock below, which locks this week alone.
+	planBody := `{"location":"KF-VLT","department":null,"dates":["` + planNextMonday() + `"],"slices":[{"start":"09:00","end":"17:00"}]}`
+	planAnswer := r.do(http.MethodPut, "/v1/employees/E-1042/shifts", kf.raw, planBody)
+	must("putShifts", planAnswer.Code, http.StatusOK, planAnswer.Body.String())
+	record("putShifts 200", planAnswer, planAnswer.Body.Bytes(), []byte(planBody), "")
+
+	// The week lock (section 4.1, M17-47), LAST so no answer above meets a locked week: KF is connected above, and the
+	// connected system locks Valletta's current week (KF was created today, so its first week is the only one in range).
+	weekBody := `{"locked":true}`
+	weekAnswer := r.do(http.MethodPut, "/v1/locations/KF-VLT/weeks/"+s47ThisMonday(), kf.raw, weekBody)
+	must("putWeek", weekAnswer.Code, http.StatusOK, weekAnswer.Body.String())
+	record("putWeek 200", weekAnswer, weekAnswer.Body.Bytes(), []byte(weekBody), "")
 	return story
 }
 
@@ -375,6 +443,12 @@ var volatileExampleKeys = map[string]bool{
 	"recordedAt": true, "asOf": true, "nextCursor": true, "tagId": true, "deliveryId": true, "sentAt": true,
 	// The timesheet's days are the run's own day (the story runs live).
 	"from": true, "to": true, "date": true,
+	// So is the shift plan's slice (M17-44): its day and the instants of its wall clocks.
+	"workDate": true, "startsAt": true, "endsAt": true,
+	// So is the approved leave's record (M17-45): its last day and, once cancelled, the cancellation's instant.
+	"through": true, "cancelledAt": true,
+	// So are the plan write's dates (M17-44b): a week ahead of the run's (a list: each date is compared by kind).
+	"dates": true,
 }
 
 // sameExample compares an example with an answer (both in the subset's types), path naming where.
@@ -400,7 +474,8 @@ func sameExample(path string, example, answer any, volatile bool) error {
 			return fmt.Errorf("%s: the example is a list of %d, the answer %v", path, len(e), answer)
 		}
 		for i := range e {
-			if err := sameExample(fmt.Sprintf("%s[%d]", path, i), e[i], a[i], false); err != nil {
+			// A volatile key's list is volatile item by item (the plan write's dates); every other list is compared exactly.
+			if err := sameExample(fmt.Sprintf("%s[%d]", path, i), e[i], a[i], volatile); err != nil {
 				return err
 			}
 		}
@@ -477,8 +552,21 @@ var storyExamples = map[string]struct{ request, answer []string }{
 	"listTimesheets 200 km":     {answer: []string{"paths", "/v1/timesheets", "get", "responses", "200", "content", "application/json", "examples", "km", "value"}},
 	"getBusiness 200":           {answer: []string{"paths", "/v1/business", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
 	"getBusiness 200 connected": {answer: []string{"paths", "/v1/business", "get", "responses", "200", "content", "application/json", "examples", "connected", "value"}},
-	"webhook punch":             {answer: []string{"webhooks", "punch", "post", "requestBody", "content", "application/json", "examples", "jane", "value"}},
-	"webhook ping":              {answer: []string{"webhooks", "ping", "post", "requestBody", "content", "application/json", "examples", "ping", "value"}},
+	"putEmployment 200": {
+		request: []string{"paths", "/v1/employees/{ref}/employment", "put", "requestBody", "content", "application/json", "examples", "jane", "value"},
+		answer:  []string{"paths", "/v1/employees/{ref}/employment", "put", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"getEmployment 200": {answer: []string{"paths", "/v1/employees/{ref}/employment", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"putShifts 200": {
+		request: []string{"paths", "/v1/employees/{ref}/shifts", "put", "requestBody", "content", "application/json", "examples", "jane", "value"},
+		answer:  []string{"paths", "/v1/employees/{ref}/shifts", "put", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"putWeek 200": {
+		request: []string{"paths", "/v1/locations/{ref}/weeks/{monday}", "put", "requestBody", "content", "application/json", "examples", "lock", "value"},
+		answer:  []string{"paths", "/v1/locations/{ref}/weeks/{monday}", "put", "responses", "200", "content", "application/json", "examples", "locked", "value"}},
+	"listManualRecords 200": {answer: []string{"paths", "/v1/manual-records", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
+	"listShifts 200":        {answer: []string{"paths", "/v1/shifts", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
+	"listLeave 200":         {answer: []string{"paths", "/v1/leave", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"webhook punch":         {answer: []string{"webhooks", "punch", "post", "requestBody", "content", "application/json", "examples", "jane", "value"}},
+	"webhook ping":          {answer: []string{"webhooks", "ping", "post", "requestBody", "content", "application/json", "examples", "ping", "value"}},
 }
 
 // TestOpenAPI_TheExamplesAreTheHandlersAnswers (M11 API-12): every request and answer example of

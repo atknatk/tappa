@@ -8,13 +8,18 @@ package handler
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"html"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -29,10 +34,18 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/oauth"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
 const consentRedirect = "https://consent.example/api/integrations/taptime/callback"
+
+// consentOAuthKey is the fixture's fake TAPPA_OAUTH_HMAC_KEY.
+var consentOAuthKey = bytes.Repeat([]byte("c"), 32)
+
+// startAgainFromTheApp is problemOAuthChanged's title as the page draws it: a pending request that does
+// not open -- expired, tampered, or of the cookie's earlier shape -- is answered with it.
+const startAgainFromTheApp = "This request changed — start again from the app"
 
 type consentFixture struct {
 	t        *testing.T
@@ -66,7 +79,7 @@ func newConsentFixture(t *testing.T, tune ...func(*config.Config, *fakeAdmins)) 
 	t.Helper()
 	dsn, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping the app consent's end-to-end tests")
+		dbenv.Skip(t, "DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping the app consent's end-to-end tests")
 	}
 	ctx := context.Background()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(dsn)})
@@ -108,7 +121,7 @@ func newConsentFixture(t *testing.T, tune ...func(*config.Config, *fakeAdmins)) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := bytes.Repeat([]byte("c"), 32)
+	key := consentOAuthKey
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	if f.srv, err = oauth.NewServer(key, data, trail, log); err != nil {
 		t.Fatal(err)
@@ -314,6 +327,97 @@ func TestOAuthConsentDB_ARequestIsCheckedBeforeTheSession(t *testing.T) {
 	}
 }
 
+// TestOAuthConsentDB_APendingScopeDrawsNoConsentPage (karar (koordinatör yetkisiyle, 2026-12-25)): a word of the closed
+// set whose consent sentence waits for the USER's approval (oauth's pendingUserApproval -- none since O1, USER 2026-12-26;
+// the loop below is empty until a word is pending again) is refused: from an app whose allowed set holds it, a request
+// naming any one -- alone or beside an open scope -- is a 303 to the registered URI with invalid_scope before
+// any page is drawn: no pending cookie, and no pending scope's sentence in the answer. A pending request sealed with any one (as
+// no product path writes one) is refused the same way at /continue and at "Allow", and no code is written. CONTROL: an
+// open scope from the same app draws the consent page with its sentence; so does each of O1's five approved words
+// (employment:read, employment:write, leave:read, manual-records:read, shifts:read), with its approved sentence.
+func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
+	f := newConsentFixture(t)
+	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{employees:read,employees:write,employment:read,employment:write,leave:read,manual-records:read,shifts:read,timesheets:read}' WHERE id = $1`, f.client)
+	pending := slices.DeleteFunc(slices.Clone(oauth.KnownScopes), func(w string) bool { return !oauth.PendingUserApproval(w) })
+	if len(pending) == 0 {
+		t.Log("NOTE: no word is pending (O1, USER 2026-12-26), so the refusal cases below run none; the gate's behaviour " +
+			"is internal/oauth's TestOAuthScope_ASyntheticPendingWordIsRefusedAtEveryCheck")
+	}
+	approved := []string{oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite, oauth.ScopeLeaveRead, oauth.ScopeManualRecordsRead,
+		oauth.ScopeShiftsRead}
+	for _, p := range approved {
+		if oauth.ScopeLabel(p) == "" || oauth.PendingUserApproval(p) {
+			t.Fatalf("PREMISE: %s has no consent sentence or is still pending (O1 approved it)", p)
+		}
+	}
+	b := f.browser()
+	ask := func(scope string) *httptest.ResponseRecorder {
+		t.Helper()
+		q, _ := consentQuery(f.client, consentRedirect, "st-p")
+		q.Set("scope", scope)
+		return b.do(http.MethodGet, oauthAuthorizeHref+"?"+q.Encode(), nil)
+	}
+	rec := ask("timesheets:read")
+	if rec.Code != 200 || !strings.Contains(htmlOf(t, rec), "Read the hours your employees worked") {
+		t.Fatalf("CONTROL: an open scope's consent page: %d", rec.Code)
+	}
+	delete(b.cookies, oauth.RequestCookieName)
+	for _, a := range approved {
+		rec := ask(a)
+		if rec.Code != 200 || !strings.Contains(htmlOf(t, rec), html.EscapeString(oauth.ScopeLabel(a))) {
+			t.Errorf("O1: the approved %s's consent page: %d, its sentence drawn: %t", a, rec.Code,
+				strings.Contains(rec.Body.String(), html.EscapeString(oauth.ScopeLabel(a))))
+		}
+		delete(b.cookies, oauth.RequestCookieName)
+	}
+	// refused holds every answer to a pending request: a 303 to the registered URI with invalid_scope, and no consent
+	// page and no pending scope's sentence anywhere in it -- the requested one's or any other's.
+	refused := func(t *testing.T, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		loc, _ := url.Parse(rec.Header().Get("Location"))
+		if rec.Code != http.StatusSeeOther || loc == nil || loc.Scheme+"://"+loc.Host+loc.Path != consentRedirect ||
+			loc.Query().Get("error") != oauth.ErrorInvalidScope || loc.Query().Get("state") != "st-p" {
+			t.Fatalf("%d %q; want a 303 to the registered URI with invalid_scope", rec.Code, rec.Header().Get("Location"))
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, "wants to connect") {
+			t.Fatal("the answer draws the consent page")
+		}
+		for _, q := range pending {
+			if strings.Contains(body, oauth.ScopeLabel(q)) {
+				t.Errorf("the answer carries %s's sentence", q)
+			}
+		}
+	}
+	for _, p := range pending {
+		delete(b.cookies, oauth.RequestCookieName)
+		for _, scope := range []string{p, "timesheets:read " + p} {
+			t.Run(scope, func(t *testing.T) {
+				rec := ask(scope)
+				refused(t, rec)
+				for _, c := range rec.Result().Cookies() {
+					if c.Name == oauth.RequestCookieName && c.MaxAge >= 0 {
+						t.Fatal("a pending request cookie was written for a pending scope")
+					}
+				}
+			})
+		}
+		sealed, err := f.srv.Hasher().SealRequest(oauth.Request{ClientID: f.client, RedirectURI: consentRedirect, ResponseType: "code",
+			Method: oauth.MethodS256, Challenge: strings.Repeat("A", 43), Scopes: oauth.Canonical([]string{p, oauth.ScopeTimesheetsRead}),
+			State: "st-p", Created: time.Now().Unix()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.cookies[oauth.RequestCookieName] = sealed
+		refused(t, b.do(http.MethodGet, oauthContinueHref, nil))
+		b.cookies[oauth.RequestCookieName] = sealed
+		refused(t, b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {f.srv.Hasher().RequestDigest(sealed)}}))
+	}
+	if n := f.count(`SELECT count(*) FROM oauth_codes WHERE tenant_id = $1`, f.tenantID); n != 0 {
+		t.Fatalf("%d code(s) written for a pending scope", n)
+	}
+}
+
 // TestOAuthConsentDB_TheOwnerApprovesAndTheCodeExchanges (§4.3-§4.6): the page -- arrived at from
 // another site (the named mintGate exception: 200 and the cookie) -- names the app, the business and the
 // return host, lists the scopes in words, carries its headers (frame-ancestors 'none', DENY, no-store,
@@ -422,7 +526,8 @@ func TestOAuthConsentDB_ADeniedOrRecheckedRequest(t *testing.T) {
 	// Expired: eleven minutes later.
 	rd = open("late")
 	f.set(func(f *consentFixture) { f.clock = f.clock.Add(11 * time.Minute) })
-	if rec := b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {rd}}); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" {
+	if rec := b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {rd}}); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" ||
+		!strings.Contains(htmlOf(t, rec), startAgainFromTheApp) {
 		t.Fatalf("an expired cookie: %d", rec.Code)
 	}
 	if rec := b.do(http.MethodGet, oauthContinueHref, nil); rec.Code != http.StatusBadRequest {
@@ -432,9 +537,14 @@ func TestOAuthConsentDB_ADeniedOrRecheckedRequest(t *testing.T) {
 	// Tampered.
 	rd = open("tamper")
 	b.cookies[oauth.RequestCookieName] = b.cookies[oauth.RequestCookieName][:20] + "x" + b.cookies[oauth.RequestCookieName][21:]
-	if rec := b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {rd}}); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" {
+	if rec := b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {rd}}); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" ||
+		!strings.Contains(htmlOf(t, rec), startAgainFromTheApp) {
 		t.Fatalf("a tampered cookie: %d", rec.Code)
 	}
+	// A cookie of the earlier shape (the scopes as words, before ADR 0047's note of 2026-12-25) is not
+	// driven here: it is ErrRequestInvalid in oauth's TestOAuthRequest_AnUnreadableScopeSetIsRefused, and
+	// readPending answers every ErrRequestInvalid as the tampered cookie above -- 400, the "start again"
+	// page, no redirect, no code.
 	// The scopes narrowed in between -> invalid_scope at the registered URI.
 	rd = open("narrowed")
 	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{timesheets:read}' WHERE id = $1`, f.client)
@@ -712,7 +822,8 @@ func TestOAuthConsentDB_ASwitchLandsOnTheConsentOfTheNewBusiness(t *testing.T) {
 
 // TestOAuthConsentDB_AnIdentitySignInLandsOnContinue (§4.2; review D1 b): with TAPPA_ADMIN_IDENTITY on,
 // the person's sign-in (completePersonLogin) with a pending request in the browser is a 303 to the ONE
-// continue path; without one, to /admin.
+// continue path; without one, to /admin; with one that has expired, the consent's 400 "start again"
+// page and the cookie cleared (ADR 0047's note of 2026-12-25).
 func TestOAuthConsentDB_AnIdentitySignInLandsOnContinue(t *testing.T) {
 	var self *consentFixture
 	f := newConsentFixture(t, func(cfg *config.Config, admins *fakeAdmins) {
@@ -724,22 +835,30 @@ func TestOAuthConsentDB_AnIdentitySignInLandsOnContinue(t *testing.T) {
 	})
 	self = f
 	f.set(func(f *consentFixture) { f.signedIn = false })
-	for _, pending := range []bool{true, false} {
+	for _, kind := range []string{"pending", "none", "expired"} {
 		b := f.browser()
-		if pending {
+		if kind != "none" {
 			q, _ := consentQuery(f.client, consentRedirect, "id")
 			if rec := b.do(http.MethodGet, oauthAuthorizeHref+"?"+q.Encode(), nil); rec.Header().Get("Location") != adminLoginPath {
 				t.Fatalf("PREMISE: signed out, the request is %d %q", rec.Code, rec.Header().Get("Location"))
 			}
 		}
 		csrf := csrfFrom(t, htmlOf(t, b.do(http.MethodGet, "/admin/login", nil)))
+		if kind == "expired" {
+			f.set(func(f *consentFixture) { f.clock = f.clock.Add(11 * time.Minute) })
+		}
 		rec := b.do(http.MethodPost, "/admin/login", url.Values{"csrf": {csrf}, "email": {"owner@example.test"}, "password": {"right"}})
+		f.set(func(f *consentFixture) { f.clock = time.Now() })
+		if kind == "expired" {
+			startsAgain(t, b, rec, "an identity sign-in with an expired pending request")
+			continue
+		}
 		want := "/admin"
-		if pending {
+		if kind == "pending" {
 			want = oauthContinueHref
 		}
 		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
-			t.Fatalf("pending %v: the identity sign-in lands on %d %q, want %s", pending, rec.Code, rec.Header().Get("Location"), want)
+			t.Fatalf("%s: the identity sign-in lands on %d %q, want %s", kind, rec.Code, rec.Header().Get("Location"), want)
 		}
 	}
 	if f.adminsPersonCalls() == 0 {
@@ -748,10 +867,11 @@ func TestOAuthConsentDB_AnIdentitySignInLandsOnContinue(t *testing.T) {
 }
 
 // TestOAuthConsentDB_ASignedInSignInPageLandsOnAPendingConsent (T318): the sign-in page sends a
-// signed-in browser where a completed sign-in lands (landingAfterSignIn). With a valid pending
+// signed-in browser where a completed sign-in lands (landAfterSignIn). With a valid pending
 // request that is the consent's continue page, which draws the consent and approves nothing; a
-// tampered or expired request cookie is not a pending request, so the panel. None of these GETs
-// writes a code.
+// tampered or expired request cookie is cleared and answered with the consent's 400 "start again"
+// page (ADR 0047's note of 2026-12-25), and with the cookie gone the next visit lands on the panel.
+// None of these GETs writes a code.
 func TestOAuthConsentDB_ASignedInSignInPageLandsOnAPendingConsent(t *testing.T) {
 	f := newConsentFixture(t)
 	pending := func() *browser {
@@ -776,18 +896,94 @@ func TestOAuthConsentDB_ASignedInSignInPageLandsOnAPendingConsent(t *testing.T) 
 
 	b = pending()
 	b.cookies[oauth.RequestCookieName] = b.cookies[oauth.RequestCookieName][:20] + "x" + b.cookies[oauth.RequestCookieName][21:]
+	startsAgain(t, b, b.do(http.MethodGet, adminLoginPath, nil), "a tampered request cookie on the sign-in page")
 	if rec := b.do(http.MethodGet, adminLoginPath, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin" {
-		t.Fatalf("a tampered request cookie: the sign-in page is %d %q, want 303 /admin", rec.Code, rec.Header().Get("Location"))
+		t.Fatalf("the sign-in page after the cleared cookie: %d %q, want 303 /admin", rec.Code, rec.Header().Get("Location"))
 	}
 
 	b = pending()
 	f.set(func(f *consentFixture) { f.clock = f.clock.Add(oauth.RequestMaxAge + time.Minute) })
-	if rec := b.do(http.MethodGet, adminLoginPath, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin" {
-		t.Fatalf("an expired request cookie: the sign-in page is %d %q, want 303 /admin", rec.Code, rec.Header().Get("Location"))
-	}
+	startsAgain(t, b, b.do(http.MethodGet, adminLoginPath, nil), "an expired request cookie on the sign-in page")
 	f.set(func(f *consentFixture) { f.clock = time.Now() })
 
 	if n := f.count(`SELECT count(*) FROM oauth_codes WHERE tenant_id = $1`, f.tenantID); n != 0 {
 		t.Fatalf("%d codes written by GETs", n)
+	}
+}
+
+// startsAgain asserts the answer to a pending request cookie that is there but does not open: 400, the
+// consent's "start again from the app" page, no redirect, and the cookie cleared from the browser.
+func startsAgain(t *testing.T, b *browser, rec *httptest.ResponseRecorder, what string) {
+	t.Helper()
+	if rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" || !strings.Contains(htmlOf(t, rec), startAgainFromTheApp) {
+		t.Fatalf("%s: %d %q, want 400 and the start-again page", what, rec.Code, rec.Header().Get("Location"))
+	}
+	if _, still := b.cookies[oauth.RequestCookieName]; still {
+		t.Fatalf("%s: the pending request cookie was kept", what)
+	}
+}
+
+// earlierShapeCookie is a pending request cookie as the panel wrote it before ADR 0047's note of
+// 2026-12-25: the scopes as words under "s", signed under request/v1 with the fixture's key. Built by
+// hand so the test does not depend on any code that still writes the shape.
+func earlierShapeCookie(client uuid.UUID, now time.Time) string {
+	q, _ := consentQuery(client, consentRedirect, "old")
+	body := `{"c":"` + client.String() + `","r":"` + consentRedirect + `","t":"code","m":"S256","x":"` + q.Get("code_challenge") +
+		`","s":["employees:read","employees:write","timesheets:read"],"st":"old","at":` + strconv.FormatInt(now.Unix(), 10) + `}`
+	m := hmac.New(sha256.New, consentOAuthKey)
+	m.Write([]byte("tappa/oauth/request/v1|"))
+	m.Write([]byte(body))
+	return base64.RawURLEncoding.EncodeToString([]byte(body)) + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// TestOAuthConsentDB_ASignInWithAnUnopenablePendingRequestStartsAgain (ADR 0047's note of 2026-12-25,
+// condition 3): a person who signs in holding a pending request cookie that does not open -- of the
+// cookie's earlier shape, or expired -- gets the consent's 400 "start again from the app" page and the
+// cookie cleared, not a silent landing on the panel; no code is written. With no pending cookie the
+// sign-in lands on /admin as before. CONTROL: a valid pending request still continues to the consent.
+func TestOAuthConsentDB_ASignInWithAnUnopenablePendingRequestStartsAgain(t *testing.T) {
+	f := newConsentFixture(t)
+	f.set(func(f *consentFixture) { f.signedIn = false })
+	signIn := func(b *browser, before func()) *httptest.ResponseRecorder {
+		t.Helper()
+		csrf := csrfFrom(t, htmlOf(t, b.do(http.MethodGet, "/admin/login", nil)))
+		if before != nil {
+			before()
+		}
+		return b.do(http.MethodPost, "/admin/login", url.Values{"csrf": {csrf}, "email": {"owner@example.test"}, "password": {"right"}})
+	}
+	pending := func() *browser {
+		t.Helper()
+		b := f.browser()
+		q, _ := consentQuery(f.client, consentRedirect, "sign-in")
+		if rec := b.do(http.MethodGet, oauthAuthorizeHref+"?"+q.Encode(), nil); rec.Header().Get("Location") != adminLoginPath ||
+			b.cookies[oauth.RequestCookieName] == "" {
+			t.Fatalf("PREMISE: signed out, the request is %d %q with no cookie", rec.Code, rec.Header().Get("Location"))
+		}
+		return b
+	}
+
+	// CONTROL: a valid pending request continues to the consent.
+	if rec := signIn(pending(), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != oauthContinueHref {
+		t.Fatalf("CONTROL: a valid pending request: %d %q, want 303 %s", rec.Code, rec.Header().Get("Location"), oauthContinueHref)
+	}
+
+	// The earlier shape: there, signed with the right key, and it does not open.
+	b := f.browser()
+	b.cookies[oauth.RequestCookieName] = earlierShapeCookie(f.client, f.clock)
+	startsAgain(t, b, signIn(b, nil), "a pending request of the earlier shape")
+
+	// Expired: eleven minutes between the request and the sign-in.
+	b = pending()
+	startsAgain(t, b, signIn(b, func() { f.set(func(f *consentFixture) { f.clock = f.clock.Add(11 * time.Minute) }) }),
+		"an expired pending request")
+	f.set(func(f *consentFixture) { f.clock = time.Now() })
+
+	// No pending cookie at all: the panel, as before.
+	if rec := signIn(f.browser(), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin" {
+		t.Fatalf("no pending request: %d %q, want 303 /admin", rec.Code, rec.Header().Get("Location"))
+	}
+	if n := f.count(`SELECT count(*) FROM oauth_codes WHERE tenant_id = $1`, f.tenantID); n != 0 {
+		t.Fatalf("%d codes written", n)
 	}
 }

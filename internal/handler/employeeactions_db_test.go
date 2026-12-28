@@ -35,7 +35,7 @@ import (
 // harness taps once successfully, the PANEL's domain deactivates, and the same phone
 // taps again.
 //
-// 🔴 WHY NOT REUSE TestCheckinDB_Row4, WHICH ALREADY TAPS AS A DEACTIVATED PERSON.
+// 🔴 WHY NOT REUSE TestCheckinDB_Row4_DeactivatedEmployeeIsRejectedLoggedAndAlerted, WHICH ALREADY TAPS AS A DEACTIVATED PERSON.
 // That test SEEDS a 'deactivated' row, so it proves the guardrail reads the column.
 // What it cannot prove is that the panel's button is what writes it — the two halves
 // could be correct and unconnected, which is exactly the M5-04 shape this repository
@@ -73,8 +73,9 @@ func TestEmployeeActionsDB_DeactivationMakesTheNextTapARejectThatIsRECORDED(t *t
 	}
 
 	alertsBefore := h.auditCount(t, "tap.security_alert")
+	actor := uuid.New()
 	if _, err := staff.Deactivate(context.Background(), tenant.DeactivateCommand{
-		TenantID: h.tenantID, EmployeeID: emp, ActorID: uuid.New(),
+		TenantID: h.tenantID, EmployeeID: emp, ActorID: actor, Actor: markingActor{h.tenantID, actor},
 	}); err != nil {
 		t.Fatalf("Deactivate: %v", err)
 	}

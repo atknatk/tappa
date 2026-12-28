@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // externalref_db_test.go -- M11 API-1's panel writes (K-18) and K-24's address rule through the
@@ -101,7 +103,7 @@ func TestStaffDB_ExternalRefIsBoundTrailedAndRefusedByName(t *testing.T) {
 	if _, err := f.staff.ChangeExternalRef(ctx, cmd(colleague, ref)); !errors.Is(err, ErrExternalRefTaken) {
 		t.Errorf("a live colleague's ref answered %v, want ErrExternalRefTaken", err)
 	}
-	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatalf("deactivate the holder: %v", err)
 	}
 	if _, err := f.staff.ChangeExternalRef(ctx, cmd(colleague, ref)); err != nil {
@@ -152,7 +154,7 @@ func TestStaffDB_AnAddressLeftByADeactivatedPersonIsFree(t *testing.T) {
 	f.setStoredEmail(t, f.tenantID, f.employeeID, address)
 
 	add := func(name, email string) (Person, error) {
-		return f.staff.Add(ctx, AddCommand{TenantID: f.tenantID, ActorID: f.actorID, FullName: name, Email: email, LocationID: f.locationID})
+		return f.staff.Add(ctx, AddCommand{TenantID: f.tenantID, ActorID: f.actorID, Actor: f.actor(), FullName: name, Email: email, LocationID: f.locationID})
 	}
 	if _, err := add("Joe Camilleri", address); !errors.Is(err, ErrEmailTaken) {
 		t.Errorf("adding a person with a LIVE colleague's address answered %v, want ErrEmailTaken", err)
@@ -161,7 +163,7 @@ func TestStaffDB_AnAddressLeftByADeactivatedPersonIsFree(t *testing.T) {
 	if _, err := f.staff.ChangeEmail(ctx, EmailCommand{TenantID: f.tenantID, EmployeeID: other, ActorID: f.actorID, Email: address}); !errors.Is(err, ErrEmailTaken) {
 		t.Errorf("changing to a LIVE colleague's address answered %v, want ErrEmailTaken", err)
 	}
-	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatal(err)
 	}
 	rehired, err := add("Maria Borg", address)
@@ -194,7 +196,7 @@ func TestVenuesDB_ExternalRefIsBoundTrailedAndRefusedByName(t *testing.T) {
 	if err != nil || ven.ExternalRef != ref {
 		t.Errorf("Venue reads the ref %q (%v), want %q", ven.ExternalRef, err, ref)
 	}
-	screen, err := f.venues.Screen(ctx, f.tenantID)
+	screen, err := f.venues.Screen(ctx, f.tenantID, permission.ViewAll())
 	if err != nil {
 		t.Fatal(err)
 	}

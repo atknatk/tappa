@@ -43,6 +43,8 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // manualFixture is one tenant with a venue, a department and an employee, plus a
@@ -65,7 +67,7 @@ func newManualFixture(t *testing.T) *manualFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping manual entry write tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping manual entry write tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -88,6 +90,7 @@ func newManualFixture(t *testing.T) *manualFixture {
 	}
 	f.seed(t, f.tenantID, f.locationID, f.departmentID, f.employeeID)
 	f.seed(t, f.foreignTenant, uuid.New(), uuid.New(), f.foreignEmployee)
+	seedManualWriter(t, data, f.tenantID, f.actorID) // 00133 (M17-49): the actor is an active login of the business
 	return f
 }
 
@@ -322,10 +325,11 @@ func TestManualDB_TheSchemaREFUSESADirectedRefusalNow(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			var insertErr error
 			err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+				// entered_by: the fixture's actor, an active login of the business (00133, M17-49).
 				_, insertErr = tx.Exec(ctx,
-					`INSERT INTO transactions (tenant_id, employee_id, type, occurred_at, verdict, channel)
-					 VALUES ($1, $2, $3, now(), $4, 'manual')`,
-					f.tenantID, f.employeeID, c.direction, c.verdict)
+					`INSERT INTO transactions (tenant_id, employee_id, type, occurred_at, verdict, channel, entered_by)
+					 VALUES ($1, $2, $3, now(), $4, 'manual', $5)`,
+					f.tenantID, f.employeeID, c.direction, c.verdict, f.actorID)
 				return sentinel
 			})
 			if err != nil && !errors.Is(err, sentinel) {
@@ -368,7 +372,7 @@ func TestManualDB_ARecordCannotCrossATenantBoundary(t *testing.T) {
 	// correction a mutation forced: replacing `e.tenant_id = @tenant_id` with a
 	// tautology leaves every assertion in this test green, because the statement runs
 	// inside db.WithTenant and 00003's policy hides the row regardless. The belt is
-	// held separately, as text, by TestManualQuery_CARRIESTheTenantPredicate...
+	// held separately, as text, by TestManualQuery_CARRIESTheTenantPredicateItselfIsATextAssertion.
 	if n := f.countRecords(t, f.tenantID, f.foreignEmployee); n != 0 {
 		t.Errorf("%d record(s) were written for a foreign employee in this tenant", n)
 	}
@@ -417,9 +421,11 @@ func TestManualDB_TheCompositeForeignKeyFiresOnItsOWN(t *testing.T) {
 	sentinel := errors.New("rollback")
 	var code, msg string
 	err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// entered_by: the fixture's actor, an active login of the business (00133, M17-49) -- with it the
+		// manual record's check leaves a foreign person to the key.
 		_, e := tx.Exec(ctx,
-			`INSERT INTO transactions (tenant_id, employee_id, type, occurred_at, verdict, channel)
-			 VALUES ($1, $2, 'out', now(), 'ok', 'manual')`, f.tenantID, f.foreignEmployee)
+			`INSERT INTO transactions (tenant_id, employee_id, type, occurred_at, verdict, channel, entered_by)
+			 VALUES ($1, $2, 'out', now(), 'ok', 'manual', $3)`, f.tenantID, f.foreignEmployee, f.actorID)
 		if e != nil {
 			msg = e.Error()
 			if i := strings.Index(msg, "SQLSTATE "); i >= 0 && len(msg) >= i+14 {
@@ -634,7 +640,7 @@ func TestManualDB_ClosesTheOpenEntryQ18SaysNobodyWillCloseForYou(t *testing.T) {
 	if _, err := f.recorder.Record(context.Background(), f.entry(in.UTC(), manual.In)); err != nil {
 		t.Fatalf("recording the check-in: %v", err)
 	}
-	before, err := reader.Hours(context.Background(), f.tenantID, ledger.ReportFilter{Day: day})
+	before, err := reader.Hours(context.Background(), f.tenantID, ledger.ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatalf("reading the report: %v", err)
 	}
@@ -653,7 +659,7 @@ func TestManualDB_ClosesTheOpenEntryQ18SaysNobodyWillCloseForYou(t *testing.T) {
 	if _, err := f.recorder.Record(context.Background(), f.entry(out.UTC(), manual.Out)); err != nil {
 		t.Fatalf("recording the checkout: %v", err)
 	}
-	after, err := reader.Hours(context.Background(), f.tenantID, ledger.ReportFilter{Day: day})
+	after, err := reader.Hours(context.Background(), f.tenantID, ledger.ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatalf("re-reading the report: %v", err)
 	}
@@ -684,7 +690,7 @@ func TestManualDB_ClosesTheOpenEntryQ18SaysNobodyWillCloseForYou(t *testing.T) {
 	}
 }
 
-// TestManualQuery_CARRIESTheTenantPredicateItselfIsAText Assertion, and it exists
+// TestManualQuery_CARRIESTheTenantPredicateItselfIsATextAssertion, and it exists
 // because a MUTATION showed the database test above cannot see the predicate at all.
 //
 // 🔴 MEASURED, AND IT CORRECTS WHAT THE CROSS-TENANT TEST APPEARS TO PROVE. Replacing

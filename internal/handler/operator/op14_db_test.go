@@ -36,6 +36,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/handler/operator"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // TestE2E_AuditScreenReadsTheLogThroughTheDefinerAndAuditsEachView is OP-14's end-to-end
@@ -307,7 +308,7 @@ func TestE2E_AuditScreenReadsTheLogThroughTheDefinerAndAuditsEachView(t *testing
 func TestE2E_AuditWordsCoverEveryScopeAndSearchClassTheDatabaseReturns(t *testing.T) {
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the catalog is PostgreSQL's (CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the catalog is PostgreSQL's (CLAUDE.md §8)")
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -239,7 +240,7 @@ func raceDB(t *testing.T) *DB {
 	t.Helper()
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping invite DB tests (real Postgres required -- CLAUDE.md section 8, Q04)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping invite DB tests (real Postgres required -- CLAUDE.md section 8, Q04)")
 	}
 	if !strings.Contains(raw, "pool_max_conns") {
 		sep := "?"
@@ -1194,7 +1195,7 @@ func TestConsumeInvite_DeactivatedEmployeeCannotBurnTheInvite(t *testing.T) {
 	// activatable again -- proving the row above was genuinely intact, not merely
 	// unreadable, and that the EXISTS guard does not block the normal path.
 	if err := d.WithTenant(context.Background(), tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, e := tx.Exec(ctx, `UPDATE employees SET status = 'invited' WHERE id = $1 AND tenant_id = $2`, deactivatedID, tenantID)
+		_, e := tx.Exec(ctx, `UPDATE employees SET status = 'invited', returned_at = COALESCE(returned_at, now()) WHERE id = $1 AND tenant_id = $2`, deactivatedID, tenantID)
 		return e
 	}); err != nil {
 		t.Fatalf("re-enable employee for the positive control: %v", err)

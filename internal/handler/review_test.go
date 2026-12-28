@@ -101,7 +101,7 @@ func TestReviewSection_AnUnqueriedViewClaimsNothing(t *testing.T) {
 	}
 }
 
-// TestReviewBadge_AFailedCountNeverReadsAsZERO is the same class in the ONE place
+// TestReviewBadge_AFailedCountNeverReadsAsZero is the same class in the ONE place
 // it is easiest to get wrong, because the natural implementation is silent.
 //
 // 🔴 THE BADGE IS ON EVERY PANEL PAGE, so a count that fails and renders nothing
@@ -134,7 +134,7 @@ func TestReviewBadge_AFailedCountNeverReadsAsZero(t *testing.T) {
 	}
 }
 
-// TestReviewBadge_PrintsNothingWhenTheQueueIsMEASUREDEmpty is the other half, and
+// TestReviewBadge_PrintsNothingWhenTheQueueIsMeasuredEmpty is the other half, and
 // it is what stops the fix above from being "always show a badge": zero waiting is
 // a measured fact and the honest rendering of it is no badge.
 func TestReviewBadge_PrintsNothingWhenTheQueueIsMeasuredEmpty(t *testing.T) {
@@ -167,7 +167,7 @@ func TestReviewBadge_CappedCountsSayTheyAreAFloor(t *testing.T) {
 
 // --- the decision endpoint --------------------------------------------------
 
-// TestReviewDecision_RefusesAnUnknownOutcomeWithoutTOUCHINGTheDatabase.
+// TestReviewDecision_RefusesAnUnknownOutcome.
 //
 // 🔴 DEFAULTING WOULD BE THE PLAUSIBLE BUG AND IT IS THE DANGEROUS DIRECTION: a
 // mistyped, truncated or absent outcome becoming "approved" silently adds paid
@@ -266,7 +266,7 @@ func TestReviewDecision_TheLoserOfARaceIsTold(t *testing.T) {
 	}
 }
 
-// TestReviewDecision_ADoubleClickSaysYOU is the screen half of the same rule the
+// TestReviewDecision_ADoubleClickSaysYou is the screen half of the same rule the
 // database half measures in review_db_test.go.
 //
 // 🔴 THE BROKEN SENTENCE WAS "Somebody else decided that record first", SHOWN TO
@@ -301,7 +301,7 @@ func TestReviewDecision_ADoubleClickSaysYou(t *testing.T) {
 	}
 }
 
-// TestReviewDecision_TheYoursScreenNeverGUESSESTheOutcome. `was` is reflected, so
+// TestReviewDecision_TheYoursScreenNeverGuessesTheOutcome. `was` is reflected, so
 // it is held to the closed set — and an absent or unknown value must degrade to the
 // sentence with no outcome in it rather than to a default.
 func TestReviewDecision_TheYoursScreenNeverGuessesTheOutcome(t *testing.T) {
@@ -340,7 +340,7 @@ func TestReviewDecision_ARealFailureIsNotDressedAsARefusal(t *testing.T) {
 	}
 }
 
-// TestReviewDecision_ConfirmsWhatWasRecordedAndSaysTheRecordIsUNCHANGED.
+// TestReviewDecision_ConfirmsAndSaysTheRecordIsUnchanged.
 //
 // The second half is §4.3's user-facing edge: a manager who has just pressed
 // Approve must not be left thinking the tap record was altered.
@@ -544,7 +544,7 @@ func TestReviewDecision_RefusesAnOversizedBody(t *testing.T) {
 	}
 }
 
-// TestReviewDecision_AMalformedREQUESTSaysNothingAboutTheRECORD is F3's net, and
+// TestReviewDecision_AMalformedRequestSaysNothingAboutTheRecord is F3's net, and
 // it is B4's rule applied one layer out: a refusal may not name a fact the server
 // never looked up.
 //
@@ -703,6 +703,88 @@ func TestReviewDecision_AMalformedFormNeverLogsWhatWasSubmitted(t *testing.T) {
 	}
 	if n := len(reviewer.recorded()); n != 0 {
 		t.Errorf("a malformed body reached the reviewer %d time(s)", n)
+	}
+}
+
+// TestReviewDecision_AReadableFormNeverLogsItsNote is the other half of T6's net: the queue's decision
+// handler on a well-formed form, with every answer the reviewer can give. The malformed-form test above
+// covers the one path where the parser quotes the body; this one covers the paths where the handler holds
+// the note itself and then logs (or does not log) a branch. §4.7 names the note (M17-37 T6); the database
+// side (audit detail) is TestReviewDB_ADecisionWritesTwoRowsAndChangesNoTransaction.
+//
+// TWO POSITIVE CONTROLS, so the canary is never read over nothing: the reviewer received the note intact
+// (the handler held it, so it could have leaked), and every refusal branch did write its log line (the
+// buffer is the handler's logger, at Debug, so a line at any level lands in it).
+func TestReviewDecision_AReadableFormNeverLogsItsNote(t *testing.T) {
+	const canary = "CANARYNOTE7F3A"
+	tests := []struct {
+		name     string
+		err      error
+		wantCode int
+		wantLine bool
+	}{
+		{"recorded", nil, http.StatusSeeOther, false},
+		{"already decided by the caller", &review.DecidedError{ByYou: true, Outcome: review.Approved}, http.StatusSeeOther, true},
+		{"taken by somebody else", review.ErrAlreadyDecided, http.StatusSeeOther, true},
+		{"the reviewer's own record", review.ErrSelfReview, http.StatusSeeOther, true},
+		{"the reviewer wrote it", review.ErrFourEyes, http.StatusSeeOther, true},
+		{"needs head office", review.ErrManualNeedsHeadOffice, http.StatusSeeOther, true},
+		{"voided", review.ErrVoided, http.StatusSeeOther, true},
+		{"not reviewable", review.ErrNotReviewable, http.StatusSeeOther, true},
+		{"not a reviewer", review.ErrNotAReviewer, http.StatusSeeOther, true},
+		{"a real failure", errors.New("review: the database could not be reached"), http.StatusInternalServerError, true},
+	}
+	for _, tt := range tests {
+		for _, outcome := range []string{"approved", "rejected"} {
+			t.Run(tt.name+"/"+outcome, func(t *testing.T) {
+				var buf bytes.Buffer
+				logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+				admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
+					return adminauth.Resolved{
+						SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
+						Role: "owner", FullName: "KF Owner",
+					}, nil
+				}}
+				records := queueWith(1)
+				reviewer := &fakeReviewer{err: tt.err}
+				h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, reviewer, &fakeStaff{}, &fakeInviter{}, &fakeVenues{}, &fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(), newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), logger)
+				if err != nil {
+					t.Fatalf("NewAdminAuth: %v", err)
+				}
+				r := chi.NewRouter()
+				h.Mount(r)
+				registerPanel(r, h)
+				b := newBrowser(t, r)
+				b.cookies[adminauth.CookieName] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+				rec := b.doRaw(http.MethodPost, reviewHref, url.Values{
+					"id": {records.queue.Records[0].ID.String()}, "outcome": {outcome}, "note": {"left early " + canary},
+				}.Encode())
+				if rec.Code != tt.wantCode {
+					t.Fatalf("answered %d, want %d", rec.Code, tt.wantCode)
+				}
+
+				// POSITIVE CONTROL 1: the note reached the reviewer, whole.
+				got := reviewer.recorded()
+				if len(got) != 1 || !strings.Contains(got[0].Note, canary) {
+					t.Fatalf("the reviewer did not receive the note (%d call(s)); the canary below would prove nothing", len(got))
+				}
+				line := buf.String()
+				// POSITIVE CONTROL 2: a refusal branch writes its line; the recorded branch writes none.
+				if tt.wantLine && line == "" {
+					t.Fatalf("the %s branch left no log line; the canary below would pass over an empty buffer", tt.name)
+				}
+				if !tt.wantLine && line != "" {
+					t.Errorf("the recorded branch logged; the note rule must be re-read for the new line.\nlog: %q", line)
+				}
+				if strings.Contains(line, canary) {
+					t.Errorf("the log carries the manager's note; §4.7 names it (M17-37 T6).\nlog: %q", line)
+				}
+				if loc := rec.Header().Get("Location"); strings.Contains(loc, canary) {
+					t.Errorf("the redirect carries the note: %q", loc)
+				}
+			})
+		}
 	}
 }
 

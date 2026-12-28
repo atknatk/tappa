@@ -104,12 +104,30 @@ var opAuditKindsAddedBy = map[int][]string{
 	42:  {"holding_created", "holding_member_added", "holding_member_removed"},
 	63:  {"tenant_suspended", "tenant_reinstated"},
 	107: {"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled"},
+	166: {"rms_connected_set", "rms_connected_cleared", "feed_corrections_opened", "feed_corrections_closed"},
+	167: {"oauth_client_scopes_changed"},
+	185: {"business_deletion_read", "business_deletion_approved", "business_deletion_cancelled", "business_deletion_renotified"},
 }
+
+// opBusinessDeletionMigration is 00185's number (M16-55): its Down REFUSES while a business deletion request
+// is open or completed (a request rows another package's test commits), so opAtVersion sets every request
+// aside inside the test's transaction before it runs that Down -- back with the rollback.
+const opBusinessDeletionMigration = 185
 
 // opSuspensionMigration is 00063's number (M10 OP-15): its Down REFUSES while a tenant is
 // suspended (ADR 0025 §2, K15-6), so opAtVersion lifts every suspension inside the test's
 // transaction before it runs that Down.
 const opSuspensionMigration = 63
+
+// opRMSMarkMigration is 00166's number (M17-42): its Down REFUSES while a business is marked
+// connected or has its correction feed open, so opAtVersion -- and the identity walks
+// (aiLaterMigrations) -- clear the two marks inside the test's transaction before they run that Down.
+const opRMSMarkMigration = 166
+
+// opRMSMarkSetAsideSQL clears the two marks, both in one statement (tenants_feed_corrections_need_rms
+// refuses a feed left open on a business no longer connected). The rollback brings them back.
+const opRMSMarkSetAsideSQL = `UPDATE public.tenants SET feed_corrections_from = NULL, rms_connected_at = NULL
+ WHERE rms_connected_at IS NOT NULL OR feed_corrections_from IS NOT NULL;`
 
 // opAtVersionSkips are the later migrations opAtVersion does NOT walk back, each with why. They
 // touch no operator object (TestOpAtVersion_SkipsOnlyMigrationsWithoutAnOperatorObject reads
@@ -223,6 +241,87 @@ var opAtVersionSkips = map[int]string{
 		"ACCESS EXCLUSIVE on tenants (DROP COLUMN)",
 	117: "tenants.staff_hours_weeks, its CHECK and tappa_app's UPDATE on it (M16-30) -- no operator object; its Down " +
 		"takes ACCESS EXCLUSIVE on tenants (DROP COLUMN)",
+	122: "admin_users.scope_mode / scope_gen, admin_user_scopes and their two trigger functions (M17-03) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on the table, admin_users, locations and tenants (the DROPs' keys and " +
+		"the column drops) and refuses while a membership is 'locations' or a scope row exists -- a revival another " +
+		"package's test commits makes one",
+	123: "btree_gist, the three dictionaries, employee_personal_details and employee_pay_periods (M17-05) -- no " +
+		"operator object; its Down takes ACCESS EXCLUSIVE on the five tables, employees and tenants (the DROPs' keys), " +
+		"drops the extension and refuses while a table holds a row -- rows the card's domain tests commit",
+	124: "the employee card's employment columns on employees, NOT VALID (M17-05) -- no operator object; its Down takes " +
+		"ACCESS EXCLUSIVE on employees, positions and company_labels and refuses while an employee carries a filled field",
+	125: "the validation of 00124's eight constraints (M17-05) -- no operator object; its Down drops and adds them again " +
+		"NOT VALID under ACCESS EXCLUSIVE on employees",
+	126: "the two scope-widening arms on admin_users and admin_user_scopes (M17-05) -- no operator object; its Down " +
+		"drops the two triggers and their functions",
+	127: "employee_unit_assignments, its append-only triggers and its actor check (M17-08) -- no operator object; its " +
+		"Down takes ACCESS EXCLUSIVE on the table, employees, locations, departments, admin_users and tenants (the " +
+		"DROP's keys) and refuses while a panel row exists -- rows the staff domain's tests commit",
+	128: "admin_preferences and its clock trigger (M17-10) -- no operator object; its Down takes ACCESS EXCLUSIVE " +
+		"on the table, admin_users and tenants (the DROP's keys) and drops the rows with it (configuration)",
+	129: "employees.admin_user_id and its key to admin_users, NOT VALID (M17-49) -- no operator object; its Down takes " +
+		"ACCESS EXCLUSIVE on employees and admin_users and refuses while an employee row is linked",
+	130: "the validation of 00129's key (M17-49) -- no operator object; its Down drops and adds it again NOT VALID under " +
+		"ACCESS EXCLUSIVE on employees",
+	131: "employees_tenant_admin_user_idx (M17-49) -- no operator object; a NO TRANSACTION file whose Up and Down are " +
+		"CONCURRENTLY (they cannot run inside a test's transaction)",
+	132: "the link's trail and the self-card belt on employees and employee_pay_periods (M17-49) -- no operator object; " +
+		"its Down takes ACCESS EXCLUSIVE on both tables and refuses while an employee row is linked",
+	133: "the linked manager's refusals in the two decision checks and the manual record's check (M17-49) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on transactions and refuses while an employee row is linked",
+	135: "the manager link's owner arm on employees (M17-51) -- no operator object; its Down drops the trigger and its " +
+		"function, a strong lock on employees, which no holding or operator Down walk takes first",
+	137: "the archive's safety net on employees (M17-07) -- no operator object; its Down drops the trigger and its " +
+		"function, a strong lock on employees, which no holding or operator Down walk takes first",
+	139: "the returned mark on employees (M17-07) -- no operator object (00140 is the operator read's half and IS " +
+		"walked); its Down locks employees, drops a column and refuses while a row carries a mark",
+	141: "the returned mark's other direction on employees (M17-07) -- no operator object; its Down locks employees " +
+		"and drops the trigger and its function",
+	142: "the shift plan's four tables and their belts (M17-12) -- no operator object; its Down takes ACCESS EXCLUSIVE " +
+		"on the four, employees, locations, departments, admin_users and tenants (the DROP's keys) and refuses while " +
+		"a table holds a row -- rows the venue domain's tests commit",
+	143: "the shift plan's commit-time lock triggers and key indexes (M17-12) -- no operator object; its Down takes " +
+		"ACCESS EXCLUSIVE on the four plan tables, which the venue domain's tests write",
+	144: "the six leave tables, their belts and the template's rest-label check (M17-20) -- no operator object; its " +
+		"Down takes ACCESS EXCLUSIVE on the six, shift_template_slots, shift_log, employees, locations, departments, " +
+		"admin_users and tenants and refuses while a leave table holds a row",
+	147: "a record's void, its belt and the review check's voided arm (M17-29) -- no operator object; its Down takes " +
+		"ACCESS EXCLUSIVE on transaction_voids, transactions, admin_users and tenants and refuses while a void exists " +
+		"-- rows the void domain's tests commit",
+	160: "the business day's three dated tables, their append-only triggers and their two belts (M17-28) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on the three, employees, locations, departments, admin_users and " +
+		"tenants (the DROPs' keys) and refuses while a panel row or an exception exists -- rows the business-day " +
+		"writers' tests commit",
+	161: "the week lock's three tables, their append-only triggers and the nine writers' belts (M17-31) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on the three, the belts' tables, employees, locations, departments, " +
+		"admin_users and tenants and refuses while a lock event exists -- rows the week lock's tests commit",
+	162: "the manual record's week belt (M17-31) -- no operator object; its Down takes ACCESS EXCLUSIVE on transactions " +
+		"to drop the trigger, held until the test's rollback",
+	163: "the lock snapshot's overtime columns and their CHECKs (M17-38) -- no operator object; its Down takes ACCESS " +
+		"EXCLUSIVE on work_week_lock_people and refuses while a snapshot row carries Phase E figures -- rows the grid's " +
+		"lock tests commit",
+	164: "the lock snapshot's planned minutes and their CHECKs (M17-39) -- no operator object; its Down takes ACCESS " +
+		"EXCLUSIVE on work_week_lock_people and refuses while a version 2 snapshot row exists -- rows the grid's lock " +
+		"tests commit",
+	174: "the shift plan's period index on planned_shifts (M17-44) -- no operator object; its Down's DROP INDEX takes " +
+		"ACCESS EXCLUSIVE on planned_shifts, which the venue domain's tests write",
+	178: "the plan's and the log's source, the narrowed actor belt and the closure's belt (M17-44b) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on planned_shifts and shift_log and refuses while a row is 'api'",
+	180: "the employee's own leave request: leave_records' requester column and CHECKs, and 00144's three belts (M17-56) " +
+		"-- no operator object; its Down takes ACCESS EXCLUSIVE on admin_users, leave_records and leave_steps and " +
+		"refuses while an employee's request exists -- rows the leave domain's request tests commit",
+	181: "the anonymisation marker on employees and its CHECK (Q13 S6) -- no operator object; its Down takes ACCESS " +
+		"EXCLUSIVE on employees and refuses while a person carries the marker -- rows the anonymisation's domain tests " +
+		"commit",
+	182: "employee_passwords, employee_password_links, their resolvers and three columns (M16-51) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on both tables, employee_invites, employees and tenants and refuses " +
+		"while it holds a credential, a link, a password sign-in's invitation or a revoked app sign-in",
+	183: "the validation of employee_invites_origin_known (M16-51) -- no operator object; its Down drops and adds it " +
+		"again NOT VALID under ACCESS EXCLUSIVE on employee_invites",
+	184: "employees_email_idx (M16-51) -- no operator object; a NO TRANSACTION file whose Up and Down are " +
+		"CONCURRENTLY (they cannot run inside a test's transaction)",
+	188: "the anonymised row's address and reference belt on employees (Q13) -- no operator object; its Down drops the " +
+		"trigger and its function, a strong lock on employees, which no holding or operator Down walk takes first",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file
@@ -358,10 +457,80 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 	// HERE, inside the transaction, and comes back with the rollback. One statement, no row
 	// locked unless such a row exists (tenants is already held: downTables names it).
 	for _, f := range later {
+		if f.n == opBusinessDeletionMigration {
+			// The table is held (downTables names it: 00185's Down locks it first). The owner deletes; the
+			// rollback gives every row back.
+			if _, err := tx.Exec(ctx, `DELETE FROM public.business_deletion_requests`); err != nil {
+				t.Fatalf("set the business deletion requests 00185's Down refuses over aside, inside the transaction: %v", err)
+			}
+		}
 		if f.n == ecFirstMigration {
 			// T173: 00101-00103's Downs refuse while an undo link lives or an address event exists; both are
 			// set aside inside the transaction (their tables are held -- downTables names them).
 			ecLiftDownRefusals(t, ctx, tx)
+		}
+		if f.n == aNewManagerMigration {
+			// M17-04: 00136's Down (and 00122's after it) refuses while a membership is 'locations' -- every
+			// manager another package's test writes without a mode since 00136. Set aside inside the transaction
+			// (admin_users is held: 00136's Down names it), back with the rollback.
+			if _, err := tx.Exec(ctx, adminScopeSetAsideSQL); err != nil {
+				t.Fatalf("set aside the 'locations' memberships 00136's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == fvMigration {
+			// M17-46: 00168 depends on 00166 (its switch column), so it is walked whenever 00166 is; its Down refuses
+			// while a void's event or a dismissal of its key exists -- set aside HERE, inside the transaction (its
+			// tables are held: downTables names them), back with the rollback.
+			opRunSection(t, ctx, tx, fvSetAsideSQL, "set aside the rows 00168's Down refuses over")
+		}
+		if f.n == opRMSMarkMigration {
+			// M17-42: 00166's Down refuses while a business carries a mark -- a committed one (an E2E test
+			// that failed before its cleanup, or a real one on a development database) is cleared HERE,
+			// inside the transaction (tenants is held: 00166's Down names it), back with the rollback.
+			if _, err := tx.Exec(ctx, opRMSMarkSetAsideSQL); err != nil {
+				t.Fatalf("clear the marks 00166's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == employmentMigration {
+			// M17-43: 00167 is walked (op_register_oauth_client is an operator object); its Down refuses while a unit row
+			// is 'api' or an OAuth row carries one of its three scopes -- rows the /v1 employment tests commit. Set aside
+			// inside the transaction (its five tables are held: its Down LOCKs them), back with the rollback.
+			if _, err := tx.Exec(ctx, employmentSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00167's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == shiftsReadMigration {
+			// M17-44: 00173 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries shifts:read -- rows the /v1 shifts tests commit. Set aside inside the
+			// transaction (its four tables are held: its Down LOCKs them), back with the rollback.
+			if _, err := tx.Exec(ctx, shiftsReadSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00173's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == leaveReadMigration {
+			// M17-45: 00175 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries leave:read -- rows the /v1 leave tests commit. Set aside inside the
+			// transaction (its tables are held: its Down LOCKs them, leave_records among them), back with the rollback.
+			if _, err := tx.Exec(ctx, leaveReadSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00175's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == weekLockAPIMigration {
+			// M17-47: 00176 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries weeks:write or a week lock came from the connected system -- rows the
+			// /v1 week lock tests commit. Set aside inside the transaction (its tables are held: its Down LOCKs them,
+			// work_week_locks among them), back with the rollback.
+			if _, err := tx.Exec(ctx, weekLockAPISetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00176's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == shiftsWriteScopeMigration {
+			// M17-44b: 00177 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries shifts:write -- rows the /v1 plan write's tests commit. Set aside inside
+			// the transaction (its tables are held: its Down LOCKs them), back with the rollback.
+			if _, err := tx.Exec(ctx, shiftsWriteScopeSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00177's Down refuses over, inside the transaction: %v", err)
+			}
 		}
 		if f.n != opSuspensionMigration {
 			continue
@@ -1807,7 +1976,7 @@ func TestOpReadTenantPlaques_MatchesTheTenantsOwnList(t *testing.T) {
 			return err
 		}
 		var e error
-		own, e = store.New(sp).ListTagsForTenant(ctx, f.id)
+		own, e = store.New(sp).ListTagsForTenant(ctx, store.ListTagsForTenantParams{TenantID: f.id, ScopeAll: true})
 		return e
 	}); err != nil {
 		t.Fatalf("the tenant's own list as tappa_app: %v", err)

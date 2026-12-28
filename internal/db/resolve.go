@@ -372,7 +372,7 @@ FROM resolve_invite_by_code_hash($1)`
 // $1::citext is EXPLICIT, not required -- the earlier comment here claimed the cast
 // was necessary and the claim was measured false. Mutation: this const was changed
 // to a bare $1 and the whole internal/db package stayed GREEN (every
-// TestGetAdminByEmail* case included), because pgx sends an untyped text parameter
+// TestGetAdminByEmail_* case included), because pgx sends an untyped text parameter
 // and Postgres coerces it to the function's citext parameter itself. The cast is
 // kept as hygiene: it states at the call site which type the argument is read as,
 // and it keeps a future overload or a change in driver type inference from quietly

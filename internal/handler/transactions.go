@@ -13,6 +13,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -59,7 +60,7 @@ type panelLedger interface {
 	Roster(ctx context.Context, tenantID uuid.UUID, f ledger.RosterFilter) (ledger.RosterScreen, error)
 	// RecentTaps is M12-19's: one person's last seven records for the People card. It answers a
 	// tri-state rather than an error, because a failed strip must not cost the card.
-	RecentTaps(ctx context.Context, tenantID, employeeID uuid.UUID) ledger.RecentTaps
+	RecentTaps(ctx context.Context, tenantID, employeeID uuid.UUID, view permission.View) ledger.RecentTaps
 	// Hours is M6-07's, and it is here for the same reason Roster is: same package,
 	// same concrete reader, and one interface is what stops a second identical
 	// argument appearing in the constructor.
@@ -115,6 +116,11 @@ var (
 func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
 	f := parseTransactionFilter(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	f.View = view
 
 	screen, err := a.ledger.Screen(r.Context(), id.TenantID(), f)
 	if err != nil {
@@ -128,6 +134,14 @@ func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) 
 		PanelChrome: a.chrome(r, pages.TabTransactions),
 	}
 	fillTransactionsView(&v, screen.Page, f)
+	if err := a.voidLines(r.Context(), id.TenantID(), screen.Page.Records, screen.Page.Zone, v.Dockets); err != nil {
+		// §4.6: a voided record drawn without its void line would be a claim; say the read failed.
+		a.log.Error("panel: could not read the day's voids", "err", err)
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
+		return
+	}
+	// The hour groups hold copies of the dockets (hourGroups): grouped again, they carry the void lines.
+	v.Hours = hourGroups(screen.Page, f.After, v.Dockets)
 	// ONE URL, TWO LAYOUTS (M12-26/27): /admin with no day is The Pass, a day is its ledger.
 	// The verdict chips and the day's tally are both layouts'; the widgets are The Pass's.
 	pass := isPass(r, f)
@@ -135,7 +149,7 @@ func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) 
 	v.Summary = tallySummary(screen.Tally)
 	v.TallyFailed = screen.Tally.State == ledger.ReadFailed
 	if pass {
-		a.fillPass(r.Context(), &v, screen, id)
+		a.fillPass(r.Context(), &v, screen, id, view)
 	} else {
 		fillLedger(&v, screen.Page, f, time.Now())
 	}
@@ -160,8 +174,12 @@ func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) 
 	}
 
 	v.KeyBudget = a.keyBudgetBanner(r, id)
+	// ADR 0037 §4's band (M17-51) is the panel home's: The Pass only.
+	if pass {
+		v.SelfReview = a.selfReviewBand(r, id)
+	}
 
-	// THE SCRIPTED POLICY IS NAMED HERE, on the one page that loads a script.
+	// THE SCRIPTED POLICY IS NAMED HERE, on a page that loads a script (Shifts is the other, M17-17).
 	a.renderScripted(w, r, http.StatusOK, v.PanelChrome, pages.AdminTransactions(v))
 }
 
@@ -194,6 +212,11 @@ func (a *AdminAuth) keyBudgetBanner(r *http.Request, id httpx.AdminIdentity) pag
 func (a *AdminAuth) transactionDockets(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
 	f := parseTransactionFilter(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	f.View = view
 
 	page, err := a.ledger.Day(r.Context(), id.TenantID(), f)
 	if err != nil {
@@ -204,6 +227,12 @@ func (a *AdminAuth) transactionDockets(w http.ResponseWriter, r *http.Request) {
 
 	var v pages.TransactionsView
 	fillTransactionsView(&v, page, f)
+	if err := a.voidLines(r.Context(), id.TenantID(), page.Records, page.Zone, v.Dockets); err != nil {
+		a.log.Error("panel: could not read the next page's voids", "err", err)
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
+		return
+	}
+	v.Hours = hourGroups(page, f.After, v.Dockets)
 	a.render(w, r, http.StatusOK, pages.TransactionDockets(v))
 }
 

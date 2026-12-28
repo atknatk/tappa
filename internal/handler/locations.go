@@ -16,6 +16,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/netx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -143,6 +144,22 @@ var (
 		// nothing is wrong with the request: somebody was placed here between the screen
 		// counting zero and the press landing. §4.6 asks the manager be told which.
 		"venue-in-use", "department-in-use",
+		// "venue-in-scope" — a manager's location scope names the venue (M17-03), so its
+		// ON DELETE RESTRICT key refused the removal. A separate word from "venue-in-use":
+		// nothing was added while the manager looked, and what to do is different -- an
+		// owner takes the venue out of that scope first.
+		"venue-in-scope",
+		// "venue-in-history" / "department-in-history" — an employee's dated unit history names the row
+		// (M17-08, 00127's ON DELETE RESTRICT keys). Separate words again: nothing was added while the
+		// manager looked, and unlike a scope nothing can clear the way -- a unit seen in history stays.
+		"venue-in-history", "department-in-history",
+		// "venue-in-shift-plan" / "department-in-shift-plan" — a planned shift, a shift log entry or a
+		// saved template names the row (M17-12, 00142's ON DELETE RESTRICT keys). Their own words: nothing
+		// was added while the manager looked, and the plan's rows and log are never deleted.
+		"venue-in-shift-plan", "department-in-shift-plan",
+		// "venue-in-leave" / "department-in-leave" — a person's leave record names the row (M17-20, 00144's
+		// ON DELETE RESTRICT keys). Their own words: a leave record is never deleted.
+		"venue-in-leave", "department-in-leave",
 		// "not-permitted" — the admin is not an owner. It is a SEPARATE word from every
 		// refusal above because nothing is wrong with the request or the row: the act
 		// itself is reserved (user decision, 2026-08-09).
@@ -229,8 +246,12 @@ const maxSSIDBytes = 32
 // one edit card.
 func (a *AdminAuth) locationsSection(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
 
-	screen, err := a.venues.Screen(r.Context(), id.TenantID())
+	screen, err := a.venues.Screen(r.Context(), id.TenantID(), view)
 	if err != nil {
 		// §4.6: say the read failed. Do NOT fall through to an empty list — "this
 		// business has no venues" is a claim about a business, and a timeout is not
@@ -244,7 +265,7 @@ func (a *AdminAuth) locationsSection(w http.ResponseWriter, r *http.Request) {
 	// reads fail independently — folding a plaque timeout into an empty plaque list
 	// would tell a manager their stock is empty on the strength of a database that
 	// did not answer.
-	plaques, err := a.locationsPlaques(r)
+	plaques, err := a.locationsPlaques(r, view)
 	if err != nil {
 		a.log.Error("panel: could not read the plaques", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
@@ -343,6 +364,11 @@ func (a *AdminAuth) locationsSection(w http.ResponseWriter, r *http.Request) {
 	// answered last: a card that was asked for and not found is the sentence to say.
 	if v.Problem == "" && v.Done == "" {
 		v.Problem = unresolvedCardProblem(r, v)
+		if !a.headOffice(r) && formsAsked(r) {
+			// One answer for every ?venue= / ?department= -- the branch's own, another's, "new", a stranger's id --
+			// so the address is no oracle on what exists (M17-04 audit round 3).
+			v.Problem = formsAreHeadOffices
+		}
 		if v.Problem == "" {
 			v.Problem = atProblem
 		}
@@ -353,6 +379,9 @@ func (a *AdminAuth) locationsSection(w http.ResponseWriter, r *http.Request) {
 		a.log.Error("panel: could not read the venue's live QR screens", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
 		return
+	}
+	if permission.Branch(reviewActor(httpx.AdminOf(r).Admin)) {
+		withoutHeadOfficeControls(&v)
 	}
 
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminLocations(v))
@@ -384,6 +413,16 @@ func bindFormTargets(v *pages.LocationsView) {
 // is legitimately withheld because a department must sit in a venue, and the empty
 // state below already says so in words. Reporting it as "unknown" would blame the
 // manager for a state the screen explains.
+// formsAreHeadOffices is the answer a branch manager gets to an address naming a venue or department form; it is set
+// by locationsSection alone, so it is not in venueProblemWords (no ?problem= can print it).
+const formsAreHeadOffices = "forms-head-office"
+
+// formsAsked reports whether the address names a venue or department form.
+func formsAsked(r *http.Request) bool {
+	q := r.URL.Query()
+	return strings.TrimSpace(q.Get("venue")) != "" || strings.TrimSpace(q.Get("department")) != ""
+}
+
 func unresolvedCardProblem(r *http.Request, v pages.LocationsView) string {
 	q := r.URL.Query()
 	venue := strings.TrimSpace(q.Get("venue"))
@@ -708,6 +747,13 @@ func isUUID(s string) bool {
 func (a *AdminAuth) venueForms(w http.ResponseWriter, r *http.Request, screen tenant.VenueScreen) (*components.VenueFormView, *components.DepartmentFormView, error) {
 	q := r.URL.Query()
 	id := httpx.AdminOf(r)
+	if !a.headOffice(r) {
+		// THE FOUR FORMS ARE HEAD OFFICE'S (M17-04 audit round 3): every one of their POSTs is class 1, and the edit
+		// form's business-day card reviews the cutoff against the whole business -- another branch's venue and
+		// shift band. A branch manager is drawn none of them, whatever the address names; locationsSection answers
+		// such an address with one sentence (formsAreHeadOffices).
+		return nil, nil, nil
+	}
 
 	if raw := strings.TrimSpace(q.Get("venue")); raw != "" {
 		if raw == "new" {
@@ -726,6 +772,8 @@ func (a *AdminAuth) venueForms(w http.ResponseWriter, r *http.Request, screen te
 			return nil, nil, nil
 		}
 		f := venueFormOf(ven)
+		// M17-54: a venue with a ref on a connected business is named by the connected system.
+		f.NameFromRMS = a.rmsOwned(r, ven.ExternalRef)
 		if err := a.attachVenueRemoval(w, r, &f, ven); err != nil {
 			return nil, nil, err
 		}
@@ -1477,6 +1525,11 @@ func (a *AdminAuth) venueByID(r *http.Request, tenantID, venueID uuid.UUID, scre
 		if v.ID == venueID {
 			return v, true, nil
 		}
+	}
+	// A BRANCH MANAGER'S PAGE LISTS EVERY ROW OF ITS VIEW (M17-04): a row the list did not hold is another branch's
+	// and is answered as one that does not exist -- the by-id read below is head office's (a row past the cap).
+	if !a.headOffice(r) {
+		return tenant.Venue{}, false, nil
 	}
 	ven, err := a.venues.Venue(r.Context(), tenantID, venueID)
 	switch {

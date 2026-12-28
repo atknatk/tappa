@@ -22,6 +22,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // operatorTablesTestLock is internal/db's schema-test lock (identityAuditTablesLock is the same
@@ -120,7 +122,7 @@ func linkHarness(t *testing.T, p *panelHarness) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the identity fixture is written as the owner (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the identity fixture is written as the owner (real Postgres required)")
 	}
 	ctx := context.Background()
 	owner, err := pgx.Connect(ctx, dsn)
@@ -157,8 +159,22 @@ func linkHarness(t *testing.T, p *panelHarness) *pgx.Conn {
 // synchronizer token of every form and a CSP nonce.
 var r4Token = regexp.MustCompile(`(name="csrf" value=")[^"]*(")|(nonce=")[^"]*(")|('nonce-)[^']*(')`)
 
+// r4Clock matches The Pass's kicker in the shell's header (fillPass: "Mon 2 Jan · 15:04 · <zone>" in the
+// header's lbl paragraph): the WALL-CLOCK minute the page was measured at. It is the request's moment,
+// not anything of the session or the identity -- two renders a second apart straddle a minute boundary
+// now and then (CI 52127499990: 16:31 against 16:32) -- and the ledger's clock is not injectable from
+// this package (ledger.Reader.now is set by NewReader alone). Anchored to that element, the date, the
+// HH:MM and the zone, so nothing else on the page is masked with it.
+// The zone is matched but kept: only the date and the HH:MM are masked, so two shells in different
+// zones still differ.
+var r4Clock = regexp.MustCompile(`(<p class="lbl">)[A-Z][a-z]{2} [0-9]{1,2} [A-Z][a-z]{2} · [0-2][0-9]:[0-5][0-9]( · [A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*</p>)`)
+
+// r4WithoutClock is body with the header clock's date and minute replaced (r4Clock).
+func r4WithoutClock(body string) string { return r4Clock.ReplaceAllString(body, "${1}CLOCK${2}") }
+
 // r4Normal is one response with what belongs to ITS harness replaced: the business's and the
-// admin's ids, the address, the VAT number, the server's origin -- and the session's tokens.
+// admin's ids, the address, the VAT number, the server's origin -- the session's tokens, and the
+// header clock (r4Clock).
 func r4Normal(p *panelHarness, body string) string {
 	for from, to := range map[string]string{
 		p.server.URL: "ORIGIN", p.tenantID.String(): "TENANT", p.adminID.String(): "ADMIN", p.email: "EMAIL",
@@ -166,7 +182,7 @@ func r4Normal(p *panelHarness, body string) string {
 	} {
 		body = strings.ReplaceAll(body, from, to)
 	}
-	return r4Token.ReplaceAllString(body, "${1}${3}${5}TOKEN${2}${4}${6}")
+	return r4Token.ReplaceAllString(r4WithoutClock(body), "${1}${3}${5}TOKEN${2}${4}${6}")
 }
 
 // TestPanelIdentityFlagOff_ALinkedAndAnUnlinkedSessionSeeTheSamePanel is the card's R4 criterion:
@@ -175,8 +191,9 @@ func r4Normal(p *panelHarness, body string) string {
 // body -- the business's name and the session-specific tokens aside -- for the shell (/admin), the
 // account page and /admin/switch (404). The sign-in itself is today's for both (the linked row
 // carries the identity's digest). CONTROLS: both really signed in (the shell names the operator) and
-// the linked row really is linked. What normalisation removes is only the harness's own values and
-// the session's tokens (the log line says, per page, whether the raw bytes were already equal).
+// the linked row really is linked. What normalisation removes is only the harness's own values, the
+// session's tokens and the header's wall-clock minute (r4Clock; the log line says, per page, whether the
+// raw bytes were already equal, and whether they were with only the clock masked).
 func TestPanelIdentityFlagOff_ALinkedAndAnUnlinkedSessionSeeTheSamePanel(t *testing.T) {
 	opts := panelHarnessOptions{tenantName: "R4 Same Business Ltd"}
 	unlinked := newPanelHarnessWith(t, opts)
@@ -201,7 +218,15 @@ func r4SamePanels(t *testing.T, unlinked, linked *panelHarness) {
 		if path == "/admin" && (!strings.Contains(ub, "E2E Owner") || !strings.Contains(lb, "E2E Owner")) {
 			t.Fatalf("CONTROL: a shell does not name the signed-in operator (statuses %d / %d)", ur.StatusCode, lr.StatusCode)
 		}
-		t.Logf("%s: %d bytes, raw bodies identical before normalisation: %v", path, len(lb), ub == lb)
+		// EXACTLY ONE: none would leave the minute boundary unmasked, a second would mask some other
+		// clock-shaped paragraph silently.
+		if path == "/admin" {
+			if nu, nl := len(r4Clock.FindAllStringIndex(ub, -1)), len(r4Clock.FindAllStringIndex(lb, -1)); nu != 1 || nl != 1 {
+				t.Errorf("CONTROL: the shells carry %d and %d header clock(s) r4Clock knows, want exactly one each", nu, nl)
+			}
+		}
+		t.Logf("%s: %d bytes, raw bodies identical before normalisation: %v (with only the header clock masked: %v)",
+			path, len(lb), ub == lb, r4WithoutClock(ub) == r4WithoutClock(lb))
 		if ur.StatusCode != lr.StatusCode || ur.Header.Get("Content-Type") != lr.Header.Get("Content-Type") {
 			t.Errorf("%s: unlinked %d %q, linked %d %q", path, ur.StatusCode, ur.Header.Get("Content-Type"), lr.StatusCode, lr.Header.Get("Content-Type"))
 		}
@@ -319,7 +344,7 @@ func TestPanelPassword_ALinkedRowChangesThroughTheIdentity(t *testing.T) {
 // held for the parent. MUTATION: holdPanelTablesLock connects and locks on every call -> red.
 func TestHoldPanelTablesLock_IsReEntrant(t *testing.T) {
 	if os.Getenv("DATABASE_MIGRATE_URL") == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; nothing is held without the owner connection")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; nothing is held without the owner connection")
 	}
 	newPanelHarness(t)
 	panelTablesLock.mu.Lock()

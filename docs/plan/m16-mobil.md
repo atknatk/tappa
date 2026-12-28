@@ -244,10 +244,10 @@ oldu; tablodaki sonraki öneriler de dört kaydı. ADR'ler: `main` 0046 (timeshe
 | ~~00120~~ | M16-45 — **00116 olarak uygulandı** (ölçüm aşağıda) | **koşullu — yalnız Q52 (2) (c):** `tenants.staff_shift_visible boolean NOT NULL DEFAULT false` + `GRANT UPDATE (staff_shift_visible) ON tenants TO tappa_app` + `SET LOCAL lock_timeout = '1s'` — `00064`'ün `day_cutoff` deseni | `DROP COLUMN` (yapılandırma; geçmişi `audit_log`'da) |
 | ~~00121~~ | M16-45 — **kullanılmadı** (Q51 (3) (a)) | **koşullu — yalnız Q51 (3) (b)** (öneri değil): `tenants.staff_reminders boolean NOT NULL DEFAULT true` + `GRANT UPDATE (staff_reminders)` + `lock_timeout` | `DROP COLUMN` |
 | ~~00122~~ | M16-49 — **kullanılmadı** (Q54 (3) (a)) | **koşullu — yalnız Q54 (3) (c)** (öneri değil): `tenants.staff_language text` (NULL = telefonun dili) + `CHECK` ADR 0050'nin dil listesi + `GRANT UPDATE (staff_language)` + `lock_timeout`; `/me`'ye `"language"` | `DROP COLUMN` |
-| 00118 | **M16-51** (Faz H) | `employee_passwords` (`set_email`) + `employee_password_links` (`link_email`) (§6 beşlisi; `tappa_app`'a `DELETE` dahil) + `employees.app_signin_revoked_at` + `employee_invites.origin` + `CHECK … NOT VALID` + `tenants.staff_password_signin` + iki çözümleyici (süzgeçler, yönetici dışlaması ve `set_email` `JOIN`'i `LIMIT`'ten önce; en eski önce) + yalnız yeni sütunların yetkileri | dolu satırda reddeder; yalnız verdiği yetkileri geri alır |
-| 00119 | **M16-51** | `VALIDATE CONSTRAINT` | `NOT VALID` hâline döner |
-| 00120 | **M16-51** | `DROP INDEX CONCURRENTLY IF EXISTS` + `CREATE INDEX CONCURRENTLY employees_email_idx` (`NO TRANSACTION`) | `DROP INDEX CONCURRENTLY` |
-| 00121 | **M16-55** | `business_deletion_requests` (§6 beşlisi; `confirm_to`, `confirm_attempts`; durum makinesi tetikleyicileri — `confirm_to` yalnız değer → `NULL`) · **yetkiler:** önce `REVOKE ALL ON business_deletion_requests FROM tappa_app` (`00007:89`'un varsayılan yetkileri dört DML'i verir), sonra `tappa_app` `SELECT`, `INSERT (id, tenant_id, requested_by, requested_at, confirm_to)`, `UPDATE (completed_at, confirm_to, confirm_attempts)`; `tappa_opdefiner` **yalnız bu tabloda** `SELECT`, `UPDATE (approved_at, cancelled_at)` · `op_read_deletion_requests(p_session, p_ticket)` (bilet türü `deletion_requests`; `op_begin_read` / `op_read_audit` yeniden), `op_approve_business_deletion`, `op_cancel_business_deletion`, `op_renotify_business_deletion` — üçü `(p_session, p_tenant_id, p_request_id)`, `void`, her çağrıda operatör satırı — ve `op_reinstate_tenant`'ın yeni tanımı (onaylı açık silmede sessiz no-op) · `operator_audit_log` türleri `business_deletion_read`, `_approved`, `_cancelled`, `_renotified` (+ `operator_audit_log_tenant_write_shape`) · `tenants`'a sütun yok, süpürücü yok | açık ya da tamamlanmış talep varken reddeder; `op_*`'ların önceki tanımlarını birebir geri koyar |
+| 00182 (yazıldığında 00118) | **M16-51** (Faz H) | `employee_passwords` (`set_email`) + `employee_password_links` (`link_email`) (§6 beşlisi; `tappa_app`'a `DELETE` dahil) + `employees.app_signin_revoked_at` + `employee_invites.origin` + `CHECK … NOT VALID` + `tenants.staff_password_signin` + iki çözümleyici (süzgeçler, yönetici dışlaması ve `set_email` `JOIN`'i `LIMIT`'ten önce; en eski önce) + yalnız yeni sütunların yetkileri | dolu satırda reddeder; yalnız verdiği yetkileri geri alır |
+| 00183 (00119) | **M16-51** | `VALIDATE CONSTRAINT` | `NOT VALID` hâline döner |
+| 00184 (00120) | **M16-51** | `DROP INDEX CONCURRENTLY IF EXISTS` + `CREATE INDEX CONCURRENTLY employees_email_idx` (`NO TRANSACTION`) | `DROP INDEX CONCURRENTLY` |
+| 00185 (00121) | **M16-55** | `business_deletion_requests` (§6 beşlisi; `confirm_to`, `confirm_attempts`; durum makinesi tetikleyicileri — `confirm_to` yalnız değer → `NULL`) · **yetkiler:** önce `REVOKE ALL ON business_deletion_requests FROM tappa_app` (`00007:89`'un varsayılan yetkileri dört DML'i verir), sonra `tappa_app` `SELECT`, `INSERT (id, tenant_id, requested_by, requested_at, confirm_to)`, `UPDATE (completed_at, confirm_to, confirm_attempts)`; `tappa_opdefiner` **yalnız bu tabloda** `SELECT`, `UPDATE (approved_at, cancelled_at)` · `op_read_deletion_requests(p_session, p_ticket)` (bilet türü `deletion_requests`; `op_begin_read` / `op_read_audit` yeniden), `op_approve_business_deletion`, `op_cancel_business_deletion`, `op_renotify_business_deletion` — üçü `(p_session, p_tenant_id, p_request_id)`, `void`, her çağrıda operatör satırı — ve `op_reinstate_tenant`'ın yeni tanımı (onaylı açık silmede sessiz no-op) · `operator_audit_log` türleri `business_deletion_read`, `_approved`, `_cancelled`, `_renotified` (+ `operator_audit_log_tenant_write_shape`) · `tenants`'a sütun yok, süpürücü yok | açık ya da tamamlanmış talep varken reddeder; `op_*`'ların önceki tanımlarını birebir geri koyar |
 | (sırası gelince) | **M16-61** | `identity_erase_member` + `identity_erase_tenant_invites` (`tappa_identitydefiner`, `EXECUTE` yalnız `tappa_app`; tanımcıya `admin_invites (email, full_name, cancelled_at)` `UPDATE`'i ve `business_deletion_requests` sütun `SELECT`'i) — numara commit anında; silici uygulama tarafında | onaylanmış, tamamlanmamış talep varken reddeder; yoksa iki fonksiyonu ve yetkileri düşürür |
 | (sırası gelince) | **M16-56** | **koşullu (Q55 (b))**: `store_review_flags` tablosu (§6 beşlisi; tek açık bayrak; `tenants`'a sütun yok) + `op_set_store_review` + `op_read_tenant_detail`'in yeni tanımı — numara commit anında, seçilmezse hiç yazılmaz | açık bayrak varken reddeder; `op_read_tenant_detail`'in önceki tanımını geri koyar |
 
@@ -365,7 +365,7 @@ Bunlar ajanın yapamayacağı işlerdir; ilgili kart bunlar olmadan başlamaz.
 | G | M16-42 | Faz G ekleri: canlı taban ölçümü, Q50–Q54, ADR 0050 ve §9 kararları | iki |
 | G | M16-43 | Unutulan çıkış talebi: sunucu (`/app/v1/claims`, `/app/v1/claims/send`) | iki |
 | G | M16-44 | Unutulan çıkış talebi: uygulama ekranı — iOS + Android | iki |
-| G | M16-45 | `/app/v1/me`: içeride durumu, hatırlatma anı ve vardiyam (sunucu; koşullu 00120/00121) | iki |
+| G | M16-45 | `/app/v1/me`: içeride durumu, hatırlatma anı ve vardiyam (sunucu; koşullu 00120/00121 — Faz G numaraları, Faz H'ninkiler değil: 00120 00116 olarak uygulandı, 00121 kullanılmadı) | iki |
 | G | M16-46 | "Hâlâ içeridesin" hatırlatması — yerel bildirim (iOS + Android) | iki |
 | G | M16-47 | Kilit ekranında "içeride" sayacı — iOS Live Activity, Android süren bildirim | iki |
 | G | M16-48 | Vardiyam: olağan vardiya satırı — iOS + Android | tek |
@@ -373,11 +373,11 @@ Bunlar ajanın yapamayacağı işlerdir; ilgili kart bunlar olmadan başlamaz.
 | G | M16-39 | App Review hazırlığı: inceleme notu, basılabilir QR, inceleyicinin aktivasyonu — **yerini aldı: M16-57 (2026-11-25), ayrıca koşmaz** | tek |
 | G | M16-40 | Faz G kapanışı | iki |
 | H | M16-50 | ADR 0051'in kabulü, ADR 0049'un yerini alması, Q55–Q59, mağaza okuması ve canlı taban ölçümü | iki |
-| H | M16-51 | Çalışan parolası: şema, parola linki isteği ve `/staff/password` sayfası (00118, 00119, 00120) | iki |
+| H | M16-51 | Çalışan parolası: şema, parola linki isteği ve `/staff/password` sayfası (00118, 00119, 00120 → 00182–00184, Q13-S2) | iki |
 | H | M16-52 | Parolayla giriş: `POST /app/v1/signin`, tüketimde kardeş iptali | iki |
 | H | M16-53 | Uygulama ekranları: giriş, parola, işyeri seçici, işletme kaydı ve işletme silme girişleri — iOS + Android | iki |
 | H | M16-54 | Kayıt sihirbazının ve yasal sayfaların uygulama modu | tek |
-| H | M16-55 | İşletme hesabını silme talebi: tablo, sayfa, bildirimler, operatör onayı (00121) | iki |
+| H | M16-55 | İşletme hesabını silme talebi: tablo, sayfa, bildirimler, operatör onayı (00121 → 00185, Q13-S2) | iki |
 | H | M16-56 | İnceleme işletmesinde statik QR'la bağ — **yalnız Q55 (b)** (numara commit anında) | iki |
 | H | M16-57 | Demo işletme ve inceleyici runbook'u (**M16-39'un yerine**) | tek |
 | H | M16-58 | Mağaza beyanları ve gizlilik taslağı (M16-27 / M16-41'in yayım ve etiket adımlarının yerine) | tek |
@@ -385,6 +385,7 @@ Bunlar ajanın yapamayacağı işlerdir; ilgili kart bunlar olmadan başlamaz.
 | H | M16-60 | ~~Operatör yüzeyinden KDV'siz işletme~~ — **düştü (2026-11-25, K-C2)** | — |
 | H | M16-61 | İşletme silmesinin tamamlanması — uygulama tarafı (K-A, K-D; numara commit anında) | iki |
 | H | M16-62 | Taban ölçümü ve SigNoz kuralları (Faz H birleştirmesinden önce) | tek |
+| H | M16-63 | Q13 hazırlığı: yalnız sayan saklama iskeleti, kuru sayım, envanter, taslaklar (migration yok) | iki |
 | F | M16-27 | Gizlilik: `/legal/privacy`, mağaza etiketleri | tek |
 | F | M16-28 | İmza, iç test dağıtımı, sürüm süreci | iki |
 | F | M16-29 | KF/KM pilotu ve M16 kapanışı | tek |
@@ -3581,8 +3582,8 @@ code your employer sent"* der; (c) **sonra** → (b) gibi, karar bir config PR'�
 | 1 | M16-50 | — | — |
 | 2 | M16-62 — taban | PR #49 `main`'de | — |
 | 3 | M16-54 | M16-50, PR #49 | — |
-| 4 | M16-51 | M16-50, M16-54 | 00118, 00119, 00120 |
-| 5 | M16-55 | M16-50, M16-51, M16-54 | 00121 |
+| 4 | M16-51 | M16-50, M16-54 | 00118, 00119, 00120 → **00182, 00183, 00184** (Q13-S2) |
+| 5 | M16-55 | M16-50, M16-51, M16-54 | 00121 → **00185** (Q13-S2) |
 | 6 | M16-52 | M16-51 | — |
 | 7 | M16-61 | M16-55, Q13 + hukukçu + K-D sorusu | commit anında |
 | 8 | M16-56 | M16-52, Q55 = (b) | commit anında |
@@ -3590,6 +3591,10 @@ code your employer sent"* der; (c) **sonra** → (b) gibi, karar bir config PR'�
 | 10 | M16-58 | M16-53, M16-55, M16-61 | — |
 | 11 | M16-57 | M16-40, Faz H PR'ı `main`'de | — |
 | 12 | M16-59 | hepsi | — |
+
+**Q13-S2 (2026-12-26):** Faz H'nin dört dosyası ortak dala alınırken M17'nin son dosyasından (00180) sonraya, aynı sırayla
+**00182–00185**'e taşındı (00181 paralel Q13-S6'ya ayrılı); 00185 operatör gövdelerini ve tür CHECK'ini 00167'nin tanımları üstüne
+kurar. Aşağıdaki kart metinlerindeki 00118–00121 yazıldıkları anın numaralarıdır.
 
 **Numara kuralı:** goose `-allow-missing`'siz (`deploy/README.md:3085`, `00067:70`) — numara commit anında, yürütme sırası numara sırasıdır; koşullu kart açılmazsa
 numara yazılmaz.
@@ -3705,6 +3710,10 @@ numara yazılmaz.
   **`CancelPendingPasswordInvitesForEmployee`** (yeni sorgu, `origin = 'password'`) *[A2-A18]*; `personNotices` *"password set"*. Kabuk M16-54'ünkü.
 - **Ingress:** `40-ingress.yaml`'ın `tappa-panel` kuralına `/staff`; pin testi; Faz H deploy'u uygular (ayrı onay yok).
 - **Log:** `password` `R7_TRIGGERS`'ta, `e_?mail` R7M'de; R7A'ya `e_?mail` — eşik bugünkü ağaçta 0 yeni isabet, > 5 ise durulur.
+- **M17-07'den devir (2026-12-15).** Arşivden çıkarma (`tenant.Staff.Unarchive`, `internal/domain/tenant/unarchive.go`) kişinin bağlarını tek işlemde
+  iptal eder (ADR 0052 K3, #3a). Parola tabloları o kart yazılırken `main`'de değildi; bu kart onları getirdiğinde `unarchiveOnce`'a aynı işlemde kişinin
+  `employee_passwords` satırını silen ve canlı `employee_password_links` satırlarına `revoked_at` yazan adımı ekler, `unarchiveDetail`'e iki sayıyı koyar ve
+  testle ölçer: arşivden çıkarılan kişinin eski parolası ve canlı linki giriş açmıyor (M17-07'nin kabul kriteri; ADR 0010'un M17-07 notu).
 
 *Testler.* [H51-a] RLS (iki tablo, filtresiz). [H51-b] Tek cevap ve bant. [H51-c] Eşleşmeyen adres. [H51-d] Canlı link varken hiçbir şey. [H51-e] GET
 tüketmez; GET cevabı `Referrer-Policy: no-referrer` ve `Location`'da token yok. [H51-f] Deaktive / askı / ayar kapalı / env dışı / yönetici adresi /
@@ -3787,7 +3796,9 @@ aynı. [H54-c] Bayrak kontrol gevşetmez. [H54-d] `appLinkPaths` tam `{/t, /q}`.
   `FOUND` deseni — **her** kabul edilen çağrıda `p_tenant_id`'yi adlandıran operatör satırı, etki yalnız duruma göre; satır `id = p_request_id AND tenant_id = p_tenant_id`;
   durum filtreleri `WHERE`'de, tetikleyici bu çağrılarda hiç hata vermez; handler çifti biletli `op_read_deletion_requests`'ten alır *[B7-M1]*. Kilit sırası talep satırı → `tenants`
   *[B7-M3b]*. Onay askıyı **yalnız `suspended_at IS NULL` iken** koyar *[B7-M2]*; iptal, onayın askısını **yalnız güncel neden hâlâ `customer_request` ise** kaldırır, değilse durumu
-  bırakır ve ekran söyler *[B6-M3]* (kalan iki bedel ADR 0051 §2.9.6'da). `op_read_deletion_requests`'in dönüş sütunları ADR 0051 §2.9.6'daki listedir. `privCatalogAllowed` satırları; ADR 0021
+  bırakır; ekran bunu **koşullu** cümleyle söyler — iptal bildirimi *"…unless the business was suspended again for another reason since, in which case it stays suspended:
+  check its overview"* der ve genel bakışa yönlendirir; durumu satır satır okumaz (M16-55'in son denetimi D1, Q13-S2: kod kalır, kart hizalandı) *[B6-M3]* (kalan iki bedel
+  ADR 0051 §2.9.6'da). `op_read_deletion_requests`'in dönüş sütunları ADR 0051 §2.9.6'daki listedir. `privCatalogAllowed` satırları; ADR 0021
   *"Tutar"* notu. `opDefinerTenantsUpd63` değişmez. `Down`: açık ya da tamamlanmış talep varken reddeder; önceki tanımları birebir geri koyar.
 - **Bayrak** `TAPPA_BUSINESS_DELETION` (boş / tanımsız = kapalı, `on` = açık, başka değer açılışı reddeder) *[A3-N19]*; kapalıyken owner formu ve POST'u yok, bcrypt ucu
   bağlanmaz, sayfa çalışan bölümünü çizer.
@@ -3813,7 +3824,8 @@ aynı. [H54-c] Bayrak kontrol gevşetmez. [H54-d] `appLinkPaths` tam `{/t, /q}`.
 - [H55-a] Manager, `disabled` satır ve yanlış parola → yanlış parolanın aynı cevabı; hiçbir şey yazılmaz.
 - [H55-b] Owner: tek satır, tek audit, isteyenin bu işletmedeki oturumları iptal; öteki owner'ların, personelin ve isteyenin öteki işletmelerdeki oturumları ve cihazları duruyor;
   `transactions` ve `billing_periods` sayıları aynı.
-- [H55-c] İkinci talep: açık talep varken yazım yok, bildirim yok, aynı cevap.
+- [H55-c] İkinci talep: açık talep varken yazım yok, bildirim yok; cevap ilk talebinkiyle **aynı değil** — *"A request is already open"* der, gönderildiğini ya da
+  birinin çıkarıldığını söylemez (ADR 0051 §10, ilk inceleme turunun F4 kararı; `TestAccountDeletion_ARepeatTellsNobody`; Q13-S2'de kart hizalandı).
 - [H55-d] Durum makinesi: `tappa_app` `approved_at` / `cancelled_at` yazamaz; dolu bir zaman damgası değiştirilemez; `cancelled_at` sonrası `completed_at` reddedilir;
   `INSERT`'te dolu zaman damgası reddedilir. Boz: tetikleyiciyi düşür → düşer.
 - [H55-e] RLS: A'nın bağlantısı B'nin talebini görmez (filtresiz sorgu).
@@ -3827,8 +3839,8 @@ aynı. [H54-c] Bayrak kontrol gevşetmez. [H54-d] `appLinkPaths` tam `{/t, /q}`.
 - [H55-m] `op_approve_business_deletion` **her** durumda `void` ve **her çağrıda** `p_tenant_id`'yi adlandıran operatör satırı: açık talepte onay + (askıda değilse) askı; **zaten
   onaylanmış, iptal edilmiş, tamamlanmış** talepte ve bilinmeyen id'de etki yok, tetikleyici hata vermez *[B7-M1]*. Onaylı açık silmesi olan işletmede `op_reinstate_tenant` sessiz
   no-op (aynı `void`, askı kalır, operatör satırı yazılır) *[B6-M1]*.
-- [H55-n] Onaydan sonra iptal: güncel neden `customer_request` ise askı kalkar; **arada başka bir askı** (`non_payment`) olduysa askı ve neden aynen kalır ve ekran söyler
-  *[B6-M3]*; **onaydan önce `non_payment` ile askıda** olan işletmede onay askı sütunlarına dokunmaz, iptal de dokunmaz *[B7-M2]*. İptalde `confirm_to` `NULL`.
+- [H55-n] Onaydan sonra iptal: güncel neden `customer_request` ise askı kalkar; **arada başka bir askı** (`non_payment`) olduysa askı ve neden aynen kalır; ekran
+  bunu koşullu cümleyle söyler ve genel bakışa yönlendirir (D1, Q13-S2) *[B6-M3]*; **onaydan önce `non_payment` ile askıda** olan işletmede onay askı sütunlarına dokunmaz, iptal de dokunmaz *[B7-M2]*. İptalde `confirm_to` `NULL`.
 - [H55-o] `op_renotify_business_deletion` her durumda `void` ve **her çağrıda** operatör satırı `business_deletion_renotified` *[B7-M1]*; handler etkiyi biletli okumadaki duruma göre
   seçer (silme bildirimi / yalnız-gönderim / hiçbiri); nil-güvenli `ErasureNotice` ile hiçbir şey çökmez.
 - [H55-p] `op_read_deletion_requests` adresi döndürmez (yalnız `confirm_to IS NOT NULL`).
@@ -3960,6 +3972,24 @@ INSERT tutmaz.
 
 ## M16-61 — İşletme silmesinin tamamlanması (K-A, K-D) — uygulama tarafı
 
+> **Not (2026-12-10, M17-05 — sevk kapısı).** M17-05 yeni bir kişisel veri tablosu getirdi: `employee_personal_details`
+> (migration 00123; kimlik kartı ve pasaport numarası, doğum tarihi, cinsiyet, uyruk, adres, telefonlar, takma ad, tebrik dili
+> ve bayrağı — ADR 0052 K6; `tenant_id` + `employee_id` PK'si, RLS beşlisi, `tappa_app`'e SELECT, INSERT ve sütun listeli UPDATE,
+> **DELETE yok**; iki BYPASSRLS ops rolünden geri alınmış). Bu kart yazıldığında işletmenin silinmesi o tabloyu da **kapsar**: tenant'ın
+> bütün satırları silinir ya da alanları NULL'a (tebrik bayrağı varsayılanına) çekilir; silici bunun yetkisini kendi taşır
+> (`tappa_app`'in DELETE'i yoktur). Pozitif izin listesinde (`internal/domain/tenant/personaldetails_scan_test.go`,
+> `personalPlaces`) bu yolun adıyla ayrılmış bir yeri vardır; yazıldığında dosyası ve fonksiyonu oraya yazılır. M17-05'in sevk
+> kapısı: kişisel tablo bu kart ve Q13'ün anonimleştirmesi onu kapsamadan üretime çıkmaz (M17-11 denetler). Ölçüm (2026-12-10,
+> bütün dallar): bu kart henüz hiçbir dalda yok; yalnız M16-55'in silme **talebi** `m16-55-business-deletion` dalında.
+>
+> **Not (2026-12-21, M17-20 — sevk kapısı).** M17-20 iki kişisel tablo daha getirdi: `leave_records` ve `leave_steps` (migration 00144;
+> kişinin izin kaydı ve yaşam döngüsü — izin tipi sağlık verisine yakındır, ret gerekçesi serbest metindir; `tenant_id` RLS beşlisi,
+> `tappa_app`'e yalnız SELECT ve INSERT; iki tablo **append-only**, her rol için `tappa_forbid_mutation`; iki BYPASSRLS ops rolünden
+> geri alınmış). Bu kart yazıldığında işletmenin silinmesi iki tabloyu da **kapsar**. Silici append-only bekçisinin bilinçli bir
+> istisnasını (ya da tenant'ın satırlarının `TRUNCATE`'siz, kendi yetkisiyle silinmesini) taşır; karar bu kartın ve Q13'ün hukuk
+> turundadır. Pozitif izin listesinde (`internal/db/leave_test.go`, `leavePlaces`) silicinin dosyası yazıldığında adıyla yer alır.
+> M17-05'in sevk kapısı aynen: iki tablo bu kart ve Q13 onları kapsamadan üretime çıkmaz.
+
 - **Bağımlılık:** M16-55 · Q13 + hukukçu + K-D sorusu · M16-50 (beşinci istisna onayı) · **Mercek: iki** (+ `tappa-security-auditor`, kimlik yüzeyi)
 - **Kırmızı çizgi:** §4.3, §4.5 (kimlik istisnası), §4.6, §4.7 + §7 · **Dal:** Faz H PR'ı Q13 / hukukçu beklerken birleştiyse `m16-store-erasure` (`main`'den) *[A4-D18]*
 - **Commit:** `feat(account): complete a business deletion`
@@ -4016,6 +4046,89 @@ kilitlenme yok) *[B7-M3a]* ve **`op_cancel_business_deletion` ile silici yarış
 sonra kazanırsa iptal tamamlanmış talepte etkisizdir) *[B7-M3b]* · [H61-o] silmeden sonra eski bir personelin plaket dokunuşu `transactions` satırı **yazmaz** (iptal edilmiş oturum dalı)
 *[B5-O2]*; silinmiş işletmede T59 (a)'nın `tap.signed_out_phone` satırı da **yazılmaz**, çünkü silici `staff_password_signin`'i `false` yapar (adım 6) ve T59 (a) yalnız ayarı
 açık işletmede yazar *[A6-cosmetic]* · [H61-p] her `admin_invites` satırı (kullanılmış dahil) yer tutucuyu taşır ve `email_ascii` / `filled` / `≤ 120` CHECK'lerini geçer.
+
+## M16-63 — Q13 hazırlığı: yalnız sayan saklama iskeleti, kuru sayım, envanter, taslaklar
+
+> Yazıldı 2026-12-24 (koordinatör onayı, kullanıcı vekili; Q13'ün hukuk cevabı beklenirken); mercek turu 1'in bulgularıyla yeniden
+> yazıldı (2026-12-24). **Hiçbir şey silmez ya da anonimleştirmez;** süreler `[N]` boş kalır; migration yok (gerekirse önce
+> koordinatöre sorulur); üretimde koşmaz; yayımlanan metin yok. M16-61'in ve Q13'ün ayrılmış silme yerlerine (`personalPlaces`'in iki
+> boş satırı) dokunmaz.
+
+- **Bağımlılık:** yok (M16-61'den bağımsız; Q13'ün cevabı beklenmez) · **Mercek: iki** (+ `tappa-security-auditor`, (1) ve (2)) ·
+  **Kırmızı çizgi:** §4.3, §4.5, §7 (K6) · **Dal:** `m16-q13-prep` (ortak `edc13905`'ten)
+- **Commit'ler:** `feat(retention): count what a retention period would reach` · `docs(deploy): count the Q13 dry run per business` ·
+  (3) ve (4) yazıldı: `1720209d`, `d6d14134`
+
+**Tanım (iki yolda aynı).** *Ayrılmış kişi:* `employees.status = 'deactivated'` ve `termination_date` **kesimden önce**; kesim = saatin
+işletme dilimindeki (`tenants.timezone`) tarihi eksi `after_days`. *Tarihsiz arşiv:* `status = 'deactivated'` ve `termination_date IS NULL`.
+`termination_date` 00124'te geri doldurmasız geldi ve 00137 onu yalnız kendinden sonraki geçişlerde damgalar; 00137'den önce arşivlenen
+herkes tarihsizdir (üretimde bugün arşivlenmiş herkes). **Tarih uydurulmaz:** `deactivated_at` yedek olarak kullanılmaz (00016 tarihsiz
+`deactivated` satırının var olduğunu söyler); tarihsiz arşivin nasıl ele alınacağına **silme kartı (M16-61; kişi için Q13 kart A) karar
+verir.** İşletme başına beş sayı: (1) ayrılmış kişi; (2) tarihsiz arşiv; (3) ayrılmış kişilerin değer taşıyan `employee_personal_details`
+satırı (on değer sütunundan en az biri dolu; `greetings_enabled` varsayılanlı olduğundan sayılmaz); (4) ayrılmış kişilerin `leave_records`
+satırları; (5) o kayıtların `leave_steps` satırları.
+
+**Kabul kriterleri**
+1. **Saklama iskeleti** (yeni paket `internal/domain/retention`): `Counter.Count(ctx, tenant, now, afterDays) (Counts, error)` ve
+   `Run(ctx, now, afterDays)`.
+   - **Anahtar:** tüketici arayüzü `Switch.Tenants() []uuid.UUID` — boş liste hiçbir işletme (varsayılan **kapalı**); `Run` yalnız bu
+     listeyi sayar, işletmeleri **asla listelemez**. Config anahtarı, zamanlayıcı ve `cmd/tappa` bağlantısı bu kartta **yoktur** (Q13 kart B).
+   - Saat ve `afterDays` argümandır; ürün kodunda süre sabiti yok; `afterDays < 0` reddedilir.
+   - **Salt okuma:** okuma tek bir paket içi yardımcıdan geçer (`readOnlyTenant`): `db.WithTenant`'ın `fn`'inin ilk ifadesi sqlc
+     `MarkRetentionReadOnly` (`SELECT set_config('transaction_read_only', 'on', true)`); ardından `CountRetentionReach` (tek ifade, beş
+     sayı, açık `tenant_id` yüklemi). İkisi `db/queries/retention.sql`'dedir. Öncül — işlemin ortasında salt okumaya geçmek serbesttir,
+     yalnız ters yön reddedilir — **CI'da ilk ölçülen şeydir** (b'nin testi); tutmazsa yol koordinatöre sorulur.
+   - **Log:** işletme başına tek satır — tenant id, `afterDays` ve beş sayı; kişi id'si, ad ya da K6 değeri **asla** (§7).
+   - **Yazma yolu olmadığının kanıtı — neyi kanıtladığıyla.** (a) Kaynak taraması (paketin test dışı Go dosyaları + `retention.sql`) beş
+     kural, her biri dikilmiş bir **KONTROL** metninde kırmızı olur: (a1) `retention.sql`'in her ifadesi `SELECT` ile başlar ve
+     `INSERT|UPDATE|DELETE|TRUNCATE|MERGE` içermez; (a2) Go dize sabitlerinde bu beş fiil yoktur; (a3) `store` çağrıları yalnız adlı izin
+     listesindendir — `MarkRetentionReadOnly`, `CountRetentionReach` (`retention.sql`'in ad kümesiyle birebir); (a4) `Query(`, `QueryRow(`,
+     `Exec(` çağrısı yoktur (ham SQL dizesi yolu kapalı); (a5) paketin import'ları adlı bir izin listesindendir — standart kütüphanenin
+     `context`, `errors`, `fmt`, `log/slog`, `time`'ı, `github.com/google/uuid`, `github.com/jackc/pgx/v5`, `internal/db`, `internal/store`
+     (başka bir alan paketi ya da HTTP yok; adlandırılmış, nokta ya da boş import yok — `st "…/internal/store"` a3'ü ve "r"yi atlatamaz; `db.` ve `pgx.`'ten yalnız `TxFunc`, `Tx`, `ErrNoRows` adları; **KONTROL:** dikilmiş bir `internal/domain/tenant` ve `net/http` import'u, yeniden adlandırılmış ve nokta `store` import'u, `db.DB`, `db.WithTenantIn` ve `pgx.BeginFunc` kırmızı). Bu tarama *"paketin kaynağında yazma ifadesi yok"* der; çalışma anını kanıtlamaz.
+     (b) DB: `readOnlyTenant`'a verilen bir `fn`'deki `INSERT` 25006 ile reddedilir (paket içi test, aynı yardımcı); **KONTROL:** aynı
+     `INSERT` düz `db.WithTenant`'ta geçer (geri alınır). Tarama ayrıca `Count`'un okumayı yalnız `readOnlyTenant`'tan yaptığını ve
+     paketteki tek `WithTenant` çağrısının onun içinde olduğunu sınar. İkisi birlikte *"Count'un işlemi salt okumadır ve paket yazma
+     ifadesi taşımaz"* der.
+   - **DB testleri:** iki işletme — **RLS:** `tappa_app` olarak A'nın `WithTenant`'ında `CountRetentionReach(B)` satır vermez (yüklem B'yi adlandırır, gizleyen RLS'tir; **KONTROL:** B'nin bağlamında B'nin sayıları) ve açık yüklem: A'nın sayımı B'nin satırlarını içermez; kesimin iki yanında ayrılmış kişi; **tarihsiz arşiv fikstürü** (sayı (2)
+     ve (1)'e girmediği); dolu ve boş kişisel satır; izin kaydı ve adımları; `active`/`invited` kişi sayılmaz; dilim kenarı (kesim günü
+     işletmenin diliminde). Saat olarak test veritabanının `now()`'ını okuyup `Count`'a verir.
+   - **İzin listeleri bilinçli genişler** (adlarıyla): `personalStatements`'a `CountRetentionReach` — *"the retention dry run: a count,
+     never a value"*; `personalPlaces`'e `internal/domain/retention/count.go` · `Counter.Count` (`CountRetentionReach`'i
+     çağıran tek yer; `readOnlyTenant` tabloyu anmaz); `leavePlaces`'e `internal/domain/retention/count.go` (`internal/db/leave_test.go`). Ayrılmış silme yerleri değişmez.
+     `leaveNeverHere` ve `personalNeverHere` bugün `internal/domain/retention`'ı içermez (grep, 2026-12-24); açılışta yeniden ölçülür.
+     Yeni tablo ya da fonksiyon yok → `privCatalogAllowed` değişmez.
+   - **Depo geneli sabitler** (yapımda ölçüldü): `cmd/tappa/storekeyshape_test.go` — `storeSurface`'e iki imza, üretilen dosya
+     49 → 50, sorgu dosyası 48 → 49, adlı ifade 484 → 486; `internal/handler/security_facts_test.go` `untenantedQueries`'e
+     `MarkRetentionReadOnly` (tablo anmaz, yalnız işlemin ayarı); `scripts/redline-check.sh` R5e'nin `R5E_SET_CONFIG`
+     listesine `transaction_read_only`, gerekçesiyle (yalnız daraltır; yerini paketin kaynak taraması bağlar).
+2. **Kuru sayım bloğu** (`deploy/README.md`, yeni bölüm, T22 deseni). Koşu: `tappa_owner` ile `psql -v ON_ERROR_STOP=1 -v after_days=<gün>`.
+   Sıra: `BEGIN READ ONLY;` → `lock_timeout` 2 sn, `statement_timeout` 60 sn → `SET LOCAL q13.after_days = :'after_days';` (redline R5e `set_config`'in adını kapalı listeden ister; `SET LOCAL` psql değişkenini aynı biçimde alır)
+   → tek `DO` bekçisi: rol superuser ya da BYPASSRLS değilse 42501; ayar tam sayı değilse **ya da `int` aralığının dışındaysa** bekçi
+   dönüşümü kendisi yakalar (`invalid_text_representation`, `numeric_value_out_of_range`) ve tek bir 22P02 ile durur; **negatifse ya da 36500'ü (yüz yıl) aşıyorsa ret**
+   (22023; tavan kesimin tarih aralığından taşmasını — 22008 — da önler; `Counter.Count`'un tavanı aynıdır, `ErrTooManyDays`) — sayı basmaz →
+   tek `SELECT` (gün `current_setting('q13.after_days')::int`'ten) → `ROLLBACK;`. Değişken verilmezse `:'after_days'` çözülmez ve blok
+   42601 ile durur.
+   - Çıktı işletme başına: **sıra numarası** + Tanım'ın beş sayısı; ad ve id yok. Sıra anahtarı: `row_number() OVER (ORDER BY` ayrılmış
+     kişi `DESC`, tarihsiz arşiv `DESC`, kişisel satır `DESC`, izin kaydı `DESC`, izin adımı `DESC)`; satırlar aynı sırayla basılır
+     (eşitlik sırası tanımsız, id sızdırmaz). Kullanıcı adımıdır; üretimde koşulmaz.
+   - DB testi (`internal/domain/retention`): metni README'den okur (tek çapa), `:'after_days'`'i yerine koyup koşar. Fikstürün işletmesi
+     **ayırt edici** sayılar taşır (her biri farklı; bu test 8 / 4 / 6 / 12 / 14, `Count`'un testi 7 / 3 / 5 / 11 / 13); bu beş sayıyı taşıyan
+     satırlar işletme kurulunca **tam bir** artar (taban, bloğun kurulumdan önceki kendi sayımıdır: izin satırları silinemez, kullanılmış bir
+     veritabanı böyle bir satırı zaten taşır) ve aynı beş sayı `Counter.Count`'ta — iki tanım **fikstürde ayrışmaz**. Çıktı sütun adlarında id ya da ad yok; `tappa_app` ile 42501 ve
+     satır yok; değişkensiz metin 42601; negatif gün ve 36500'ü aşan gün 22023 (36500 koşar).
+3. **Envanter** — yazıldı (`docs/legal/data-inventory-draft.md`, `1720209d`): 14 satır, süreler `[N: …]`; ADR 0051 §2.9 madde 9'u
+   00123/00124/00144 ve kişi başına işlemle genişletir. Ölçülen not: madde 9'un `punch_claims.note`'u 00068'de yoktur — `note` yalnız
+   `punch_claim_decisions`'tadır (ADR 0051'e dokunulmadı; M16-61'in kapsamına koordinatör alır).
+4. **Taslaklar** — yazıldı (`d6d14134`; TASLAK, yayımlanmaz, hiçbir sayfadan bağlantısız; `docs/legal` hiçbir `go:embed`'e girmez —
+   ölçüldü): `docs/legal/privacy-draft.md` bölüm 9'un *"Attendance records: [DOĞRULA: …]"* paragrafı üç paragrafla değişti — mesai
+   kaydı `[N: mesai kaydı]`, kart bilgileri `[N: sicil alanları]` / `[N: sicil dışı]`, izin `[N: izin]` — ve altındaki `[DOĞRULA]` bunun
+   öneri olduğunu ve bugün hiçbir kodun uygulamadığını söyler; bölüm 10'un `[DOĞRULA]`'sı envantere işaret eder; kaynak tablosuna bir
+   satır. Operatör runbook'u taslağı `docs/legal/erasure-runbook-draft.md`. Kaynak belge metni yok (shingle taraması diff üstünde).
+
+*Testler.* [H63-a] kaynak taramasının beş kuralı + her birinin kontrolü · [H63-b] salt okuma 25006 + kontrolü · [H63-c] Tanım
+fikstürleri (kesim, tarihsiz arşiv, dilim, durumlar, RLS) · [H63-d] README bloğu = `Counter`, ayırt edici sayılarla · [H63-e] blok: rol
+bekçisi, değişkensiz durma, negatif gün, sütun adları · [H63-f] izin listeleri yeni yerleri tanır, ayrılmış silme yerleri boş kalır.
 
 ## M16-62 — Taban ölçümü ve SigNoz kuralları (Faz H birleştirmesinden ÖNCE)
 

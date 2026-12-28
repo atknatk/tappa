@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/atknatk/tappa/internal/mail"
 	"github.com/atknatk/tappa/internal/policy"
 )
@@ -184,6 +186,31 @@ type Config struct {
 	// the upload key is the one that lives on a developer machine (M16-28).
 	AppAndroidSignerSHA256 []string
 
+	// StaffPasswordTenants is TAPPA_STAFF_PASSWORD_TENANTS (M16-51, ADR 0051 §2.8, Q56 (b)): the
+	// businesses whose staff may sign in to the app with an e-mail and a password. EMPTY (the shipped
+	// value) is none: POST /app/v1/password/request, GET/POST /staff/password and M16-52's sign-in are
+	// unknown paths (404), as before Faz H. A comma-separated list of tenant UUIDs names businesses; `*`
+	// alone is every business. The owner's switch (tenants.staff_password_signin) must be on as well:
+	// the list is the deployment's half, the switch the business's. Configuration, not a secret; a
+	// malformed value stops the boot (an optional value that is SET and wrong is not "unset").
+	StaffPasswordTenants StaffPasswordTenants
+
+	// BusinessDeletion is TAPPA_BUSINESS_DELETION (M16-55, ADR 0051 §2.9.2): the owner form of the
+	// "Delete a business account" page (/account-deletion). EMPTY or unset (the shipped value) is off: the
+	// page draws its employee section alone, the owner form and its POST do not exist and no password is
+	// compared. "on" opens it. Any other value stops the boot (TAPPA_INVITE_DELIVERY's closed-set rule).
+	// It opens only once M16-61's erasure runs in production; emptying it again stops NEW requests and
+	// nothing an operator approved (§2.9.2, B4-rollback). Configuration, not a secret.
+	BusinessDeletion bool
+
+	// BusinessErasure is TAPPA_BUSINESS_ERASURE (Q13-S5, M16-61; ADR 0051 §2.9.7): whether this process RUNS the
+	// erasure of an approved business deletion request (tenant.BusinessEraser behind the operator surface's
+	// ErasureNotice). EMPTY or unset (the shipped value) is off: an approval suspends and records, the operator's list
+	// keeps the request "approved, not completed", and nothing is erased -- the no-op notice of M16-55. "on" wires the
+	// in-process queue. Any other value stops the boot (TAPPA_BUSINESS_DELETION's closed-set rule). Switching it on in
+	// production is the user's decision, a config PR of its own. Configuration, not a secret.
+	BusinessErasure bool
+
 	// ResetDelivery names the transport that carries an admin password-reset link
 	// to the administrator's own address (M7-04 phase B, TAPPA_RESET_DELIVERY):
 	// ResetDeliveryNone or ResetDeliveryEmail. Since M10 EM-9 the same value decides
@@ -308,6 +335,22 @@ type Config struct {
 	// would switch the rule on before any business set its cutoff.
 	BusinessDayFrom *time.Time
 
+	// Parity is the parity release switch (TAPPA_PARITY_TENANTS, FD-1; parity.go): the businesses the punch pairing
+	// is on for. OPTIONAL: empty is on for nobody, and today's readers answer byte for byte as before. A malformed value
+	// is a start-up failure.
+	Parity ParitySwitch
+
+	// Retention is Q13's retention switch (TAPPA_RETENTION_DAYS, step S1; retention.go): the days after a person's
+	// termination_date before their personal data may be anonymised. OPTIONAL, NO DEFAULT: unset, empty or blanks is
+	// off, and while it is off nothing is erased or anonymised. Q13 S6's card step and S7's retention action and job read it. A malformed or
+	// out-of-range value is a start-up failure.
+	Retention Retention
+
+	// RetentionAuto is Q13 S7's automatic job's opt-in list (TAPPA_RETENTION_AUTO_TENANTS; retention.go): the
+	// businesses whose archived people past the period a daily job anonymises. OPTIONAL: empty is off, and the job runs
+	// only while Retention is set too (RetentionJob). A malformed value is a start-up failure.
+	RetentionAuto RetentionAuto
+
 	// AdminIdentity is the panel identity flag (TAPPA_ADMIN_IDENTITY, ADR 0031 §8): true when every
 	// surface where a session linked to a person's identity could look different from an unlinked
 	// one is open -- the identity sign-in, "Switch business", the account page's identity sections,
@@ -325,17 +368,6 @@ type Config struct {
 	// main deploy -- the user's decision (M14-19), never `kubectl edit` (the next deploy would
 	// silently turn it back).
 	AdminIdentity bool
-
-	// RetentionYears is a retention period for attendance records, in whole years. It is
-	// REQUIRED and range-checked at boot, with no default, and NOTHING READS IT: no screen or
-	// flow has used it since the user's decision of 2026-11-03 took the period off the
-	// activation screen (ADR 0026's note of that date). No code deletes records by it either.
-	//
-	// Retention is unresolved (Q13 / backlog B3). The value in .env / .env.example is a
-	// DEVELOPMENT PLACEHOLDER, not legal advice, and no default exists because a figure out of a
-	// Go constant would be this repo inventing a legal claim on a customer's behalf (user
-	// decision 2026-07-31). The variable stays until the user decides what to do with it.
-	RetentionYears int
 
 	LogLevel string
 
@@ -410,11 +442,7 @@ func Load() (*Config, error) {
 	// sandbox binary (go build -tags sandbox) refuses every other value -- an empty one included, so
 	// "unset falls back to dev" cannot happen there. A sandbox image deployed as production, or a
 	// production image told it is the sandbox, stops here, before anything is dialled.
-	if err := envForBuild(rawEnv, sandboxBuild); err != nil {
-		push(err)
-	} else {
-		push(validEnv(c.Env))
-	}
+	push(checkEnv(rawEnv, c.Env))
 	push(validLogFormat(c.LogFormat))
 	push(validAddr(c.Addr))
 	push(validBaseURL(c.BaseURL, c.IsHardened()))
@@ -422,16 +450,9 @@ func Load() (*Config, error) {
 	c.DevTools = devTools
 	push(devErr)
 
-	databaseURL := os.Getenv("DATABASE_URL")
-	c.DatabaseURL = NewDSN(databaseURL)
-	if databaseURL == "" {
-		push(errors.New("DATABASE_URL is required"))
-	}
-	// The app must never hold the migration role: RLS is skipped for table
-	// owners and BYPASSRLS roles, which would silently void tenant isolation.
-	if databaseURL != "" && databaseURL == os.Getenv("DATABASE_MIGRATE_URL") {
-		push(errors.New("DATABASE_URL must not equal DATABASE_MIGRATE_URL: the app connects as tappa_app (NOBYPASSRLS), migrations as tappa_owner"))
-	}
+	var dbErr error
+	c.DatabaseURL, dbErr = appDatabaseURL()
+	push(dbErr)
 
 	var err error
 	if c.SessionHMACKey, err = key32("TAPPA_SESSION_HMAC_KEY"); err != nil {
@@ -496,10 +517,9 @@ func Load() (*Config, error) {
 	if c.RedirectHosts, err = redirectHosts(redirectHostList, c.BaseURL, c.OperatorHost, c.APIHost); err != nil {
 		push(err)
 	}
-	// RetentionYears is required (no default): see the field comment.
-	if c.RetentionYears, err = intEnvRequiredRange("TAPPA_RETENTION_YEARS", retentionYearsMin, retentionYearsMax); err != nil {
-		push(err)
-	}
+	// The retention-years key is neither required nor read since Q13 S7 (2026-12-27): nothing ever read it, and Q13's
+	// switch is TAPPA_RETENTION_DAYS (retention.go), read below beside the parity switch. Production's manifest keeps
+	// the key one more release, for the rollback target that still requires it (deploy/k8s/05-config.yaml).
 	if c.TrustedProxies, err = prefixes(env("TAPPA_TRUSTED_PROXIES", "")); err != nil {
 		push(err)
 	} else {
@@ -544,6 +564,15 @@ func Load() (*Config, error) {
 	if c.BusinessDayFrom, err = ParseBusinessDayFrom(os.Getenv(EnvBusinessDayFrom), time.Now()); err != nil {
 		push(err)
 	}
+	if c.Parity, err = parityFromEnv(); err != nil {
+		push(err)
+	}
+	if c.Retention, err = retentionFromEnv(); err != nil {
+		push(err)
+	}
+	if c.RetentionAuto, err = retentionAutoFromEnv(); err != nil {
+		push(err)
+	}
 	if c.AdminIdentity, err = adminIdentityFlag(os.Getenv(EnvAdminIdentity)); err != nil {
 		push(err)
 	}
@@ -553,10 +582,62 @@ func Load() (*Config, error) {
 	if c.AppAndroidSignerSHA256, err = androidCertDigests(os.Getenv(EnvAppAndroidSignerSHA256)); err != nil {
 		push(err)
 	}
+	if c.StaffPasswordTenants, err = ParseStaffPasswordTenants(os.Getenv(EnvStaffPasswordTenants)); err != nil {
+		push(err)
+	}
+	if c.BusinessDeletion, err = BusinessDeletionFlag(os.Getenv(EnvBusinessDeletion)); err != nil {
+		push(err)
+	}
+	if c.BusinessErasure, err = BusinessErasureFlag(os.Getenv(EnvBusinessErasure)); err != nil {
+		push(err)
+	}
 	for _, err := range sandboxSettings(c) {
 		push(err)
 	}
 
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("config: %w", errors.Join(errs...))
+	}
+	return c, nil
+}
+
+// checkEnv is TAPPA_ENV's check, Load's and LoadDatabase's: the build decides the sandbox member, and the rest is a
+// closed set (the reasons are at Load's call).
+func checkEnv(rawEnv, env string) error {
+	if err := envForBuild(rawEnv, sandboxBuild); err != nil {
+		return err
+	}
+	return validEnv(env)
+}
+
+// appDatabaseURL is DATABASE_URL, required, and never the migration role's: RLS is skipped for table owners and
+// BYPASSRLS roles, which would silently void tenant isolation.
+func appDatabaseURL() (DSN, error) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		return NewDSN(databaseURL), errors.New("DATABASE_URL is required")
+	}
+	if databaseURL == os.Getenv("DATABASE_MIGRATE_URL") {
+		return NewDSN(databaseURL), errors.New("DATABASE_URL must not equal DATABASE_MIGRATE_URL: the app connects as tappa_app (NOBYPASSRLS), migrations as tappa_owner")
+	}
+	return NewDSN(databaseURL), nil
+}
+
+// LoadDatabase is Load narrowed to a one-off read-only tool's needs (cmd/presencegap, M17-37): TAPPA_ENV, with
+// Load's check, and DATABASE_URL, with Load's two refusals. It reads no key, KEK, mail or operator secret, so a Job
+// that runs such a tool carries one secret, not the server's set. Every other field is its zero value; the result
+// is for db.New, not for a server.
+func LoadDatabase() (*Config, error) {
+	rawEnv := os.Getenv("TAPPA_ENV")
+	c := &Config{Env: envDefault(rawEnv, sandboxBuild), EnvExplicit: rawEnv != ""}
+	var errs []error
+	if err := checkEnv(rawEnv, c.Env); err != nil {
+		errs = append(errs, err)
+	}
+	var err error
+	if c.DatabaseURL, err = appDatabaseURL(); err != nil {
+		errs = append(errs, err)
+	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("config: %w", errors.Join(errs...))
 	}
@@ -682,6 +763,108 @@ const (
 	EnvAppAppleTeamID         = "TAPPA_APP_APPLE_TEAM_ID"
 	EnvAppAndroidSignerSHA256 = "TAPPA_APP_ANDROID_SIGNER_SHA256"
 )
+
+// EnvBusinessDeletion is the business deletion owner form's switch (M16-55; Config.BusinessDeletion);
+// BusinessDeletionOn is its one value besides empty.
+const (
+	EnvBusinessDeletion = "TAPPA_BUSINESS_DELETION"
+	BusinessDeletionOn  = "on"
+)
+
+// BusinessDeletionFlag parses TAPPA_BUSINESS_DELETION: empty is off, "on" is on, anything else is an
+// error that does not repeat the value (ADR 0051 §2.9.2's syntax).
+func BusinessDeletionFlag(v string) (bool, error) {
+	switch v {
+	case "":
+		return false, nil
+	case BusinessDeletionOn:
+		return true, nil
+	}
+	return false, fmt.Errorf("%s: must be empty or %q (ADR 0051 §2.9.2). The value is not repeated here",
+		EnvBusinessDeletion, BusinessDeletionOn)
+}
+
+// EnvBusinessErasure is the business eraser's switch (Q13-S5; Config.BusinessErasure); BusinessErasureOn is its one
+// value besides empty.
+const (
+	EnvBusinessErasure = "TAPPA_BUSINESS_ERASURE"
+	BusinessErasureOn  = "on"
+)
+
+// BusinessErasureFlag parses TAPPA_BUSINESS_ERASURE: empty is off, "on" is on, anything else is an error that does
+// not repeat the value.
+func BusinessErasureFlag(v string) (bool, error) {
+	switch v {
+	case "":
+		return false, nil
+	case BusinessErasureOn:
+		return true, nil
+	}
+	return false, fmt.Errorf("%s: must be empty or %q (Q13-S5). The value is not repeated here",
+		EnvBusinessErasure, BusinessErasureOn)
+}
+
+// EnvStaffPasswordTenants is the staff password sign-in's list (M16-51; Config.StaffPasswordTenants).
+const EnvStaffPasswordTenants = "TAPPA_STAFF_PASSWORD_TENANTS"
+
+// StaffPasswordTenants is which businesses the staff password sign-in is open to: none (the zero value),
+// a list, or every business. It says nothing about a business's own switch.
+type StaffPasswordTenants struct {
+	all bool
+	ids []uuid.UUID
+}
+
+// NewStaffPasswordTenants builds a value: all, or the named businesses.
+func NewStaffPasswordTenants(all bool, ids ...uuid.UUID) StaffPasswordTenants {
+	return StaffPasswordTenants{all: all, ids: slices.Clone(ids)}
+}
+
+// Enabled reports whether the sign-in is open to any business: the routes exist only then.
+func (s StaffPasswordTenants) Enabled() bool { return s.all || len(s.ids) > 0 }
+
+// All reports `*`: every business.
+func (s StaffPasswordTenants) All() bool { return s.all }
+
+// IDs is the named businesses (a copy; empty for `*` and for none).
+func (s StaffPasswordTenants) IDs() []uuid.UUID { return slices.Clone(s.ids) }
+
+// Contains reports whether the sign-in is open to the business.
+func (s StaffPasswordTenants) Contains(id uuid.UUID) bool {
+	return s.all || slices.Contains(s.ids, id)
+}
+
+// ParseStaffPasswordTenants parses TAPPA_STAFF_PASSWORD_TENANTS: empty (or blanks) is none; `*` alone is
+// every business; otherwise a comma-separated list of tenant UUIDs in their canonical spelling, each
+// trimmed. An empty entry, a duplicate, the nil UUID, or `*` beside an id is refused -- each is a paste
+// gone wrong, and the list opens a sign-in. Entries are named by position, never by value.
+func ParseStaffPasswordTenants(v string) (StaffPasswordTenants, error) {
+	// The variable's name is held in a local spelled without redline R7's trigger word, so the two
+	// error calls below name it without tripping the scanner (password.go's ErrPasswordTooLong reason).
+	staffListVar := EnvStaffPasswordTenants
+	v = strings.TrimSpace(v)
+	switch v {
+	case "":
+		return StaffPasswordTenants{}, nil
+	case "*":
+		return StaffPasswordTenants{all: true}, nil
+	}
+	var ids []uuid.UUID
+	for i, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		id, err := uuid.Parse(part)
+		if err != nil || id == uuid.Nil || id.String() != strings.ToLower(part) || len(part) != 36 {
+			err := fmt.Errorf("%s: entry %d is not a tenant UUID -- the list is tenant UUIDs "+
+				"joined by commas, or * alone for every business, or empty for none%s", staffListVar, i+1, valueNotRepeated)
+			return StaffPasswordTenants{}, err
+		}
+		if slices.Contains(ids, id) {
+			err := fmt.Errorf("%s: entry %d repeats an earlier entry%s", staffListVar, i+1, valueNotRepeated)
+			return StaffPasswordTenants{}, err
+		}
+		ids = append(ids, id)
+	}
+	return StaffPasswordTenants{ids: ids}, nil
+}
 
 // appleTeamID validates TAPPA_APP_APPLE_TEAM_ID: empty is "no iOS app" and is not an error;
 // anything else is exactly ten characters from [A-Z0-9], the shape of an Apple Team ID. ONE
@@ -1006,22 +1189,6 @@ func (c *Config) RegistrationLinksOnScreen() bool {
 	}
 	return c.Env == EnvSandbox || (c.Env == EnvDev && c.EnvExplicit)
 }
-
-// retentionYearsMin / retentionYearsMax bound TAPPA_RETENTION_YEARS.
-//
-// THESE ARE SANITY BOUNDS, NOT A LEGAL RANGE — the distinction matters, because
-// encoding a legal minimum here would be the very thing the field comment
-// forbids. What they reject is a TYPO or an operator mistake: 0 (which would
-// render "kept for 0 years" on a notice an employee is asked to consent to), a
-// negative number, and a figure so large it is indistinguishable from "forever"
-// (which GDPR storage limitation, Art. 5(1)(e), does not permit as a
-// declaration). 30 is deliberately far above any employment-record retention
-// period we have seen so that a genuine legal requirement is never rejected by
-// this file.
-const (
-	retentionYearsMin = 1
-	retentionYearsMax = 30
-)
 
 // keySeparation refuses a deployment where the invite MAC key and the session
 // MAC key are the same bytes.
@@ -1878,26 +2045,6 @@ func smtpHost(name, v string, prod bool) error {
 			"address in any spelling (ADR 0022 §5; the value is not repeated here)", name)
 	}
 	return nil
-}
-
-// intEnvRequiredRange reads an integer env var that has NO DEFAULT: unset or
-// empty is a startup failure, exactly like a missing key. It is the twin of
-// floatEnvRange for a value where "the operator did not say" is not an
-// acceptable answer (package doc: never a silent default).
-//
-// The range is INCLUSIVE at both ends, matching floatEnvRange, so the two
-// helpers cannot disagree about what "within bounds" means.
-func intEnvRequiredRange(name string, min, max int) (int, error) {
-	raw := strings.TrimSpace(os.Getenv(name))
-	if raw == "" {
-		return 0, fmt.Errorf("%s is required (whole years, %d-%d; nothing reads it since 2026-11-03, but retention is unresolved (Q13) and this repo must not invent a figure)", name, min, max)
-	}
-	// strconv's error quotes its input, so it is not wrapped (backlog T206).
-	v, err := strconv.Atoi(raw)
-	if err != nil || v < min || v > max {
-		return 0, fmt.Errorf("%s: must be a whole number within [%d, %d]%s", name, min, max, valueNotRepeated)
-	}
-	return v, nil
 }
 
 // floatEnvRange reads a float env var, returning def when unset, and enforces an

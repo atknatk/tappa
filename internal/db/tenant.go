@@ -101,7 +101,7 @@ func (d *DB) WithTenant(ctx context.Context, tenantID uuid.UUID, fn TxFunc) (err
 // one transaction, so the claim, the tap and the ledger's result commit together and each request
 // holds ONE pool connection.
 //
-// The context is set the way WithTenant sets it, set_config(..., true): local to the TRANSACTION,
+// The context is set the way WithTenant sets it (set_config, third argument true): local to the TRANSACTION,
 // not to the savepoint -- so a released savepoint would leave tenantID's context on tx for the
 // statements after it, and the restore to outer is what prevents that. On fn's error (or a panic)
 // the savepoint is rolled back, which undoes fn's writes and the set_config with them; tx stays

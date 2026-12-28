@@ -1,0 +1,35 @@
+Aggregate
+  ->  Result
+        One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+        ->  Nested Loop Anti Join
+              ->  Nested Loop Left Join
+                    ->  Nested Loop Semi Join
+                          ->  Index Scan using t157_chain_copy_tenant_id_employee_id_occurred_at_id_idx1 on t157_chain_copy t
+                                Index Cond: ((tenant_id = $1) AND (occurred_at >= $4) AND (occurred_at < $5))
+                                Filter: ($2 OR ((location_id = ANY ($3)) AND (ANY (employee_id = (hashed SubPlan 2).col1))))
+                                SubPlan 2
+                                  ->  Result
+                                        One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                                        ->  Bitmap Heap Scan on employees se
+                                              Recheck Cond: (tenant_id = $1)
+                                              Filter: (location_id = ANY ($3))
+                                              ->  Bitmap Index Scan on employees_tenant_updated_idx
+                                                    Index Cond: (tenant_id = $1)
+                          ->  Index Scan using t157_chain_copy_tenant_id_employee_id_occurred_at_idx1 on t157_chain_copy p
+                                Index Cond: ((tenant_id = $1) AND (employee_id = t.employee_id) AND (occurred_at > t.occurred_at))
+                                Filter: ($2 OR (location_id = ANY ($3)))
+                    ->  Limit
+                          ->  Result
+                                One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                                ->  Nested Loop Anti Join
+                                      ->  Index Scan using t157_chain_copy_tenant_id_employee_id_occurred_at_id_idx on t157_chain_copy n
+                                            Index Cond: ((tenant_id = $1) AND (employee_id = t.employee_id) AND (ROW(occurred_at, id) > ROW(t.occurred_at, t.id)))
+                                            Filter: ($2 OR (location_id = ANY ($3)))
+                                      ->  Result
+                                            One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                                            ->  Index Only Scan using transaction_voids_one_per_record on transaction_voids v_1
+                                                  Index Cond: ((tenant_id = $1) AND (transaction_id = n.id))
+              ->  Result
+                    One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                    ->  Index Only Scan using transaction_voids_one_per_record on transaction_voids v
+                          Index Cond: ((tenant_id = $1) AND (transaction_id = t.id))

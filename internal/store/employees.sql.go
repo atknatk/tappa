@@ -17,24 +17,48 @@ const countPanelEmployeesByStatus = `-- name: CountPanelEmployeesByStatus :many
 SELECT e.status,
        count(*)::bigint AS everyone,
        count(*) FILTER (
-           WHERE ($1::uuid IS NULL
-                  OR e.location_id = $1::uuid)
+           -- The tenant again (M17-06): the FILTER now holds the pay type's subquery, and a FILTER that holds a SELECT is
+           -- read like any WHERE by the belt (internal/sqlbelt's filterHoldsSelect) -- redundant beside the outer WHERE.
+           WHERE e.tenant_id = $1
              AND ($2::uuid IS NULL
-                  OR e.department_id = $2::uuid)
-             AND ($3::text IS NULL
-                  OR e.full_name ILIKE '%' || $3::text || '%')
+                  OR e.location_id = $2::uuid)
+             AND ($3::uuid IS NULL
+                  OR e.department_id = $3::uuid)
+             AND ($4::text IS NULL
+                  OR e.full_name ILIKE '%' || $4::text || '%'
+                  OR e.employee_code ILIKE '%' || $4::text || '%'
+                  OR e.role ILIKE '%' || $4::text || '%'
+                  OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = $1 AND sp.id = e.position_id
+                              AND sp.name ILIKE '%' || $4::text || '%'))
+             AND ($5::text IS NULL
+                  OR e.employment_type = $5::text)
+             AND ($6::text IS NULL
+                  OR e.registration_status = $6::text)
+             AND ($7::text IS NULL
+                  OR $7::text = (SELECT pp.pay_type FROM employee_pay_periods pp
+                                                             WHERE pp.tenant_id = $1 AND pp.employee_id = e.id
+                                                               AND pp.start_date <= current_date
+                                                               AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                             ORDER BY pp.start_date DESC LIMIT 1))
        )::bigint AS matching
 FROM employees e
-WHERE e.tenant_id = $4
+WHERE e.tenant_id = $1
+  -- The scope (M17-04): "everyone" is everyone the request may see -- another branch's people are not counted.
+  AND ($8::boolean OR e.location_id = ANY($9::uuid[]))
 GROUP BY e.status
 ORDER BY e.status
 `
 
 type CountPanelEmployeesByStatusParams struct {
-	LocationID   *uuid.UUID
-	DepartmentID *uuid.UUID
-	FullName     *string
-	TenantID     uuid.UUID
+	TenantID           uuid.UUID
+	LocationID         *uuid.UUID
+	DepartmentID       *uuid.UUID
+	FullName           *string
+	EmploymentType     *string
+	RegistrationStatus *string
+	PayType            *string
+	ScopeAll           bool
+	ScopeLocations     []uuid.UUID
 }
 
 type CountPanelEmployeesByStatusRow struct {
@@ -84,10 +108,15 @@ type CountPanelEmployeesByStatusRow struct {
 // tenant's roster -- the pass the list's own name sort already pays.
 func (q *Queries) CountPanelEmployeesByStatus(ctx context.Context, arg CountPanelEmployeesByStatusParams) ([]CountPanelEmployeesByStatusRow, error) {
 	rows, err := q.db.Query(ctx, countPanelEmployeesByStatus,
+		arg.TenantID,
 		arg.LocationID,
 		arg.DepartmentID,
 		arg.FullName,
-		arg.TenantID,
+		arg.EmploymentType,
+		arg.RegistrationStatus,
+		arg.PayType,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 	)
 	if err != nil {
 		return nil, err
@@ -109,28 +138,40 @@ func (q *Queries) CountPanelEmployeesByStatus(ctx context.Context, arg CountPane
 
 const createEmployee = `-- name: CreateEmployee :one
 INSERT INTO employees (
-    tenant_id, location_id, department_id, full_name, role, email
+    tenant_id, location_id, department_id, full_name, role, email, admin_user_id, employment_type
 )
 SELECT $1, l.id, d.id, $2,
-       $3, $4::citext
+       $3, $4::citext,
+       (SELECT c.admin_user_id
+          FROM employees c
+         WHERE c.tenant_id = $1
+           AND c.email = $4::citext
+           AND c.status = 'deactivated'
+           AND c.admin_user_id IS NOT NULL
+         ORDER BY c.deactivated_at DESC NULLS LAST, c.id DESC
+         LIMIT 1),
+       -- M17-04: a branch manager's add is born on probation (ADR 0052 Ç1, the matrix's ProbationOnly); NULL for
+       -- head office's add, as before. A protected card column: Staff.Add marks the actor first (M17-05).
+       $5::text
 FROM locations l
 LEFT JOIN departments d
        ON d.tenant_id = $1
-      AND d.id = $5::uuid
+      AND d.id = $6::uuid
       AND d.location_id = l.id
 WHERE l.tenant_id = $1
-  AND l.id = $6
-  AND ($5::uuid IS NULL OR d.id IS NOT NULL)
-RETURNING id, tenant_id, location_id, department_id, full_name, role, status, created_at
+  AND l.id = $7
+  AND ($6::uuid IS NULL OR d.id IS NOT NULL)
+RETURNING id, tenant_id, location_id, department_id, full_name, role, status, created_at, admin_user_id
 `
 
 type CreateEmployeeParams struct {
-	TenantID     uuid.UUID
-	FullName     string
-	Role         *string
-	Email        *string
-	DepartmentID *uuid.UUID
-	LocationID   uuid.UUID
+	TenantID       uuid.UUID
+	FullName       string
+	Role           *string
+	Email          *string
+	EmploymentType *string
+	DepartmentID   *uuid.UUID
+	LocationID     uuid.UUID
 }
 
 type CreateEmployeeRow struct {
@@ -142,6 +183,7 @@ type CreateEmployeeRow struct {
 	Role         *string
 	Status       string
 	CreatedAt    time.Time
+	AdminUserID  *uuid.UUID
 }
 
 // Puts somebody on the roster (M6-13). It is the ONLY way a row enters `employees`
@@ -226,12 +268,22 @@ type CreateEmployeeRow struct {
 // from it without the build saying so. The braces (RLS) are asserted separately, and
 // an audit confirmed them independently: an INSERT with a forged tenant_id is refused
 // by the policy's WITH CHECK, not merely by the predicate above.
+//
+// 🔴 THE CARRY (M17-51, ADR 0037 §6) -- ONE OF THE LINK'S TWO WRITERS. A row opened with the address of a
+// DEACTIVATED row the owner had linked to a panel login is born linked to the same login: a linked manager who
+// (through the owner) leaves and comes back on the same address cannot shed their link by a new row. It is not an
+// automatic link -- it copies the owner's earlier decision and only restricts. Several deactivated linked rows with
+// the address: the newest deactivated_at wins (NULLS LAST), on a tie the greatest id. No address, a live row of
+// the address (the unique index refuses the insert anyway) or no linked row: NULL, as before. The API's
+// CreateEmployeeFromAPI does NOT carry (ADR 0037 §6: the owner links an API-made row). 00132 trails a row born
+// linked; internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes pins the two writers.
 func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (CreateEmployeeRow, error) {
 	row := q.db.QueryRow(ctx, createEmployee,
 		arg.TenantID,
 		arg.FullName,
 		arg.Role,
 		arg.Email,
+		arg.EmploymentType,
 		arg.DepartmentID,
 		arg.LocationID,
 	)
@@ -245,6 +297,7 @@ func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) 
 		&i.Role,
 		&i.Status,
 		&i.CreatedAt,
+		&i.AdminUserID,
 	)
 	return i, err
 }
@@ -323,24 +376,27 @@ func (q *Queries) CreateEmployeeFromAPI(ctx context.Context, arg CreateEmployeeF
 
 const deactivateEmployee = `-- name: DeactivateEmployee :one
 UPDATE employees
-SET status         = 'deactivated',
-    deactivated_at = COALESCE(deactivated_at, now())
-WHERE tenant_id = $1
-  AND id = $2
+SET status           = 'deactivated',
+    deactivated_at   = COALESCE(deactivated_at, now()),
+    termination_date = COALESCE($1::date, termination_date)
+WHERE tenant_id = $2
+  AND id = $3
   AND status <> 'deactivated'
-RETURNING id, full_name, status, deactivated_at
+RETURNING id, full_name, status, deactivated_at, termination_date
 `
 
 type DeactivateEmployeeParams struct {
-	TenantID uuid.UUID
-	ID       uuid.UUID
+	TerminationDate pgtype.Date
+	TenantID        uuid.UUID
+	ID              uuid.UUID
 }
 
 type DeactivateEmployeeRow struct {
-	ID            uuid.UUID
-	FullName      string
-	Status        string
-	DeactivatedAt *time.Time
+	ID              uuid.UUID
+	FullName        string
+	Status          string
+	DeactivatedAt   *time.Time
+	TerminationDate pgtype.Date
 }
 
 // Ends somebody's employment as far as this product is concerned (M6-05 phase B):
@@ -361,14 +417,14 @@ type DeactivateEmployeeRow struct {
 // exists to avoid. revoked_at stays what it was built for: a lost or stolen phone,
 // and the second-activation replacement.
 //
-// 🔴 THERE IS NO REACTIVATE STATEMENT, AND THE ABSENCE IS THE DECISION. Bringing
-// somebody back is not a lifecycle transition this product performs: the invite
-// path refuses a deactivated employee by design (invites.sql: re-activating through
-// an invite would be a privilege-escalation path around the manager-only
-// deactivation), so adding a bare status flip here would open exactly that door
-// from the other side. What a manager can do inside the product after this
-// statement runs is nothing; docs/adr/0010 records that, its cost, and the two ways
-// out that were considered.
+// 🔴 THERE IS NO REACTIVATE STATEMENT, AND THE ABSENCE IS STILL THE DECISION -- WHAT
+// CHANGED IN M17-07 IS THE WAY BACK, NOT THE DOOR. The invite path refuses a deactivated
+// employee by design (invites.sql: re-activating through an invite would be a
+// privilege-escalation path around the manager-only deactivation), and that stays.
+// Bringing somebody back is UnarchiveEmployee below: head office's two-step act
+// (ADR 0052 K3, user decision 2026-12-09), to 'invited' and never to 'active', in one
+// transaction that revokes every old bond first. Only after it can an invitation be
+// spent. docs/adr/0010's M17-07 note records how its §2 changed.
 //
 // THE STATUS TEST IS IN THE WHERE, so a second press writes nothing and the caller
 // sees zero rows rather than a second stamp. COALESCE keeps the FIRST
@@ -379,14 +435,24 @@ type DeactivateEmployeeRow struct {
 //
 // TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A
 // foreign id matches nothing, so this cannot end another tenant's employment.
+//
+// THE TERMINATION DATE (M17-07, ADR 0052 K3, HR-REF §1.2.3): the archive is this
+// statement plus the last working day. The panel passes the date its form chose (a
+// given day, or today in the business's zone) and NAMES THE COLUMN: a BEFORE UPDATE OF
+// trigger runs only for the columns in the SET list, so 00132's self-card belt sees a
+// termination date only when this statement writes it (the M17-49 hand-off). The /v1
+// deactivation passes NULL: COALESCE keeps the column as it is and 00137's safety net
+// stamps today in the business's zone. Either way a row that enters 'deactivated'
+// leaves this statement with a date.
 func (q *Queries) DeactivateEmployee(ctx context.Context, arg DeactivateEmployeeParams) (DeactivateEmployeeRow, error) {
-	row := q.db.QueryRow(ctx, deactivateEmployee, arg.TenantID, arg.ID)
+	row := q.db.QueryRow(ctx, deactivateEmployee, arg.TerminationDate, arg.TenantID, arg.ID)
 	var i DeactivateEmployeeRow
 	err := row.Scan(
 		&i.ID,
 		&i.FullName,
 		&i.Status,
 		&i.DeactivatedAt,
+		&i.TerminationDate,
 	)
 	return i, err
 }
@@ -610,33 +676,41 @@ type GetEmployeeActivationContextRow struct {
 //
 // 🔴 THE GREPPABILITY THE OLD SENTENCE RELIED ON IS KEPT BY COUNTING RATHER THAN BY
 // ABSENCE. invites.sql said `UPDATE employees` appears once in the whole directory.
-// It now appears three times, and a reader can list them:
+// It appeared three times when this list was first written; it now appears TEN times
+// (measured 2026-12-15, M17-07 -- the list had fallen behind by three: the card, the
+// day cutoff and the manager link were never added), and a reader can list them:
 //
 //	$ grep -rn '^UPDATE employees' db/queries/
-//	db/queries/employees.sql:...  DeactivateEmployee        status -> 'deactivated'
-//	db/queries/employees.sql:...  MoveEmployee              location_id / department_id
-//	db/queries/employees.sql:...  SetEmployeeEmail          email (M10 EM-6)
-//	db/queries/employees.sql:...  SetEmployeeExternalRef    external_ref (M11 API-1)
-//	db/queries/employees.sql:...  UpdateEmployeeNamesFromAPI  first/last/full name, code (M11 API-6)
-//	db/queries/invites.sql:...    ConsumeInviteAndActivate  status -> 'active'
+//	db/queries/employees.sql:...    DeactivateEmployee          status -> 'deactivated', termination_date (M17-07)
+//	db/queries/employees.sql:...    UnarchiveEmployee           status 'deactivated' -> 'invited' (M17-07)
+//	db/queries/employees.sql:...    MoveEmployee                location_id / department_id
+//	db/queries/employees.sql:...    SetEmployeeEmail            email (M10 EM-6)
+//	db/queries/employees.sql:...    SetEmployeeExternalRef      external_ref (M11 API-1)
+//	db/queries/employees.sql:...    UpdateEmployeeNamesFromAPI  first/last/full name, code (M11 API-6)
+//	db/queries/employees.sql:...    SetEmployeeDayCutoff        day_cutoff (M15-07)
+//	db/queries/employeecard.sql:... SetEmployeeEmployment       the card's employment fields (M17-05)
+//	db/queries/managerlinks.sql:... SetEmployeeManagerLink      admin_user_id (M17-51)
+//	db/queries/invites.sql:...      ConsumeInviteAndActivate    status -> 'active'
 //
 // None of them writes updated_at: migration 00037's trigger owns it (K-21) and moves it
-// only when a column the integration directory shows changes -- so of the six,
-// DeactivateEmployee, SetEmployeeExternalRef, UpdateEmployeeNamesFromAPI (when a value
-// changes) and a FIRST ConsumeInviteAndActivate move it, MoveEmployee and SetEmployeeEmail
-// never do.
+// only when a column the integration directory shows changes (names, code, external_ref,
+// status) -- so DeactivateEmployee, UnarchiveEmployee, SetEmployeeExternalRef,
+// UpdateEmployeeNamesFromAPI (when a value changes) and a FIRST ConsumeInviteAndActivate
+// move it; the others never do.
 //
-// ⚠️ THE ANCHOR IS PART OF THE COMMAND. Without `^` the same grep returns SIX lines:
-// the three statements plus three sentences of prose that name them, one of which is
-// this paragraph. An audit read that as the comment misreporting its own output --
+// ⚠️ THE ANCHOR IS PART OF THE COMMAND. Without `^` it also returns the sentences of
+// prose that name the statements (when this was written, the three statements plus three
+// sentences, one of which was this paragraph). An audit read that as the comment misreporting its own output --
 // the claim ("three statements") was right and the reproduction was not, which is
 // the same defect as a stale number and is corrected the same way: print the command
 // that actually produces the list
 //
-// Each writes a DIFFERENT part of the row and no two of them overlap:
-// deactivation never sets 'active', activation never sets 'deactivated', and the
-// move and address statements do not name status at all. That is the property; the
-// list is how a reader checks it.
+// Each writes a DIFFERENT part of the row and no two of them overlap: deactivation
+// never sets 'active', activation never sets 'deactivated', unarchiving (M17-07) sets
+// only 'invited' and only from 'deactivated', and the other seven do not name status at
+// all. That is the property; the list is how a reader checks it. Since M17-07 the
+// database holds the lifecycle's two edges too: 00137's safety net dates every entry
+// into 'deactivated' and refuses any exit but 'invited'.
 //
 // 🔴 THE CREATION SIDE IS COUNTED THE SAME WAY, and it is a SEPARATE count because
 // an INSERT is a different verb with a different risk. It is the whole of how a row
@@ -657,7 +731,8 @@ type GetEmployeeActivationContextRow struct {
 // generated store could write anything. What this buys is that the generated
 // Querier -- the only database surface a handler may touch (CLAUDE.md section 3) --
 // offers exactly the UPDATEs listed above and no others. There is deliberately NO
-// reactivate query: see DeactivateEmployee.
+// reactivate query (nothing here writes 'active'); the way back from 'deactivated' is
+// UnarchiveEmployee, to 'invited', through a new activation (M17-07, ADR 0052 K3).
 //
 // TENANT SCOPE (CLAUDE.md section 4.5, belt + braces on RLS): every query here
 // carries an explicit tenant_id predicate and runs inside db.(*DB).WithTenant.
@@ -1027,7 +1102,8 @@ func (q *Queries) GetLiveEmployeeByExternalRef(ctx context.Context, arg GetLiveE
 const getPanelEmployeeForAction = `-- name: GetPanelEmployeeForAction :one
 SELECT e.id, e.full_name, e.status, e.location_id, e.department_id, e.external_ref,
        l.name AS location_name,
-       d.name AS department_name
+       d.name AS department_name,
+       (e.anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees e
 LEFT JOIN locations   l ON l.tenant_id = e.tenant_id AND l.id = e.location_id
 LEFT JOIN departments d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
@@ -1049,6 +1125,7 @@ type GetPanelEmployeeForActionRow struct {
 	ExternalRef    *string
 	LocationName   *string
 	DepartmentName *string
+	Anonymised     bool
 }
 
 // ONE person, with the placement facts a manager needs before acting on them
@@ -1077,6 +1154,8 @@ type GetPanelEmployeeForActionRow struct {
 // required even though RLS is on, and both LEFT JOINs restate it in their own ON
 // clause. A foreign id returns no row, which the caller reads as "not on this
 // roster" -- never as another tenant's person.
+// Q13 S6: the 00181 marker -- the action card draws no way back for an anonymised person, and the unarchive
+// reads it before the integration's rule (an anonymised row with no home venue carries 'deleted-<id>').
 func (q *Queries) GetPanelEmployeeForAction(ctx context.Context, arg GetPanelEmployeeForActionParams) (GetPanelEmployeeForActionRow, error) {
 	row := q.db.QueryRow(ctx, getPanelEmployeeForAction, arg.TenantID, arg.ID)
 	var i GetPanelEmployeeForActionRow
@@ -1089,6 +1168,7 @@ func (q *Queries) GetPanelEmployeeForAction(ctx context.Context, arg GetPanelEmp
 		&i.ExternalRef,
 		&i.LocationName,
 		&i.DepartmentName,
+		&i.Anonymised,
 	)
 	return i, err
 }
@@ -1208,15 +1288,19 @@ func (q *Queries) GetPanelPersonSummary(ctx context.Context, arg GetPanelPersonS
 }
 
 const getRosterCursorAnchor = `-- name: GetRosterCursorAnchor :one
-SELECT full_name
-FROM employees
-WHERE tenant_id = $1
-  AND id = $2
+SELECT e.full_name
+FROM employees e
+WHERE e.tenant_id = $1
+  AND e.id = $2
+  -- The scope (M17-04): a cursor naming another branch's person anchors nothing.
+  AND ($3::boolean OR e.location_id = ANY($4::uuid[]))
 `
 
 type GetRosterCursorAnchorParams struct {
-	TenantID uuid.UUID
-	ID       uuid.UUID
+	TenantID       uuid.UUID
+	ID             uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
 }
 
 // The name of ONE employee, by id -- the anchor a roster page continues from.
@@ -1259,10 +1343,123 @@ type GetRosterCursorAnchorParams struct {
 // as "no cursor" and answers with the first page -- more of the caller's OWN roster,
 // never somebody else's.
 func (q *Queries) GetRosterCursorAnchor(ctx context.Context, arg GetRosterCursorAnchorParams) (string, error) {
-	row := q.db.QueryRow(ctx, getRosterCursorAnchor, arg.TenantID, arg.ID)
+	row := q.db.QueryRow(ctx, getRosterCursorAnchor,
+		arg.TenantID,
+		arg.ID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
 	var full_name string
 	err := row.Scan(&full_name)
 	return full_name, err
+}
+
+const insertEmployeeUnitAssignment = `-- name: InsertEmployeeUnitAssignment :one
+INSERT INTO employee_unit_assignments (
+    tenant_id, employee_id, location_id, department_id, effective_from, created_by
+)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id, $1::date, $2::uuid
+FROM employees e
+WHERE e.tenant_id = $3
+  AND e.id = $4
+  AND e.location_id IS NOT NULL
+RETURNING id, location_id, department_id, effective_from, created_at
+`
+
+type InsertEmployeeUnitAssignmentParams struct {
+	EffectiveFrom pgtype.Date
+	CreatedBy     uuid.UUID
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+}
+
+type InsertEmployeeUnitAssignmentRow struct {
+	ID            uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// One dated row of the person's home-unit history (M17-08, migration 00127): the unit the employees row
+// holds NOW, from @effective_from (a Monday the caller worked out in the business's zone --
+// internal/domain/tenant's writer). Written in the same transaction as CreateEmployee or MoveEmployee, right
+// after it, so the pair copied here is the pair that statement just validated (the department belongs to the
+// venue); nothing a request supplied is the unit.
+//
+// A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows: an API-managed employee, K-14, is unit-less). The
+// panel never writes such a person, so the writer reads zero rows as a fault.
+//
+// created_by IS THE TRANSACTION'S ACTOR, and 00127's trigger refuses anything else (42501); source is not
+// named -- tappa_app cannot write it, and its DEFAULT is 'panel'. id and created_at are the database's.
+//
+// TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, and that row is
+// matched by @tenant_id as a top-level conjunct, on top of RLS and the composite keys.
+func (q *Queries) InsertEmployeeUnitAssignment(ctx context.Context, arg InsertEmployeeUnitAssignmentParams) (InsertEmployeeUnitAssignmentRow, error) {
+	row := q.db.QueryRow(ctx, insertEmployeeUnitAssignment,
+		arg.EffectiveFrom,
+		arg.CreatedBy,
+		arg.TenantID,
+		arg.EmployeeID,
+	)
+	var i InsertEmployeeUnitAssignmentRow
+	err := row.Scan(
+		&i.ID,
+		&i.LocationID,
+		&i.DepartmentID,
+		&i.EffectiveFrom,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertEmployeeUnitAssignmentAPI = `-- name: InsertEmployeeUnitAssignmentAPI :one
+INSERT INTO employee_unit_assignments (
+    tenant_id, employee_id, location_id, department_id, effective_from
+)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id, $1::date
+FROM employees e
+WHERE e.tenant_id = $2
+  AND e.id = $3
+  AND e.location_id IS NOT NULL
+RETURNING id, location_id, department_id, effective_from, created_at
+`
+
+type InsertEmployeeUnitAssignmentAPIParams struct {
+	EffectiveFrom pgtype.Date
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+}
+
+type InsertEmployeeUnitAssignmentAPIRow struct {
+	ID            uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// InsertEmployeeUnitAssignment's /v1 twin (M17-43, migration 00167): the unit the employees row holds NOW, from
+// @effective_from, written inside the /v1 runner's transaction. created_by is not named -- the writer is an API key or
+// an OAuth grant, not an admin_users row (its id is in the trail, K-23) -- and source is not named either: its DEFAULT
+// reads the runner's 'api' marker (00167), and 00127's CHECK holds that an api row names no writer. Without the marker
+// the DEFAULT is 'panel' and the same CHECK refuses the writer-less row, so this statement cannot write a panel row.
+//
+// A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows); the writer sets the venue first, in the same transaction.
+//
+// TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, matched by @tenant_id as a
+// top-level conjunct, on top of RLS and the composite keys.
+func (q *Queries) InsertEmployeeUnitAssignmentAPI(ctx context.Context, arg InsertEmployeeUnitAssignmentAPIParams) (InsertEmployeeUnitAssignmentAPIRow, error) {
+	row := q.db.QueryRow(ctx, insertEmployeeUnitAssignmentAPI, arg.EffectiveFrom, arg.TenantID, arg.EmployeeID)
+	var i InsertEmployeeUnitAssignmentAPIRow
+	err := row.Scan(
+		&i.ID,
+		&i.LocationID,
+		&i.DepartmentID,
+		&i.EffectiveFrom,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const isAdministratorAddress = `-- name: IsAdministratorAddress :one
@@ -1463,6 +1660,62 @@ func (q *Queries) ListEmployeeDeletionRequests(ctx context.Context, arg ListEmpl
 	return items, nil
 }
 
+const listEmployeeUnitAssignmentsUpTo = `-- name: ListEmployeeUnitAssignmentsUpTo :many
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = $1
+  AND a.effective_from <= $2::date
+ORDER BY a.employee_id, a.effective_from, a.created_at, a.id
+`
+
+type ListEmployeeUnitAssignmentsUpToParams struct {
+	TenantID uuid.UUID
+	AsOf     pgtype.Date
+}
+
+type ListEmployeeUnitAssignmentsUpToRow struct {
+	ID            uuid.UUID
+	EmployeeID    uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// The rows the unit resolver chooses from on day @as_of (M17-08): every row of the business already in force
+// on that day (effective_from <= @as_of). internal/domain/tenant hands them, per employee, to
+// internal/domain/workweek's Resolve -- the latest start, then the newest created_at, then the largest id --
+// so the rule is written once; a week asks with its Monday, a month with its last day.
+//
+// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+// employee_unit_assignments_tenant_employee_from_idx.
+func (q *Queries) ListEmployeeUnitAssignmentsUpTo(ctx context.Context, arg ListEmployeeUnitAssignmentsUpToParams) ([]ListEmployeeUnitAssignmentsUpToRow, error) {
+	rows, err := q.db.Query(ctx, listEmployeeUnitAssignmentsUpTo, arg.TenantID, arg.AsOf)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEmployeeUnitAssignmentsUpToRow{}
+	for rows.Next() {
+		var i ListEmployeeUnitAssignmentsUpToRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeID,
+			&i.LocationID,
+			&i.DepartmentID,
+			&i.EffectiveFrom,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLastTapsForEmployees = `-- name: ListLastTapsForEmployees :many
 SELECT p.employee_id::uuid AS employee_id, lt.occurred_at, lt.verdict, lt.channel
 FROM unnest($1::uuid[]) AS p(employee_id)
@@ -1472,14 +1725,17 @@ CROSS JOIN LATERAL (
     WHERE t.tenant_id = $2
       AND t.employee_id = p.employee_id
       AND NOT t.practice
+      AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $2 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
     ORDER BY t.occurred_at DESC, t.id DESC
     LIMIT 1
 ) lt
 `
 
 type ListLastTapsForEmployeesParams struct {
-	EmployeeIds []uuid.UUID
-	TenantID    uuid.UUID
+	EmployeeIds    []uuid.UUID
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
 }
 
 type ListLastTapsForEmployeesRow struct {
@@ -1532,8 +1788,18 @@ type ListLastTapsForEmployeesRow struct {
 // over Function Scan on unnest; per id Limit / Incremental Sort (Presorted Key
 // occurred_at) / Index Scan using transactions_tenant_employee_occurred_idx (loops=25,
 // 2 rows each, Filter NOT practice), 0.6 ms with the probe's own id array built in.
+//
+// THE VIEW (M17-04 audit, ADR 0052 Ç1's punch rule): a branch view's last tap is the newest punch AT A VENUE OF THE
+// VIEW of a person whose profile venue is in it -- the PUNCH shape every other punch read carries
+// (internal/db/scopefilter_test.go). A tap at another branch is not this branch's to show, so the probe walks on to
+// the newest one that is; a person with none shows "no tap yet". 'all' reads as before.
 func (q *Queries) ListLastTapsForEmployees(ctx context.Context, arg ListLastTapsForEmployeesParams) ([]ListLastTapsForEmployeesRow, error) {
-	rows, err := q.db.Query(ctx, listLastTapsForEmployees, arg.EmployeeIds, arg.TenantID)
+	rows, err := q.db.Query(ctx, listLastTapsForEmployees,
+		arg.EmployeeIds,
+		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1577,30 +1843,59 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) ls ON TRUE
 WHERE e.tenant_id = $1
-  AND ($2::text IS NULL
-       OR e.status = $2::text)
-  AND ($3::uuid IS NULL
-       OR e.location_id = $3::uuid)
-  AND ($4::uuid IS NULL
-       OR e.department_id = $4::uuid)
-  AND ($5::text IS NULL
-       OR e.full_name ILIKE '%' || $5::text || '%')
-  AND ($6::text IS NULL
-       OR (e.full_name, e.id) > ($6::text,
-                                 $7::uuid))
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager's people are the people whose home venue (the profile's
+  -- location_id) is in the request's view -- inside the statement, BEFORE the LIMIT, so a page is never filled with
+  -- rows a Go filter would then drop. The view's two halves are separate parameters: scope_all is head office's
+  -- explicit "every location"; the list is the branch; an empty list matches nothing (internal/db
+  -- TestScopeFilter_EveryScopedQueryUsesTheOnePredicate).
+  AND ($2::boolean OR e.location_id = ANY($3::uuid[]))
+  AND ($4::text IS NULL
+       OR e.status = $4::text)
+  AND ($5::uuid IS NULL
+       OR e.location_id = $5::uuid)
+  AND ($6::uuid IS NULL
+       OR e.department_id = $6::uuid)
+  AND ($7::text IS NULL
+       OR e.full_name ILIKE '%' || $7::text || '%'
+       OR e.employee_code ILIKE '%' || $7::text || '%'
+       OR e.role ILIKE '%' || $7::text || '%'
+       OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = $1 AND sp.id = e.position_id
+                   AND sp.name ILIKE '%' || $7::text || '%'))
+  -- The directory's two card filters (M17-06, HR-REF §1.3.1): employment (type, and registration for FT/PT) and the
+  -- pay type in force today -- a dated period's only: default_pay_type is the default for a NEW period's record
+  -- (M17-05), never a pay type in force, so a person with no period matches no pay type. CountPanelEmployeesByStatus,
+  -- CountDirectory and CountUpcomingBirthdays carry the same lines.
+  AND ($8::text IS NULL
+       OR e.employment_type = $8::text)
+  AND ($9::text IS NULL
+       OR e.registration_status = $9::text)
+  AND ($10::text IS NULL
+       OR $10::text = (SELECT pp.pay_type FROM employee_pay_periods pp
+                                                  WHERE pp.tenant_id = $1 AND pp.employee_id = e.id
+                                                    AND pp.start_date <= current_date
+                                                    AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                  ORDER BY pp.start_date DESC LIMIT 1))
+  AND ($11::text IS NULL
+       OR (e.full_name, e.id) > ($11::text,
+                                 $12::uuid))
 ORDER BY e.full_name ASC, e.id ASC
-LIMIT $8::int
+LIMIT $13::int
 `
 
 type ListPanelEmployeesParams struct {
-	TenantID     uuid.UUID
-	Status       *string
-	LocationID   *uuid.UUID
-	DepartmentID *uuid.UUID
-	FullName     *string
-	CursorName   *string
-	CursorID     *uuid.UUID
-	PageSize     int32
+	TenantID           uuid.UUID
+	ScopeAll           bool
+	ScopeLocations     []uuid.UUID
+	Status             *string
+	LocationID         *uuid.UUID
+	DepartmentID       *uuid.UUID
+	FullName           *string
+	EmploymentType     *string
+	RegistrationStatus *string
+	PayType            *string
+	CursorName         *string
+	CursorID           *uuid.UUID
+	PageSize           int32
 }
 
 type ListPanelEmployeesRow struct {
@@ -1785,10 +2080,15 @@ type ListPanelEmployeesRow struct {
 func (q *Queries) ListPanelEmployees(ctx context.Context, arg ListPanelEmployeesParams) ([]ListPanelEmployeesRow, error) {
 	rows, err := q.db.Query(ctx, listPanelEmployees,
 		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.Status,
 		arg.LocationID,
 		arg.DepartmentID,
 		arg.FullName,
+		arg.EmploymentType,
+		arg.RegistrationStatus,
+		arg.PayType,
 		arg.CursorName,
 		arg.CursorID,
 		arg.PageSize,
@@ -1813,6 +2113,120 @@ func (q *Queries) ListPanelEmployees(ctx context.Context, arg ListPanelEmployees
 			&i.DepartmentName,
 			&i.LiveSessions,
 			&i.SessionLastUsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonUnitAssignments = `-- name: ListPersonUnitAssignments :many
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = $1
+  AND a.employee_id = $2
+ORDER BY a.effective_from, a.created_at, a.id
+`
+
+type ListPersonUnitAssignmentsParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+type ListPersonUnitAssignmentsRow struct {
+	ID            uuid.UUID
+	EmployeeID    uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
+// fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
+// read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set
+// through ListPersonUnitAssignmentsUpTo, the person would look row-less and the earliest-row rule would never apply.
+//
+// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+// employee_unit_assignments_tenant_employee_from_idx.
+func (q *Queries) ListPersonUnitAssignments(ctx context.Context, arg ListPersonUnitAssignmentsParams) ([]ListPersonUnitAssignmentsRow, error) {
+	rows, err := q.db.Query(ctx, listPersonUnitAssignments, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonUnitAssignmentsRow{}
+	for rows.Next() {
+		var i ListPersonUnitAssignmentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeID,
+			&i.LocationID,
+			&i.DepartmentID,
+			&i.EffectiveFrom,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonUnitAssignmentsUpTo = `-- name: ListPersonUnitAssignmentsUpTo :many
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = $1
+  AND a.employee_id = $2
+  AND a.effective_from <= $3::date
+ORDER BY a.effective_from, a.created_at, a.id
+`
+
+type ListPersonUnitAssignmentsUpToParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	AsOf       pgtype.Date
+}
+
+type ListPersonUnitAssignmentsUpToRow struct {
+	ID            uuid.UUID
+	EmployeeID    uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// ListEmployeeUnitAssignmentsUpTo for ONE person (M17-04): the rows a punch write's scope check hands to the same
+// resolver (internal/domain/tenant ResolveUnits -> workweek.Resolve) -- the rule is still written once; only the
+// set of rows is narrower. Read inside the write's own transaction (ADR 0052 Ç1's one rule: the person's unit on the
+// Monday of the punch's week).
+//
+// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+// employee_unit_assignments_tenant_employee_from_idx.
+func (q *Queries) ListPersonUnitAssignmentsUpTo(ctx context.Context, arg ListPersonUnitAssignmentsUpToParams) ([]ListPersonUnitAssignmentsUpToRow, error) {
+	rows, err := q.db.Query(ctx, listPersonUnitAssignmentsUpTo, arg.TenantID, arg.EmployeeID, arg.AsOf)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonUnitAssignmentsUpToRow{}
+	for rows.Next() {
+		var i ListPersonUnitAssignmentsUpToRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeID,
+			&i.LocationID,
+			&i.DepartmentID,
+			&i.EffectiveFrom,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1969,6 +2383,60 @@ func (q *Queries) ListTimesheetEmployees(ctx context.Context, arg ListTimesheetE
 	return items, nil
 }
 
+const listUnitAssignmentsOfPeople = `-- name: ListUnitAssignmentsOfPeople :many
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = $1
+  AND a.employee_id = ANY ($2::uuid[])
+ORDER BY a.employee_id, a.effective_from, a.created_at, a.id
+`
+
+type ListUnitAssignmentsOfPeopleParams struct {
+	TenantID    uuid.UUID
+	EmployeeIds []uuid.UUID
+}
+
+type ListUnitAssignmentsOfPeopleRow struct {
+	ID            uuid.UUID
+	EmployeeID    uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// ListPersonUnitAssignments for several people in one read (M17-22; a grid week, a plan log day -- M17-23): every row
+// of every person of @employee_ids, unfiltered by day, for the same in-memory resolution.
+//
+// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+// employee_unit_assignments_tenant_employee_from_idx.
+func (q *Queries) ListUnitAssignmentsOfPeople(ctx context.Context, arg ListUnitAssignmentsOfPeopleParams) ([]ListUnitAssignmentsOfPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listUnitAssignmentsOfPeople, arg.TenantID, arg.EmployeeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnitAssignmentsOfPeopleRow{}
+	for rows.Next() {
+		var i ListUnitAssignmentsOfPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeID,
+			&i.LocationID,
+			&i.DepartmentID,
+			&i.EffectiveFrom,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockEmployeeForAPI = `-- name: LockEmployeeForAPI :one
 SELECT id, external_ref, employee_code, first_name, last_name, full_name, status,
        (email IS NOT NULL)::boolean AS has_email,
@@ -2063,7 +2531,7 @@ func (q *Queries) LockEmployeeForDeletionRequest(ctx context.Context, arg LockEm
 }
 
 const lockEmployeeForEmailChange = `-- name: LockEmployeeForEmailChange :one
-SELECT id, email
+SELECT id, email, (anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees
 WHERE tenant_id = $1
   AND id = $2
@@ -2076,8 +2544,9 @@ type LockEmployeeForEmailChangeParams struct {
 }
 
 type LockEmployeeForEmailChangeRow struct {
-	ID    uuid.UUID
-	Email *string
+	ID         uuid.UUID
+	Email      *string
+	Anonymised bool
 }
 
 // The same row as GetEmployeeEmail, ROW-LOCKED FOR UPDATE until the transaction ends
@@ -2102,15 +2571,16 @@ type LockEmployeeForEmailChangeRow struct {
 // produce one write.
 //
 // TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
+// Q13 S6: the 00181 marker -- no address is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
 func (q *Queries) LockEmployeeForEmailChange(ctx context.Context, arg LockEmployeeForEmailChangeParams) (LockEmployeeForEmailChangeRow, error) {
 	row := q.db.QueryRow(ctx, lockEmployeeForEmailChange, arg.TenantID, arg.ID)
 	var i LockEmployeeForEmailChangeRow
-	err := row.Scan(&i.ID, &i.Email)
+	err := row.Scan(&i.ID, &i.Email, &i.Anonymised)
 	return i, err
 }
 
 const lockEmployeeForExternalRefChange = `-- name: LockEmployeeForExternalRefChange :one
-SELECT id, external_ref, location_id
+SELECT id, external_ref, location_id, (anonymised_at IS NOT NULL)::boolean AS anonymised
 FROM employees
 WHERE tenant_id = $1
   AND id = $2
@@ -2126,6 +2596,7 @@ type LockEmployeeForExternalRefChangeRow struct {
 	ID          uuid.UUID
 	ExternalRef *string
 	LocationID  *uuid.UUID
+	Anonymised  bool
 }
 
 // The integration identity on file for ONE person, row-locked until the transaction ends
@@ -2138,10 +2609,16 @@ type LockEmployeeForExternalRefChangeRow struct {
 // a tap that names this employee is not held up by it.
 //
 // TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
+// Q13 S6: the 00181 marker -- the panel's reference change refuses an anonymised person (tenant.ErrAlreadyAnonymised).
 func (q *Queries) LockEmployeeForExternalRefChange(ctx context.Context, arg LockEmployeeForExternalRefChangeParams) (LockEmployeeForExternalRefChangeRow, error) {
 	row := q.db.QueryRow(ctx, lockEmployeeForExternalRefChange, arg.TenantID, arg.ID)
 	var i LockEmployeeForExternalRefChangeRow
-	err := row.Scan(&i.ID, &i.ExternalRef, &i.LocationID)
+	err := row.Scan(
+		&i.ID,
+		&i.ExternalRef,
+		&i.LocationID,
+		&i.Anonymised,
+	)
 	return i, err
 }
 
@@ -2414,6 +2891,77 @@ func (q *Queries) SetEmployeeExternalRef(ctx context.Context, arg SetEmployeeExt
 	row := q.db.QueryRow(ctx, setEmployeeExternalRef, arg.ExternalRef, arg.TenantID, arg.ID)
 	var i SetEmployeeExternalRefRow
 	err := row.Scan(&i.ID, &i.ExternalRef)
+	return i, err
+}
+
+const unarchiveEmployee = `-- name: UnarchiveEmployee :one
+UPDATE employees
+SET status           = 'invited',
+    termination_date = NULL,
+    returned_at      = COALESCE(returned_at, now())
+WHERE tenant_id = $1
+  AND id = $2
+  AND status = 'deactivated'
+RETURNING id, status
+`
+
+type UnarchiveEmployeeParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type UnarchiveEmployeeRow struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// Brings an archived person back (M17-07, ADR 0052 K3 and its sub-decision #3a, user
+// decision 2026-12-09): status 'deactivated' -> 'invited'. The person comes back through
+// a NEW activation -- this statement does not write 'active' (ConsumeInviteAndActivate
+// stays its only writer, Q59) and 00137's safety net refuses any other way out of
+// 'deactivated'.
+//
+// 🔴 IT IS ONE HALF OF ONE TRANSACTION. tenant.Staff.Unarchive runs it with the
+// employee row locked and, in the same transaction, revokes the person's sessions and
+// app devices, cancels their pending invitations, withdraws the open approval requests
+// of those invitations, deletes a queued invitation request, and writes the
+// employee.unarchived trail row. Run alone it would bring back a person whose old phone
+// and old links still work -- the "old bonds come alive" the sub-decision refuses.
+//
+// WHAT IT CLEARS, AND WHAT IT KEEPS:
+//
+//	termination_date  cleared: the archive's date (ADR 0052 K3; 00137 clears it too --
+//	                  the column is named so 00132's belt sees the change: a linked
+//	                  manager may not unarchive their own row).
+//	activated_at,     KEPT (user decision 2026-12-17, option 1; 00138). They are the
+//	deactivated_at    billing stamps, and their one writer stays COALESCE(..., now())
+//	                  (the pricing page's fact): cleared, every unfrozen month the
+//	                  person worked would stop counting them. Kept, the row describes its
+//	                  FIRST period, and 00138 bills the returned shape (deactivated_at
+//	                  set, status 'invited' -- or 'active' after the new activation,
+//	                  whose COALESCE keeps activated_at) over [activated_at,
+//	                  deactivated_at). It STAYS counted as unstamped (user decision
+//	                  2026-12-19): that is the operator's view of the lever -- an
+//	                  owner can stop billing for staff by archive -> unarchive. NAMED
+//	                  COST: the new working period is not billed until a lifecycle
+//	                  events table exists (docs/backlog.md T328) -- toward the customer.
+//	returned_at       WRITTEN ONCE (user decision 2026-12-19, "Kalıcı işaret"; 00139):
+//	                  COALESCE keeps the FIRST return's instant, and 00139's trigger
+//	                  refuses any other writer, any change and any clearing; 00141's
+//	                  refuses a way out of 'deactivated' that does not write it. Archived
+//	                  again, the stamps agree once more (both COALESCE) -- the mark is
+//	                  what keeps the person in unstamped_employees (billing.sql's two
+//	                  counts, 00140's operator read) for good, until T328.
+//
+// NO external_ref PREDICATE: the domain refuses an integration-managed row before this
+// runs (#3b, the row locked), and employees_tenant_external_ref_key's 23505 is the belt,
+// recognised by name. The address's twin, employees_tenant_email_key (K-24), refuses a
+// person whose address another live row holds now. No row: the person is not archived
+// (any more) -- a second press.
+func (q *Queries) UnarchiveEmployee(ctx context.Context, arg UnarchiveEmployeeParams) (UnarchiveEmployeeRow, error) {
+	row := q.db.QueryRow(ctx, unarchiveEmployee, arg.TenantID, arg.ID)
+	var i UnarchiveEmployeeRow
+	err := row.Scan(&i.ID, &i.Status)
 	return i, err
 }
 

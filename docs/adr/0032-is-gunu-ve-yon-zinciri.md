@@ -98,6 +98,9 @@ anında açık olan son girişidir (practice değil); `S(at)` `at`'in iş günü
 
 Eski giriş açık kalır ve *"çıkış eksik"* anomalisidir (§A.6). Hata **tek iş gününe** hapsolur.
 
+> *M17-28 notu (2026-12-22).* Yön kuralı aynen geçerlidir; değişen S ve Next'in kaynağıdır (§A.3 notu): gün başına
+> kesim, istisna › kişi geçmişi › kademe (ADR 0052 K2).
+
 **A.2 İş günü ve kademe (K1).** Bir iş günü **gün dönümü saatinde** (yerel duvar saati) başlar ve bir
 sonraki gün dönümünde biter; sınır anı **yeni** güne aittir. Kademe, en özel kazanır:
 
@@ -127,6 +130,11 @@ Rusty Bar 18:00–02:00 vardiyasında 05:00 dönümüyle 02:10 çıkışı Pzt 0
 içindedir → Pzt 18:05 girişini kapatır. Fabrika gece vardiyası 22:00–06:00 için 05:00 vardiyanın
 **içine** düşer (06:05 çıkışı yeni iş günüdür → `in`); bu departman bir override ister (ör. 14:00).
 Ayar ekranı kaydetmeden önce uyarır ve bir değer önerir (§A.7).
+
+> *M17-28 notu (2026-12-22).* Kademe artık **tarihlidir** ve kişinin geçmişi ile tek günlük istisnası onun önüne geçer:
+> istisna › kişi geçmişi › departman › şube › işletme › 05:00, her biri kendi tarihli geçmişinin o günkü değeri. Şube ve departman
+> kişinin **o günkü birim atamasıdır**, profil değil (ADR 0052 K2, ADR 0053 §3.3; Q100 açık, varsayılan (a)). 00064'ün sütunları
+> aynadır; çözücü onları okumaz (`internal/domain/businessday`, `internal/domain/dayread`).
 
 **A.3 Saflık ve tek temsil.** Yön **hesaptır, politika değildir** (§5): `internal/policy`'e anahtar,
 guardrail ya da baseline eklenmez. `tap.Decide` saf kalır. Brief *"saat dilimi/DST çözümü çağıranda"*
@@ -169,6 +177,10 @@ kabul eder) için özellik testi — yukarıdaki on iki bölgeyle: `S(at) ≤ at
 
 `DayCutoff == nil` (kesim verilmemiş — M4 çağıranları ve mevcut testler) ya da bölge yüklenemiyor →
 yalnız `StaleOpenIn` kuralı; motor 05:00 **uydurmaz**.
+
+> *M17-28 notu (2026-12-22).* `tap.DayCutoff.Days` gün başına kesim taşıyabilir; o zaman S ve Next
+> `workweek.BusinessDayAt`'tır ve pencerenin sağ ucu `+26 sa` ile değil doğrudan `D+1 @ H(D+1)`'den kurulur (değişken kesimde
+> `+26 sa` 47 saatlik bir günü böler). `Days` nil iken (penceredeki her gün tek değer) bu bölümün algoritması bayt bayt aynıdır.
 
 **A.4 Hangi an: `occurred_at`.** `at` = `tapInstant(in)`: istemci bir an beyan ettiyse `OccurredAt`,
 etmediyse `Now` — geç kalmanın bugün kullandığı fonksiyon. Bugünkü `StaleOpenIn` karşılaştırması
@@ -218,6 +230,9 @@ CONSTRAINT CHECK` ~2 M satırda ~195 ms `ACCESS EXCLUSIVE` altında tam tarama y
 veri işlemidir, CHECK değildir); her `ALTER TABLE transactions` dosyası `SET LOCAL lock_timeout = '1s'`
 ile başlar (`00037:52`, `00038:39`'un kuralı). Tarihsel NULL'lar CHECK'ten geçer — `NOT VALID`'in
 bilerek seçilmesinin nedeni doğruluk değil kilit süresidir.
+
+> *M17-28 notu (2026-12-22).* `business_day_start` yazılmaya devam eder: motorun o an kullandığı tarihli değerin kanıtıdır.
+> Okumanın kovası olarak kullanılmaz (M17-32).
 
 **A.6 Tek çıkış sınıflandırması — rapor, anomali ve talep kapısı aynı tanımı kullanır.** Bugün iki tanım
 var ve ikisi de Faz A'dan sonra yanlış:
@@ -430,6 +445,10 @@ yeni güne düşer ve `in` olur). Paylar adlandırılmış sabitlerdir (pilotta 
 **Ölçülen sonuç:** seed'deki KM departmanları 05:00 ile çakışıyor — *KM Pastry & Bakery* 04:00–12:00,
 *KM Meat Production* 05:00–13:00 (`test/fixtures/seed.sql:195-211`). KF'nin vardiyaları (10:00–22:00,
 Rusty Bar 18:00–02:00) çakışmaz. → Q30.
+
+> *M17-28 notu (2026-12-22).* Ekranın yükleyicileri (`load`, `heirsOf`, `Review`, `Move`) kişinin şube ve departmanını bugünkü
+> birim atamasından okur; her yazma bugünden itibaren tarihli bir satır yazar (kademe geçmiş tarih almaz — geçmiş günler kaymaz).
+> Kişinin geçmiş tarihli değeri ve istisnası `/admin/business-day/history` ve `/exception` uçlarıdır (editörü M17-35).
 
 **A.8 Geçmiş ve yayın günü.** Geçmiş ters kayıtlar kendiliğinden düzelmez (§4.3); kural yayından
 sonrasına uygulanır. Ters zincirde olan bir kişinin zinciri yayından sonraki **ilk iş günü sınırında**
@@ -737,6 +756,12 @@ tutmaz** (`internal/handler/review.go:470-473`: *"it is unreachable today"*). Ta
 karşılaştırmayı yaparsa aynı boşluğu taşır. Bu ADR **bir öz-onay güvencesi vaat etmez**: aynı kişi hem
 yönetici hem çalışan kimliği taşıyorsa kendi talebini onaylayabilir. Kapanması M14'ün kimlik birleşmesine
 (ADR 0031, M14 dalı) bağlıdır; o zamana kadar her karar `audit_log`'da kimin verdiğiyle görünür.
+
+> **Not (2026-12-14, ADR 0037 T148-6).** Boşluk ADR 0031 ile değil ADR 0037 ile kapandı. Sahip, panel girişini çalışan satırına
+> bağlar (`employees.admin_user_id`). Bağlı yönetici kendi talebine karar veremez: bunu alan kapısı ve
+> `tappa_check_punch_claim_decision`'ın öz-karar kolu (00133, 00134) uygular. Bağlı sahip kendi talebine karar verebilir ve iz
+> bunu `self_decided` ile damgalar. **Bağlanmamış giriş kapsanmaz**: o giriş için bu paragraftaki sınır aynen geçerlidir. Şube
+> kapsamlı yönetici talebi onaylamaz (M17-50).
 
 **ADR 0011 ile çatışma yok:** çıkış talebi Q18'in kendi vakasıdır (*"kapanmamış in 09:00 + müdür out
 17:00 → 8 sa, açık 0"*). Giriş talebi yetim bir çıkışın önüne bir `in` koyar; ADR 0011'in tuzağı ancak
@@ -1115,3 +1140,44 @@ alınır.
 deploy notu (migration sırası, `main`'in en büyük migration'ının yeniden ölçümü, M14 dallarının durumu, geri
 dönüş) `docs/plan/state.md`'nin 2026-10-26 M15-19 kaydındadır. Bu not yazıldığında M15-19'un iki merceği
 (genel + `tappa-security-auditor`) henüz karar vermemişti; kart onlarla kapanır.
+
+- **Uygulama girişi (ADR 0050, 2026-11-28):** K4 sonuç ekranının sorma sınırıdır ve uygulamanın kendi açılan ekranına uygulanmaz; K4'ün ilk gösterimin bir sonraki kayıt olmasıyla dolaylı sağladığı koruma — hâlâ açık girişe talep yok — `Open` ve `Submit`'te açıkça kurulur.
+
+## M17-32 notu (2026-12-22): tek hesap yolu ve parity anahtarı
+
+Anahtarı açık işletmede (`TAPPA_PARITY_TENANTS`, Q73 (b)) saat hesabı zincirden değil parity'den gelir
+(`internal/domain/ledger/paritypath.go`):
+- **§A.5'in donması saat hesabında düşer:** parity `business_day_start`'ı kova olarak okumaz; iş günü okuma anında, kişinin kesimiyle
+  çözülür (ADR 0052 K2; bugün `GetEmployeeForTap`'in coalesce'i, M17-28'in tarihli kademesi gövdeyi değiştirir). Sütun yazılmaya
+  devam eder; tap yolu ve zincir onu okumaya devam eder.
+- **§A.6'nın altı çıkış sınıfı saat hesabında düşer:** parity'de `TooLong` ve `StartedEarlier` yoktur; açık kayıt parity'nin açık
+  çiftidir ve kaydedilen yönüne göre *"checkout missing"* ya da *"check-in missing"*tir (Q74). `resolveDirection`, `ClassifyCheckout`
+  ve `PredictDirection` tap anında kalır.
+- **Faz C'nin çapası** (talep kartı) M17-33'ündür; bu kart ona dokunmaz.
+- Zincir sorguları da iptal edilmiş kaydı aynı anti-join'le dışlar (M17-32 seçim 4): parity'den zincire dönen işletmede iptal edilen
+  punch saate geri gelmez. Anahtarı kapalı işletme iptal yazamaz; sonuç değişmez.
+
+## M17-33 notu (2026-12-22): Faz C'nin çapası parity'de
+
+Anahtarı açık işletmede talep kartının (Faz C) koşulu yön zinciri değil **parity günüdür** (`internal/domain/claim/paritychain.go`); anahtar
+kapalıyken bütün Faz C aynen kalır. Soru dört girişte (`Offer`, `Open`, `Submit`, `evaluate`) `parityFor` ile bir kez sorulur ve tek okuma
+(`readParity`, kişi kilidi altında, talebin işleminde — Q101 (a)) ile cevaplanır; parity yarısı zincirin kurallarını çağırmaz (AST taraması
+`TestParityKey_TheClaimAsksInTheFourEntryPoints`).
+- **Çapa (Q64 (a)):** (i) tek sayılı günün açık punch'ı `in` kaydedildiyse çıkış talebi; (ii) tek tutulan punch'lı gün `out` kaydedildiyse
+  giriş talebi; (iii) üç ve daha çok punch'lı tek sayılı günün sonu `out`'sa ve çift gün talep almaz. Küme sayılan + bekleyen punch'tır,
+  reddedilen `flag` dışarıdadır (Q107 (b)). Donmuş günü olmayan kayıt (manuel, M15 öncesi) kart almaz — Ü-Y2 kalır (Q103 (a)).
+- **K4** okuma anındaki iş gününde sayılır (Q102 (a)); gösterim sayısı, metin ve tek düğme değişmez (CLAUDE.md §9).
+- **Pencere (§C.3):** çıkış talebinde [çapa + tekrar penceresi (5 dk), dahil; iş gününün sonu, hariç ∧ şimdi, dahil]; giriş talebinde
+  [iş gününün başı, dahil; çapa − 5 dk, dahil]. Gönderimde ve kararda `Closes` motoru yeniden koşar (Q104 (a)): onayın yazacağı satır
+  günü çift yapmıyorsa an pencere dışıdır (400).
+- **Açık gün bugünse** yalnız çıkış talebi beklemeye alınır (Q108 (b)); sıra değişmez — giriş talebi çıkış talebinden önce, sonra en yeni
+  (Q105 (a)); odağın komşuları zincirden okunur (Q106 (a)).
+- **Karar anındaki yol** (seçim 6): talep zincirde açılıp işletme anahtar listesine girdiyse (ya da tersi) soru karar anındaki yola sorulur;
+  çapa artık talep almıyorsa onay `ErrResolved`'dır ve hiçbir satır yazmaz, ret her zaman karar verir.
+- **Kilit (M17-31), adlandırılmış dikiş:** talep kararının kilitli haftada reddi M17-31'indir (`m17-31-work`: `Recorder.WithinWeeks` ve
+  `claimWeekOpen`, `Decide`'ın işleminde kapsam ve karar verenden sonra). Bu kart kilide dokunmaz; `decide.go`'da yalnız `evaluate`'i iki
+  yola ayırır. İki değişiklik dosyanın ayrı yerlerindedir; birleşmede bu dal M17-31'in üstüne yeniden taban alır (kart *Liste düzeltmesi*
+  7) ve haftanın kümesi (`claimWeeks`, çapanın okuma anındaki iş günü) parity yolunda da aynıdır.
+
+Q101–Q108 cevaplandı (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle; önerilerin hepsi). Q64 (a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur); hiçbir işletmenin
+anahtarı Q64'ün kullanıcı teyidinden önce açılmaz (M17-37'nin `main` kapısı).

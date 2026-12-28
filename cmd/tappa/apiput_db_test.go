@@ -20,6 +20,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -111,6 +112,7 @@ const shippedAPIHost = "api.taptime.mt"
 // an active owner and a key the panel's key service issued.
 type shippedAPI struct {
 	h     http.Handler
+	data  *db.DB
 	owner *pgx.Conn
 	biz   uuid.UUID
 	raw   string
@@ -122,7 +124,7 @@ func newShippedAPI(t *testing.T, name, apiCode string) *shippedAPI {
 	t.Helper()
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the owner opens K-22's gate)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the owner opens K-22's gate)")
 	}
 	ctx := context.Background()
 	mac := make([]byte, 32)
@@ -154,7 +156,7 @@ func newShippedAPI(t *testing.T, name, apiCode string) *shippedAPI {
 		t.Fatal(err)
 	}
 	work := &noticed{}
-	surface, err := openAPISurface(cfg, data, work, venues, staff, nil, ledgerFor(t, data), quiet, grantsFor(t, data))
+	surface, err := openAPISurface(cfg, data, work, venues, staff, nil, ledgerFor(t, data), nil, nil, nil, quiet, grantsFor(t, data))
 	if err != nil || surface == nil {
 		t.Fatalf("openAPISurface: %v %v", surface, err)
 	}
@@ -180,5 +182,5 @@ func newShippedAPI(t *testing.T, name, apiCode string) *shippedAPI {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &shippedAPI{h: httpx.NewRouter(cfg, quiet, surface), owner: owner, biz: biz, raw: created.Key.RevealToTheOwnerOnce(), key: created, work: work}
+	return &shippedAPI{h: httpx.NewRouter(cfg, quiet, surface), data: data, owner: owner, biz: biz, raw: created.Key.RevealToTheOwnerOnce(), key: created, work: work}
 }

@@ -175,6 +175,7 @@ templ TenantOverview(v TenantOverviewView) {
 			</p>
 		</section>
 		@tenantAPISection(v.API)
+		@tenantRMSSection(v.RMS)
 		@tenantSuspension(v.Suspension)
 		<p class="flex flex-col items-start text-sm md:flex-row md:flex-wrap md:gap-x-6">
 			<a href="/operator/tenants" class="op-link">Back to the tenants</a>
@@ -274,6 +275,76 @@ templ apiNotice(a TenantAPIView) {
 						}
 					</ul>
 				}
+			}
+	}
+}
+
+// tenantRMSSection is the overview's RMS card (M17-42, migration 00166): whether the business is
+// marked connected to its RMS and since when, whether its correction feed is open and since when,
+// and the forms its state calls for -- not connected: mark it; connected with the feed closed: open
+// the feed, or clear the connection; the feed open: close it (the database clears a connection only
+// while its feed is closed, so the clear form waits for the close). The sentence above it is the
+// overview's own read about the last write (ADR 0021 §2 v 7). Each form posts nothing but its path.
+templ tenantRMSSection(v TenantRMSView) {
+	@rmsNotice(v)
+	<section class="op-card" aria-labelledby="tenant-rms">
+		<h2 id="tenant-rms" class="docket-label">RMS connection</h2>
+		<p class="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+			if v.Connected {
+				<span class="tally tally--active">Connected</span>
+				<span class="text-sm">Since <span class="font-mono">{ v.ConnectedAt }</span></span>
+			} else {
+				<span class="tally tally--deactivated">Not connected</span>
+			}
+		</p>
+		<p class="text-sm leading-normal">
+			if v.Connected {
+				The business is marked connected to its RMS. Its correction feed opens only while it is.
+			} else {
+				The business is not marked connected to an RMS. Mark it once its RMS is set up to work with this business.
+			}
+		</p>
+		if v.Connected {
+			<p class="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+				if v.FeedOpen {
+					<span class="tally tally--active">Correction feed open</span>
+					<span class="text-sm">Since <span class="font-mono">{ v.FeedFrom }</span></span>
+				} else {
+					<span class="tally tally--deactivated">Correction feed closed</span>
+				}
+			</p>
+		}
+		if !v.Connected {
+			<form method="post" action={ templ.URL(v.ConnectPath) } class="flex flex-col border-t border-dashed border-line pt-3.5 md:block">
+				<button type="submit" class="btn btn--primary">Mark as connected</button>
+			</form>
+		} else if !v.FeedOpen {
+			<form method="post" action={ templ.URL(v.FeedPath) } class="flex flex-col border-t border-dashed border-line pt-3.5 md:block">
+				<button type="submit" class="btn btn--primary">Open the correction feed</button>
+			</form>
+			<form method="post" action={ templ.URL(v.ClearPath) } class="flex flex-col md:block">
+				<button type="submit" class="btn btn--quiet">Clear the connection</button>
+			</form>
+		} else {
+			<form method="post" action={ templ.URL(v.FeedClosePath) } class="flex flex-col border-t border-dashed border-line pt-3.5 md:block">
+				<button type="submit" class="btn btn--quiet">Close the correction feed</button>
+			</form>
+			<p class="text-xs leading-[1.45] text-ink/70">The connection can be cleared once the correction feed is closed.</p>
+		}
+	</section>
+}
+
+// rmsNotice is the sentence about the last RMS write, in the notice block of the tone the handler
+// chose.
+templ rmsNotice(v TenantRMSView) {
+	switch v.NoticeTone {
+		case HoldingNoticeOK:
+			@opNotice(components.ToneOK, v.NoticeHeading) {
+				<p>{ v.Notice }</p>
+			}
+		case HoldingNoticeWarn:
+			@opNotice(components.ToneWarn, v.NoticeHeading) {
+				<p>{ v.Notice }</p>
 			}
 	}
 }

@@ -109,7 +109,7 @@ func (a *AdminAuth) employeeApproval(w http.ResponseWriter, r *http.Request) {
 		a.redirect(w, approvalReturn("unknown"))
 	default:
 		a.log.Error("panel: could not decide an activation request", "err", err, "request_id", requestID)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 	}
 }
 

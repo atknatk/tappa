@@ -33,6 +33,7 @@ const (
 	CodeNotFound             Code = "not_found"              // 404: no such route or resource (and an unsupported method)
 	CodeEmailUnavailable     Code = "email_unavailable"      // 409: another active employee of the business has the address (K-24)
 	CodeAlreadyActivated     Code = "already_activated"      // 409: resend-activation for an employee who activated (ADR 0028 §9)
+	CodeWeekLocked           Code = "week_locked"            // 409: the employment PUT's unit row would count in a locked week (M17-43)
 	CodeIdempotencyKeyReused Code = "idempotency_key_reused" // 422: the Idempotency-Key was used with another request
 	CodeValidationFailed     Code = "validation_failed"      // 422: a field or the path's ref the contract refuses (details.field, details.reason)
 	CodeTimezoneMismatch     Code = "timezone_mismatch"      // 422: a venue's time zone is its business's (K-7)
@@ -46,7 +47,7 @@ const (
 // Codes is the closed set, in a stable order (the OpenAPI enum's).
 func Codes() []Code {
 	return []Code{CodeInvalidRequest, CodeBodyTooLarge, CodeUnauthorized, CodeAPIDisabled, CodeTenantSuspended,
-		CodeInsufficientScope, CodeNotFound, CodeEmailUnavailable, CodeAlreadyActivated, CodeIdempotencyKeyReused, CodeValidationFailed,
+		CodeInsufficientScope, CodeNotFound, CodeEmailUnavailable, CodeAlreadyActivated, CodeWeekLocked, CodeIdempotencyKeyReused, CodeValidationFailed,
 		CodeTimezoneMismatch, CodeRateLimited, CodeDeactivationBudgetExceeded, CodeUnavailable}
 }
 
@@ -67,7 +68,7 @@ func StatusOf(c Code) int {
 		return http.StatusForbidden
 	case CodeNotFound:
 		return http.StatusNotFound
-	case CodeEmailUnavailable, CodeAlreadyActivated:
+	case CodeEmailUnavailable, CodeAlreadyActivated, CodeWeekLocked:
 		return http.StatusConflict
 	case CodeIdempotencyKeyReused, CodeValidationFailed, CodeTimezoneMismatch:
 		return http.StatusUnprocessableEntity

@@ -10,6 +10,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -63,7 +64,17 @@ import (
 // (00111, M16-19) in liveqrdisplays_test.go (TestRLS_LiveQRDisplays_TenantIsolation), and
 // activation_requests (00115, M16-23) in activationrequests_test.go
 // (TestRLS_ActivationRequests_TenantIsolation), in the same filterless shape with a positive control
-// and an RLS-off control.
+// and an RLS-off control. admin_user_scopes (00122, M17-03) has its own in adminscope_test.go
+// (TestRLS_AdminUserScopes_TenantIsolation): filterless, with a positive control (A reads its own row),
+// a no-context read (0 rows), the owner-side premise that both tenants' rows exist, and the WITH CHECK
+// measured with the generation trigger set aside. admin_preferences (00128, M17-10) has its own in
+// adminpreferences_test.go (TestRLS_AdminPreferences_TenantIsolation): filterless, the same shape, the
+// WITH CHECK measured through the product's own upsert and an unfiltered UPDATE that reaches only A's row.
+// The shift plan's four tables (00142, M17-12) have theirs in shiftplan_test.go
+// (TestRLS_ShiftPlan_TenantIsolation): filterless, one case per table, each with a positive control (A reads
+// its own row), a no-context read (0 rows), the owner-side premise that both tenants' rows exist, and the
+// WITH CHECK (an insert naming B's tenant from A's context is 42501). The six leave tables (00144, M17-20) have
+// theirs in leave_test.go (TestRLS_Leave_TenantIsolation), in the same shape.
 
 // ---------------------------------------------------------------- pools -----
 
@@ -80,7 +91,7 @@ func ownerDB(t *testing.T) *DB {
 	t.Helper()
 	raw := os.Getenv("DATABASE_MIGRATE_URL")
 	if raw == "" {
-		t.Skip("migration-role DB URL not set; skipping owner-role RLS tests (real Postgres required -- CLAUDE.md section 8, Q04)")
+		dbenv.Skip(t, "migration-role DB URL not set; skipping owner-role RLS tests (real Postgres required -- CLAUDE.md section 8, Q04)")
 	}
 	d, err := New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(raw)})
 	if err != nil {
@@ -189,7 +200,6 @@ func buildFixture(t *testing.T, d *DB) fixture {
 		tokenHash:      "hash-" + uuid.NewString(),
 		tagUID:         randUID(t),
 		reviewID:       uuid.New(),
-		reviewerID:     uuid.New(),
 		auditID:        uuid.New(),
 		adminUserID:    uuid.New(),
 		adminEmail:     "admin-" + uuid.NewString() + "@iso.example",
@@ -208,6 +218,8 @@ func buildFixture(t *testing.T, d *DB) fixture {
 		billingID:      uuid.New(),
 	}
 	fx.vatNumber = "VAT-" + fx.tenantID.String()
+	// The reviewer is the fixture's own owner (00134: an active membership of the business).
+	fx.reviewerID = fx.adminUserID
 
 	// All inserts run inside ONE tenant-scoped transaction (WITH CHECK confirms
 	// each tenant_id matches the context). Order follows the FK chain.
@@ -249,19 +261,20 @@ func buildFixture(t *testing.T, d *DB) fixture {
 		{`INSERT INTO transactions (tenant_id, employee_id, location_id, tag_uid, occurred_at, verdict, channel)
 		  VALUES ($1, $2, $3, $4, now(), 'flag', 'nfc') RETURNING id`,
 			[]any{fx.tenantID, fx.employeeID, fx.locationID, fx.tagUID, fixtureInto{&fx.txUnreviewedID}}},
+		// admin_users (M1-11) -- panel identity, separate from employees. password_hash
+		// is a SHAPE-VALID placeholder that hashes nothing (fixtures.UnusablePasswordHash);
+		// this fixture never authenticates. It comes BEFORE the review: since 00134 a
+		// reviewer is an active membership of the record's business (review_needs_active_reviewer). It used to be 'x', which migration 00018 no
+		// longer permits -- the column must hold a digest bcrypt will actually process.
+		{`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+		  VALUES ($1, $2, 'iso-admin', $3, $4, 'owner')`,
+			[]any{fx.adminUserID, fx.tenantID, fx.adminEmail, fixtures.UnusablePasswordHash}},
 		{`INSERT INTO transaction_reviews (id, tenant_id, transaction_id, reviewer_id, outcome)
 		  VALUES ($1, $2, $3, $4, 'approved')`,
 			[]any{fx.reviewID, fx.tenantID, &fx.txReviewedID, fx.reviewerID}},
 		{`INSERT INTO audit_log (id, tenant_id, action)
 		  VALUES ($1, $2, 'iso.fixture')`,
 			[]any{fx.auditID, fx.tenantID}},
-		// admin_users (M1-11) -- panel identity, separate from employees. password_hash
-		// is a SHAPE-VALID placeholder that hashes nothing (fixtures.UnusablePasswordHash);
-		// this fixture never authenticates. It used to be 'x', which migration 00018 no
-		// longer permits -- the column must hold a digest bcrypt will actually process.
-		{`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
-		  VALUES ($1, $2, 'iso-admin', $3, $4, 'owner')`,
-			[]any{fx.adminUserID, fx.tenantID, fx.adminEmail, fixtures.UnusablePasswordHash}},
 		// password_resets (M1-11) -- single-use; expires_at is NOT NULL.
 		{`INSERT INTO password_resets (id, tenant_id, admin_user_id, token_hash, expires_at)
 		  VALUES ($1, $2, $3, $4, now() + interval '1 hour')`,
@@ -564,8 +577,8 @@ func TestRLS_WriteWithCheck_AllTables(t *testing.T) {
 				return e
 			},
 			func(ctx context.Context, tx pgx.Tx) error {
-				// B reviews its OWN flag transaction; reviewer != employee.
-				_, e := tx.Exec(ctx, `INSERT INTO transaction_reviews (id, tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, $4, 'approved')`, uuid.New(), b.tenantID, b.txUnreviewedID, uuid.New())
+				// B reviews its OWN flag transaction; reviewer != employee, and B's active owner (00134).
+				_, e := tx.Exec(ctx, `INSERT INTO transaction_reviews (id, tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, $4, 'approved')`, uuid.New(), b.tenantID, b.txUnreviewedID, b.reviewerID)
 				return e
 			}},
 		// THE DIGEST MUST BE ONE MIGRATION 00018 ACCEPTS, AND THE ARM THAT ENFORCES

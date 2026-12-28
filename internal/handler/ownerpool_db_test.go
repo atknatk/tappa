@@ -3,11 +3,15 @@ package handler
 import (
 	"context"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/atknatk/tappa/test/dbenv"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // ownerPoolForTest opens a pool that connects as tappa_owner via the
@@ -48,7 +52,7 @@ func ownerPoolForTest(t *testing.T) *pgxpool.Pool {
 	raw := os.Getenv("DATABASE_MIGRATE_URL")
 	if raw == "" {
 		if os.Getenv("DATABASE_URL") == "" {
-			t.Skip("no database configured; skipping the owner-role fixture (real Postgres required -- CLAUDE.md section 8, Q04)")
+			dbenv.Skip(t, "no database configured; skipping the owner-role fixture (real Postgres required -- CLAUDE.md section 8, Q04)")
 		}
 		t.Fatal("DATABASE_URL is set but DATABASE_MIGRATE_URL is not. This fixture needs the " +
 			"migration role to simulate a corrupt row, because migration 00013 revoked that " +
@@ -91,6 +95,32 @@ func ownerPoolForTest(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+// fixtureOwnerPools caches fixtureOwner's pool per test: the harnesses date a business day value for every
+// employee they create, and a pool per call would multiply ownerPoolForTest's connections within one test.
+var fixtureOwnerPools = struct {
+	sync.Mutex
+	m map[*testing.T]*pgxpool.Pool
+}{m: map[*testing.T]*pgxpool.Pool{}}
+
+// fixtureOwner is the owner connection test/fixtures dates a value on (fixtures.Owner; a fixture opens none --
+// internal/db's connect wire): ownerPoolForTest's pool, one per test, closed when the test ends.
+func fixtureOwner(t *testing.T) fixtures.Owner {
+	t.Helper()
+	fixtureOwnerPools.Lock()
+	defer fixtureOwnerPools.Unlock()
+	if pool, ok := fixtureOwnerPools.m[t]; ok {
+		return pool
+	}
+	pool := ownerPoolForTest(t)
+	fixtureOwnerPools.m[t] = pool
+	t.Cleanup(func() {
+		fixtureOwnerPools.Lock()
+		delete(fixtureOwnerPools.m, t)
+		fixtureOwnerPools.Unlock()
+	})
+	return pool
+}
+
 // ownerTenantTx runs fn in one owner transaction under tenantID's context, on one connection of
 // its own that is closed after -- how a fixture writes a transactions row with its own created_at.
 // Since 00088 (T163) tappa_app cannot name created_at (or id): the column is the database's, and
@@ -100,7 +130,7 @@ func ownerTenantTx(t *testing.T, tenantID uuid.UUID, fn func(ctx context.Context
 	t.Helper()
 	raw := os.Getenv("DATABASE_MIGRATE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; a record with its own created_at is written by the owner (00088)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; a record with its own created_at is written by the owner (00088)")
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, raw)

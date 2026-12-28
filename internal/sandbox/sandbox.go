@@ -166,6 +166,10 @@ func New(c Config) (*Simulation, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sandbox: %w", err)
 	}
+	// M17-47 (ADR 0054 D6): the tap engine's week lock step, as the tap page has it -- the parity switch cmd/tappa hands
+	// the tap page (records.UsesParity, the ledger reader's copy of the same config.ParitySwitch). An integrator who
+	// locks a week through PUT /v1/locations/{ref}/weeks/{monday} and simulates a tap in it sees production's flag.
+	taps.UseWeekLockSwitch(c.App.Parity.On)
 	keks := []config.Key{c.App.TagKEK}
 	if c.App.TagKEKPrevious.Len() > 0 {
 		keks = append(keks, c.App.TagKEKPrevious)

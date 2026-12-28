@@ -48,7 +48,7 @@ func (f *predictionFixture) farCutoff(t *testing.T, employeeID uuid.UUID) time.D
 	var c time.Duration
 	if err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		c, err = fixtures.GiveFarDayCutoff(ctx, tx, f.tenantID, employeeID, time.Now())
+		c, err = fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), f.tenantID, employeeID, time.Now())
 		return err
 	}); err != nil {
 		t.Fatalf("far cutoff: %v", err)
@@ -192,12 +192,15 @@ func TestTapPageDB_TheSwitchAndTheDayAreJudgedAtTheServersClock(t *testing.T) {
 func ptr[T any](v T) *T { return &v }
 
 // TestTapPrediction_AsksTheOneSwitchAndNoOther is the card's single-gate criterion at the source
-// (motor lens ORTA-2, N4): the prediction reads the switch ONLY through Directory.DayCutoff, at
-// the directory's clock, and the directory's DayCutoff and the orchestrator's gather both call
-// tap.SwitchedDayCutoff -- so a mutation that closes the gate in one place closes it for the page
-// and the record together, and a second switch check here (its own read of the value, its own
-// comparison with a clock) is red. The behaviour of the one gate on both surfaces is
-// internal/handler's TestTapDB_ThePageAndTheRecordAskTheOneSwitch.
+// (motor lens ORTA-2, N4). Since M17-28 the person's cutoff is the DATED read (internal/domain/dayread),
+// and the gate moved with it: the prediction reads the switch ONLY through dayread.Cutoff, handing it
+// the directory's switch and the directory's clock, once; dayread.Cutoff and Directory.DayCutoff both
+// call tap.SwitchedDayCutoff; and the orchestrator's gather calls the same dayread.Cutoff with its
+// server clock (M17-28 choice 7: the button and the record judge one answer) -- so a mutation that
+// closes the gate in one place closes it for the page and the record together, and a second switch
+// check here (its own comparison with a clock, the old column path through d.DayCutoff) is red. The
+// behaviour of the one gate on both surfaces is internal/handler's
+// TestTapDB_ThePageAndTheRecordAskTheOneSwitch.
 func TestTapPrediction_AsksTheOneSwitchAndNoOther(t *testing.T) {
 	read := func(path string) string {
 		t.Helper()
@@ -220,7 +223,7 @@ func TestTapPrediction_AsksTheOneSwitchAndNoOther(t *testing.T) {
 	pred := code(read("tapprediction.go"))
 	for _, want := range []string{
 		"now := d.clock()",
-		"d.DayCutoff(now, ",
+		"dayread.Cutoff(ctx, q, tenantID, employeeID, emp.TenantTimezone, d.businessDayFrom, now, now, dayread.Tap)",
 		"At: now,",
 		"tap.PredictDirection(now, open, cutoff)",
 		"GetEmployeeForTap(",
@@ -230,13 +233,21 @@ func TestTapPrediction_AsksTheOneSwitchAndNoOther(t *testing.T) {
 			t.Errorf("tapprediction.go lacks %q", want)
 		}
 	}
-	for _, never := range []string{"businessDayFrom", "BusinessDayFrom", "SwitchedDayCutoff", "time.Now", "ListOpenCheckIns", ".Before(", ".After("} {
+	for _, never := range []string{"BusinessDayFrom", "SwitchedDayCutoff", "d.DayCutoff(", "EffectiveDayCutoff", "time.Now", "ListOpenCheckIns", ".Before(", ".After("} {
 		if strings.Contains(pred, never) {
-			t.Errorf("tapprediction.go carries %q: a second switch, clock or definition of open beside the one gate", never)
+			t.Errorf("tapprediction.go carries %q: a second switch, clock, cutoff or definition of open beside the one gate", never)
 		}
 	}
-	if n := strings.Count(pred, "d.DayCutoff("); n != 1 {
-		t.Errorf("%d DayCutoff calls in the prediction, want 1", n)
+	// The switch is named once: as dayread.Cutoff's argument, never compared here.
+	if n := strings.Count(pred, "businessDayFrom"); n != 1 {
+		t.Errorf("the prediction names the switch %d times, want once (dayread.Cutoff's argument)", n)
+	}
+	if n := strings.Count(pred, "dayread.Cutoff("); n != 1 {
+		t.Errorf("%d dayread.Cutoff calls in the prediction, want 1", n)
+	}
+	day := code(read("../dayread/dayread.go"))
+	if !strings.Contains(day, "gate := tap.SwitchedDayCutoff(switchFrom, now, 0, timezone)") || strings.Contains(day, "time.Now") {
+		t.Error("dayread.Cutoff is not tap.SwitchedDayCutoff at the now it is handed")
 	}
 	dir := code(read("directory.go"))
 	if !strings.Contains(dir, "return tap.SwitchedDayCutoff(d.businessDayFrom, now, cutoff, timezone)") {
@@ -245,7 +256,7 @@ func TestTapPrediction_AsksTheOneSwitchAndNoOther(t *testing.T) {
 	if !strings.Contains(dir, "clock: time.Now}") {
 		t.Error("NewDirectory does not set the server's clock")
 	}
-	if !strings.Contains(code(read("../checkin/checkin.go")), "tap.SwitchedDayCutoff(s.businessDayFrom, now,") {
-		t.Error("the orchestrator's gather does not ask tap.SwitchedDayCutoff at its server clock")
+	if !strings.Contains(code(read("../checkin/checkin.go")), "s.businessDayFrom, now, at, dayread.Tap)") {
+		t.Error("the orchestrator's gather does not ask dayread.Cutoff (tap.SwitchedDayCutoff) at its server clock")
 	}
 }

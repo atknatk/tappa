@@ -66,6 +66,7 @@ import (
 	"time"
 
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/fixtures"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -203,6 +204,26 @@ type opBillingFixture struct {
 
 // month is the fixture's local month k months before m0.
 func (f opBillingFixture) month(k int) time.Time { return f.m0.AddDate(0, -k, 0) }
+
+// opBillingClearOfMonthStart is how far from a month start, in each of the fixtures' three zones, a test that builds an
+// opBillingFixture starts (fixtures.StayClearOf): the fixture reads its local month (opLocalMonth) and the billing read
+// reads its own, so a run across a month start would compare two months. The longest such test builds three tenants'
+// fixtures under a 60 s statement timeout; the bound is several times that.
+const opBillingClearOfMonthStart = 5 * time.Minute
+
+// opBillingStayClearOfMonthStarts runs before opTx, so no wait holds the operator tables' lock.
+func opBillingStayClearOfMonthStarts(t *testing.T) {
+	t.Helper()
+	malta, err := time.LoadLocation(opZoneMalta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// opZoneEast and opZoneWest are POSIX Etc zones with no daylight saving: fixed offsets are the same clocks.
+	east, west := time.FixedZone("UTC+14", 14*3600), time.FixedZone("UTC-12", -12*3600)
+	if waited := fixtures.StayClearOf(fixtures.MonthStart, opBillingClearOfMonthStart, malta, east, west); waited > 0 {
+		t.Logf("waited %v past a month start", waited)
+	}
+}
 
 // opLocalMonth is the local month the database's wall clock is in, in zone.
 func opLocalMonth(t *testing.T, ctx context.Context, q opQuerier, zone string) time.Time {
@@ -652,6 +673,7 @@ func TestOperator00032_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 //     tappa_app may not call the read (42501) and keeps its own EXECUTE on 00016's five
 //     functions (00032 grants beside it and revokes nothing of it).
 func TestOperator00032_TheDefinerReadsBillingAndTheOperatorDoesNot(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	opAtVersion(t, ctx, tx, 32, opKindsAt32...)
 	for _, c := range []struct{ role, table, priv, want string }{
@@ -787,6 +809,7 @@ func opDefinerForeignExecSet(t *testing.T, ctx context.Context, q opQuerier) (no
 //     resolve_tag_by_uid (a SECURITY DEFINER whose result carries a plaque key); one of the
 //     five made SECURITY DEFINER; one of the five's EXECUTE revoked.
 func TestOperator00032_TheDefinerExecutesExactlyTheFiveBillingHelpers(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	findings, err := opDefinerForeignExecFindings(ctx, tx)
 	if err != nil {
@@ -1319,6 +1342,7 @@ func TestOperator00032_PreconditionRefusesAWrongCluster(t *testing.T) {
 // functions still read and write the real ones: the page is the one read before the shadow
 // existed, row for row.
 func TestOperator00032_CallersTempTableIsNeverRead(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	a := opNewActive(t, ctx, tx)
 	hash, session := opNewSession(t, ctx, tx, a.id, true)
@@ -1578,6 +1602,7 @@ func TestOpBeginRead_TheBillingKindBindsTheTenantAndAPage(t *testing.T) {
 // whose newest month is taken in UTC from the shipped one on most days --
 // TestOpReadTenantBilling_TheNewestMonthIsTheZonesAtAnyInstant can.
 func TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '60s'`); err != nil {
 		t.Fatal(err)
@@ -1604,6 +1629,7 @@ func TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure(t *testing.T) {
 	boundary := map[uuid.UUID]time.Time{}
 	frozenCharge := map[uuid.UUID]time.Time{}
 	planChanged := map[uuid.UUID]opBillingFixture{}
+	returned := map[uuid.UUID]opBillingFixture{}
 	for _, zone := range []string{opZoneMalta, opZoneEast, opZoneWest} {
 		f := opBillingTenant(t, ctx, tx, "op12 founding "+zone+" "+opToken(t), zone, "founding", "1.10", 5)
 		from1, to1 := opMonthBounds(t, ctx, tx, f.month(1), zone)
@@ -1636,6 +1662,32 @@ func TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure(t *testing.T) {
 		opHire(t, ctx, tx, s, "left at a boundary", "deactivated", &in, &at6)
 		opHire(t, ctx, tx, s, "left a microsecond later", "deactivated", &in, &after6)
 		opHire(t, ctx, tx, s, "status without its stamp", "deactivated", &in, nil)
+		// M17-07 (00138): three people brought back from the archive, stamps kept -- two who worked until a
+		// microsecond into month(6) (one invited again, one active again), one who never activated. Both paths count
+		// the first two through month(6), and all three as unstamped -- the operator's signal for the archive ->
+		// unarchive lever (user decision 2026-12-19; asserted below, and the field-by-field agreement holds the
+		// operator's unstamped count to the panel's). These three are inserted in their returned shape, without
+		// 00139's mark: they disagree with their stamps and are unstamped by that alone.
+		opHire(t, ctx, tx, s, "came back, invited", "invited", &in, &after6)
+		opHire(t, ctx, tx, s, "came back, active again", "active", &in, &after6)
+		opHire(t, ctx, tx, s, "came back, never activated", "invited", nil, &at6)
+		// ... and one who came back and was ARCHIVED AGAIN (M17-07 security round 2; user decision 2026-12-19,
+		// "Kalıcı işaret"): unarchive (UnarchiveEmployee's assignments, 00139's mark), activate, archive. Both stamps
+		// are COALESCE'd, so the row agrees again; only the mark keeps it in the two unstamped counts.
+		opHire(t, ctx, tx, s, "came back and left again", "deactivated", &in, &after6)
+		for _, step := range []string{
+			`UPDATE employees SET status = 'invited', termination_date = NULL, returned_at = COALESCE(returned_at, now())
+			  WHERE tenant_id = $1 AND full_name = 'op12 came back and left again'`,
+			`UPDATE employees SET status = 'active', activated_at = COALESCE(activated_at, now())
+			  WHERE tenant_id = $1 AND full_name = 'op12 came back and left again'`,
+			`UPDATE employees SET status = 'deactivated', deactivated_at = COALESCE(deactivated_at, now())
+			  WHERE tenant_id = $1 AND full_name = 'op12 came back and left again'`,
+		} {
+			if _, err := tx.Exec(ctx, step, s.id); err != nil {
+				t.Fatalf("the second archive's path at %s: %v", s.name, err)
+			}
+		}
+		returned[s.id] = s
 		reads = append(reads, read{s, 1}, read{s, 2})
 
 		// T27 (00097/00098): a PLAN CHANGE. Founding from signup, standard from ten days into its
@@ -1735,6 +1787,16 @@ func TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure(t *testing.T) {
 						label, opDeref(m.EmployeeCount), opDeref(m.UnstampedEmployees), m.Frozen)
 				}
 			}
+			if rf, ok := returned[r.f.id]; ok {
+				// month(6): all along, left a microsecond later and the three returned who worked into it -> 5; month(5):
+				// all along -> 1. Unstamped: "status without its stamp", the three returned and the re-archived one (by
+				// its mark alone), in every month.
+				want := map[string]int32{rf.month(6).Format("2006-01"): 5, rf.month(5).Format("2006-01"): 1}
+				if n, ok := want[m.Month.Time.Format("2006-01")]; ok && (!opIntEq(m.EmployeeCount, n) || !opIntEq(m.UnstampedEmployees, 5)) {
+					t.Errorf("%s: counts %s (unstamped %s); want %d (5) -- a returned person keeps the months they worked and the operator sees them as unstamped, also after a second archive",
+						label, opDeref(m.EmployeeCount), opDeref(m.UnstampedEmployees), n)
+				}
+			}
 			if want, ok := frozenCharge[r.f.id]; ok && m.Month.Time.Equal(want) {
 				if !m.Frozen || !p.frozen || p.preview.EmployeeCount == p.get.EmployeeCount || opNumericEqual(p.preview.UnitPrice, p.get.UnitPrice) {
 					t.Errorf("%s: PREMISE: the frozen chargeable month (frozen %v) and today's preview agree (count %d/%d, price %s/%s) -- the roster or the price did not move after the close",
@@ -1800,6 +1862,7 @@ const opBillingResultColumns = "tenant_id, tenant_name, period_month, after_sign
 // this measures is the query's text at an instant, run outside the function; the CONTROL is
 // what ties it to the function at the real instant.
 func TestOpReadTenantBilling_TheNewestMonthIsTheZonesAtAnyInstant(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	a := opNewActive(t, ctx, tx)
 	hash, session := opNewSession(t, ctx, tx, a.id, true)
@@ -1945,6 +2008,7 @@ func TestOpReadTenantBilling_TheNewestMonthIsTheZonesAtAnyInstant(t *testing.T) 
 // after signup, its own headcount. A statement timeout bounds the test: a dropped roster filter
 // counts every tenant's employees in the database.
 func TestOpReadTenantBilling_ReturnsOnlyTheNamedTenantsFigures(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '30s'`); err != nil {
 		t.Fatal(err)
@@ -2012,6 +2076,7 @@ func TestOpReadTenantBilling_ReturnsOnlyTheNamedTenantsFigures(t *testing.T) {
 // months ago reads live months counting 0 at 0.00 (not NULL, not an error); one whose signup
 // lies in the future reads twelve months before sign-up, every figure NULL.
 func TestOpReadTenantBilling_AnUnknownTenantReadsNothingAndAKnownOneTwelveMonths(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	a := opNewActive(t, ctx, tx)
 	hash, session := opNewSession(t, ctx, tx, a.id, true)
@@ -2081,6 +2146,7 @@ func TestOpReadTenantBilling_AnUnknownTenantReadsNothingAndAKnownOneTwelveMonths
 // tenant's own preview fails the same way, in the same helper. The ticket is not consumed (the
 // failed statement takes its UPDATE with it). ADR 0021's OP-12 note, limit L6.
 func TestOpReadTenantBilling_AnUnknownZoneIsAnErrorNotAZeroInvoice(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	a := opNewActive(t, ctx, tx)
 	hash, session := opNewSession(t, ctx, tx, a.id, true)
@@ -2117,6 +2183,7 @@ func TestOpReadTenantBilling_AnUnknownZoneIsAnErrorNotAZeroInvoice(t *testing.T)
 //     a numeric with no digits arrives as 0 x 10^0 -- which is why the SQL half exists);
 //   - the row type: no field of TenantBillingMonth is a float, at any depth of pointer.
 func TestOpReadTenantBilling_MoneyIsNumericAtScaleTwo(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	a := opNewActive(t, ctx, tx)
 	hash, session := opNewSession(t, ctx, tx, a.id, true)
@@ -2192,6 +2259,7 @@ func TestOpReadTenantBilling_MoneyIsNumericAtScaleTwo(t *testing.T) {
 // MaxTenantBillingPage+1 and the largest integer read page MaxTenantBillingPage (no date
 // arithmetic overflows). CONTROL: pages 1..MaxTenantBillingPage are consecutive runs of twelve.
 func TestOpReadTenantBilling_PagesAreBoundedInTheBody(t *testing.T) {
+	opBillingStayClearOfMonthStarts(t)
 	ctx, tx := opTx(t)
 	a := opNewActive(t, ctx, tx)
 	hash, session := opNewSession(t, ctx, tx, a.id, true)

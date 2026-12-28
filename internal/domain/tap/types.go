@@ -40,6 +40,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/geo"
 	"github.com/atknatk/tappa/internal/policy"
 	"github.com/google/uuid"
@@ -373,6 +374,15 @@ type DayCutoff struct {
 	// Timezone is the IANA zone name (tenants.timezone — the only zone the code
 	// has, ADR 0032 §A.2). Empty or unloadable is unresolvable, never UTC.
 	Timezone string
+	// Days, when set, is the cutoff of EACH calendar day (M17-28, ADR 0052 K2): an
+	// exception, a dated history or a dated tier gives a day its own value, and the
+	// business day is then workweek.BusinessDayAt's -- the punch compared with its own
+	// day's cutoff, the window [D @ H(D), D+1 @ H(D+1)). Cutoff is then only the tap
+	// day's value, for the record. nil is one Cutoff for every day: the
+	// constant-cutoff algorithm below, byte for byte as before M17-28 (the tap path
+	// hands a constant whenever its window resolves to one value). A day Days cannot
+	// resolve is no business day, never a guessed one.
+	Days workweek.CutoffOf
 }
 
 // LeftOpenReason says why a tap did not close the person's open check-in (ADR 0032
@@ -724,6 +734,11 @@ type Input struct {
 	// purity holds (internal/policy is a pure layer). A zero PolicySet (no rules)
 	// makes tap:record fall to the fail-to-review default -> flag, never a silent ok.
 	PolicySet policy.Set
+
+	// WeekLock is the employer's week lock as the caller read it under the person lock (M17-47, ADR 0054 D6): the facts of
+	// the ONE step after the verdict (lockedWeekReview), never a policy key -- PolicyContext does not carry it. The zero
+	// value (no connection, the switch off, no week read) changes nothing.
+	WeekLock WeekLock
 }
 
 // Decision is Decide's output — a DESCRIPTION of what should happen, not a written

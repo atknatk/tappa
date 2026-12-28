@@ -36,6 +36,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // refusalFixture is one business with a real audit recorder behind it, and a panel
@@ -53,7 +54,7 @@ func newRefusalFixture(t *testing.T, role string) *refusalFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the refusal trail test (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the refusal trail test (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {

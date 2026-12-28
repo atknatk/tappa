@@ -610,4 +610,63 @@ VALUES
      'owner', 'active', now() - interval '90 days')
 ON CONFLICT (id) DO NOTHING;
 
+-- -------------------------------------------------------- employee_unit_assignments
+-- M17-08 (migration 00127): every employee with a home venue carries a dated home-unit history, and the
+-- migration's backfill wrote the STARTING row of every employee that existed when it ran. This file runs
+-- AFTER the migrations, so its employees get the same starting row, written the same way: source
+-- 'backfill' (no writer), the unit the row holds, from the Monday of the week the row was created in, in the
+-- business's zone (Malta). KF: 25 rows, all venue units (KF models no departments); KM: 11 rows -- 10
+-- department units and Joseph Buttigieg's venue unit. No employee here is without a home venue.
+-- IDEMPOTENT: an employee who already has a row gets none (and 00127's unique index admits one starting
+-- row per employee). The table is append-only for every role: this file only ever inserts into it.
+INSERT INTO employee_unit_assignments
+    (tenant_id, employee_id, location_id, department_id, effective_from, source)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id,
+       date_trunc('week', e.created_at AT TIME ZONE t.timezone)::date,
+       'backfill'
+FROM employees AS e
+JOIN tenants AS t ON t.id = e.tenant_id
+WHERE e.tenant_id IN ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001')
+  AND e.location_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM employee_unit_assignments AS a
+                   WHERE a.tenant_id = e.tenant_id AND a.employee_id = e.id);
+
+-- -------------------------------------------------------- the dated business day
+-- M17-28 (migration 00160): the tap reads the business day from dated rows, never from the 00064 columns, and the
+-- migration's backfill wrote the STARTING row of every level that carried a value when it ran. This file runs AFTER
+-- the migrations, so its two businesses get the same starting rows, written the same way: source 'backfill' (no
+-- writer), today's column value -- KF 05:00, KM 23:00 (the guarded UPDATE above) -- and, of the venues, departments and
+-- people, only those whose column is set (none in this file). The start is FAR BACK ('2000-01-01'), not the business's
+-- creation day: the tenants here are dated "now - 90 days", and a DB test that runs on a fixed past week of a seed
+-- tenant must not fall before its business's first row (it would read the system default 05:00, not KM's 23:00).
+-- IDEMPOTENT: a level that already has a row (this file's earlier run, or a panel change) gets none.
+INSERT INTO day_cutoff_tier_history (tenant_id, level, effective_from, day_cutoff, source)
+SELECT t.id, 'tenant', DATE '2000-01-01', t.day_cutoff, 'backfill'
+FROM tenants AS t
+WHERE t.id IN ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001')
+  AND NOT EXISTS (SELECT 1 FROM day_cutoff_tier_history AS h WHERE h.tenant_id = t.id AND h.level = 'tenant');
+
+INSERT INTO day_cutoff_tier_history (tenant_id, level, location_id, effective_from, day_cutoff, source)
+SELECT l.tenant_id, 'location', l.id, DATE '2000-01-01', l.day_cutoff, 'backfill'
+FROM locations AS l
+WHERE l.tenant_id IN ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001')
+  AND l.day_cutoff IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM day_cutoff_tier_history AS h
+                   WHERE h.tenant_id = l.tenant_id AND h.level = 'location' AND h.location_id = l.id);
+
+INSERT INTO day_cutoff_tier_history (tenant_id, level, department_id, effective_from, day_cutoff, source)
+SELECT d.tenant_id, 'department', d.id, DATE '2000-01-01', d.day_cutoff, 'backfill'
+FROM departments AS d
+WHERE d.tenant_id IN ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001')
+  AND d.day_cutoff IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM day_cutoff_tier_history AS h
+                   WHERE h.tenant_id = d.tenant_id AND h.level = 'department' AND h.department_id = d.id);
+
+INSERT INTO employee_day_cutoff_history (tenant_id, employee_id, effective_from, day_cutoff, source)
+SELECT e.tenant_id, e.id, DATE '2000-01-01', e.day_cutoff, 'backfill'
+FROM employees AS e
+WHERE e.tenant_id IN ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001')
+  AND e.day_cutoff IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM employee_day_cutoff_history AS h WHERE h.tenant_id = e.tenant_id AND h.employee_id = e.id);
+
 COMMIT;

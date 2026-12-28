@@ -116,7 +116,10 @@ type quietPool struct{ p *pgxpool.Pool }
 
 func (d *DB) quiet() quietPool { return quietPool{p: d.pool} }
 
+// Each call names its pool to a BoundAcquireWait guard on ctx first (watchAcquire): the guard cuts only
+// while that pool is exhausted (backlog T329).
 func (q quietPool) Begin(ctx context.Context) (pgx.Tx, error) {
+	watchAcquire(ctx, q.p)
 	tx, err := q.p.Begin(ctx)
 	if err != nil {
 		return nil, quietErr(err)
@@ -125,12 +128,14 @@ func (q quietPool) Begin(ctx context.Context) (pgx.Tx, error) {
 }
 
 func (q quietPool) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	watchAcquire(ctx, q.p)
 	return quietRow{r: q.p.QueryRow(ctx, sql, args...)}
 }
 
 // Query keeps pgxpool's shape: a non-nil Rows even on an error, so a caller that closes before it
 // checks does not panic.
 func (q quietPool) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	watchAcquire(ctx, q.p)
 	rows, err := q.p.Query(ctx, sql, args...)
 	return quietRows{Rows: rows}, quietErr(err)
 }

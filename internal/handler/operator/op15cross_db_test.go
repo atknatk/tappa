@@ -94,7 +94,7 @@ func newCrossSurfaces(t *testing.T, l *legalE2E) *crossSurfaces {
 		DatabaseURL:    config.NewDSN(os.Getenv("DATABASE_URL")),
 		SessionHMACKey: config.NewKey(randBytes(t, 32)), InviteHMACKey: config.NewKey(randBytes(t, 32)), TagKEK: config.NewKey(randBytes(t, 32)),
 		APIKeyHMACKey:   config.NewKey(randBytes(t, 32)),
-		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second, RetentionYears: 2,
+		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
 		BusinessDayFrom: fixtures.BusinessDaySwitchOn(),
 	}
 	data, err := db.New(ctx, cfg)
@@ -203,7 +203,7 @@ func newCrossSurfaces(t *testing.T, l *legalE2E) *crossSurfaces {
 	must(err)
 	v1, err := api.New(api.Config{
 		Host: crossAPIHost, Keys: chain, Grants: grants, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: crossNoWork{},
-		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: records, Business: business, Log: log,
+		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: records, Shifts: records, Business: business, Log: log,
 	})
 	must(err)
 	created, err := keys.Create(ctx, apikey.CreateCommand{TenantID: c.biz, ActorID: admin, Name: "op15c cross"})

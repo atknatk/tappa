@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -419,7 +420,12 @@ func newHeldReceiver(t *testing.T) *heldReceiver {
 		t.Fatal(err)
 	}
 	h := &heldReceiver{l: l, closed: make(chan time.Time, 1024)}
-	t.Cleanup(func() { _ = l.Close() })
+	late := newLateErrors(t)
+	t.Cleanup(func() {
+		if err := l.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -428,8 +434,8 @@ func newHeldReceiver(t *testing.T) *heldReceiver {
 			}
 			h.open.Add(1)
 			go func() {
-				defer func() { _ = c.Close() }()
-				_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+				defer func() { late.add(c.Close()) }()
+				late.add(c.SetReadDeadline(time.Now().Add(10 * time.Second)))
 				buf := make([]byte, 4096)
 				for {
 					if _, err := c.Read(buf); err != nil {
@@ -568,7 +574,9 @@ func TestEgress_OnlyHTTP11(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = resp.Body.Close()
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if got := proto.Load(); got != `2 "h2"` {
 		t.Fatalf("CONTROL: a client that asks for HTTP/2 got %v -- the server does not offer it", got)
 	}
@@ -603,12 +611,6 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 	tlsSrv := newRecorder(t, nil)
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	t.Cleanup(plain.Close)
-	gone, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gonePort := portOf(t, gone.Addr())
-	_ = gone.Close()
 	status := newRecorder(t, func(w http.ResponseWriter, req *http.Request) {
 		code, _ := strconv.Atoi(strings.TrimPrefix(req.URL.Path, "/"))
 		w.WriteHeader(code)
@@ -616,7 +618,6 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 	d := staticDNS(map[string][]string{"secret-host.example.com": {"127.0.0.1"}})
 	untrusted := build(&gate{port: portOf(t, tlsSrv.srv.Listener.Addr()), testAllow: []netip.Prefix{loopback}}, d.resolver(), nil, 5*time.Second)
 	plainC := build(&gate{port: portOf(t, plain.Listener.Addr()), testAllow: []netip.Prefix{loopback}}, d.resolver(), x509.NewCertPool(), 5*time.Second)
-	goneC := build(&gate{port: gonePort, testAllow: []netip.Prefix{loopback}}, d.resolver(), nil, 5*time.Second)
 	statusC := clientFor(t, status, d, 5*time.Second, nil)
 	nx := clientFor(t, status, staticDNS(nil), 5*time.Second, nil)
 	// Receivers whose TLS conversation fails, each with a certificate the client trusts: nothing is
@@ -667,6 +668,15 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 		}
 		_, _ = io.ReadFull(c, make([]byte, int(header[3])<<8|int(header[4])))
 	})
+	// The port nothing listens on is chosen after every receiver above is open: a port freed before
+	// them could be handed to one of them, and "nothing listening" then met a live receiver and read
+	// tls (CI 39515681171). Another process may still take it, so closedPort proves the refusal first,
+	// and the case runs first in the list: what lies between the probe and its dial is building the
+	// case table, not another case's Post (each bounded at 5 s).
+	if refusedPort(t, portOf(t, plain.Listener.Addr())) {
+		t.Fatal("CONTROL: the probe calls a port with a listener refused -- closedPort would prove nothing")
+	}
+	goneC := build(&gate{port: closedPort(t), testAllow: []netip.Prefix{loopback}}, d.resolver(), nil, 5*time.Second)
 
 	ep := to(t, "https://secret-host.example.com/token-path-123")
 	cases := []struct {
@@ -675,6 +685,8 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 		ep   Endpoint
 		want Result
 	}{
+		// First: the probe's refusal is the case's own premise, and no other case's Post runs between them.
+		{"nothing listening", goneC, ep, Result{Class: ClassRefused}},
 		{"untrusted certificate", untrusted, ep, Result{Class: ClassTLS}},
 		{"TLS older than 1.2", oldC, ep, Result{Class: ClassTLS}},
 		{"a client certificate required, TLS 1.2", mtls12, ep, Result{Class: ClassTLS}},
@@ -684,7 +696,6 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 		{"dropped under the ClientHello", dropped, ep, Result{Class: ClassRefused}},
 		{"closed cleanly after the ClientHello", finished, ep, Result{Class: ClassRefused}},
 		{"plain http on the port", plainC, ep, Result{Class: ClassTLS}},
-		{"nothing listening", goneC, ep, Result{Class: ClassRefused}},
 		{"no such host", nx, ep, Result{Class: ClassRefused}},
 		{"404", statusC, to(t, "https://secret-host.example.com/404"), Result{Class: ClassHTTP4xx, Status: 404}},
 		{"410", statusC, to(t, "https://secret-host.example.com/410"), Result{Class: ClassHTTP4xx, Status: 410}},
@@ -710,6 +721,71 @@ func TestEgress_FailuresAreClassesAndCarryNoText(t *testing.T) {
 	}
 }
 
+// closedPort is a loopback port a dial was just refused on: a port the OS handed out and took back,
+// tried again if another listener took it meanwhile. A listener another process opens between the
+// probe and the case's own dial is the one window left; the caller keeps that span to no other dial.
+func closedPort(t *testing.T) uint16 {
+	t.Helper()
+	for range 5 {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := portOf(t, l.Addr())
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if refusedPort(t, port) {
+			return port
+		}
+	}
+	t.Fatal("CONTROL: five freed loopback ports each had a listener again before the probe")
+	return 0
+}
+
+// refusedPort: a TCP dial to the loopback port is refused -- nothing listens there.
+func refusedPort(t *testing.T, port uint16) bool {
+	t.Helper()
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))), 5*time.Second)
+	if err == nil {
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return false
+	}
+	return errors.Is(err, syscall.ECONNREFUSED)
+}
+
+// lateErrors holds the errors of a receiver's goroutines, which may outlive the test -- a t.Error there
+// after the test returns panics, and t.Fatal may not be called off the test's goroutine. Each error
+// added by the time the test's cleanups run fails the test; one added after them is the named limit.
+type lateErrors struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+func newLateErrors(t *testing.T) *lateErrors {
+	t.Helper()
+	e := &lateErrors{}
+	t.Cleanup(func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		for _, err := range e.errs {
+			t.Error(err)
+		}
+	})
+	return e
+}
+
+func (e *lateErrors) add(err error) {
+	if err == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.errs = append(e.errs, err)
+}
+
 // rawReceiver is a TCP listener on the loopback that hands each connection to serve and closes it
 // -- a receiver that speaks no proper TLS -- and a Client that dials it.
 func rawReceiver(t *testing.T, d *fakeDNS, serve func(net.Conn)) *Client {
@@ -718,7 +794,12 @@ func rawReceiver(t *testing.T, d *fakeDNS, serve func(net.Conn)) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = l.Close() })
+	late := newLateErrors(t)
+	t.Cleanup(func() {
+		if err := l.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -726,8 +807,8 @@ func rawReceiver(t *testing.T, d *fakeDNS, serve func(net.Conn)) *Client {
 				return
 			}
 			go func() {
-				defer func() { _ = c.Close() }()
-				_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+				defer func() { late.add(c.Close()) }()
+				late.add(c.SetDeadline(time.Now().Add(5 * time.Second)))
 				serve(c)
 			}()
 		}

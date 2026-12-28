@@ -31,7 +31,9 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	manualentry "github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 type cpWorld struct {
@@ -52,7 +54,7 @@ func cpNewWorld(t *testing.T) *cpWorld {
 	t.Helper()
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; rows with chosen write instants are written by the owner)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; rows with chosen write instants are written by the owner)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
@@ -241,6 +243,7 @@ func (w *cpWorld) goClasses(person uuid.UUID) []classOf {
 	if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		rows, err = store.New(tx).ListWorkedShiftEvents(ctx, store.ListWorkedShiftEventsParams{
+			ScopeAll: true,
 			TenantID: w.tenant, FromAt: w.week.From.AddDate(0, 0, -30), UntilAt: w.week.To.AddDate(0, 0, 30), RowLimit: 10000,
 		})
 		return err
@@ -427,7 +430,7 @@ func (w *cpWorld) openListed(from, to time.Time) map[string]bool {
 	w.t.Helper()
 	out := map[string]bool{}
 	if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := store.New(tx).ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{TenantID: w.tenant, FromAt: from, ToAt: to, RowLimit: 1000})
+		rows, err := store.New(tx).ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{ScopeAll: true, TenantID: w.tenant, FromAt: from, ToAt: to, RowLimit: 1000})
 		for _, r := range rows {
 			out[deref(r.EmployeeName)+" @ "+r.OccurredAt.UTC().Format(time.RFC3339Nano)] = true
 		}
@@ -454,7 +457,7 @@ func TestOpenCheckIns_TheListIsTheReportsOpenSet(t *testing.T) {
 		w.chain(person, tc.rows)
 		names[tc.name] = person.String()[:6]
 	}
-	rep, err := w.r.Hours(w.ctx, w.tenant, ReportFilter{Day: w.week.FirstDay})
+	rep, err := w.r.Hours(w.ctx, w.tenant, ReportFilter{View: permission.ViewAll(), Day: w.week.FirstDay})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +514,7 @@ func TestOpenCheckIns_TheListIsTheReportsOpenSet(t *testing.T) {
 	in := solo.day(0, 15, 0)
 	out := solo.day(1, 7, 0)
 	solo.chain(person, []cpRow{{dir: "in", at: in, day: solo.s(in)}, {dir: "out", at: out, day: solo.s(out)}})
-	r, err := solo.r.Hours(solo.ctx, solo.tenant, ReportFilter{Day: solo.week.FirstDay})
+	r, err := solo.r.Hours(solo.ctx, solo.tenant, ReportFilter{View: permission.ViewAll(), Day: solo.week.FirstDay})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,7 +609,7 @@ func TestCheckoutParity_ACorrectionTypedThroughTheRecorderIsTheSurplus(t *testin
 			t.Errorf("%s classes %v, want %v", side, names, want)
 		}
 	}
-	rep, err := w.r.Hours(w.ctx, w.tenant, ReportFilter{Day: w.week.FirstDay})
+	rep, err := w.r.Hours(w.ctx, w.tenant, ReportFilter{View: permission.ViewAll(), Day: w.week.FirstDay})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +638,7 @@ func TestCountMaskedOpenCheckIns_SplitsByTheOneClassification(t *testing.T) {
 	var got store.CountMaskedOpenCheckInsRow
 	if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		got, err = store.New(tx).CountMaskedOpenCheckIns(ctx, store.CountMaskedOpenCheckInsParams{TenantID: w.tenant, FromAt: w.week.From, ToAt: w.week.To})
+		got, err = store.New(tx).CountMaskedOpenCheckIns(ctx, store.CountMaskedOpenCheckInsParams{ScopeAll: true, TenantID: w.tenant, FromAt: w.week.From, ToAt: w.week.To})
 		return err
 	}); err != nil {
 		t.Fatal(err)

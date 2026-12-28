@@ -420,7 +420,13 @@ func (a *AdminAuth) employeeInviteByEmail(w http.ResponseWriter, r *http.Request
 	inv, err := a.invites.IssueAndDeliver(r.Context(), invite.IssueParams{
 		TenantID:   id.TenantID(),
 		EmployeeID: person.ID,
+		Gate:       personGate(id, person.ID),
 	}, ch)
+	if errors.Is(err, tenant.ErrUnknownEmployee) {
+		a.log.Warn("panel invitation e-mail refused: no such employee in this tenant")
+		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))
+		return
+	}
 	if reason, refused := invite.RefusalReason(err); refused {
 		a.log.Warn("panel invitation e-mail refused: nothing was minted",
 			"tenant_id", id.TenantID(), "employee_id", person.ID, "reason", reason)
@@ -445,7 +451,7 @@ func (a *AdminAuth) employeeInviteByEmail(w http.ResponseWriter, r *http.Request
 		// chain is this repository's id-carrying wraps around a database error — no
 		// address, no link (ADR 0022 §10's `err` key, B11).
 		a.log.Error("panel: could not issue the invitation", "employee_id", person.ID, "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.inviteFailed(w, r, inv, err)
 		return
 	}
 	if err != nil {
@@ -552,8 +558,13 @@ func (a *AdminAuth) employeeInviteOnScreen(w http.ResponseWriter, r *http.Reques
 		TenantID:           id.TenantID(),
 		EmployeeID:         person.ID,
 		OnlyWithoutAddress: true,
+		Gate:               personGate(id, person.ID),
 	}, ch)
 	switch {
+	case errors.Is(err, tenant.ErrUnknownEmployee):
+		a.log.Warn("panel invitation link refused: no such employee in this tenant")
+		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))
+		return
 	case errors.Is(err, invite.ErrHasAddress):
 		a.log.Warn("panel invitation link refused: the person has an address on file",
 			"tenant_id", id.TenantID(), "employee_id", person.ID)
@@ -561,7 +572,7 @@ func (a *AdminAuth) employeeInviteOnScreen(w http.ResponseWriter, r *http.Reques
 		return
 	case err != nil:
 		a.log.Error("panel: could not issue the invitation", "employee_id", person.ID, "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, inviteFailure(inv))
+		a.inviteFailed(w, r, inv, err)
 		return
 	case !sink.shown:
 		a.log.Error("panel: the invitation was issued but no link reached the screen", "invite_id", inv.ID)

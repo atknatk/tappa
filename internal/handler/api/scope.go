@@ -41,9 +41,22 @@ var routeScopes = map[string]string{
 	http.MethodPut + " " + Prefix + employeePath:    oauth.ScopeEmployeesWrite,
 	http.MethodDelete + " " + Prefix + employeePath: oauth.ScopeEmployeesWrite,
 	http.MethodPost + " " + Prefix + employeeResend: oauth.ScopeEmployeesWrite,
+	http.MethodGet + " " + Prefix + employmentPath:  oauth.ScopeEmploymentRead,
+	http.MethodPut + " " + Prefix + employmentPath:  oauth.ScopeEmploymentWrite,
 	http.MethodGet + " " + Prefix + directoryPath:   oauth.ScopeEmployeesRead,
 	http.MethodPut + " " + Prefix + locationPath:    oauth.ScopeLocationsWrite,
 	http.MethodGet + " " + Prefix + punchesPath:     oauth.ScopePunchesRead,
+	// M17-53: punches:read does not open it -- a grant for the feed never covered manual records (the guide called them
+	// the connected system's).
+	http.MethodGet + " " + Prefix + manualRecordsPath: oauth.ScopeManualRecordsRead,
+	// M17-44: a scope of its own -- a grant for the timesheet or the feed does not reach the plan.
+	http.MethodGet + " " + Prefix + shiftsPath: oauth.ScopeShiftsRead,
+	// M17-45: a scope of its own (00175) -- no other grant reaches the approved leave.
+	http.MethodGet + " " + Prefix + leavePath: oauth.ScopeLeaveRead,
+	// M17-47: the week lock has a scope of its own (00176); locations:write does not open it.
+	http.MethodPut + " " + Prefix + weeksPath: oauth.ScopeWeeksWrite,
+	// M17-44b: the plan write has a scope of its own (00177); shifts:read does not open it.
+	http.MethodPut + " " + Prefix + shiftsWritePath: oauth.ScopeShiftsWrite,
 }
 
 // RouteScope is the scope an OAuth token needs for the authenticated route method+pattern, and

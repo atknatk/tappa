@@ -8,7 +8,7 @@ package api
 //	                                              the markers, the tables' code-and-number cells,
 //	                                              each section's inline code and each section's
 //	                                              numbers in prose are the same in both
-//	TestGuide_CarriesAll31ContractDifferences     plan §2's 31 items are §11's, numbered, each with
+//	TestGuide_CarriesAll32ContractDifferences     plan §2's 32 items are §12's, numbered, each with
 //	                                              the item's own code tokens and key phrases, each
 //	                                              linked to the section that explains it; item 31's
 //	                                              warning stands in §6.5 too
@@ -425,22 +425,24 @@ var differencePhrases = map[int]struct{ en, tr []string }{
 	29: {[]string{"paged", "1000"}, []string{"sayfalıdır", "1000"}},
 	30: {[]string{"only the **in**", "at the employer"}, []string{"yalnız **girişi**", "işverende"}},
 	31: {[]string{"too long", "with `direction` too", "events in between", "`employer` scope"}, []string{"**fazla**", "`direction` ile de", "aradaki olaylar", "`employer` kapsamı"}},
+	// M17-32 (Q74, 2026-12-22): the parity's field meanings, written in both languages.
+	32: {[]string{"counted by pairs", "pay period"}, []string{"Çiftlerle sayılan", "bordro dönemi"}},
 }
 
-// TestGuide_CarriesAll31ContractDifferences (M11 API-12; ADR 0028 §8 and "Test edilecekler",
-// API-12; plan §2: "API-12'nin rehberinde bu liste açıkça yazılır"): plan §2 has exactly 31 items,
-// and §11 of each guide has them, numbered 1 to 31 in order -- each carrying the plan item's code
+// TestGuide_CarriesAll32ContractDifferences (M11 API-12; ADR 0028 §8 and "Test edilecekler",
+// API-12; plan §2: "API-12'nin rehberinde bu liste açıkça yazılır"): plan §2 has exactly 32 items (31 until
+// M17-32 added the parity's field meanings, Q74), and §12 of each guide has them, numbered 1 to 32 in order -- each carrying the plan item's code
 // tokens and its key phrases, and a link to the section that explains it. Item 31 (the warning about
 // working time from scope=location) is also the caution of §6.5.
 //
 // MUTANTS (measured, API-12 report): item 31 deleted from the Turkish; item 21's token edited; a
 // 32nd item added to the plan -- each red.
-func TestGuide_CarriesAll31ContractDifferences(t *testing.T) {
+func TestGuide_CarriesAll32ContractDifferences(t *testing.T) {
 	plan := planSection2Items(t)
-	if len(plan) != 31 {
-		t.Fatalf("plan §2 has %d items, the guide is written for 31", len(plan))
+	if len(plan) != 32 {
+		t.Fatalf("plan §2 has %d items, the guide is written for 32", len(plan))
 	}
-	if len(differencePhrases) != 31 {
+	if len(differencePhrases) != 32 {
 		t.Fatalf("the phrase table has %d items", len(differencePhrases))
 	}
 	en, tr := theGuides(t)
@@ -454,8 +456,8 @@ func TestGuide_CarriesAll31ContractDifferences(t *testing.T) {
 				got = append(got, it)
 			}
 		}
-		if len(got) != 31 {
-			t.Fatalf("%s: §11 has %d items, want 31", c.d.name, len(got))
+		if len(got) != 32 {
+			t.Fatalf("%s: §12 has %d items, want 32", c.d.name, len(got))
 		}
 		for i, it := range got {
 			n := i + 1

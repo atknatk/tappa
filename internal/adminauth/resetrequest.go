@@ -157,11 +157,13 @@ func (r *Resets) withMintClock(ctx context.Context) context.Context {
 // mintStep is ctx with its wait for a pool connection bounded by what is left of the request's
 // ResetMintLockWait (db.BoundAcquireWait; T236 (a)): the budget is for every wait of a mint the
 // database cannot see the end of, lock or connection, not for locks alone. At least a millisecond, as
-// for a lock, so a free connection is still taken past the budget. One step, one transaction: cut
-// reports whether the bound ran out first -- then the transaction never began, nothing was written,
-// and the account is a stall like a lock wait that ran out. THE PRICE (backlog T309, measured): a pool
-// busy for longer than the budget stalls mints that would have waited and minted -- 16 simultaneous
-// full windows on a 4-connection pool minted 25-32 of 128 (on 16, the likely production size: 128).
+// for a lock -- and a bound that ran out cuts only while the pool is exhausted (backlog T329), so a step
+// past the budget still takes a free connection or opens one the pool has room for, however slow the
+// machine: like a lock, only a real wait stalls it. One step, one transaction: cut reports whether the
+// bound ran out first -- then the transaction never began, nothing was written, and the account is a
+// stall like a lock wait that ran out. THE PRICE (backlog T309, measured): a pool busy for longer than
+// the budget stalls mints that would have waited and minted -- 16 simultaneous full windows on a
+// 4-connection pool minted 25-32 of 128 (on 16, the likely production size: 128).
 func (r *Resets) mintStep(ctx context.Context) (context.Context, func() (cut bool)) {
 	return db.BoundAcquireWait(ctx, r.lockWaitFor(ctx, 1))
 }
@@ -176,7 +178,7 @@ const (
 // lockWaitFor is the bound for each wait of a statement that can wait `waits` times: what is left of
 // the request's budget, divided among them, so the statement cannot spend more than the remainder. At
 // least a millisecond: a mint past the budget is still TRIED, so an account nobody holds a lock on
-// still gets its link; only a held lock stalls it.
+// still gets its link; only a held lock (or an exhausted pool, mintStep) stalls it.
 func (r *Resets) lockWaitFor(ctx context.Context, waits int) time.Duration {
 	left := r.mintLockWait
 	if until, ok := ctx.Value(mintClockKey{}).(time.Time); ok {

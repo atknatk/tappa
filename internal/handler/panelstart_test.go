@@ -452,8 +452,8 @@ func TestPanelLanding_ClaimsOnlyThatNOBODYCANTAP(t *testing.T) {
 // EXACTLY BACKWARDS. It withdrew the advice when no plaque had been loaded — which
 // is precisely the state in which a manager may have typed last week in by hand,
 // because a manual record needs no plaque at all (an audit proved it with a real
-// INSERT into a zero-plaque tenant, and TestPanelLandingDB_ManualRecordsKeepTheDate
-// PickerOffered reproduces it against Postgres). The advice was being taken away
+// INSERT into a zero-plaque tenant, and TestPanelLandingDB_ManualRecordsKeepTheDatePickerOffered
+// reproduces it against Postgres). The advice was being taken away
 // from the only person whose records really were on another day.
 //
 // THE ZERO ROW IS THE SAFE DIRECTION: nothing measured means the advice STAYS.

@@ -673,6 +673,9 @@ func TestBusinessDay00064_DownRefusesAFrozenDayAndOtherwiseGivesBack00063(t *tes
 		t.Fatalf("PREMISE: downTables found %v in 00064's Down", tables)
 	}
 	tables = append(tables, downTables(down66)...)
+	// M17-49: 00132's belt names employees.day_cutoff in its UPDATE OF list, so the walk takes 00132's Down
+	// first (mlWithoutTheBelt) and its tables are locked with the rest.
+	tables = append(tables, mlBeltDownTables(t)...)
 	slices.Sort(tables)
 	tables = slices.Compact(tables)
 	lockForDowns(t, ctx, tx, tables)
@@ -697,7 +700,7 @@ func TestBusinessDay00064_DownRefusesAFrozenDayAndOtherwiseGivesBack00063(t *tes
 	if !strings.Contains(head.function, "vol=i par=s definer=false config=search_path=pg_catalog, pg_temp acl=tappa_owner=X/tappa_owner,tappa_app=X/tappa_owner ret=text") {
 		t.Errorf("PREMISE at HEAD: function %q", head.function)
 	}
-	if head.tenantsUpdate != "name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks" {
+	if head.tenantsUpdate != "name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks,staff_password_signin" {
 		t.Errorf("PREMISE at HEAD: tappa_app UPDATE on tenants = %q", head.tenantsUpdate)
 	}
 
@@ -770,12 +773,13 @@ func TestBusinessDay00064_DownRefusesAFrozenDayAndOtherwiseGivesBack00063(t *tes
 					}
 				}
 			}
+			mlWithoutTheBelt(t, ctx, sp)
 			opRunSection(t, ctx, sp, down, "00064 Down")
 			at63 := bdRead(t, ctx, sp)
 			// 00024's list, plus 00116's staff_shift_visible: this test runs 00064's Down ALONE, at HEAD,
 			// so a later migration's grant stays.
-			if at63.columns != "" || at63.constraints != "" || at63.function != "" || at63.tenantsUpdate != "name,business_type,timezone,staff_shift_visible,staff_hours_weeks" {
-				t.Errorf("after 00064's Down: %+v\nwant no column, no constraint, no function and tenants UPDATE = name,business_type,timezone,staff_shift_visible,staff_hours_weeks (00024's list, 00116's and 00117's)", at63)
+			if at63.columns != "" || at63.constraints != "" || at63.function != "" || at63.tenantsUpdate != "name,business_type,timezone,staff_shift_visible,staff_hours_weeks,staff_password_signin" {
+				t.Errorf("after 00064's Down: %+v\nwant no column, no constraint, no function and tenants UPDATE = name,business_type,timezone,staff_shift_visible,staff_hours_weeks,staff_password_signin (00024's list, 00116's, 00117's and 00182's)", at63)
 			}
 			if extra := strongTableLocksOutside(t, ctx, sp, tables); len(extra) > 0 {
 				t.Errorf("the Down took a strong lock on %v, outside the tables it names", extra)

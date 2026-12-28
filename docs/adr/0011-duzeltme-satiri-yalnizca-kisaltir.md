@@ -188,3 +188,9 @@ bu ADR'nin konusu olan değişmez tablo onu iki satır olarak saklıyordu. Kulla
 - **İstemci tarafı yapılmadı:** düğmeyi ilk basışta devre dışı bırakmak betik ister. Panelin
   ekranları betik yüklemez ve CSP'leri (`adminCSP`) bunu bilerek dışarıda tutar; betik eklemek o
   politikanın genişletilmesidir. Sunucu kuralı çift basışı zaten tek kayda indirir.
+
+## M17-32 notu (2026-12-22): parity'ye geçen işletmede
+
+*"Düzeltme yalnız kısaltır"* yalnız zincir yolunun kuralıdır. Anahtarı (`TAPPA_PARITY_TENANTS`) açık işletmede saat parity'den
+gelir (ADR 0052 K1, §5.3): yanlış punch iptal edilir (M17-29, `transaction_voids`), doğrusu manuel eklenir; iptal saati artırabilir
+(M17-29'un bedel vakası: 510 → 540 dk). Anahtarı kapalı işletmede bu ADR değişmeden geçerlidir.

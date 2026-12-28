@@ -2284,6 +2284,189 @@
   .op-reasons { @apply grid grid-cols-[auto_1fr] items-center gap-x-3; }
   .op-hold-warning { @apply col-span-2 mt-2 hidden; }
   .op-reason-hold:checked ~ .op-hold-warning { @apply block; }
+
+  /* The person card's employment form (M17-06, HR-REF §1.2.8): choosing Probation hides the registration status,
+     with no script. A browser without :has() shows it always and the server clears it on probation -- the row
+     never holds both. */
+  .card-employment:has(#edit-employment-type option[value="probation"]:checked) .card-registration { @apply hidden; }
+
+  /* --- the Shifts page (M17-16; PAGES §A.2-§A.6) ---
+     The grid is a plan, not a record: it is a table, never a docket (the docket is a transaction record's). Worked
+     shifts, totals, buttons and the lock band are the palette's. The six label badges and the visitor tag are the
+     user's named exception (CLAUDE.md §9, Q86): their colours come from tailwind.config.js's HR label block, which
+     generates no utility, and only these rules read it. internal/brand's labels_test.go holds every pair to 4.5:1;
+     the visitor tag's ground is paper or the zebra row, porcelain at 50% over paper (both measured there). A badge
+     always writes its label's word: colour never carries the meaning alone (K4). */
+  .shift-toolbar { @apply flex flex-wrap items-end gap-3; }
+  .shift-band { @apply flex items-center gap-2 rounded-xl border border-saffron bg-saffron-lite px-4 py-3 text-sm text-ink; }
+  .shift-scroll { @apply overflow-x-auto rounded-[18px] border border-line bg-paper; }
+  .shift-grid { @apply w-full border-collapse bg-paper text-sm text-ink; }
+  .shift-grid th, .shift-grid td { @apply border-b border-line px-2 py-2 text-left align-top; }
+  .shift-grid thead th { @apply whitespace-nowrap font-mono text-[11px] font-normal uppercase tracking-[0.08em] text-ink/70; }
+  .shift-grid tfoot td, .shift-grid tfoot th { @apply font-mono text-xs text-ink; }
+  .shift-zebra { @apply bg-porcelain/50; }
+  .shift-who { @apply flex min-w-[11rem] items-start gap-2; }
+  .shift-initials {
+    @apply inline-flex h-8 w-8 flex-none items-center justify-center rounded-full border border-ink/40
+           font-mono text-[11px] font-bold text-ink;
+  }
+  .shift-sub { @apply font-mono text-[11px] text-ink/70; }
+  .shift-visitor { color: theme('hrLabel.visitor'); @apply font-mono text-[11px]; }
+  .shift-press {
+    @apply flex min-h-11 w-full min-w-[6.5rem] flex-col items-start gap-1 rounded-lg px-1 py-1 text-left
+           hover:bg-ink/5 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2
+           focus-visible:outline-ink;
+  }
+  .shift-still { @apply flex min-h-11 w-full min-w-[6.5rem] cursor-default flex-col items-start gap-1 px-1 py-1; }
+  .shift-chip { @apply inline-flex whitespace-nowrap rounded-full border border-tappa-green/40 bg-green-lite px-2 font-mono text-xs text-ink; }
+  .shift-day-total { @apply font-mono text-[11px] text-ink/70; }
+  .shift-none { @apply text-xs italic text-ink/70; }
+  .shift-num { @apply whitespace-nowrap font-mono text-xs; }
+  .shift-badge { @apply inline-flex whitespace-nowrap rounded-full px-2 py-0.5 font-display text-xs font-medium; }
+  .shift-badge--weekly-off { background-color: theme('hrLabel.weekly-off-bg'); color: theme('hrLabel.weekly-off-fg'); }
+  .shift-badge--annual { background-color: theme('hrLabel.annual-bg'); color: theme('hrLabel.annual-fg'); }
+  .shift-badge--unpaid { background-color: theme('hrLabel.unpaid-bg'); color: theme('hrLabel.unpaid-fg'); }
+  .shift-badge--day-off { background-color: theme('hrLabel.day-off-bg'); color: theme('hrLabel.day-off-fg'); }
+  .shift-badge--sick { background-color: theme('hrLabel.sick-bg'); color: theme('hrLabel.sick-fg'); }
+  .shift-badge--maternity { background-color: theme('hrLabel.maternity-bg'); color: theme('hrLabel.maternity-fg'); }
+  .shift-menu { @apply relative; }
+  .shift-menu-sheet { @apply mt-2 flex flex-col gap-2 rounded-xl border border-line bg-paper p-3; }
+  .shift-log-kids { @apply mt-2 flex flex-col gap-1 border-l-2 border-line pl-3 font-mono text-xs text-ink; }
+  /* M17-17 -- the Shifts page's editing half (pages/shiftedit.templ): the dialog shell, the day types and their
+     counters, the time rows, the day chips, the cover search, the toast, and the narrow screen (PAGES §A.7, §A.10).
+     Palette only: the label words inside the day types are the badges above (the counted HR label exception); the
+     counters' tones are saffron and tomato on their frame and tint, the word ink. Every press target is 44 px. */
+  .shift-dialog { @apply m-auto w-full max-w-3xl overflow-y-auto rounded-[18px] border border-line bg-paper p-0 text-ink shadow-sm; max-height: 90vh; max-height: 90dvh; }
+  .shift-dialog::backdrop { background-color: theme('colors.ink / 45%'); }
+  html:has(.shift-dialog[open]) { overflow: hidden; }
+  .shift-sheet { @apply flex flex-col gap-4 p-4 sm:p-6; }
+  .shift-sheet-head { @apply flex items-start justify-between gap-3; }
+  .shift-close { @apply inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-paper text-xl text-ink hover:bg-ink/5; }
+  .shift-sheet-body { @apply flex flex-col gap-4; }
+  .shift-types { @apply grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3; }
+  .shift-type { @apply relative flex min-h-11 items-center justify-center rounded-xl border border-line bg-paper px-2 py-2 text-ink; }
+  .shift-type[aria-pressed="true"] { @apply border-2 border-ink; }
+  .shift-type:disabled { @apply cursor-not-allowed border-dashed text-ink/70; }
+  .shift-count { @apply absolute -right-1 -top-2 whitespace-nowrap rounded-full border border-line bg-paper px-1.5 font-mono text-[11px] text-ink; }
+  .shift-count--amber { @apply border-saffron bg-saffron-lite; }
+  .shift-count--red { @apply border-tomato bg-tomato/10; }
+  .shift-halfpay { @apply border-l-4 border-saffron pl-3 text-sm text-ink; }
+  .shift-labelnote { @apply rounded-xl border border-line bg-porcelain/50 px-3 py-2 text-sm text-ink; }
+  .shift-rows { @apply flex flex-col gap-2; }
+  .shift-row { @apply flex flex-wrap items-center gap-2; }
+  /* 16 px on a phone: iOS zooms into a field whose text is smaller (PAGES §A.10). */
+  .shift-time { @apply min-h-11 rounded-[10px] border border-line bg-paper px-2 font-mono text-base text-ink sm:text-sm; }
+  .shift-row-remove { @apply inline-flex min-h-11 items-center rounded-xl border border-tomato bg-paper px-3 text-sm text-ink hover:bg-tomato/10; }
+  .shift-days { @apply flex flex-wrap gap-2; }
+  .shift-daypick { @apply inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line bg-paper px-3 font-mono text-xs text-ink; }
+  .shift-daypick:has(input:checked) { @apply border-tappa-green bg-tappa-green text-paper; }
+  .shift-daypick:has(input:focus-visible) { outline: 2px solid theme('colors.ink'); outline-offset: 2px; }
+  .shift-others { @apply flex flex-col gap-2 border-t border-line pt-3; }
+  .shift-other { @apply grid grid-cols-[6rem_minmax(0,1fr)_auto] items-baseline gap-2 text-sm; }
+  .shift-result { @apply text-sm; }
+  .shift-foot { @apply flex flex-col gap-2 border-t border-line pt-3 sm:flex-row sm:items-center; }
+  .shift-foot .btn { @apply w-full sm:w-auto; }
+  .shift-foot-gap { @apply hidden sm:block sm:flex-1; }
+  .shift-pick { @apply flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3 py-2 text-left hover:bg-ink/5; }
+  .shift-picked { @apply flex items-center justify-between gap-3 rounded-xl border border-ink bg-paper px-3 py-2; }
+  .shift-toast { @apply fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-tappa-green bg-green-lite px-4 py-2 text-sm text-ink shadow-sm; }
+  .shift-toast:empty { display: none; }
+  .shift-swipe { @apply font-mono text-xs text-ink/70 desk:hidden; }
+  /* The name column stays while the days scroll (PAGES §A.10's recommendation). A zebra row's sticky cell paints the
+     same tint over paper with an inset shadow, so the scrolled cells never show through it. */
+  .shift-grid tbody th, .shift-grid tfoot th, .shift-grid thead th:first-child { @apply sticky left-0 z-10 bg-paper; }
+  .shift-zebra > th { box-shadow: inset 0 0 0 100vmax theme('colors.porcelain / 50%'); }
+  @media (max-width: 639px) {
+    /* A bottom sheet as tall as the dynamic viewport allows, its corners rounded on top only. */
+    .shift-dialog { margin: auto 0 0 0; max-width: 100%; border-radius: 18px 18px 0 0; max-height: 92vh; max-height: 92dvh; }
+    /* The phone's toolbar keeps the unit, the week, Add Employee and Export PDF (PAGES §A.10). */
+    .shift-toolbar .shift-wide { display: none; }
+    /* A compact name column: the name and the visitor's tag, the second line dropped. */
+    .shift-who { min-width: 7rem; max-width: 9rem; }
+    .shift-grid .shift-sub { display: none; }
+  }
+  /* --- the Work Hours page (M17-34; PAGES §B.2-§B.6, §B.10) ---
+     A table of the server's figures, never a docket. The worked chip, the totals, the buttons, the band, the
+     incomplete mark and the normal corner badge are the palette's. The other marks are the HR exception's (CLAUDE.md
+     §9, ADR 0052 K4, Q97's tones), each read from tailwind.config.js's HR label block by its own rule below: the hollow
+     review ring, the pending corner badge's filled dot and white numeral, the odd-count badge's 2 px frame round a paper
+     inside, and the elsewhere box's dashed frame and text, the box always paper inside. internal/brand's labels_test.go
+     holds each to AA on its grounds. Amber is no text colour here: the dot's numeral is white, the odd numeral ink.
+     Colour never carries the meaning alone: the ring has its "{n} to review" words, the pending badge says "pending",
+     the box names its venue or "Elsewhere", the incomplete mark says so. Every press target reserves 44 px. */
+  .wh-toolbar { @apply flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-end; }
+  .wh-status { @apply border-l-4 border-saffron pl-3 text-sm text-ink; }
+  .wh-cell { @apply relative flex min-h-11 w-full min-w-[6.5rem] cursor-default flex-col items-start gap-1 rounded-lg px-1 py-1; }
+  .wh-ring { box-shadow: inset 0 0 0 2px theme('hrLabel.review-ring'); }
+  .wh-corner { @apply self-end whitespace-nowrap rounded-full border px-1.5 font-mono text-[11px] text-ink; }
+  .wh-corner--normal { @apply border-line bg-paper text-ink/70; }
+  .wh-corner--odd { border-color: theme('hrLabel.odd-frame'); @apply border-2 bg-paper; }
+  .wh-corner--pending { background-color: theme('hrLabel.pending-fill'); border-color: theme('hrLabel.pending-fill'); color: theme('hrLabel.pending-text'); }
+  .wh-elsewhere { border-color: theme('hrLabel.elsewhere'); color: theme('hrLabel.elsewhere'); @apply inline-flex flex-wrap gap-x-1 rounded-md border border-dashed bg-paper px-1.5 py-0.5 font-mono text-[11px]; }
+  .wh-total { @apply block; }
+  .wh-incomplete { @apply mt-1 inline-flex whitespace-nowrap rounded-full border border-saffron bg-saffron-lite px-1.5 font-mono text-[11px] text-ink; }
+  .wh-unfrozen { @apply font-mono text-[11px] italic text-ink/70; }
+  /* M17-35 -- the day modal (components/workday.templ) and the cells that open it. Palette only, but for the two HR
+     marks it reuses as they are (the review ring round the review panel, the elsewhere box as the band): no new value
+     is read from the HR block here. A pending side is the saffron tint, a rejected one faded to 70 %; the bin is a
+     tomato frame round an ink word. Every press target reserves 44 px. */
+  .wh-press { @apply cursor-pointer text-left hover:bg-ink/5 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink; }
+  .wh-elsewhere-press { @apply mt-1 inline-flex min-h-11 items-center rounded-lg text-left hover:bg-ink/5 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink; }
+  .wh-day-band { @apply flex flex-col items-start gap-1; }
+  .wh-day-review { @apply flex flex-col gap-2 rounded-xl bg-paper p-3; }
+  .wh-day-pair { @apply grid grid-cols-1 gap-2 sm:grid-cols-2; }
+  .wh-day-side { @apply flex flex-col gap-1 rounded-xl border border-line bg-paper p-3; }
+  .wh-day-side--pending { @apply border-saffron bg-saffron-lite; }
+  .wh-day-side--rejected { @apply border-dashed text-ink opacity-70; }
+  .wh-day-missing { @apply flex min-h-11 items-center rounded-xl border border-dashed border-line bg-paper px-3 text-sm italic text-ink/70; }
+  .wh-day-dir { @apply inline-flex whitespace-nowrap rounded-full border border-ink/40 bg-paper px-2 font-mono text-xs text-ink; }
+  .wh-day-tag { @apply inline-flex whitespace-nowrap rounded-full border border-line bg-paper px-2 font-mono text-[11px] text-ink; }
+  .wh-day-tag--pending { @apply border-saffron bg-saffron-lite; }
+  .wh-day-tag--approved { @apply border-tappa-green bg-green-lite; }
+  .wh-day-tag--rejected { @apply border-tomato bg-tomato/10; }
+  .wh-day-bin { @apply inline-flex min-h-11 cursor-pointer list-none items-center rounded-xl border border-tomato bg-paper px-3 text-sm text-ink hover:bg-tomato/10; }
+  .wh-day-bin::-webkit-details-marker { display: none; }
+  .wh-day-suggest { @apply border-l-4 border-tappa-green pl-3 text-sm text-ink; }
+  .wh-day-pill { @apply inline-flex rounded-full border border-line bg-porcelain px-2 font-mono text-sm text-ink; }
+  .wh-day-rejected { @apply flex flex-wrap items-center gap-2 text-sm text-ink/70; }
+  /* M17-30 -- a pending record's Reject (an ink frame round an ink word: outlined, beside the green Approve) and the
+     manual dialog (components/workday.templ WorkDayManual). Palette only: the chosen type is an ink fill with a paper
+     word (16.17:1), the unchosen one paper with an ink word -- not PAGES' green and red: tomato is the palette's refusal
+     and destruction, and a check-out is neither; the word says which type is chosen. The approver's button swaps its words while the review box is ticked (no script). On a phone the dialog
+     is the modal's bottom sheet and its footer buttons stack at full width (.shift-foot). Every press target is 44 px. */
+  .wh-day-reject { @apply inline-flex min-h-11 cursor-pointer list-none items-center rounded-xl border border-ink bg-paper px-3 text-sm text-ink hover:bg-ink/5; }
+  .wh-day-reject::-webkit-details-marker { display: none; }
+  .wh-manual { @apply flex flex-col gap-4; }
+  .wh-manual-info { @apply rounded-xl border border-line bg-porcelain/50 px-3 py-2 text-sm text-ink; }
+  .wh-manual-dirs { @apply grid grid-cols-2 gap-2; }
+  .wh-manual-dir { @apply flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-line bg-paper px-3 font-display text-sm font-medium text-ink; }
+  .wh-manual-dir:has(input:focus-visible) { outline: 2px solid theme('colors.ink'); outline-offset: 2px; }
+  .wh-manual-dir:has(input:checked) { @apply border-ink bg-ink text-paper; }
+  .wh-manual-next { @apply font-mono text-sm text-ink; }
+  .wh-manual-fixed { @apply flex min-h-11 items-center rounded-[10px] border border-line bg-porcelain/50 px-3 text-sm text-ink; }
+  .wh-manual-hold { @apply inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-ink; }
+  .wh-manual-save-held { display: none; }
+  .wh-manual:has(input[name="hold"]:checked) .wh-manual-save-now { display: none; }
+  .wh-manual:has(input[name="hold"]:checked) .wh-manual-save-held { display: inline; }
+  /* The name column stays put on a desktop only (PAGES §B.2): below it the whole row scrolls with the days. */
+  @media (max-width: 1199px) {
+    .wh-grid tbody th, .wh-grid tfoot th, .wh-grid thead th:first-child { position: static; }
+  }
+  /* The leave screens (M17-25). Status chips are the palette's: the word is ink, the state's colour is the frame and
+     the tint (pending saffron, approved green, rejected tomato, cancelled porcelain, planned a dashed ink frame). The
+     counter's tone is the palette's too; neither is the HR label exception. */
+  .leave-chip { @apply inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 font-display text-xs font-medium text-ink; }
+  .leave-chip--planned { @apply border-dashed border-ink/40 bg-paper; }
+  .leave-chip--pending { @apply border-saffron bg-saffron-lite; }
+  .leave-chip--approved { @apply border-tappa-green bg-green-lite; }
+  .leave-chip--rejected { @apply border-tomato bg-tomato/10; }
+  .leave-chip--cancelled { @apply border-line bg-porcelain; }
+  .leave-chip--punched { @apply border-ink/40 bg-porcelain; }
+  .leave-counter { @apply inline-flex rounded-xl border border-line bg-paper px-3 py-1; }
+  .leave-counter--amber { @apply border-saffron bg-saffron-lite; }
+  .leave-counter--red { @apply border-tomato bg-tomato/10; }
+  .leave-reasons { @apply text-sm text-ink/70; }
+  .leave-failed { @apply border-l-4 border-tomato pl-3 text-sm text-ink; }
 }
 
 /* =====================================================================

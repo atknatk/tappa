@@ -81,6 +81,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -93,7 +94,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/netx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -416,7 +419,10 @@ func NewVenues(data Database, trail Trail, log *slog.Logger) (*Venues, error) {
 // THE TWO READS SHARE ONE TRANSACTION so the departments a manager sees belong to
 // the venues listed beside them -- two round trips could straddle another
 // manager's create and show a department under a venue that is not on the page.
-func (v *Venues) Screen(ctx context.Context, tenantID uuid.UUID) (VenueScreen, error) {
+//
+// The view (M17-04, ADR 0052 Ç1 and açık konu 5's recommendation) filters both reads inside their statements, before
+// the LIMIT: a branch manager's venues and the departments under them. Its zero value shows nothing.
+func (v *Venues) Screen(ctx context.Context, tenantID uuid.UUID, view permission.View) (VenueScreen, error) {
 	if tenantID == uuid.Nil {
 		return VenueScreen{}, errors.New("tenant: tenant id is required")
 	}
@@ -428,8 +434,10 @@ func (v *Venues) Screen(ctx context.Context, tenantID uuid.UUID) (VenueScreen, e
 		// dropped before the caller sees it. A COUNT(*) would be a second statement
 		// answering a question one row already answers.
 		locs, err := q.ListPanelLocations(ctx, store.ListPanelLocationsParams{
-			TenantID: tenantID,
-			RowLimit: venuePageLimit + 1,
+			TenantID:       tenantID,
+			RowLimit:       venuePageLimit + 1,
+			ScopeAll:       view.All(),
+			ScopeLocations: view.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("list venues: %w", err)
@@ -454,8 +462,10 @@ func (v *Venues) Screen(ctx context.Context, tenantID uuid.UUID) (VenueScreen, e
 		}
 
 		deps, err := q.ListPanelDepartments(ctx, store.ListPanelDepartmentsParams{
-			TenantID: tenantID,
-			RowLimit: venuePageLimit + 1,
+			TenantID:       tenantID,
+			RowLimit:       venuePageLimit + 1,
+			ScopeAll:       view.All(),
+			ScopeLocations: view.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("list departments: %w", err)
@@ -614,6 +624,63 @@ var (
 	ErrVenueInUse      = errors.New("tenant: that venue is still in use")
 	ErrDepartmentInUse = errors.New("tenant: that department is still in use")
 )
+
+// ErrVenueInManagerScope: a manager's location scope names the venue (M17-03, ADR 0052 Ç1), so the
+// scope table's ON DELETE RESTRICT key refused the removal. A deleted branch must never leave its
+// manager seeing "everything"; the owner takes the venue out of that scope first. Its own word,
+// because the screen's count does not see scopes and "something was added while you were looking"
+// would be false.
+var ErrVenueInManagerScope = errors.New("tenant: that venue is in a manager's location scope")
+
+// venueScopeKey is migration 00122's key from admin_user_scopes to locations.
+const venueScopeKey = "admin_user_scopes_location_fk"
+
+// ErrVenueInUnitHistory / ErrDepartmentInUnitHistory: an employee's dated unit history names the row
+// (M17-08, migration 00127's ON DELETE RESTRICT keys), so it cannot be deleted -- a unit seen in history
+// stays (HR-REF §1.1.3), even once nobody works there any more. Their own words, because the screen's
+// count does not read the history (M17-03's scope refusal set the precedent), and "something was added
+// while you were looking" would be false: the history was there all along, and it does not go away.
+var (
+	ErrVenueInUnitHistory      = errors.New("tenant: an employee's unit history names that venue")
+	ErrDepartmentInUnitHistory = errors.New("tenant: an employee's unit history names that department")
+)
+
+// ErrVenueInShiftPlan / ErrDepartmentInShiftPlan: a planned shift, a shift log entry or a saved template
+// names the row (M17-12, migration 00142's ON DELETE RESTRICT keys), so it cannot be deleted -- the plan's
+// rows are never deleted (a replaced row is removed by its log entry), and its log stays whole. Their own
+// words, for the same reason as the unit history's: the screen's count does not read the plan.
+var (
+	ErrVenueInShiftPlan      = errors.New("tenant: a shift plan names that venue")
+	ErrDepartmentInShiftPlan = errors.New("tenant: a shift plan names that department")
+)
+
+// shiftPlanVenueKeys / shiftPlanDepartmentKeys are 00142's keys from the plan, its log and its templates to
+// the two unit tables (a template's slots name no unit of their own).
+var (
+	shiftPlanVenueKeys      = []string{"planned_shifts_location_fk", "shift_log_location_fk", "shift_templates_location_fk"}
+	shiftPlanDepartmentKeys = []string{"planned_shifts_department_fk", "shift_log_department_fk", "shift_templates_department_fk"}
+)
+
+// ErrVenueInLeave / ErrDepartmentInLeave: a person's leave record names the row (M17-20, migration 00144's ON
+// DELETE RESTRICT keys) -- a label the shift plan wrote names the unit that wrote it, and a leave record is never
+// deleted. Their own words, for the shift plan's reason. A plan record's unit is also its shift_log parent's, so
+// which of the two keys answers a removal is the catalog's order: both sentences are true.
+var (
+	ErrVenueInLeave      = errors.New("tenant: a leave record names that venue")
+	ErrDepartmentInLeave = errors.New("tenant: a leave record names that department")
+)
+
+// leaveVenueKeys / leaveDepartmentKeys are 00144's keys from a leave record to the two unit tables.
+var (
+	leaveVenueKeys      = []string{"leave_records_location_fk"}
+	leaveDepartmentKeys = []string{"leave_records_department_fk"}
+)
+
+// isShiftPlanKey reports whether err is one of 00142's (or 00144's) RESTRICT keys in keys.
+func isShiftPlanKey(err error, keys []string) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23503" && slices.Contains(keys, pg.ConstraintName)
+}
 
 // Audit actions for removal. Same vocabulary shape as the four above.
 const (
@@ -797,6 +864,10 @@ type deletedDetail struct {
 	// keeps omitempty because it is not evidence about the removed row's
 	// configuration — it is absent for a venue by definition, not by omission.
 	LocationID string `json:"location_id,omitempty"`
+	// StaleScopeRows is how many earlier-generation scope rows naming the venue went with it (M17-04): rows no read
+	// counted, kept only by the RESTRICT key. omitempty: it is not evidence about the venue's configuration, and
+	// absent means none.
+	StaleScopeRows int64 `json:"stale_scope_rows,omitempty"`
 }
 
 // DeleteVenue removes a venue and records that it did, in ONE transaction.
@@ -821,6 +892,14 @@ func (v *Venues) DeleteVenue(ctx context.Context, c DeleteCommand) error {
 	}
 	err := v.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
+		// M17-04 (the M17-03 hand-over): an earlier generation's scope rows count for nobody but still hold the
+		// scope table's RESTRICT key, so "a manager's scope still names this venue" had no answer the owner could
+		// act on. They go first, in this transaction (an owner's act -- for anybody else the statement removes
+		// nothing); a CURRENT scope naming the venue still refuses the removal below.
+		stale, _, err := db.DeleteStaleAdminScopeRowsAt(ctx, tx, c.TenantID, c.ActorID, c.ID)
+		if err != nil {
+			return fmt.Errorf("delete venue: %w", err)
+		}
 		row, err := q.DeleteLocation(ctx, store.DeleteLocationParams{
 			TenantID: c.TenantID, ID: c.ID,
 		})
@@ -830,17 +909,30 @@ func (v *Venues) DeleteVenue(ctx context.Context, c DeleteCommand) error {
 				return ErrUnknownVenue
 			}
 			if isForeignKeyViolation(err) {
+				if isConstraint(err, venueScopeKey) {
+					return ErrVenueInManagerScope
+				}
+				if isUnitHistoryKey(err, venueUnitHistoryKey) {
+					return ErrVenueInUnitHistory
+				}
+				if isShiftPlanKey(err, shiftPlanVenueKeys) {
+					return ErrVenueInShiftPlan
+				}
+				if isShiftPlanKey(err, leaveVenueKeys) {
+					return ErrVenueInLeave
+				}
 				return ErrVenueInUse
 			}
 			return fmt.Errorf("delete venue: %w", err)
 		}
 		detail := deletedDetail{
-			Name:      row.Name,
-			StaticIPs: ipStrings(row.StaticIps),
-			GPS:       gpsText(gpsOf(row.GpsLat, row.GpsLng)),
-			Shift:     shiftText(shiftOf(row.ShiftStart, row.ShiftEnd, row.Overnight)),
-			WiFiSSID:  deref(row.WifiSsid),
-			CreatedAt: row.CreatedAt,
+			Name:           row.Name,
+			StaticIPs:      ipStrings(row.StaticIps),
+			GPS:            gpsText(gpsOf(row.GpsLat, row.GpsLng)),
+			Shift:          shiftText(shiftOf(row.ShiftStart, row.ShiftEnd, row.Overnight)),
+			WiFiSSID:       deref(row.WifiSsid),
+			CreatedAt:      row.CreatedAt,
+			StaleScopeRows: stale,
 		}
 		if _, err := v.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: c.TenantID,
@@ -878,6 +970,15 @@ func (v *Venues) DeleteDepartment(ctx context.Context, c DeleteCommand) error {
 				return ErrUnknownDepartment
 			}
 			if isForeignKeyViolation(err) {
+				if isUnitHistoryKey(err, departmentUnitHistoryKey) {
+					return ErrDepartmentInUnitHistory
+				}
+				if isShiftPlanKey(err, shiftPlanDepartmentKeys) {
+					return ErrDepartmentInShiftPlan
+				}
+				if isShiftPlanKey(err, leaveDepartmentKeys) {
+					return ErrDepartmentInLeave
+				}
 				return ErrDepartmentInUse
 			}
 			return fmt.Errorf("delete department: %w", err)
@@ -919,6 +1020,12 @@ func (v *Venues) DeleteDepartment(ctx context.Context, c DeleteCommand) error {
 func isForeignKeyViolation(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23503"
+}
+
+// isConstraint reports whether err is a PostgreSQL error naming constraint.
+func isConstraint(err error, constraint string) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.ConstraintName == constraint
 }
 
 // VenueCommand is a create or an update. The zero ID means "create".
@@ -1143,6 +1250,14 @@ func (v *Venues) SaveVenue(ctx context.Context, c VenueCommand) (Venue, error) {
 				}
 				return fmt.Errorf("load venue: %w", err)
 			}
+			// THE CONNECTED SYSTEM'S NAME (M17-54): on a connected business a venue with a ref is named by /v1
+			// (PutVenueTx); the panel does not rename it. Its evidence, shift and Wi-Fi stay the panel's (/v1 names none
+			// of them), and so does its removal (/v1 has none).
+			if name != before.Name {
+				if err := refuseRMSOwned(ctx, q, c.TenantID, before.ExternalRef); err != nil {
+					return err
+				}
+			}
 			if err := refuseHiddenName(name, before.Name, ErrVenueName); err != nil {
 				return err
 			}
@@ -1165,6 +1280,9 @@ func (v *Venues) SaveVenue(ctx context.Context, c VenueCommand) (Venue, error) {
 				WifiSsid:   strOrNil(c.WiFiSSID),
 			})
 			if err != nil {
+				if belt := rmsBelt(err); errors.Is(belt, ErrRMSOwned) {
+					return belt
+				}
 				if errors.Is(err, pgx.ErrNoRows) {
 					// The row was read a moment ago inside this transaction, so zero rows
 					// here means it went away underneath us rather than that it was never
@@ -1700,7 +1818,8 @@ func wrapVenue(op string, err error) error {
 		errors.Is(err, ErrDepartmentName),
 		errors.Is(err, ErrExternalRef),
 		errors.Is(err, ErrExternalRefTaken),
-		errors.Is(err, ErrSameExternalRef):
+		errors.Is(err, ErrSameExternalRef),
+		errors.Is(err, ErrRMSOwned):
 		return err
 	default:
 		return fmt.Errorf("tenant: %s: %w", op, err)

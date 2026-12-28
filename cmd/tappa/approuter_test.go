@@ -29,14 +29,18 @@ import (
 	"github.com/atknatk/tappa/internal/domain/billing"
 	"github.com/atknatk/tappa/internal/domain/checkin"
 	"github.com/atknatk/tappa/internal/domain/claim"
+	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/legal"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/review"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/signup"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/void"
 	"github.com/atknatk/tappa/internal/handler"
 	"github.com/atknatk/tappa/internal/handler/api"
+	"github.com/atknatk/tappa/internal/handler/myleave"
 	"github.com/atknatk/tappa/internal/handler/oauthapi"
 	"github.com/atknatk/tappa/internal/handler/operator"
 	"github.com/atknatk/tappa/internal/httpx"
@@ -88,6 +92,9 @@ func (silentDB) GetLiveQRDisplayBySessionHash(context.Context, string) (db.Resol
 }
 func (silentDB) GetLiveQRDisplayByID(context.Context, uuid.UUID) (db.ResolvedLiveQRDisplay, error) {
 	return db.ResolvedLiveQRDisplay{}, errSilent
+}
+func (silentDB) ResolveStaffPasswordTargets(context.Context, string, []uuid.UUID, bool) ([]db.StaffPasswordTarget, error) {
+	return nil, errSilent
 }
 func (silentDB) GetAppDeviceByID(context.Context, uuid.UUID) (db.ResolvedAppDevice, error) {
 	return db.ResolvedAppDevice{}, errSilent
@@ -217,10 +224,17 @@ type appFeatures struct {
 	appLinks *handler.AppLinks
 	// liveScreen is the live QR screen page (M16-20): a nil interface off, as run() hands it.
 	liveScreen httpx.Mounter
+	// myLeave is the browser's own leave request page (M17-56): on in both walks.
+	myLeave *myleave.Page
+	// staffPassword is the staff app password page (M16-51): a nil interface off, as run() hands it.
+	staffPassword httpx.Mounter
+	// accountDeletion is "Delete a business account" (M16-55): always mounted; its POST only with the owner
+	// form on (walkConfig's on sets TAPPA_BUSINESS_DELETION).
+	accountDeletion *handler.AccountDeletion
 }
 
 func (f appFeatures) router(cfg *config.Config) http.Handler {
-	return appRouter(cfg, nil, f.activation, f.tap, f.app, f.panel, f.panel.InviteAcceptance(), f.panel.EmailUndo(), f.logos, f.marketing, f.signupFlow, f.resetFlow, f.ready, f.theme, f.operator, f.api, f.oauth, f.devTools, f.appLinks, f.liveScreen)
+	return appRouter(cfg, nil, f.activation, f.tap, f.app, f.panel, f.panel.InviteAcceptance(), f.panel.EmailUndo(), f.logos, f.marketing, f.signupFlow, f.resetFlow, f.ready, f.theme, f.operator, f.api, f.oauth, f.devTools, f.appLinks, f.liveScreen, f.myLeave, f.staffPassword, f.accountDeletion)
 }
 
 func (f appFeatures) named() []struct {
@@ -235,7 +249,7 @@ func (f appFeatures) named() []struct {
 		{"marketing", f.marketing}, {"signup", f.signupFlow}, {"reset", f.resetFlow},
 		{"ready", f.ready}, {"theme", f.theme}, {"operator", f.operator},
 		{"api", f.api}, {"oauth", f.oauth}, {"devtools", f.devTools}, {"applinks", f.appLinks},
-		{"livescreen", f.liveScreen},
+		{"livescreen", f.liveScreen}, {"myleave", f.myLeave}, {"staffpassword", f.staffPassword}, {"accountdeletion", f.accountDeletion},
 	}
 }
 
@@ -249,9 +263,10 @@ func walkConfig(t *testing.T, on bool) *config.Config {
 		Env: config.EnvDev, BaseURL: "https://taptime.mt",
 		SessionHMACKey: config.NewKey(randBytes(t, 32)), InviteHMACKey: config.NewKey(randBytes(t, 32)), TagKEK: config.NewKey(randBytes(t, 32)),
 		APIKeyHMACKey: config.NewKey(randBytes(t, 32)), OAuthHMACKey: config.NewKey(randBytes(t, 32)),
-		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second, RetentionYears: 2,
+		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
 	}
 	if on {
+		cfg.BusinessDeletion = true
 		cfg.OperatorTOTPKEK, cfg.OperatorTokenHMACKey, cfg.OperatorHost = config.NewKey(randBytes(t, 32)), config.NewKey(randBytes(t, 32)), "ops.taptime.mt"
 		cfg.APIHost = "api.taptime.mt"
 		cfg.DevTools, cfg.BaseURL = true, "http://localhost:8080"
@@ -264,6 +279,8 @@ func walkConfig(t *testing.T, on bool) *config.Config {
 		// The live QR screens (M16-20): on, the panel mounts their two writes and the screen page
 		// its three routes.
 		cfg.LiveQRKey = config.NewKey(randBytes(t, 32))
+		// The staff app password (M16-51): on, the app mounts the link request and the page its two routes.
+		cfg.StaffPasswordTenants = config.NewStaffPasswordTenants(true)
 	}
 	return cfg
 }
@@ -345,7 +362,22 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, log)
 	must(err)
-	panelOptions := append([]handler.AdminAuthOption{handler.IntegrationKeys(apiKeys), handler.OAuthConsent(oauthServer)}, liveQROptions...)
+	panelPrefs, err := adminauth.NewPreferences(data)
+	must(err)
+	managerScopes, err := adminauth.NewScopes(data, trail)
+	must(err)
+	leaveWrites, err := leave.New(data, trail)
+	must(err)
+	myLeave, err := myleave.New(leaveWrites, sessions, trail, cfg, log)
+	must(err)
+	shiftPlan, err := shifts.New(data, shifts.WithLabels(leaveWrites), shifts.WithLeave(leaveWrites), shifts.WithLogLabels(leaveWrites), shifts.WithTrail(trail))
+	must(err)
+	punchVoids, err := void.New(data, trail, cfg.Parity.On, log)
+	must(err)
+	panelOptions := append([]handler.AdminAuthOption{handler.PunchVoids(punchVoids), handler.IntegrationKeys(apiKeys), handler.OAuthConsent(oauthServer),
+		handler.PanelPreferences(panelPrefs), handler.ManagerScopes(managerScopes), handler.ShiftPlan(shiftPlan),
+		handler.ShiftGrid(shiftPlan), handler.ShiftBulk(shiftPlan), handler.PanelColumns(panelPrefs), handler.LeaveWrites(leaveWrites), handler.HRDivisor(leaveWrites),
+		handler.ShiftEditor(shiftPlan), handler.ShiftLeave(leaveWrites), handler.LeaveScreens(leaveWrites)}, liveQROptions...)
 	panel, err := handler.NewAdminAuth(admins, trail, records, records, reviewer, staff, invites, venues, plaques, entries, rules, ruleWriter, books, accounts, brandReader, brandWriter, nil, resetFlow, cfg, log, panelOptions...)
 	must(err)
 	logos, err := handler.NewBrandLogos(brandReader, panel, tap, log)
@@ -360,11 +392,35 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	ready, err := handler.NewHealth(data.Ping, log)
 	must(err)
+	// As run() builds them (M16-51): the service and the person notices always, the surface by the list.
+	staffPasswords, err := adminauth.NewStaffPasswords(data, cfg)
+	must(err)
+	personNotices, err := handler.NewEmailPersonNotices(nil, false, staffPasswords, cfg.BaseURL, trail, log)
+	must(err)
+	staffFlow, err := openStaffPasswords(cfg, staffPasswords, handler.StaffLinkMailer{}, personNotices, trail, app, log)
+	must(err)
+	// As run() builds it (M16-55): the owner form's dependencies only with the flag on.
+	var accountDeletion *handler.AccountDeletion
+	if cfg.BusinessDeletion {
+		ownerNotices, err := handler.NewEmailOwnerNotices(nil, false, resets, cfg.BaseURL, trail, log)
+		must(err)
+		deletions, err := tenant.NewBusinessDeletions(data, trail, log)
+		must(err)
+		accountDeletion, err = handler.NewAccountDeletion(cfg, admins, deletions, personNotices, ownerNotices, panel.SignInBudgets(), log)
+		must(err)
+	} else {
+		accountDeletion, err = handler.NewAccountDeletion(cfg, nil, nil, nil, nil, handler.SignInBudgets{}, log)
+		must(err)
+	}
 	f := appFeatures{
-		activation: activation, tap: tap, app: app, panel: panel, logos: logos,
+		accountDeletion: accountDeletion,
+		activation:      activation, tap: tap, app: app, panel: panel, logos: logos,
 		marketing: handler.NewMarketing(texts, log, cfg.APIHost, cfg.BaseURL), signupFlow: signupFlow, resetFlow: resetFlow,
 		ready: ready, theme: handler.NewBrandTheme(), operator: operator.Off(), oauth: oauthTokens,
-		liveScreen: liveScreen,
+		liveScreen: liveScreen, myLeave: myLeave,
+	}
+	if staffFlow != nil {
+		f.staffPassword = staffFlow
 	}
 	// As run() builds it, from the configuration: walkConfig sets both platforms only when on.
 	f.appLinks, err = handler.NewAppLinks(cfg.BaseURL, cfg.AppAppleTeamID, cfg.AppAndroidSignerSHA256)
@@ -372,7 +428,7 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	if !on {
 		return f
 	}
-	f.operator, err = configuredSurface(noStore{}, noTexts{}, noCheck{}, cfg, log)
+	f.operator, err = configuredSurface(noStore{}, noTexts{}, noCheck{}, nil, cfg, log)
 	must(err)
 	chain, err := apikey.NewAuthenticator(apiKeyPrefix, cfg.APIKeyHMACKey.Reveal(), data, data)
 	must(err)
@@ -386,7 +442,7 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	surface, err := api.New(api.Config{
 		Host: cfg.APIHost, Keys: chain, Grants: oauthServer, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: noWork{},
-		Locations: venues, Employees: staff, Punches: punches, Directory: employees, Timesheets: records, Business: business, Log: log,
+		Locations: venues, Employees: staff, Punches: punches, Directory: employees, Timesheets: records, Shifts: records, Business: business, Log: log,
 	})
 	must(err)
 	f.api = surface
@@ -488,6 +544,9 @@ func TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses(t *testing.T) {
 		"POST " + handler.ActivationApprovalCollectPath: "activation",
 		"POST /api/checkin":                             "tap",
 		"POST /api/claim":                               "tap",
+		// M17-56: the employee's own leave request -- the tap session's page, outside the panel; the business's
+		// suspension refuses it inside the write's transaction (U5-d), not at the router.
+		"POST " + myleave.Path: "myleave",
 		// M16-07: the native app's signed surface -- the tap's and the activation's twin, outside
 		// the panel and, like the tap, without a suspension gate (ADR 0025, ADR 0045 §2.3).
 		"POST " + handler.AppActivateLookupPath:   "app",
@@ -532,7 +591,10 @@ func TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses(t *testing.T) {
 		// M14-22: the link by e-mail's request and press replace M14-18's two-password "Link a business".
 		"POST /admin/account/link-businesses": true, "POST /admin/account/link-businesses/confirm": true,
 		// M14-16: the two narrowing membership presses.
-		"POST /admin/account/managers/disable": true, "POST /admin/account/managers/make-manager": true}
+		"POST /admin/account/managers/disable": true, "POST /admin/account/managers/make-manager": true,
+		// M17-51 (ADR 0037 §4, ADR 0025's M17-51 note): linking a manager's sign-in to their employee row narrows
+		// what that manager may decide -- K-26's defence; unlinking widens it and stays in class 1.
+		"POST /admin/account/managers/link": true}
 	// Named routes that exist only with the optional surfaces on.
 	outsidePanelWhenOn := map[string]string{
 		"POST " + handler.DevSimulateTapPath: "devtools",
@@ -545,6 +607,16 @@ func TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses(t *testing.T) {
 		// M16-20: the live QR screen's pairing -- the code is the credential (no session, no tenant
 		// known before it resolves), so no panel chain applies; only with TAPPA_LIVE_QR_KEY set.
 		"POST " + handler.LiveScreenPairPath: "livescreen",
+		// M16-51: the staff app password's link request (unauthenticated, the app's surface) and the page
+		// its link opens (the link is the credential; the person has no panel session) -- outside the panel,
+		// and like the tap and the reset page without a suspension gate; only with
+		// TAPPA_STAFF_PASSWORD_TENANTS set.
+		"POST " + handler.AppPasswordRequestPath: "app",
+		"POST /staff/password":                   "staffpassword",
+		// M16-55: "Delete a business account"'s owner form -- the panel's e-mail and password are the
+		// credential (no session); outside the panel and, like the reset page, without a suspension gate
+		// (a suspended business's owner may ask, ADR 0051 §2.9.3 [H55-i]); only with TAPPA_BUSINESS_DELETION=on.
+		"POST /account-deletion": "accountdeletion",
 	}
 	methodless := map[string]string{"/static/*": "router", httpx.FaviconPath: "router", "/operator": "operator", "/operator/*": "operator"}
 	// The router's own methodless routes are methodless in both walks; the operator's only while it is off.
@@ -766,4 +838,74 @@ func TestAppRouter_IsTheOnlyComposition(t *testing.T) {
 	if len(composes[0].call.Args) != len(params) {
 		t.Errorf("run() passes appRouter %d argument(s) for %d parameter(s)", len(composes[0].call.Args), len(params))
 	}
+}
+
+// TestRouteInventory_EveryPanelRouteIsInExactlyOneClass is M17-04's route inventory (docs/plan/m17-ik.md M17-04, ADR
+// 0052 Ç1), over the router run() serves with every optional surface configured: every GET and POST the panel
+// mounts behind a session is in exactly one of the inventory's three classes (head-office, scoped, free --
+// internal/handler scope.go), and every inventory entry is a route the panel really mounts. The panel's routes
+// that run before a session (sign-in, sign-out, the e-mailed links' landings) are named here, each with its reason: the scope gate is not on
+// their chain because there is no manager to scope. A route in neither list is red, and so is a stale entry.
+// internal/handler TestScopeGate_RefusesWhatItsClassRefuses measures that the gate refuses an unclassified route
+// for everybody.
+func TestRouteInventory_EveryPanelRouteIsInExactlyOneClass(t *testing.T) {
+	beforeSession := map[string]string{
+		"GET /admin/login": "sign-in", "POST /admin/login": "sign-in",
+		"GET /admin/login/choose": "sign-in", "POST /admin/login/choose": "sign-in",
+		"POST /admin/logout": "sign-out",
+		// The e-mailed links' landings (M14-18, M14-22, T173): a cookie and a redirect, no session read.
+		"GET /admin/verify-email": "a link's landing", "GET /admin/link-businesses": "a link's landing",
+		"GET /admin/change-email": "a link's landing",
+	}
+	cfg := walkConfig(t, true)
+	f := buildAppFeatures(t, cfg, true)
+	inventory := handler.PanelRouteInventory()
+	// The panel's own routes, and the business's logo the panel's chrome draws (the logos feature mounts it behind
+	// the panel's Protect chain, the scope gate included).
+	r := chi.NewRouter()
+	mounted := 0
+	for _, feat := range f.named() {
+		if feat.name == "panel" || feat.name == "logos" {
+			feat.m.Mount(r)
+			mounted++
+		}
+	}
+	if mounted != 2 {
+		t.Fatal("PREMISE: the walk's features have no panel or no logos")
+	}
+	counts := map[string]int{}
+	walked := map[string]bool{}
+	for _, mr := range walkOf(t, r) {
+		if !strings.HasPrefix(mr, "GET ") && !strings.HasPrefix(mr, "POST ") || strings.HasPrefix(mr, "GET /t/") {
+			continue // the tap screen's logo route is the tap's chain, not the panel's
+		}
+		walked[mr] = true
+		class, classified := inventory[mr]
+		_, before := beforeSession[mr]
+		switch {
+		case classified && before:
+			t.Errorf("%s is both in the inventory (%s) and named as a route before a session", mr, class)
+		case classified:
+			counts[class]++
+		case before:
+			counts["before a session"]++
+		default:
+			t.Errorf("%s is a panel route in no class of the scope inventory (internal/handler scope.go routeScopes)", mr)
+		}
+	}
+	for mr := range inventory {
+		if !walked[mr] {
+			t.Errorf("the inventory names %s, which the panel does not mount", mr)
+		}
+	}
+	for mr := range beforeSession {
+		if !walked[mr] {
+			t.Errorf("the route before a session %s is not mounted", mr)
+		}
+	}
+	if counts["head-office"] < 20 || counts["scoped"] < 10 || counts["free"] < 5 {
+		t.Fatalf("classes %v: the panel's routes were not walked", counts)
+	}
+	t.Logf("panel routes: head-office %d · scoped %d · free %d · before a session %d",
+		counts["head-office"], counts["scoped"], counts["free"], counts["before a session"])
 }

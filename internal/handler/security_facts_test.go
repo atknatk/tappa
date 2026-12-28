@@ -736,7 +736,12 @@ var isolationTables = map[string]string{
 // untenantedQueries are the two queries that name no business, each for its reason:
 // CreateTenant makes the business, and the legal documents are Taptime's own (a
 // no-tenant-scope table, redline R5's list).
-var untenantedQueries = map[string]bool{"CreateTenant": true, "ListPublishedLegalDocuments": true}
+// M17-31 adds the week lock's two lock_timeout statements (db/queries/worklock.sql): they read and set the
+// transaction's own setting and touch no table, so there is no business to name.
+// M16-63 adds the retention dry run's read-only mark (db/queries/retention.sql, MarkRetentionReadOnly): it sets the
+// transaction's own transaction_read_only and touches no table; the count after it names its business.
+var untenantedQueries = map[string]bool{"CreateTenant": true, "ListPublishedLegalDocuments": true, "BoundLockTimeout": true, "RestoreLockTimeout": true,
+	"MarkRetentionReadOnly": true}
 
 var queryNameRE = regexp.MustCompile(`(?m)^-- name: (\w+)`)
 
@@ -869,7 +874,8 @@ func operatorViolation(s securityFactSources) string {
 	// CONTROL against a blind scan: the account changes the console is known to make are
 	// all seen as changes.
 	for _, name := range []string{"op_suspend_tenant", "op_reinstate_tenant", "op_enable_tenant_api",
-		"op_disable_tenant_api", "op_add_holding_member", "op_remove_holding_member"} {
+		"op_disable_tenant_api", "op_add_holding_member", "op_remove_holding_member",
+		"op_set_rms_connected", "op_set_feed_corrections"} {
 		if !writers[name] {
 			return "the scan no longer sees " + name + " change an account"
 		}

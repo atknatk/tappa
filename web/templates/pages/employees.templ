@@ -1,6 +1,10 @@
 package pages
 
-import "github.com/atknatk/tappa/web/templates/components"
+import (
+	"strconv"
+
+	"github.com/atknatk/tappa/web/templates/components"
+)
 
 // The EMPLOYEES section — the panel's answer to "who works here?", and since M6-05
 // phase B the place a manager acts on the answer.
@@ -102,6 +106,16 @@ templ AdminEmployees(v EmployeesView) {
 									Invitation part of their card below.
 								</p>
 							}
+						case "unarchived":
+							// M17-07 -- shown only beside a person the same request read as 'invited'
+							// (confirmedRosterAction). The next step is named: without a new link they cannot tap.
+							if v.Actions != nil {
+								<p>{ v.Actions.Name } is back on the roster. Their old phones are signed out and their old activation links no longer work.</p>
+								<p class="mt-1">
+									To record time again they need a new activation link: send one from the
+									Invitation part of their card below.
+								</p>
+							}
 						default:
 							if v.Actions != nil {
 								<p>{ movedLine(v.Actions) }</p>
@@ -158,6 +172,58 @@ templ AdminEmployees(v EmployeesView) {
 							<p>That person is not on this business's roster. Nothing was changed.</p>
 						case "already-deactivated":
 							<p>They were already deactivated, so nothing was written and nothing was recorded twice.</p>
+						case "own-linked-row":
+							// M17-51 (ADR 0037 §6). No "the attempt was recorded": the word arrives in a query
+							// string anybody can type (the "not-permitted" rule below).
+							<p>
+								Nothing was changed. This person is linked to your own sign-in, so the business
+								owner deactivates them.
+							</p>
+						case "move-week-locked":
+							// M17-31: the move's week (the next Monday's) is locked in the old or the new unit.
+							<p>Nothing was changed. The week this move would start from is locked, so it can't be moved until that week is unlocked.</p>
+						case "move-unit-changed":
+							<p>Nothing was changed. This person's unit changed while saving. Try again.</p>
+						case "move-unit-busy":
+							<p>Nothing was changed. Someone is locking this week. Try again in a moment.</p>
+						case "rms-owned-move":
+							// M17-54: the connected system's placement (components.RMSOwnedSentence, USER-approved 2026-12-26 (text page)).
+							<p>{ components.RMSOwnedSentence }</p>
+						case "own-linked-row-move":
+							// The move's twin (ADR 0037's self-decision rule, M17 Phase A audit). The same rule as
+							// above: no "the attempt was recorded".
+							<p>
+								Nothing was changed. This person is linked to your own sign-in, so the business
+								owner moves them.
+							</p>
+							// M17-07: the archive's last working day and the unarchive's refusals. Nothing was
+							// changed in any of them.
+						case "bad-termination-date":
+							<p>Nothing was changed. The last working day has to be a date, written as year-month-day.</p>
+						case "termination-in-future":
+							<p>Nothing was changed. The last working day can be today or earlier, not later: deactivating stops their taps now.</p>
+						case "termination-before-hire":
+							<p>Nothing was changed. The last working day cannot be before the day they were hired.</p>
+						case "unarchive-confirm-required":
+							<p>Nothing was changed. Bringing somebody back needs the warning screen first, and this one either was not used or was left open too long.</p>
+							<p class="mt-1">Open the person again and read the warning; the button appears under it.</p>
+						case "not-archived":
+							<p>They are not deactivated, so there was nobody to bring back and nothing was recorded.</p>
+						case "unarchive-external-ref":
+							<p>
+								Nothing was changed. Your connected system manages this person, so they come back
+								through it: add them again there.
+							</p>
+						case "unarchive-email-taken":
+							<p>
+								Nothing was changed. Somebody else in this business uses their email address now.
+								Change or remove one of the two addresses, then bring them back.
+							</p>
+						case "unarchive-external-ref-taken":
+							<p>
+								Nothing was changed. Somebody else in this business has their external ref now,
+								so they cannot come back under it.
+							</p>
 						case "unknown-placement":
 							// 🔴 TWO CAUSES, ONE SENTENCE, AND BOTH ARE NAMED. The statement
 							// refuses a venue or department that is not this business's AND a
@@ -260,6 +326,7 @@ templ AdminEmployees(v EmployeesView) {
 				<div class={ peoplePanesClass(v.Actions != nil) }>
 					<div class={ peopleFilterClass(v.Actions != nil) }>
 						@components.RosterFilterBar(v.Filters)
+						@directoryStatsOf(v.Directory)
 					</div>
 					if len(v.People) > 0 {
 						<section aria-label="Roster" class={ peopleListClass(v.Actions != nil) }>
@@ -326,10 +393,15 @@ templ AdminEmployees(v EmployeesView) {
 // peopleActions is the heading's control: "Add somebody", while the form is closed and
 // the business has a venue to add somebody to. Otherwise the body says what it can.
 func peopleActions(v EmployeesView) templ.Component {
-	if !v.Add.Possible || v.Add.Open {
+	if v.Add.Open {
 		return nil
 	}
-	return components.RosterAdd(v.Add)
+	var add templ.Component
+	if v.Add.Possible {
+		add = components.RosterAdd(v.Add)
+	}
+	// Q13 S7: the owner's link to the retention action, under the add control; RetentionHref "" draws exactly as before.
+	return retentionPeopleActions(add, v.RetentionHref)
 }
 
 // The panes' four boxes. Their classes are chosen here, written out whole, so the scan
@@ -442,6 +514,8 @@ func doneRosterHeading(done string) string {
 		return "External ref on file"
 	case "signed-out":
 		return "Signed out"
+	case "unarchived":
+		return "Brought back"
 	default:
 		return "Where they work now"
 	}
@@ -506,6 +580,26 @@ func problemRosterHeading(problem string) string {
 		return "We could not find that person"
 	case "already-deactivated":
 		return "Already deactivated"
+	case "own-linked-row", "own-linked-row-move":
+		return "Only the owner can do that"
+	case "rms-owned-move":
+		return "Nothing was changed"
+	case "move-week-locked":
+		return "That week is locked"
+	case "move-unit-changed", "move-unit-busy":
+		return "Try that move again"
+	case "bad-termination-date", "termination-in-future", "termination-before-hire":
+		return "That last working day does not fit"
+	case "unarchive-confirm-required":
+		return "Bringing them back was not confirmed"
+	case "not-archived":
+		return "Nobody to bring back"
+	case "unarchive-external-ref":
+		return "Your connected system manages them"
+	case "unarchive-email-taken":
+		return "Their address is taken"
+	case "unarchive-external-ref-taken":
+		return "Their external ref is taken"
 	case "unknown-placement":
 		return "That placement does not fit"
 	case "no-change":
@@ -898,4 +992,43 @@ templ approvalsCard(v EmployeesView) {
 			</ul>
 		</section>
 	}
+}
+
+// directoryStats is the People directory's stat row (M17-06, HR-REF §1.3.1): five counts of the filtered set. A
+// count only -- no card names anybody.
+// directoryStatsOf draws nothing when the card service is not wired (the People page is then byte for byte the
+// page before M17-06 -- the goldens).
+templ directoryStatsOf(d *DirectoryView) {
+	if d != nil {
+		@directoryStats(*d)
+	}
+}
+
+templ directoryStats(d DirectoryView) {
+	<section class="flex flex-col gap-3" aria-label="People in this view">
+		if d.Unread {
+			@components.PanelNotice(components.ToneWarn, "The counts could not be read") {
+				<p>The list below is complete; only the totals above it are missing.</p>
+			}
+		} else {
+			<div class="grid grid-cols-2 gap-3 md:grid-cols-5">
+				@directoryStat("Total", d.Total, "in this view")
+				@directoryStat("Active", d.OnBooks, "not archived")
+				@directoryStat("Units", d.Units, "branch and department")
+				@directoryStat("New hires", d.NewHires, "hired in the last 30 days")
+				@directoryStat("Birthdays", d.UpcomingBirthdays, "in the next 7 days")
+			</div>
+		}
+		if d.ListsHref != "" {
+			<a class="btn btn--line self-start" href={ templ.URL(d.ListsHref) }>Positions, companies and employment types</a>
+		}
+	</section>
+}
+
+templ directoryStat(label string, n int, note string) {
+	<div class="stat-card">
+		<p class="lbl">{ label }</p>
+		<p class="font-mono text-4xl font-normal leading-[0.9] tracking-[-0.04em] text-ink">{ strconv.Itoa(n) }</p>
+		<p class="text-[13px] text-ink/70">{ note }</p>
+	</div>
 }

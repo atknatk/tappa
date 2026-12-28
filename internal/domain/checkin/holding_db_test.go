@@ -41,6 +41,7 @@ import (
 	"github.com/atknatk/tappa/internal/geo"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/policy"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -87,14 +88,14 @@ func newHoldingWorld(t *testing.T) *holdingWorld {
 	t.Helper()
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the holding memberships are written by the owner -- ADR 0027 §1)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the holding memberships are written by the owner -- ADR 0027 §1)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	cfg := &config.Config{
 		Env: config.EnvDev, BaseURL: "http://localhost:8080", DatabaseURL: config.NewDSN(appDSN),
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")), InviteHMACKey: config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
-		TagKEK: config.NewKey(make([]byte, 32)), RetentionYears: 2, GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
+		TagKEK: config.NewKey(make([]byte, 32)), GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
 		BusinessDayFrom: fixtures.BusinessDaySwitchOn(),
 	}
 	data, err := db.New(ctx, cfg)
@@ -236,7 +237,7 @@ func (w *holdingWorld) employee(tenant uuid.UUID, status string) uuid.UUID {
 func (w *holdingWorld) farDayCutoff(tenant, employee uuid.UUID, now time.Time) {
 	w.t.Helper()
 	if err := w.data.WithTenant(w.ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, tenant, employee, now)
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, w.owner, tenant, employee, now)
 		return e
 	}); err != nil {
 		w.t.Fatalf("the employee's day cutoff: %v", err)

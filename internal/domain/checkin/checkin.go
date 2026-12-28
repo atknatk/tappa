@@ -122,6 +122,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/dayread"
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/geo"
 	"github.com/atknatk/tappa/internal/policy"
@@ -328,6 +329,12 @@ type Service struct {
 	// sentence than the code deserves.
 	now func() time.Time
 	log *slog.Logger
+	// parity is the parity release switch (FD-1), handed in by UseWeekLockSwitch: the tap engine's step after the verdict
+	// reads the week lock only where it is on (M17-47, weekfacts.go); nil, the step is off. weekRead is that read and
+	// weekSavepoint opens the savepoint it runs in; a test substitutes either (the savepoint's own mutant, Kabul 10).
+	parity        func(uuid.UUID) bool
+	weekRead      weekFactsReader
+	weekSavepoint weekSavepointOpener
 	// work is K-19's set of tenants with work (ADR 0028 §6; internal/webhook's worker): a recorded
 	// tap puts its tenant -- and a holding tap's site too -- into it after the commit. nil until
 	// NoticeWorkTo; then never blocks.
@@ -345,6 +352,11 @@ type WorkNoticer interface {
 // committed. The webhook delivery and the invitation queue of those tenants then run without a scan
 // across tenants (K-19). A tap that wrote nothing notices nobody. cmd/tappa wires it once.
 func (s *Service) NoticeWorkTo(n WorkNoticer) { s.work = n }
+
+// UseWeekLockSwitch hands the tap engine's week lock step its switch (M17-47, ADR 0054 D6): the switch the week
+// lock's own writers ask, so a business whose weeks the connected system can lock is the business whose taps read the
+// lock. cmd/tappa wires it once; unwired, the step is off and nothing is read.
+func (s *Service) UseWeekLockSwitch(on func(uuid.UUID) bool) { s.parity = on }
 
 // noticeWork is NoticeWorkTo's call, after a commit.
 func (s *Service) noticeWork(tenant uuid.UUID, site *db.HoldingSite) {
@@ -449,6 +461,8 @@ func New(data Database, trail AuditRecorder, cfg *config.Config, log *slog.Logge
 		gpsRadiusM:      cfg.GPSRadiusMeters,
 		debounce:        params.DebounceWindow,
 		businessDayFrom: businessDayFrom,
+		weekRead:        storeWeekFacts,
+		weekSavepoint:   beginSavepoint,
 		log:             log,
 	}, nil
 }
@@ -988,6 +1002,9 @@ func (s *Service) Record(ctx context.Context, req Request) (Result, error) {
 		if facts.dayCutoff != nil {
 			in.RequestedDirection = req.RequestedDirection
 		}
+		// M17-47 (ADR 0054 D6): the employer's week lock, for the engine's one step after the verdict -- under the
+		// person lock, in a savepoint (weekfacts.go).
+		in.WeekLock = s.weekFacts(ctx, tx, req.SessionTenantID, req.EmployeeID, occurredAt)
 		dec = tap.Decide(in)
 
 		// --- 5. Apply the decision -------------------------------------------
@@ -1258,6 +1275,9 @@ func (s *Service) recordLive(ctx context.Context, req Request, now, occurredAt t
 		if facts.dayCutoff != nil {
 			in.RequestedDirection = req.RequestedDirection
 		}
+		// M17-47 (ADR 0054 D6): the employer's week lock, for the engine's one step after the verdict -- under the
+		// person lock, in a savepoint (weekfacts.go).
+		in.WeekLock = s.weekFacts(ctx, tx, req.SessionTenantID, req.EmployeeID, occurredAt)
 		dec = tap.Decide(in)
 		if dec.Redirect != tap.RedirectNone {
 			return nil
@@ -1606,9 +1626,10 @@ type tapFacts struct {
 	screen *db.ResolvedLiveQRDisplay
 }
 
-// gather reads the tenant-scoped evidence in ONE transaction, so every fact the
-// decision is made from comes from the same snapshot: a shift cannot change
-// between reading the employee and reading the location.
+// gather reads the tenant-scoped evidence in ONE transaction -- one tenant context -- but NOT one snapshot: the
+// transaction is READ COMMITTED (db.WithTenant's plain Begin), so each statement takes its own snapshot (T35;
+// ledger.Screen's note). A shift committed between reading the employee and reading the location is seen by the later
+// read; no defect from that has been measured.
 //
 // IT RUNS IN THE SESSION'S TENANT, not the tag's. For an ordinary tap they are
 // the same. For a plaque belonging to another organisation they are not, and then
@@ -1709,12 +1730,17 @@ func (s *Service) gatherWith(ctx context.Context, tx pgx.Tx, req Request, tapped
 		// today: K-36 keeps a holding's members on one zone, so a mutation reading site.Timezone here
 		// stays green. The employer's zone is the rule (ADR 0032 §A.2), not an accident of K-36.
 		//
-		// The column is NOT NULL through tenants.day_cutoff, so an invalid value is a broken
-		// invariant rather than a setting; it is read as "no business day" (the engine's nil),
-		// never as an invented 05:00.
-		if emp.EffectiveDayCutoff.Valid {
-			f.dayCutoff = tap.SwitchedDayCutoff(s.businessDayFrom, now,
-				time.Duration(emp.EffectiveDayCutoff.Microseconds)*time.Microsecond, emp.TenantTimezone)
+		// DATED SINCE M17-28 (ADR 0052 K2): exception › the person's history › department › branch ›
+		// business, each on its own dated history, and the branch and the department are the
+		// person's UNIT ON THE DAY (employee_unit_assignments), not the profile (choice 4; Q100 (a)).
+		// GetEmployeeForTap's effective_day_cutoff is the columns' mirror and is no longer read here.
+		// The read is in this transaction (an error is this read's error, as GetEmployeeForTap's is),
+		// the switch is still tap.SwitchedDayCutoff's at the server's now, and a day that does not
+		// resolve is "no business day" (the engine's nil), never an invented 05:00.
+		f.dayCutoff, err = dayread.Cutoff(ctx, q, req.SessionTenantID, req.EmployeeID, emp.TenantTimezone,
+			s.businessDayFrom, now, at, dayread.Tap)
+		if err != nil {
+			return fmt.Errorf("load the business day: %w", err)
 		}
 
 		// The TAPPED location — the venue whose IP, GPS and shift this tap is

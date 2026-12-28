@@ -308,6 +308,25 @@ type TenantOverviewView struct {
 	API TenantAPIView
 	// Suspension is the tenant's suspension and the one form its state calls for (OP-15 C).
 	Suspension TenantSuspensionView
+	// RMS is the business's two RMS marks and the forms their state calls for (M17-42).
+	RMS TenantRMSView
+}
+
+// TenantRMSView is the overview's RMS section (M17-42, migration 00166): the two marks the
+// overview's read returned, the four forms' actions and the sentence about the last write.
+type TenantRMSView struct {
+	// Connected is rms_connected_at set, ConnectedAt its instant (UTC); FeedOpen is
+	// feed_corrections_from set, FeedFrom its instant (UTC). The database keeps the feed open only
+	// on a connected business.
+	Connected   bool
+	ConnectedAt string
+	FeedOpen    bool
+	FeedFrom    string
+	// The four forms' actions: /operator/tenants/<id>/rms, /rms/clear, /rms/feed, /rms/feed/close.
+	ConnectPath, ClearPath, FeedPath, FeedClosePath string
+	// The sentence (holdings' notice tones): none when NoticeTone is zero.
+	NoticeTone            HoldingNoticeTone
+	NoticeHeading, Notice string
 }
 
 // TenantAPIView is the overview's integration API section (M11 API-13a; K-22): the state the
@@ -511,8 +530,8 @@ type TenantBillingView struct {
 // after it are set -- a month before sign-up, or one the handler could not read, carries none
 // and draws none. Free marks a month inside the founding offer's free window. FirstCharged is
 // set on a live month only (a frozen row keeps the decision, not the rule) and ClosedAt on a
-// frozen one only. Floor is the count of employee records that disagree with their own dates,
-// "" when there are none. Period and ClosedAt are in the month's own zone, named in them.
+// frozen one only. Floor is the count of employee records that disagree with their own dates or
+// were brought back from the archive (M17-07, 00139-00141), "" when there are none. Period and ClosedAt are in the month's own zone, named in them.
 type BillingRow struct {
 	Month           string
 	Label, Sentence string

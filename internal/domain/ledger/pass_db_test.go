@@ -19,7 +19,9 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // passDB is the application pool, or a skip when no database is configured.
@@ -27,7 +29,7 @@ func passDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -107,9 +109,9 @@ func (p *passTenant) tap(r passTap) {
 	if r.venue != "" {
 		venue = p.venues[r.venue]
 	}
-	p.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, type, verdict, channel, practice, queued)
-	        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6 = 'flag')`,
-		p.id, who, venue, r.at, kind, r.verdict, r.channel, r.practice)
+	p.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, type, verdict, channel, practice, queued, entered_by)
+	        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6 = 'flag', $9)`,
+		p.id, who, venue, r.at, kind, r.verdict, r.channel, r.practice, writerFor(p.t, p.data, p.id, r.channel))
 }
 
 // readerAt is a Reader standing at a fixed instant.
@@ -198,7 +200,7 @@ func TestFloor_CountsEachPersonOnceAtTheirLatestOpenCheckIn(t *testing.T) {
 	// A refusal with no person and no direction is not anybody on the floor.
 	b.tap(passTap{venue: "Bar", at: now.Add(-time.Minute), verdict: "reject"})
 
-	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +306,7 @@ func TestRLS_Floor_AnotherTenantsPeopleAreNotOnThisFloor(t *testing.T) {
 		var rows []store.CountOnTheFloorByVenueRow
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
 			var err error
-			rows, err = store.New(tx).CountOnTheFloorByVenue(ctx, store.CountOnTheFloorByVenueParams{TenantID: b.id, Since: now.Add(-tap.StaleOpenIn)})
+			rows, err = store.New(tx).CountOnTheFloorByVenue(ctx, store.CountOnTheFloorByVenueParams{ScopeAll: true, TenantID: b.id, Since: now.Add(-tap.StaleOpenIn)})
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -340,7 +342,7 @@ func TestPass_AFailedWidgetCostsItsFigureAndNeverThePage(t *testing.T) {
 		t.Run(c.statement, func(t *testing.T) {
 			var logged logCounter
 			s, err := readerAt(t, failOneStatementDB{real: data, name: c.statement}, now, slog.New(&logged)).
-				Screen(context.Background(), b.id, Filter{})
+				Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 			if err != nil {
 				t.Fatalf("a failed widget took the page: %v", err)
 			}
@@ -354,7 +356,7 @@ func TestPass_AFailedWidgetCostsItsFigureAndNeverThePage(t *testing.T) {
 				t.Error("the failure was not logged")
 			}
 			// Every OTHER widget was measured: the failure was contained by its own savepoint.
-			healthy, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+			healthy, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -392,7 +394,7 @@ func passStates(s Screen) []struct {
 func TestPass_ALedgerDayReadsNoNowWidget(t *testing.T) {
 	data := passDB(t)
 	b := newPassTenant(t, data, "Ledger day", "Door")
-	s, err := readerAt(t, data, time.Now(), nil).Screen(context.Background(), b.id, Filter{Date: Date{Year: 2026, Month: time.September, Day: 1}})
+	s, err := readerAt(t, data, time.Now(), nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll(), Date: Date{Year: 2026, Month: time.September, Day: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +429,7 @@ func TestTape_IsReadFromTodaysRecordsAsOfNow(t *testing.T) {
 	trainee := b.person("Trainee", "Bar")
 	b.tap(passTap{who: trainee, venue: "Bar", at: hLocal(t, "2026-09-02", "09:00:00"), kind: "in", practice: true})
 
-	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,6 +462,76 @@ func TestTape_IsReadFromTodaysRecordsAsOfNow(t *testing.T) {
 	}
 }
 
+// voidedTap writes r as p.tap does and voids it as the fixture writer, in one tappa_app transaction marked with the
+// writer as its verified actor (00147's belt; a _test.go may set the marker -- redline R5d).
+func (p *passTenant) voidedTap(r passTap) {
+	p.t.Helper()
+	writer := manualWriter(p.t, p.data, p.id)
+	if err := p.data.WithTenant(context.Background(), p.id, func(ctx context.Context, tx pgx.Tx) error {
+		var id uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, type, verdict, channel)
+		                            VALUES ($1, $2, $3, $4, $5, 'ok', 'nfc') RETURNING id`, p.id, r.who, p.venues[r.venue], r.at, r.kind).Scan(&id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, writer.String()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO transaction_voids (tenant_id, transaction_id, reason, voided_by) VALUES ($1, $2, 'M17-52', $3)`,
+			p.id, id, writer)
+		return err
+	}); err != nil {
+		p.t.Fatalf("a voided tap: %v", err)
+	}
+}
+
+// TestTape_AVoidedCheckInIsNotOnTheTapeOrTheFloor (M17-52 Kabul: "Varlık ve Pass'in şeridi iptal edilmiş in'i açık
+// saymıyor"): today's 08:05 check-in at the Bar, voided, puts nobody on the Bar's hours of the tape and nobody on the
+// floor; the same check-in unvoided at the Kitchen (CONTROL) is on the Kitchen's hours from 08:00 to now and on the floor.
+func TestTape_AVoidedCheckInIsNotOnTheTapeOrTheFloor(t *testing.T) {
+	data := passDB(t)
+	now := hLocal(t, "2026-09-02", "10:30:00")
+	b := newPassTenant(t, data, "Tape void", "Bar", "Kitchen")
+	gone := b.person("Voided check-in", "Bar")
+	b.voidedTap(passTap{who: gone, venue: "Bar", at: hLocal(t, "2026-09-02", "08:05:00"), kind: "in"})
+	kept := b.person("Kept check-in", "Kitchen")
+	b.tap(passTap{who: kept, venue: "Kitchen", at: hLocal(t, "2026-09-02", "08:05:00"), kind: "in"})
+
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tp := s.Tape
+	if tp.State != Measured || len(tp.Hours) != 11 {
+		t.Fatalf("the tape is %v with %d hours, want Measured with 11", tp.State, len(tp.Hours))
+	}
+	kitchen := false
+	for _, v := range tp.Venues {
+		switch v.Name {
+		case "Tape void Bar":
+			for i, n := range v.People {
+				if n != 0 {
+					t.Errorf("the Bar's hour %d counts %d: the voided check-in is on the tape", i, n)
+				}
+			}
+		case "Tape void Kitchen":
+			kitchen = true
+			for i, n := range v.People {
+				if want := map[bool]int{true: 1, false: 0}[i >= 8]; n != want {
+					t.Errorf("CONTROL: the Kitchen's hour %d counts %d, want %d", i, n, want)
+				}
+			}
+		default:
+			t.Errorf("unexpected row %+v", v)
+		}
+	}
+	if !kitchen {
+		t.Errorf("CONTROL: the Kitchen's unvoided check-in is not on the tape: %+v", tp.Venues)
+	}
+	if s.Floor.State != Measured || s.Floor.People != 1 {
+		t.Errorf("the floor is %v with %d people, want Measured with the Kitchen's 1", s.Floor.State, s.Floor.People)
+	}
+}
+
 // TestRLS_Tape_AnotherTenantsShiftsAreNotOnThisTape: the tape's statement, asked in A's context
 // for B (its explicit filter admits B's rows), answers nothing; a probe with no tenant predicate in
 // A's context sees A's records and not B's. Positive control: B's context sees B's.
@@ -477,6 +549,7 @@ func TestRLS_Tape_AnotherTenantsShiftsAreNotOnThisTape(t *testing.T) {
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
 			var err error
 			rows, err = store.New(tx).ListWorkedShiftEvents(ctx, store.ListWorkedShiftEventsParams{
+				ScopeAll: true,
 				TenantID: asked, FromAt: now.Add(-2 * time.Hour), UntilAt: now, RowLimit: 10})
 			return err
 		}); err != nil {
@@ -511,7 +584,7 @@ func TestRLS_Tape_AnotherTenantsShiftsAreNotOnThisTape(t *testing.T) {
 	if slices.Contains(seen, bWho) {
 		t.Error("RLS: A's tenant-filter-free read sees B's record")
 	}
-	s, err := readerAt(t, data, now, nil).Screen(context.Background(), a.id, Filter{})
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), a.id, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +616,7 @@ func TestLeftOpen_CountsYesterdaysCheckInsNoCheckoutClosed(t *testing.T) {
 	night := in("Closed after midnight", "2026-09-01", "20:00:00", "ok", false)
 	b.tap(passTap{who: night, venue: "Door", at: hLocal(t, "2026-09-02", "02:00:00"), kind: "out"})
 
-	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -567,7 +640,7 @@ func TestLeftOpen_SaysNPlusPastTheCap(t *testing.T) {
 			b.id, who, b.venues["Door"], hLocal(t, "2026-09-01", "08:00:00"), offset, n)
 	}
 	read := func() LeftOpen {
-		s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+		s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -599,7 +672,7 @@ func TestRLS_LeftOpen_AnotherTenantsOpenCheckInsAreNotCounted(t *testing.T) {
 	count := func(ctxTenant, asked uuid.UUID) int {
 		var n int
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
-			rows, err := store.New(tx).ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{TenantID: asked, FromAt: from, ToAt: now, RowLimit: 10})
+			rows, err := store.New(tx).ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{ScopeAll: true, TenantID: asked, FromAt: from, ToAt: now, RowLimit: 10})
 			n = len(rows)
 			return err
 		}); err != nil {

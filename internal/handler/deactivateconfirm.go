@@ -116,8 +116,9 @@ import (
 // into the page and its twin cookie is HttpOnly, SameSite=Lax and Path=/admin, so a
 // cross-origin document cannot read either (same-origin policy). If the Origin check
 // were ever to fall — most plausibly on a request that carries NO Origin header at
-// all, which is the counted limit at TestEmployeeActions_SecFetchSiteSameSitePasses
-// TheOriginGate — this would still stand in its way as a second layer.
+// all (the gate refuses one with same-site fetch metadata:
+// TestEmployeeActions_SecFetchSiteSameSiteIsRefusedByTheOriginGate) — this would
+// still stand in its way as a second layer.
 //
 // SAID AT THE RIGHT STRENGTH: it is not the panel's CSRF defence and must not be
 // relied on as one, but it is not nothing either. Its PURPOSE remains the other
@@ -282,6 +283,13 @@ const (
 	// same person, by the admin who confirmed it, with its own trail row). It cannot reach anybody
 	// else: the value is bound to this person and this panel session.
 	confirmActionSignOutPhones = "employee.sign_out_phones"
+	// THE WAY BACK FROM AN ARCHIVE (M17-07, ADR 0052 K3): bringing an archived person back signs their phones
+	// out, cancels their old links and needs a new activation -- the warning says so before the button, through
+	// this same gate (the card: "onay deaktivasyonla aynı sunucu kapısından geçer"). Its subject is the employee
+	// id. A replayed value is bounded the way deactivation's is: UnarchiveEmployee matches only an archived
+	// row, so a second spend writes nothing and is answered "not-archived" -- unless the person was archived
+	// AGAIN within the TTL, by somebody, and then the same head-office admin brings them back again.
+	confirmActionUnarchive = "employee.unarchive"
 )
 
 // adminConfirmTTL is how long a rendered warning stays spendable.

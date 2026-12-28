@@ -64,6 +64,10 @@ type TransactionsView struct {
 	// when there is no alert.
 	KeyBudget KeyBudgetBanner
 
+	// SelfReview is the home band of ADR 0037 §4 (M17-51): records and claims that wait for this reader because the
+	// manager they belong to may not decide them. Zero draws nothing.
+	SelfReview SelfReviewBand
+
 	// THE PASS AND THE LEDGER ARE ONE SECTION AT ONE URL (M12-26, M12-27; screen file
 	// pass-ledger.md §0.8): /admin with no day is The Pass -- today, with the widgets and the
 	// rail -- and /admin?date=… is that day's ledger. Today picks the layout; the zero value is
@@ -400,3 +404,21 @@ type KeyBudgetBanner struct {
 
 // Show reports whether the banner is drawn.
 func (b KeyBudgetBanner) Show() bool { return b.Keys > 0 && b.Href != "" }
+
+// SelfReviewBand is ADR 0037 §4's band (M17-51): Records flagged records and Claims time claims, nobody's decision
+// yet, of people linked to a manager login other than the reader. ReviewHref is the Spike.
+type SelfReviewBand struct {
+	Records, Claims int
+	ReviewHref      string
+}
+
+// Show reports whether the band is drawn.
+func (b SelfReviewBand) Show() bool { return b.Records+b.Claims > 0 && b.ReviewHref != "" }
+
+// Heading is the band's N, in words.
+func (b SelfReviewBand) Heading() string {
+	if n := b.Records + b.Claims; n != 1 {
+		return strconv.Itoa(n) + " records you must decide"
+	}
+	return "1 record you must decide"
+}

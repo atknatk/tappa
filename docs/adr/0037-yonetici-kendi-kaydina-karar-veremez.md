@@ -1,6 +1,6 @@
 # ADR 0037 — Yönetici kendi kaydına karar veremez: panel hesabını çalışan satırına bağlamak
 
-- **Durum:** **Kabul edildi (2026-11-07).** Kullanıcı §9'daki üç soruda önerileri seçti; sahip muafiyeti bildirildi, itiraz yok. **T148-0 uygulandı; T148-1 ve sonrası yazılmadı.** Şart: **bağ ve engel, ilk saat basan yöneticiden önce çıkar** (§9 soru 1).
+- **Durum:** **Kabul edildi (2026-11-07).** Kullanıcı §9'daki üç soruda önerileri seçti; sahip muafiyeti bildirildi, itiraz yok. **T148-0 uygulandı (2026-11-07); T148-1…T148-4 ve T148-6 M17-49…M17-51'de uygulandı (2026-12-12…2026-12-14) — §14.** Şart: **bağ ve engel, ilk saat basan yöneticiden önce çıkar** (§9 soru 1).
 - **Tarih:** 2026-11-06 (kabul 2026-11-07) · **Backlog:** T148
 - **İlgili:** ADR 0004 (Y-C) · ADR 0005 (Y-D) · ADR 0010 · ADR 0027 (K-1a) · ADR 0031 · ADR 0032 (G-O1) · ADR 0036 · CLAUDE.md §4.3, §4.5, §4.6, §5
 - **Atıflar** `origin/m14-identity` `ffbf1808`'e göredir. **Ölçüldü** = geçici Postgres, goose 87, `tappa_app`, 2026-11-06. **Kod okundu** = çalıştırılmadı. **(incelemede)** = bulgu incelemeden geldi, atıfı doğrulandı, ölçülmedi.
@@ -227,10 +227,215 @@ Migration yok. Tap, sonuç ve aktivasyon ekranına dokunulmadı. Satırlar uygul
 - **Sayfa girişi**, *"each of them is a promise"*den sonra tek cümle: *The last one below is still planned: it is not enforced yet, so it is not yet one of these promises.*
 - **Panel özeti** (`internal/handler/policies.go`): yalnız `Stage == ""` olanları sayar: *10 guarantees · 1 planned · …*. İlk sürüm 11 diyordu ve giriş cümlesini yalanlıyordu. `tenant.Guardrail` sayısı 11 kalır.
 - **Managers davet formu** (`web/templates/pages/admininvites.templ`, `managersInviteForm`), `md:basis-full` ile tek cümle: *A manager can currently decide their own flagged record and type their own hours.*
-- **Pinler:** `TestGuardrailPlanned_TheSelfReviewPlateSaysItIsNotEnforced`, `TestRulesScreen_ThePlannedRungDrawsNoPromiseAndTheOthersKeepTheirs`, `TestRulesScreen_TheSummaryDoesNotCountAPlannedGuaranteeAsAGuarantee`, `TestManagersForm_TheWarningIsInTheFormAndNowhereElse`.
+- **Pinler:** T148-0'ın dört pini T148-6'da (M17-51) planlı basamakla birlikte kalktı; yerlerine geçenler §14'tedir.
 
 ## 12. Ölçülmedi
 
 Atlatma zinciri ve mekân ağı (kod okundu) · `punch_claim_decisions` tetikleyicisinin yeni hali · **`flag` + `manual`:** giriş satırı, hiç dokunulmamış vardiya (giriş + çıkış manuel; soru 2 (a)'yı üstün kılan durum), `CorrectionsOnlyShorten` düzeltme şekli (`manual.go:89-112`), yazma yolu, peer mekânı kolu · `ALTER`'ların canlı kilit süresi · guardrail değişikliği ve ekranlar · When I Work üst rolleri, Homebase, ADP, Gusto.
 
 Prototip (geçici DB, depoya girmedi): bağlı yönetici onay, ret ve kendi manueli reddedildi; sahip üçünde geçti; bağsız hesap geçti; yöneticinin başkasına kararı geçti. Tetikleyicide `flag`'e izin veren kol (soru 2'nin önerisi) denenmedi: prototip o manueli düz reddediyordu. Tek şekilli `flag` + `manual` çıkışı gerçek `ledger.Reader` ile okundu (satır doğrudan yazıldı); deneme testi silindi.
+
+## 13. Not — M17'nin kullanıcı kararları (2026-12-09)
+
+Bu not gövdeyi değiştirmez. Kararlar [ADR 0052](0052-ik-modulu.md)'nin kabul notundadır; uygulaması plan
+[m17-ik.md](../plan/m17-ik.md) M17-49…M17-51'dedir (T148-1…T148-4/6 oraya taşındı).
+
+- **§9 soru 2 (a)'nın holding alt kümesinde daha sıkı bir sapma — kullanıcı onaylı.** Panel hesabı kendi çalışan satırına bağlı
+  bir **merkez yöneticisi** (`role = 'manager'`), bir holding ortağının mekânında (`site_*` dolu satır) kendi manuel kaydını
+  **giremez**; o kaydı sahip ya da başka bir merkez yöneticisi girer. Bağlı **sahibi** kapsamaz (kullanıcının sorusu merkez
+  yöneticisini sordu): sahibin kendi eş mekân kaydı §4 gereği `ok` doğar ve `self_decided: true` taşır. Gerekçe: bekleyen bir holding manuel satırının kararı sahanın `site_punches`'ına yansır
+  (`00112:404-408`); bu yolla holding'e hiçbir şey sızmaz ve ADR 0027'ye dokunulmaz. Kendi işletmesinde soru 2 (a) **aynen**
+  uygulanır: öz manuel giriş `flag` doğar. Holding'de beklemeye gönderme de yoktur (türetme, ADR 0052 Ç2). Ret iki katmandadır:
+  alan kapısı ve manuel tetikleyici (M17-49, M17-50).
+- **Sahibin kendi yazdığı manuel `flag`'e kararı — kullanıcı kararı, dar.** M17'nin dört göz kuralı (manuel `flag`'e onu yazan
+  karar veremez) tek bir istisna tanır: karar veren sahiptir ve karar anında kayda karar verebilecek **başka uygun onaylayıcı
+  yoktur** (yazandan başka aktif sahip ya da kipi `all` olan aktif yönetici). Kullanıcıya sorulan durum budur: kişi
+  yöneticiyken kaydı girdi, sonra işletmenin tek onaylayıcısı kaldı. Başka uygun onaylayıcı varsa dört göz aynen geçerlidir.
+  Audit `detail`'i `self_reviewed_own_entry: true` taşır; bu, §4'ün tablosundaki (`:111`) `self_decided` damgasından ayrı bir
+  damgadır. Gerekçe §2'nin sahip varsayılanıyla aynıdır (M17-50).
+- **Şube kapsamlı yönetici talebi onaylayamaz** (ADR 0052 açık konu 17 → (a)). Yalnız reddeder ya da merkeze bırakır; öz-karar
+  kuralı bunun üstünde aynen durur.
+- Kalıbın M17'deki genişlemesini (manuel onay, kanal ayrımı, iptal, kişi düzeyinde iş günü yazması, izin kararı, öz-kart
+  alanları) anlatan not M17-51'de yazılır.
+- **M17-49 (2026-12-12): T148-1 ve T148-2 uygulandı** — migration 00129–00133 ve `sys:no-self-review`'ın alan adı ile rolü. Bu not
+  gövdeyi değiştirmez; uygulamanın kararları ADR 0052'nin *"M17-49 uygulama notu"*ndadır. Tek sapma: `self_decided` damgası §10'un
+  T148-3 satırındaki gibi alan katmanındadır (M17-50), tetikleyicide değil. Öz-kart alanlarına `standard_hours_per_day` kullanıcı
+  kararıyla (2026-12-12) eklendi (ADR 0052 notu madde 4) — kalıbın kapsamıdır, bu ADR'den sapma değil. "Bağı çöz → karar ver → yeniden
+  bağla" dizisi §5'in kabul edilmiş bedeli olarak kalır (ADR 0052 notu madde 8).
+- **M17-50 (2026-12-13): T148-3 uygulandı** — migration 00134, `internal/domain/manual`'ın saf `VerdictFor`'u, inceleme ve talep
+  kararının alan kapıları; kararlar ADR 0052'nin *"M17-50 uygulama notu"*ndadır. §10'un T148-3 satırı `InsertManualSiteTransaction`'ı
+  bir `flag` yazıcısı sayıyordu; M17'de bu ifade **geçersizdir**: holding'de *"beklemeye gönder"* yoktur, eş mekân manuel satırı her
+  zaman `ok` doğar (sahip ya da merkez yazar) ve `flag` eş mekân satırını M17-49'un manuel tetikleyicisi reddeder
+  (`manual_record_site_pending`). Bağlı merkez yöneticisinin eş mekândaki kendi kaydı (yukarıdaki ilk madde) alan kapısında ve
+  tetikleyicide reddedilir; ret izi bırakır.
+
+## 14. Not — T148-4 ve T148-6 uygulandı; kalıbın M17'deki genişlemesi (2026-12-14, M17-51)
+
+Bu not gövdeyi değiştirmez. Holding öz-kaydı sapması (#6 → (a)) §13'ün ilk maddesindedir; burada tekrarlanmaz.
+
+**T148-4 — bağ ekranı (§9 soru 3 (a)).**
+- Bağı yalnız sahip kurar ve çözer. Managers sayfasında her üyenin altında *"Linked to …"* ya da *"Not linked"* yazar,
+  `?view=not-linked` bağlı olmayanları listeler. *"Bağlı değil"* **aktif** satır üzerinden hesaplanır: yalnız pasif satıra bağlı
+  giriş bağlı görünmez. Seçim ekranı (`/admin/account/managers/link?member=…`) adayları listeler. Onay ekranı iki tarafın adını ve
+  adresini, satırın başka girişe bağlıysa onu ve *"bu bağ doğruysa N kez kendi kaydına karar vermiş"* sayısını gösterir. Sayım,
+  kişinin kayıtlarına bu girişin verdiği inceleme kararları ile talep kararlarıdır. Kayıt *"Yes, this employee is this person"*
+  işaretiyle yazılır. Matrisin `manager.link` eylemi yalnız sahibe açıktır (`internal/permission`); kapsamlı ya da merkez
+  yönetici 403 alır ve her ret bir `employee.manager_link_refused` satırı bırakır.
+- *"Invite as manager"* çalışan kartında yalnız bağ kurabilen sahibe çizilir: `mayInvite` ve matris. URL yalnız çalışan id'sini
+  taşır; formu sunucu satırın adı ve adresiyle doldurur.
+- **Askı (ADR 0025):** bağ kurmak yöneticinin kendi kararını **daraltır**, bu yüzden askıda açık yazmalar grubundadır (K-26'nın
+  savunma gerekçesi). Bağı çözmek genişletir ve askıda reddedilir.
+- **Bağ basışı bağ taşımaz** (denetimin 1. ve 2. turu): `Link` yalnız bağsız satırı bağlar ve hiçbir zaman NULL yazmaz (sıfır uuid `ErrUnknownMember`; çözme ayrı `Unlink` yöntemidir, askıda kapalı rotadan); başka girişe bağlı satırda
+  `ErrRowAlreadyLinked` (`problem=link-linked`) döner. Değiştirmek = önce çöz, sonra bağla. Onay ekranı böyle bir satırda bağ
+  düğmesini çizmez; *"X is linked to this employee. Unlink them first"* cümlesini ve X'in çözme düğmesini çizer. Hedef bu işletmenin
+  **aktif** üyeliğidir: devre dışı giriş seçim, onay ve basışta `ErrUnknownMember` alır. Gerekçe: askıda açık rotadan yapılan
+  "yeniden bağla" eski bağı çözüyordu (ADR 0025'in M17-51 notu).
+- **§6 çareleri:**
+  - Bağlı ve sahip olmayan yönetici kendi bağlı satırını deaktive edemez (`problem=own-linked-row` ve ret satırı); sahip edebilir.
+  - Sahip olmayan bir yönetici, bu işletmenin bir panel girişinin adresiyle satır ekleyemez (formda cümle ve ret satırı); sahip
+    ekleyebilir.
+  - Panelin eklemesinde (`CreateEmployee`) taşıma: aynı adresli pasif ve bağlı satırların en yeni `deactivated_at`'lısının bağı
+    alınır (`NULLS LAST`); eşitlikte en büyük `id`. API taşımaz (`CreateEmployeeFromAPI`).
+- **Band:** The Pass'te karar yetkisi olan okuyucuya *"N records you must decide"* çizilir. N, başka bir yönetici girişine bağlı
+  kişilerin bekleyen kayıtları ile talepleridir.
+- **Yazarlar:** bağı yalnız iki pinli ifade yazar: `SetEmployeeManagerLink` (sahibin ifadesi) ve `CreateEmployee` (taşıma). Pin
+  testi `TestManagerLink_TheTwoWritersAreTheOnlyOnes`'tır. Bağ yazarı işlemin ilk ifadesinde `Actor.Mark`'ı çağırır. Sonra
+  çalışan satırını kilitler (`FOR NO KEY UPDATE`); sahip satırlarını kilitlemez. Bu, ADR 0052 M17-50 notu (c)'nin sırasıdır:
+  önce `employees`, sonra sahipler.
+- **DB kemeri (migration 00135, M17-49'un önerisi):** tek INVOKER fonksiyon, iki tetikleyici. Kaynak işareti (`api`,
+  `migration`) her iki kolda önce reddedilir.
+  - `BEFORE UPDATE OF admin_user_id` (`WHEN` değer değişiyorsa): işaret `resolve_admin_owners_by_tenant(NEW.tenant_id)`
+    kümesinde değilse `23514` `manager_link_needs_an_owner`.
+  - `BEFORE INSERT` (`WHEN NEW.admin_user_id IS NOT NULL`, denetimin 1. turu): bağlı doğan satır ya **taşımadır** — DB taşımayı
+    `CreateEmployee`'nin kuralıyla kendisi hesaplar (aynı işletme, aynı adres, pasif ve bağlı satırların
+    `deactivated_at DESC NULLS LAST, id DESC` ilki) ve `NEW.admin_user_id` ona eşitse kabul eder, aktör kim olursa olsun — ya da
+    oturum alabilen bir sahibin işidir. Başka her bağlı doğum aynı kısıtla reddedilir. Taşıma okuması kilit almaz (M17-50 notu
+    (c)'nin sırası korunur). Adres `OPERATOR(public.=)` ile citext olarak karşılaştırılır: fonksiyonun `search_path`'i
+    `pg_catalog` olduğundan çıplak `=` büyük/küçük harfe duyarlı `text = text`'e düşüyordu ve yöneticinin eklemesi, yalnız
+    harfleri farklı bir adreste reddediliyordu (2. turda ölçüldü). İki taşımanın uyumu davranışla sabittir: taşıma vakaları
+    sahip **ve** yönetici aktörüyle koşar (`TestManagerLinkDB_TheCarryFollowsTheNewestDeactivatedRow`). Uyuşmazlık olursa
+    panel 500 değil cümle gösterir (`ErrBornLinkRefused`).
+  - `tappa_app`'ın `COPY FROM`'u tetikleyiciye hiç ulaşmaz: RLS onu `0A000` ile reddeder (ölçüldü).
+  - Bakım yolu `deploy/README.md`'dedir (*"M17-51"*). Pin testleri: `TestManagerLinkOwner00135_OnlyAnOwnerWhoCanSignInChangesALink`,
+    `TestManagerLinkOwner00135_ARowBornLinkedIsTheCarryOrAnOwners`, `TestManagerLinkOwner00135_OnlyAChangedLinkEntersIt`; yarış:
+    `TestManagerLinkOwner00135_ALinkRacesAManagersDecision` (iki sırada da 40P01 yok; iki sonucu sabitler, sırayı değil) ve
+    kilit sırası: `TestManagerLinkDB_ADecisionHoldingThePersonDoesNotDeadlockTheLink`. Gerçek `Link` aktörü işaretledikten
+    hemen sonra, **hiçbir kilitten önce** durdurulur (`Staff.afterLinkMarked`, `beforeBudget` gibi bir test penceresi). Bu
+    pencerede sahibin oturumu kişinin satırını FOR SHARE tutar; bağ onun arkasında bloke olunca (`pg_blocking_pids`) aynı
+    oturum sahibin kendi manuel `flag` kararını yazar (00134'ün istisnası, sahipler FOR SHARE). Kanıtladığı: bağın çalışan
+    satırından **önce** aldığı kilitler arasında sahip satırı yoktur. Sahip satırlarını çalışan satırından önce kilitleyen
+    mutasyon (FOR NO KEY UPDATE ya da FOR UPDATE; kanca yerinde) 40P01 verir. Çalışan satırından sonraki kilitleri bu test
+    ölçmez; bugün o noktadan sonra bağ yazarı, yazmanın FK denetiminin hedef `admin_users` satırına aldığı `FOR KEY SHARE` dışında kilit almaz.
+- **Tarama bir sözcük ağıdır** (denetimin 1. turu): `employees`'e yazan her ifade (UPDATE, INSERT, MERGE, COPY; her takma ad,
+  tırnak, şema, `ON CONFLICT`, veri değiştiren CTE) `admin_user_id`'yi anıyorsa iki yazardan biri ya da elle dosyalanmış bir
+  okuyucu (`mloLinkReaders`, bugün boş) olmak zorundadır. Sütun listesiz her `INSERT INTO employees` reddedilir. 2. tur:
+  ifade yorumları (`--`, iç içe `/* */`) dizgi değişmezlerine dokunmadan boşlukla değiştirilerek okunur; tırnaklı tablo
+  boşluksuz da yakalanır; `U&"` (Unicode kaçışlı ad) her ifadede reddedilir. Üretim Go dizgileri daha sert ağdan geçer:
+  `employees`'e yazan (UPDATE/INSERT/MERGE/COPY/DELETE) **her** dizgi elle dosyalanmış olmalıdır (`mloGoEmployeeWriters`,
+  bugün boş) — sütun adı ayrı bir değişmezde olsa da (`Sprintf`).
+- **Gerçek HTTP pinleri:** `TestManagerLinkDB_TheOwnerLinksFromTheConfirmationAndUnlinks`,
+  `TestManagerLinkDB_AManagerIs403AndLeavesATrail`, `TestManagerLinkDB_TheThreePressesAreClosedForALinkedManager`,
+  `TestManagerLinkDB_WhileSuspendedLinkingPassesAndUnlinkingIsStopped`, `TestManagerLinkDB_InviteAsManagerAndTheBand`,
+  `TestManagerLinkDB_ADisabledLoginCannotBeTheTarget`, `TestManagerLinkDB_TheConfirmationCountsTheSelfDecisions` (N=2 ve iz
+  satırının `self_decisions`'ı), `TestManagerLinkDB_TheConfirmationsWarnings`, `TestManagerLinkDB_TheInvitationGateRefusesTheLinkToo`.
+  Taşıma ve API: `TestManagerLinkDB_TheCarryFollowsTheNewestDeactivatedRow`, `TestManagerLinkDB_TheAPIDoesNotCarry`.
+
+**T148-6 — kapanış.**
+- Rules ekranının planlı basamağı kalktı: `tenant.Guardrail.Stage`, `GuardrailPlanned` ve giriş cümlesi silindi. Her basamak artık
+  sonuç etiketini, *Cannot be switched off*'u ve motor cümlesini çizer. Panel özeti bütün guardrail'leri sayar.
+- `sys:no-self-review`'ın cümlesi motorun yaptığını söyler: bağlı yönetici kendi kaydına ve talebine karar veremez, bağlanmamış
+  giriş kapsanmaz, sahip kendisininkine karar verebilir ve iz bunu söyler. Davet formunun cümlesi:
+  *"Until you link a manager's sign-in to their employee record, they can decide their own flagged records."*
+- **Pinler:**
+  - `TestRulesScreen_TheSelfReviewSentenceIsWhatMatchDoes`: `Match`'i bağlı yönetici, bağlı sahip ve bağsız hesapla koşar
+    (§10 kriter 6).
+  - `TestRulesScreen_EveryRungDrawsItsPromiseAndNoneIsPlanned`.
+  - `TestManagersForm_TheLinkSentenceIsInTheFormAndNowhereElse`.
+- *"Nobody can decide"* yasağı kalır. Güvenlik sayfası `sys:no-self-review`'ı anlatmaz (§5). CLAUDE.md §5 bu kartta
+  değişmedi: metni M17-50'de kullanıcı onayıyla yazıldı.
+- T148 kapandı.
+
+**Kalıbın M17'deki genişlemesi** (ADR 0052; uygulayan kart parantez içinde). Her yerde iki katman vardır: alan kapısı ve DB
+tetikleyicisi (§4). Sahibin kendisininki `self_decided` ile damgalanır.
+1. **Manuel onay ve beklemeye gönderme** (M17-50, uygulandı): onay yetkisi olmayanın ve *"beklemeye gönder"*in satırı `flag`
+   doğar. Bağlı yöneticinin kendi elle girişi de `flag` doğar.
+2. **Kanal ayrımı ve dört göz** (M17-49, M17-50, uygulandı): manuel `flag`'e onu yazan karar veremez. Sahibin
+   `self_reviewed_own_entry` istisnası yalnız başka uygun onaylayıcı yokken geçerlidir (kullanıcı kararı 2026-12-09, #24; §13).
+3. **Talep kararı** (M17-50, uygulandı): şube kapsamlı yönetici talebi onaylamaz; yalnız reddeder ya da merkeze bırakır (#7 →
+   (a), kullanıcı kararı 2026-12-09).
+4. **İptal** (M17-29, kartında, uygulanmadı): bağlı yönetici kendi kaydını iptal edemez.
+5. **Kişi düzeyinde iş günü yazması** (M17-28, kartında, uygulanmadı): bağlı yönetici kendi satırına geçmiş ya da istisna yazamaz.
+   Kendi `employees.day_cutoff`'u bugün öz-kart kemerindedir (M17-49).
+6. **İzin kararı** (M17-22, kartında, uygulanmadı): bağlı yönetici kendi iznine karar veremez.
+7. **Kendi kart alanları** (M17-05, M17-06, M17-28; kemer M17-49, uygulandı): bağlı yönetici şu alanları yazamaz:
+   - `fixed_hours`;
+   - `standard_hours_per_day` (kullanıcı kararı 2026-12-12);
+   - ödeme tipi dönemleri;
+   - istihdam tipi;
+   - kayıt durumu;
+   - `hire_date`, `termination_date`;
+   - kendi `employees.day_cutoff`'u.
+
+   Gerekçe: bunlar fazla mesaiyi, uygunluğu, izin gününün değerini ya da geçmişin yeniden kovalanmasını değiştirir.
+
+**Kalan risk** (§8 aynen; ölçülmedi, kod okundu):
+- Bağın NULL olması *"cevap yok"* ile *"kadroda değil"*i ayıramaz.
+- Yönetici farklı ya da boş adresle ikinci bir satır ekleyebilir.
+- *"Bağı çöz, karar ver, yeniden bağla"* dizisi §5'in bedelidir. M17-51'de bağı yalnız sahip çözer, yani dizi yalnız sahibin
+  elindedir.
+
+## 15. Not — §10'un kabul kriterleri Faz A kapanışında (2026-12-19, M17-11)
+
+Bu not gövdeyi değiştirmez. §10'un yedi kabul kriteri M17-49 (`4c072d96`), M17-50 (`b2473ed8`) ve M17-51 (`54a2a025`) ile eşlendi.
+Eşleme ve test adları [m17-ik.md](../plan/m17-ik.md) → *M17-11 → Kapanış*, madde 5'tedir. Bütün adlar kodda bulundu. Yeşil
+oldukları Faz A'nın tek büyük CI koşusundan okunur (kriter 7). T148 backlog'da 2026-12-14'ten beri kapalı.
+
+**§10'un geri dönüş cümlesi Faz A'da genişledi.** Bağlar varken önceki binary'ye dönülürse yalnız elle giriş 500 vermez.
+- Bağlı satırın arşivi (00137) ve kişi düzeyinde `day_cutoff`'u (00132) 42501 ile reddedilir.
+- *Make owner* (00126) her işletmede reddedilir.
+- Eski binary bağı taşımaz: geri alma süresince yeniden eklenen bağlı yöneticinin satırı bağsız doğar (00135).
+
+Hepsi kapalı başarısızlıktır, yani sızıntı değildir. Ayrıntı: `deploy/README.md` → *"M17-11 — Faz A"*.
+
+## 16. Not — Q13-S4: işletme silicisinin adlı kaynağı, onaylanmış talebe bağlı (2026-12-27, kullanıcı kararı U3)
+
+Bu not gövdeyi değiştirmez. Kullanıcı U3'ü 2026-12-26'da *"önerildiği gibi"* onayladı: dar ve talebe bağlı.
+
+**Sorun.** Bağlı bir çalışan satırının (`employees.admin_user_id`, 00129) arşivini bugün üç yazar yapabilir: doğrulanmış panel aktörü
+(`adminauth.Actor.Mark`), `/v1` yazma koşucusunun `'api'` kaynağı ve migration'lar (`'migration'`). İşletme silicisinin (Q13-S5,
+M16-61'in envanteri, ADR 0051 §2.9 madde 9) aktörü yoktur, ama bağlı satırları da arşivlemek zorundadır. Bu satırlar
+`status → 'deactivated'` olur, kişisel sütunları boşaltılır.
+
+**Karar.** `'api'` ve `'migration'`'dan sonra üçüncü adlı kaynak `'erasure'`'dır. Ürün kodunda kaynak işaretinin ikinci yazarıdır.
+- **Tek yazar.** `internal/domain/tenant/erasuresource.go` → `MarkErasureSource(ctx, tx, requestID)` kaynağı kurar. Yalnız talep
+  id'si alır. Talep işlemin tenant bağlamında okunur, `FOR UPDATE` ile kilitlenir, onaylanmış ve ne tamamlanmış ne iptal edilmiş
+  olmalıdır; yalnız o zaman kaynak işlem-yerel kurulur. Bulunamazsa `ErrNoOpenErasure` döner ve hiçbir şey kurulmaz. Redline R5d
+  bu dosyayı adıyla, tek biçimde (`'erasure'`) ve tek kez izinler. Koşucu `'erasure'`, silici `'api'` yazamaz.
+- **Kemer kararı veritabanında verir, Go'ya güvenmez (00187).** İki kemer kaynağı yalnız iki koşulla kabul eder. Birincisi:
+  satırın **kendi** işletmesinin (`NEW.tenant_id`) onaylanmış, açık bir `business_deletion_requests` satırı vardır; kemer bunu
+  yazar olarak, RLS altında, `FOR SHARE` ile okur. İkincisi: yazma bağlı satırın **arşividir**.
+  - 00137'nin arşiv denetimi yalnız arşive girişi kabul eder; arşivden dönüş reddedilir.
+  - 00132'nin öz-kart kemeri `INSERT`'i ve arşive girmeyen statüyü reddeder. Korunan alanlardan yalnız `termination_date` değişebilir
+    (ağın damgaladığı ya da ifadenin verdiği tarih).
+  - Ret 42501'dir; cümle kemerin kendisinindir ve id taşımaz.
+- **Genişlemeyenler.** Silicinin yazma kümesinin uğramadığı ya da uğramaması gereken her okuyucu olduğu gibi kalır:
+  - 00135'in bağ kolu her kaynağı reddeder, `'erasure'` dahil. Envanter bağı çözmez.
+  - 00179'un bağlı sistem kemerleri yalnız `'api'` ve `'migration'`'ı geçirir. Ödeme dönemi kemeri `'erasure'`'ı bilinmeyen kaynak sayar.
+  - Yalnız aktörü okuyan kemerler (00126, 00127, 00142/00178, 00144/00180, 00147, 00160, 00161/00176) `'erasure'`'da aktör yok der.
+  - Elle kaydın denetimi (00133) `entered_by`'ı okur, işareti okumaz. `transactions` her rol için ekleme-yalnızdır.
+  - `employee_personal_details`'ı hiçbir işaret kemeri okumaz. O satırların boşaltılması ya da silinmesi hukukçu sorusudur ve bu
+    dalda değildir.
+- **Sıra.** Silici talebini (`completed_at`) **en son** tamamlar. Ondan sonra kol, aynı işlemin sonraki arşivlerini reddeder.
+
+**Güvence sınırı (§5).** Bu da bir **atıftır**, kimlik doğrulama değildir. Unutkan binary'ye karşı bir kemerdir (Tehdit 2).
+Ele geçirilmiş bir `tappa_app` işareti kendisi kurabilir (Tehdit 1). Ancak kol, işletmenin operatörce onaylanmış açık talebi
+olmadan hiçbir şey açmaz; kurulan işaret de yalnız arşivi açar.
+
+**Geri alma.** 00187'nin Down'ı 00132'nin ve 00137'nin gövdelerini birebir geri koyar ve reddetmez. Ondan sonra çalışan bir silici
+42501 alır, hiçbir şey yazmaz ve talep açık kalır. Bu kapalı başarısızlıktır.
+
+Testler: `TestErasure00187_AnApprovedOpenRequestLetsTheArchivePass`, `TestErasure00187_OnlyAnApprovedOpenRequestOfTheRowsBusinessCounts`,
+`TestErasure00187_TheSourceOpensNothingButTheArchive`, `TestErasure00187_TheOtherMarkersStayFailClosed`,
+`TestErasure00187_EveryArmHasAProbeThatBites`, `TestErasure00187_TheUpGuardsAndTheDownGivesBack`,
+`TestMarkErasureSourceDB_OnlyAnApprovedOpenRequestOfThisBusinessSetsIt`, `TestMarkErasureSourceDB_TheLockOrdersItWithACancellation`,
+`TestRedline_R5d_TheActorMarkerIsTheOneHelpers`.

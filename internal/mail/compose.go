@@ -57,7 +57,40 @@ func validRecipient(to string) bool {
 // holds it to Send's invalid_address answer on every value that test lists (the To
 // rows of TestSend_RefusesBadInputBeforeAnyDial and its controls, plus EM-6's review
 // shapes) — not on every To value any test in this package sends.
-func ValidRecipient(to string) bool { return validRecipient(to) }
+//
+// It is validRecipient plus ONE refusal, refusesReservedDomain (ADR 0051 §2.9.9): a
+// recipient at the reserved .invalid name is refused. The sender side (From, Reply-To)
+// keeps the bare validRecipient, so a configuration naming a .invalid sender still
+// builds (config's mailProbe). The database's copy of the shape rule (00076's 6b) does
+// not carry the refusal — the erasure (00186) writes its deleted-…@deleted.invalid
+// placeholder through it.
+func ValidRecipient(to string) bool { return validRecipient(to) && !refusesReservedDomain(to) }
+
+// reservedTLD is the top-level name no recipient may carry: RFC 2606 §2 / RFC 6761
+// §6.4's "invalid", which never resolves. The erasure's placeholders live under it
+// (ADR 0051 §2.9.8), and refusing it on the recipient path is what keeps a stored
+// placeholder from ever being handed to the relay — one rule here instead of one
+// check per caller. Only this name: .test and .example are what this repository's
+// fixtures send to.
+const reservedTLD = "invalid"
+
+// refusesReservedDomain reports whether addr's domain is reservedTLD or ends in it as
+// its last label, in any letter case and with any trailing dots ignored ("x@invalid",
+// "x@deleted.INVALID", "x@deleted.invalid."). The domain is what follows the LAST
+// "@", as validRecipient's parse leaves it (a quoted local part holding an "@" is
+// already refused there). It decides nothing else: a domain literal or a value with
+// no "@" is not its refusal. IDNA needs no mapping here: "invalid" is all ASCII, so
+// it has no xn-- form, and a look-alike spelling (full-width letters, say) is not
+// ASCII, which validRecipient refuses first.
+func refusesReservedDomain(addr string) bool {
+	at := strings.LastIndexByte(addr, '@')
+	if at < 0 {
+		return false
+	}
+	domain := strings.TrimRight(addr[at+1:], ".")
+	label := domain[strings.LastIndexByte(domain, '.')+1:]
+	return strings.EqualFold(label, reservedTLD)
+}
 
 // printableASCII reports whether every byte of s is 0x21..0x7e, or 0x20..0x7e when
 // space is allowed. Everything else — CR, LF, TAB, NUL, DEL, any byte >= 0x80 — is
@@ -165,7 +198,7 @@ func (h *headerBlock) add(name, value string) {
 // long link is soft-broken with "=\r\n", so a test that looks for a link must
 // decode the part first.
 func (s *SMTP) compose(m Message, now time.Time) ([]byte, error) {
-	if !validRecipient(m.To) {
+	if !ValidRecipient(m.To) {
 		return nil, &SendError{Class: ClassInvalidAddress}
 	}
 	if !validSubject(m.Subject) || !validRef(m.Ref) ||

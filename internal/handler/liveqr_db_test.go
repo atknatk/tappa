@@ -24,6 +24,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/liveqr"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 type screenDBFixture struct {
@@ -43,7 +44,7 @@ func newScreenDBFixture(t *testing.T) *screenDBFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the live QR screen page DB test (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the live QR screen page DB test (real Postgres required)")
 	}
 	d, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -214,7 +215,7 @@ func screenOwnerConn(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the suspension test needs the owner role")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the suspension test needs the owner role")
 	}
 	c, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {

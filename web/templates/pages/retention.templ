@@ -1,0 +1,79 @@
+package pages
+
+import "github.com/atknatk/tappa/web/templates/components"
+
+// Q13 step S7: the owner's "anonymise people past retention" -- the confirmation page (and the result page, the same
+// view after a press) and the People page's link. The step's words are retention.go's and anonymise.go's; this file
+// writes none of its own.
+//
+// BRAND (skill tappa-brand): the palette only; the destructive press is the panel's danger button, the count is mono.
+// No script, one h1 (the shell's title). THE COMMENTS IN THIS FILE NAME NO CLASS: Tailwind reads them as source.
+
+// AdminEmployeesRetention is the confirmation page: the shell, the result of the last press when there was one, the
+// count, the explanation, the two conditional costs, the undated sentence and the typed-number form.
+templ AdminEmployeesRetention(v RetentionView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="panel-measure flex flex-col gap-5">
+			if v.Done {
+				@components.PanelNotice(components.ToneOK, RetentionDoneHeading) {
+					<p>{ RetentionDone(v.DoneNum) }</p>
+					if v.Eligible > 0 {
+						<p>{ RetentionRemaining(v.Eligible) }</p>
+					}
+				}
+			}
+			if v.Mismatch {
+				@components.PanelNotice(components.ToneAlert, AnonymiseNothingChanged) {
+					<p>{ RetentionCountMismatch }</p>
+				}
+			}
+			<p><a class="btn btn--line" href={ templ.URL(v.BackHref) }>{ RetentionBack }</a></p>
+			<section class="panel-card min-w-0 flex flex-col gap-4" aria-labelledby="retention-count">
+				if v.Eligible == 0 {
+					<h2 id="retention-count" class="font-display text-lg font-bold tracking-tight text-ink">{ RetentionNobodyTitle }</h2>
+					<p class="text-sm leading-normal text-ink/85">{ RetentionNobody(v.Days) }</p>
+				} else {
+					<h2 id="retention-count" class="font-display text-lg font-bold tracking-tight text-ink">{ RetentionCount(v.Eligible, v.Days) }</h2>
+					for _, p := range RetentionExplanation {
+						<p class="text-sm leading-normal text-ink/85">{ p }</p>
+					}
+					if v.GroupNote {
+						<p class="text-sm leading-normal text-ink/85">{ RetentionGroupNote }</p>
+					}
+					if v.ConnectedNote {
+						<p class="text-sm leading-normal text-ink/85">{ AnonymiseConnectedNote }</p>
+					}
+					if v.Eligible > int64(v.Batch) {
+						<p class="text-sm leading-normal text-ink/85">{ RetentionBatchNote(v.Batch) }</p>
+					}
+				}
+				if v.Undated > 0 {
+					<p class="text-sm leading-normal text-ink/85">{ RetentionUndated(v.Undated) }</p>
+				}
+				if v.Eligible > 0 {
+					<form method="post" action={ templ.URL(components.Bound(ctx, v.Action)) } class="flex flex-col gap-3">
+						<div class="field-stack">
+							<label class="lbl" for="retention-confirm">{ RetentionConfirmLabel }</label>
+							if v.Mismatch {
+								<input class="field-input field-input--mono" id="retention-confirm" type="text" inputmode="numeric" name="confirm_count" required autocomplete="off" spellcheck="false" aria-invalid="true"/>
+							} else {
+								<input class="field-input field-input--mono" id="retention-confirm" type="text" inputmode="numeric" name="confirm_count" required autocomplete="off" spellcheck="false"/>
+							}
+						</div>
+						<button type="submit" class="btn btn--danger self-start">{ RetentionSubmit }</button>
+					</form>
+				}
+			</section>
+		</div>
+	}
+}
+
+// retentionActions is the People page's heading actions with the owner's link to the step under the add control.
+templ retentionActions(add templ.Component, href string) {
+	<div class="flex w-full flex-col gap-3 md:w-auto md:items-end">
+		if add != nil {
+			@add
+		}
+		<a class="btn btn--line" href={ templ.URL(href) }>{ RetentionLink }</a>
+	</div>
+}

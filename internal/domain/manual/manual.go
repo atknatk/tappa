@@ -83,6 +83,9 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -338,6 +341,8 @@ type Subject struct {
 	// NeedsVenue is true when the person has no home venue (K-14): the record is then
 	// filed at the venue the manager chooses from Venues, and only then.
 	NeedsVenue bool
+	// LocationID is the person's home venue (nil: none) -- what the panel's view is asked about (M17-04).
+	LocationID *uuid.UUID
 	// Venues is this business's venues, loaded only when NeedsVenue.
 	Venues []Venue
 	// PartnerVenues are the venues of the OTHER members of this business's holding (M11 API-1c,
@@ -416,6 +421,24 @@ type Entry struct {
 	// ErrVenue. A claim whose anchor is at a holding peer's venue passes that venue as SiteLocationID
 	// instead -- the partner path and its strict gate. uuid.Nil for every record a manager types.
 	AnchorID uuid.UUID
+	// HoldForReview is the writer's "send it for review" (M17-50; PAGES §B.14/5, ADR 0052 Ç2): an approver's
+	// record is then written 'flag' and waits for somebody else. At a partner's venue it is refused
+	// (ErrNoHoldAtPartnerVenue). The panel's control is M17-30's; today no form posts it.
+	HoldForReview bool
+	// AtVenue: LocationID is where the record is filed, for EVERY person, not only one with no home venue -- the day
+	// modal's dialog (M17-30 choice 3), filed by InsertManualTransactionAtVenue at an active venue of this business
+	// with the person's own department (the tap path's pair at another branch). A branch manager's venue must be in
+	// their scope; one that is not answers ErrVenue, like a venue that does not exist. It names no partner venue and
+	// no anchor (validate refuses the mix). The Transactions form leaves it false: its profile rule is unchanged.
+	AtVenue bool
+	// WorkDay is the work day the dialog's record was typed into (M17-30 choice 5), zero for none. When set the write
+	// reads At back under the person's lock with M17-28's resolver and refuses an instant bucketed into another day
+	// (ErrNotInWorkDay) -- the handler built At with WorkDayInstant, and the day start may have changed since.
+	WorkDay workweek.Date
+	// MustApprove: the record is written 'ok' or not at all (a punch claim's approval, ADR 0052 open topic
+	// 17 -> (a): an approval's record is never pending). A writer VerdictFor would write 'flag' is
+	// ErrNotApprover, nothing written.
+	MustApprove bool
 }
 
 // Recorded is what was written, read back from the row itself.
@@ -435,6 +458,8 @@ type Recorded struct {
 	AuditID    uuid.UUID
 	Backdated  bool
 	EmployeeID uuid.UUID
+	// SelfDecided: an owner's own record, written 'ok' (ADR 0037 §4); its trail row carries self_decided.
+	SelfDecided bool
 }
 
 // detail is the audit row's jsonb payload.
@@ -465,6 +490,11 @@ type detail struct {
 	// PartnerVenue is true for a record filed at a holding peer's venue (M11 API-1c); absent
 	// otherwise, so every other record's trail row is what it was.
 	PartnerVenue bool `json:"partner_venue,omitempty"`
+	// SelfDecided is true for an owner's own record written 'ok' (ADR 0037 §4, §10 T148-3); absent
+	// otherwise.
+	SelfDecided bool `json:"self_decided,omitempty"`
+	// HeldForReview is true when the writer chose "send it for review" (M17-50); absent otherwise.
+	HeldForReview bool `json:"held_for_review,omitempty"`
 }
 
 // Recorder writes manager-entered records. Dependencies are injected as struct
@@ -552,6 +582,7 @@ func (r *Recorder) Subject(ctx context.Context, tenantID, employeeID uuid.UUID) 
 			LocationName:   deref(row.LocationName),
 			DepartmentName: deref(row.DepartmentName),
 			NeedsVenue:     row.LocationID == nil,
+			LocationID:     row.LocationID,
 			Zone:           clock.Timezone,
 		}
 		partners, err := db.HoldingOn(tx).SiteLocations(ctx)
@@ -651,7 +682,10 @@ func (r *Recorder) Record(ctx context.Context, e Entry) (Recorded, error) {
 		return Recorded{}, err
 	}
 	var out Recorded
-	err := r.Within(ctx, e.TenantID, e.EmployeeID, func(ctx context.Context, tx pgx.Tx, write Write) error {
+	weeks := tenant.InScope(e.TenantID, e.EnteredBy, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+		return tenant.RecordWeeks(ctx, q, e.TenantID, tenant.Punch{EmployeeID: e.EmployeeID, At: e.At})
+	})
+	err := r.WithinWeeks(ctx, e.TenantID, e.EmployeeID, weeks, nil, func(ctx context.Context, tx pgx.Tx, write Write) error {
 		q := store.New(tx)
 		prior, err := q.ExistingManualRecord(ctx, store.ExistingManualRecordParams{
 			TenantID:   e.TenantID,
@@ -683,7 +717,14 @@ func (r *Recorder) Record(ctx context.Context, e Entry) (Recorded, error) {
 		r.log.Info("manual record not written: this minute already has the author's record",
 			"record_id", out.ID, "employee_id", e.EmployeeID, "entered_by", e.EnteredBy, "same", same)
 		return out, err
-	case errors.Is(err, ErrVenue), errors.Is(err, ErrUnknownEmployee):
+	case errors.Is(err, ErrVenue), errors.Is(err, ErrUnknownEmployee),
+		errors.Is(err, ErrNotInWorkDay), errors.Is(err, ErrWorkDayUnresolved),
+		errors.Is(err, tenant.ErrWeekLocked), errors.Is(err, tenant.ErrUnitChanged), errors.Is(err, tenant.ErrUnitBusy):
+		return Recorded{}, err
+	case isWriterRefusal(err):
+		// Nothing was written. An attempt at one's OWN record leaves one trail row, after the rollback.
+		r.trailRefusal(ctx, e, err)
+		r.log.Info("manual record refused", "employee_id", e.EmployeeID, "entered_by", e.EnteredBy, "reason", err.Error())
 		return Recorded{}, err
 	default:
 		return Recorded{}, fmt.Errorf("manual: record entry: %w", err)
@@ -711,7 +752,7 @@ func existingOf(ctx context.Context, q *store.Queries, e Entry, prior store.Exis
 		return Existing{}, fmt.Errorf("read the person for the same record: %w", err)
 	}
 	venue := e.LocationID
-	if who.LocationID != nil {
+	if who.LocationID != nil && !e.AtVenue {
 		venue = *who.LocationID
 	}
 	x.SameVenue = x.SiteLocationID == uuid.Nil && prior.LocationID != nil && *prior.LocationID == venue
@@ -732,6 +773,14 @@ func (r *Recorder) validate(e Entry) error {
 	}
 	if _, ok := ParseDirection(string(e.Direction)); !ok {
 		return ErrDirection
+	}
+	if e.AtVenue {
+		switch {
+		case e.SiteLocationID != uuid.Nil || e.AnchorID != uuid.Nil:
+			return errors.New("manual: a record filed at a chosen venue names no partner venue and no anchor")
+		case e.LocationID == uuid.Nil:
+			return ErrVenue
+		}
 	}
 	return r.Bounds(e.At)
 }
@@ -760,6 +809,63 @@ type TxFunc func(ctx context.Context, tx pgx.Tx, write Write) error
 // The records write appended are logged after the transaction commits, never before: a log line
 // for a record a later statement rolled back would be a statement about nothing.
 func (r *Recorder) Within(ctx context.Context, tenantID, employeeID uuid.UUID, fn TxFunc) error {
+	return r.WithinFirst(ctx, tenantID, employeeID, nil, fn)
+}
+
+// WithinFirst is Within with first run at the head of every attempt, BEFORE the person's tap lock (M17-29, ADR 0053
+// §2.4's order: a record's 'punch-decision:' key comes before the tap person lock). A claim's approval takes its
+// anchor's decision key there, so a void of the anchor and the approval are serial. nil: Within.
+func (r *Recorder) WithinFirst(ctx context.Context, tenantID, employeeID uuid.UUID, first func(ctx context.Context, tx pgx.Tx) error, fn TxFunc) error {
+	return r.WithinWeeks(ctx, tenantID, employeeID, nil, first, fn)
+}
+
+// WeeksOf reads the unit-weeks a write touches (tenant.RecordWeeks), with q the transaction's.
+type WeeksOf func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error)
+
+// WithinWeeks is WithinFirst behind the week lock's unit keys (M17-31 choices 6 and 9): weeks is read once in a
+// transaction of its own, and at the head of EVERY attempt -- before first and the person's tap lock -- worklock.Hold
+// takes the units' keys shared and declares the set; weeks is read again under the keys, and a set that moved starts the
+// whole write once more (twice: ErrUnitChanged). A record whose own unit-week is locked is refused by write at the
+// week step (after the writer's scope): tenant.ErrWeekLocked, nothing written. nil weeks: WithinFirst, no keys (the
+// belt of 00162 still refuses an undeclared record in a locked week).
+func (r *Recorder) WithinWeeks(ctx context.Context, tenantID, employeeID uuid.UUID, weeks WeeksOf, first func(ctx context.Context, tx pgx.Tx) error, fn TxFunc) error {
+	if weeks == nil {
+		return r.within(ctx, tenantID, employeeID, nil, first, fn)
+	}
+	for moved := 0; moved < 2; moved++ {
+		var before []tenant.UnitWeek
+		if err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			before, err = weeks(ctx, store.New(tx))
+			return err
+		}); err != nil {
+			return err
+		}
+		hold := func(ctx context.Context, tx pgx.Tx) ([]tenant.UnitWeek, error) {
+			locked, err := worklock.Hold(ctx, tx, tenantID, before)
+			if err != nil {
+				return nil, err
+			}
+			after, err := weeks(ctx, store.New(tx))
+			if err != nil {
+				return nil, err
+			}
+			if !tenant.SameUnitWeeks(before, after) {
+				return nil, tenant.ErrUnitsMoved
+			}
+			return locked, nil
+		}
+		err := r.within(ctx, tenantID, employeeID, hold, first, fn)
+		if !errors.Is(err, tenant.ErrUnitsMoved) {
+			return err
+		}
+	}
+	return tenant.ErrUnitChanged
+}
+
+// within is the attempts' loop: hold (the unit keys) first, then first, then the person's tap lock, then fn.
+func (r *Recorder) within(ctx context.Context, tenantID, employeeID uuid.UUID, hold func(ctx context.Context, tx pgx.Tx) ([]tenant.UnitWeek, error),
+	first func(ctx context.Context, tx pgx.Tx) error, fn TxFunc) error {
 	switch {
 	case tenantID == uuid.Nil:
 		return errors.New("manual: tenant id is required")
@@ -777,11 +883,23 @@ func (r *Recorder) Within(ctx context.Context, tenantID, employeeID uuid.UUID, f
 	for attempt := 0; ; attempt++ {
 		written = written[:0]
 		err = r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			var locked []tenant.UnitWeek
+			if hold != nil {
+				var err error
+				if locked, err = hold(ctx, tx); err != nil {
+					return err
+				}
+			}
+			if first != nil {
+				if err := first(ctx, tx); err != nil {
+					return err
+				}
+			}
 			if err := r.lock(ctx, tx, tenantID, employeeID, attempt); err != nil {
 				return err
 			}
 			return fn(ctx, tx, func(e Entry) (Recorded, error) {
-				out, err := r.writeTx(ctx, tx, tenantID, employeeID, e)
+				out, err := r.writeTx(ctx, tx, tenantID, employeeID, e, locked)
 				if err == nil {
 					written = append(written, entered{e, out})
 				}
@@ -864,7 +982,7 @@ func (r *Recorder) lock(ctx context.Context, tx pgx.Tx, tenantID, employeeID uui
 // writeTx is Write: the refusals, the read, the INSERT and the trail row, in Within's transaction.
 // The entry must be the locked person's -- a record of somebody else's would be written outside
 // their lock.
-func (r *Recorder) writeTx(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.UUID, e Entry) (Recorded, error) {
+func (r *Recorder) writeTx(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.UUID, e Entry, locked []tenant.UnitWeek) (Recorded, error) {
 	if e.TenantID != tenantID || e.EmployeeID != employeeID {
 		return Recorded{}, errors.New("manual: the entry is not the locked person's")
 	}
@@ -872,12 +990,19 @@ func (r *Recorder) writeTx(ctx context.Context, tx pgx.Tx, tenantID, employeeID 
 		return Recorded{}, err
 	}
 	var out Recorded
-	err := r.write(ctx, tx, e, r.Backdated(e.At), &out)
+	err := r.write(ctx, tx, e, r.Backdated(e.At), locked, &out)
+	if week, ok := tenant.WeekBelt(err); ok {
+		return Recorded{}, week
+	}
 	switch {
 	case err == nil:
 		return out, nil
+	case errors.Is(err, tenant.ErrWeekLocked):
+		return Recorded{}, err
 	case errors.Is(err, ErrVenue):
 		return Recorded{}, ErrVenue
+	case isWriterRefusal(err):
+		return Recorded{}, err
 	case errors.Is(err, pgx.ErrNoRows):
 		// 🔴 NO ROWS IS A REFUSAL HERE, NOT AN ABSENCE, and it is the statement's design
 		// rather than an accident: the INSERT builds its row FROM an employee in this
@@ -890,7 +1015,7 @@ func (r *Recorder) writeTx(ctx context.Context, tx pgx.Tx, tenantID, employeeID 
 }
 
 // write is the read, the INSERT and the trail row of one record.
-func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool, out *Recorded) error {
+func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool, locked []tenant.UnitWeek, out *Recorded) error {
 	q := store.New(tx)
 	// WHO AND WHERE, READ FIRST IN THE SAME TRANSACTION, so a 0-row INSERT below can
 	// be told apart: no such person (ErrUnknownEmployee) or no venue to file a
@@ -902,11 +1027,61 @@ func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool
 	if err != nil {
 		return err
 	}
+	// THE WRITER, READ IN THE SAME TRANSACTION (M17-50): their membership of this business and whether the
+	// person is their own. The verdict is VerdictFor's (or PartnerGate's), never a literal here.
+	w, err := readWriter(ctx, tx, e)
+	if err != nil {
+		return err
+	}
+	if err := writerInScope(ctx, q, e, w, who.LocationID); err != nil {
+		return err
+	}
+	// THE DIALOG'S INSTANT, READ BACK UNDER THE LOCK (M17-30 choice 5): M17-28's resolver as the write sees it.
+	if !e.WorkDay.Zero() {
+		loc, cutoffOf, err := cutoffsAround(ctx, q, e.TenantID, e.EmployeeID, e.WorkDay)
+		if err != nil {
+			return err
+		}
+		if err := inWorkDay(e.At, e.WorkDay, loc, cutoffOf); err != nil {
+			return err
+		}
+	}
+	// THE WEEK LOCK, AFTER THE WRITER'S SCOPE (M17-31 choice 9): the record's own unit-week, held by WithinWeeks.
+	if len(locked) > 0 {
+		uw, ok, err := tenant.RecordUnitWeek(ctx, q, e.TenantID, tenant.Punch{EmployeeID: e.EmployeeID, At: e.At})
+		if err != nil {
+			return err
+		}
+		if at, hit := tenant.LockedIn(locked, uw.Unit, uw.Week); ok && hit {
+			return tenant.Locked(at)
+		}
+	}
 	if e.SiteLocationID != uuid.Nil {
+		v, err := PartnerGate(w, e.HoldForReview)
+		if err != nil {
+			return err
+		}
+		out.SelfDecided = v.SelfDecided
 		return r.recordAtPartner(ctx, tx, e, backdated, out)
 	}
+	v, err := VerdictFor(w, e.HoldForReview)
+	if err != nil {
+		return err
+	}
+	if e.MustApprove && !v.Approved() {
+		// A linked manager's own record is named as such (the caller's self-decision refusal), not as a
+		// missing authority: VerdictFor's 'flag' here is the link's, not the role's.
+		if w.OwnRecord {
+			return ErrOwnRecord
+		}
+		return ErrNotApprover
+	}
+	out.SelfDecided = v.SelfDecided
 	if e.AnchorID != uuid.Nil {
-		return r.recordAtAnchor(ctx, tx, e, backdated, out)
+		return r.recordAtAnchor(ctx, tx, e, v, backdated, out)
+	}
+	if e.AtVenue {
+		return r.recordAtVenue(ctx, tx, e, v, backdated, out)
 	}
 	if who.LocationID == nil && e.LocationID == uuid.Nil {
 		return ErrVenue
@@ -915,6 +1090,7 @@ func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool
 		TenantID:   e.TenantID,
 		EmployeeID: e.EmployeeID,
 		EnteredBy:  e.EnteredBy,
+		Pending:    !v.Approved(),
 		Type:       string(e.Direction),
 		// UTC IS RESTATED HERE EVEN THOUGH THE COLUMN IS timestamptz AND WOULD
 		// STORE THE SAME INSTANT EITHER WAY. What it protects is the RETURNING
@@ -938,17 +1114,18 @@ func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool
 			// not resolve inside this business.
 			return ErrVenue
 		}
-		return err
+		return manualRefusal(err)
 	}
 	*out = Recorded{
-		ID:         row.ID,
-		At:         row.OccurredAt,
-		CreatedAt:  row.CreatedAt,
-		Direction:  Direction(deref(row.Type)),
-		Verdict:    row.Verdict,
-		Channel:    row.Channel,
-		Backdated:  backdated,
-		EmployeeID: e.EmployeeID,
+		SelfDecided: out.SelfDecided,
+		ID:          row.ID,
+		At:          row.OccurredAt,
+		CreatedAt:   row.CreatedAt,
+		Direction:   Direction(deref(row.Type)),
+		Verdict:     row.Verdict,
+		Channel:     row.Channel,
+		Backdated:   backdated,
+		EmployeeID:  e.EmployeeID,
 	}
 	if row.Trust != nil {
 		out.Trust = *row.Trust
@@ -991,17 +1168,18 @@ func (r *Recorder) recordAtPartner(ctx context.Context, tx pgx.Tx, e Entry, back
 		if errors.As(err, &pg) && pg.Code == "23514" && pg.ConstraintName == "holding_site_gate" {
 			return ErrVenue
 		}
-		return err
+		return manualRefusal(err)
 	}
 	*out = Recorded{
-		ID:         row.ID,
-		At:         row.OccurredAt,
-		CreatedAt:  row.CreatedAt,
-		Direction:  Direction(deref(row.Type)),
-		Verdict:    row.Verdict,
-		Channel:    row.Channel,
-		Backdated:  backdated,
-		EmployeeID: e.EmployeeID,
+		SelfDecided: out.SelfDecided,
+		ID:          row.ID,
+		At:          row.OccurredAt,
+		CreatedAt:   row.CreatedAt,
+		Direction:   Direction(deref(row.Type)),
+		Verdict:     row.Verdict,
+		Channel:     row.Channel,
+		Backdated:   backdated,
+		EmployeeID:  e.EmployeeID,
 	}
 	if row.Trust != nil {
 		out.Trust = *row.Trust
@@ -1014,12 +1192,13 @@ func (r *Recorder) recordAtPartner(ctx context.Context, tx pgx.Tx, e Entry, back
 // anchor row under the tenant and the person. No row means the anchor names no local venue (or is
 // not this person's -- the caller read it under the same predicate, so that is not reachable from
 // it): ErrVenue, nothing written. The trail row is the record's own, like every manual record's.
-func (r *Recorder) recordAtAnchor(ctx context.Context, tx pgx.Tx, e Entry, backdated bool, out *Recorded) error {
+func (r *Recorder) recordAtAnchor(ctx context.Context, tx pgx.Tx, e Entry, v Verdict, backdated bool, out *Recorded) error {
 	params := store.InsertManualTransactionAtAnchorParams{
 		TenantID:   e.TenantID,
 		EmployeeID: e.EmployeeID,
 		AnchorID:   e.AnchorID,
 		EnteredBy:  e.EnteredBy,
+		Pending:    !v.Approved(),
 		Type:       string(e.Direction),
 		OccurredAt: e.At.UTC(),
 		Trust:      tap.TrustBase,
@@ -1033,17 +1212,60 @@ func (r *Recorder) recordAtAnchor(ctx context.Context, tx pgx.Tx, e Entry, backd
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrVenue
 		}
-		return err
+		return manualRefusal(err)
 	}
 	*out = Recorded{
-		ID:         row.ID,
-		At:         row.OccurredAt,
-		CreatedAt:  row.CreatedAt,
-		Direction:  Direction(deref(row.Type)),
-		Verdict:    row.Verdict,
-		Channel:    row.Channel,
-		Backdated:  backdated,
+		SelfDecided: out.SelfDecided,
+		ID:          row.ID,
+		At:          row.OccurredAt,
+		CreatedAt:   row.CreatedAt,
+		Direction:   Direction(deref(row.Type)),
+		Verdict:     row.Verdict,
+		Channel:     row.Channel,
+		Backdated:   backdated,
+		EmployeeID:  e.EmployeeID,
+	}
+	if row.Trust != nil {
+		out.Trust = *row.Trust
+	}
+	return r.trailOf(ctx, tx, e, backdated, false, out)
+}
+
+// recordAtVenue is Record's write for the day modal's dialog (M17-30 choice 3): the venue is the entry's, resolved by
+// InsertManualTransactionAtVenue inside this business and active (zero rows -- the person was read above -- is
+// ErrVenue), the department the person's own.
+func (r *Recorder) recordAtVenue(ctx context.Context, tx pgx.Tx, e Entry, v Verdict, backdated bool, out *Recorded) error {
+	params := store.InsertManualTransactionAtVenueParams{
+		TenantID:   e.TenantID,
 		EmployeeID: e.EmployeeID,
+		LocationID: e.LocationID,
+		EnteredBy:  e.EnteredBy,
+		Pending:    !v.Approved(),
+		Type:       string(e.Direction),
+		OccurredAt: e.At.UTC(),
+		Trust:      tap.TrustBase,
+	}
+	if e.Note != "" {
+		n := e.Note
+		params.Note = &n
+	}
+	row, err := store.New(tx).InsertManualTransactionAtVenue(ctx, params)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrVenue
+		}
+		return manualRefusal(err)
+	}
+	*out = Recorded{
+		SelfDecided: out.SelfDecided,
+		ID:          row.ID,
+		At:          row.OccurredAt,
+		CreatedAt:   row.CreatedAt,
+		Direction:   Direction(deref(row.Type)),
+		Verdict:     row.Verdict,
+		Channel:     row.Channel,
+		Backdated:   backdated,
+		EmployeeID:  e.EmployeeID,
 	}
 	if row.Trust != nil {
 		out.Trust = *row.Trust
@@ -1067,14 +1289,16 @@ func (r *Recorder) trailOf(ctx context.Context, tx pgx.Tx, e Entry, backdated, p
 			// BOTH INSTANTS COME FROM THE ROW, NOT FROM THE REQUEST. occurred_at is what the
 			// database stored and created_at is what it stamped, so the trail cannot disagree
 			// with the record it describes.
-			OccurredAt:   out.At.UTC().Format(time.RFC3339),
-			CreatedAt:    out.CreatedAt.UTC().Format(time.RFC3339),
-			Verdict:      out.Verdict,
-			Channel:      out.Channel,
-			RecordID:     out.ID.String(),
-			Backdated:    backdated,
-			HasNote:      e.Note != "",
-			PartnerVenue: partner,
+			OccurredAt:    out.At.UTC().Format(time.RFC3339),
+			CreatedAt:     out.CreatedAt.UTC().Format(time.RFC3339),
+			Verdict:       out.Verdict,
+			Channel:       out.Channel,
+			RecordID:      out.ID.String(),
+			Backdated:     backdated,
+			HasNote:       e.Note != "",
+			PartnerVenue:  partner,
+			SelfDecided:   out.SelfDecided,
+			HeldForReview: e.HoldForReview,
 		},
 	})
 	if err != nil {

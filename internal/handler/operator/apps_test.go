@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,7 +18,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/handler/operator"
 	"github.com/atknatk/tappa/internal/oauth"
+	"github.com/atknatk/tappa/web/templates/operatorpages"
 )
 
 // testSecrets is a client secret minter under a fixed, fake TAPPA_OAUTH_HMAC_KEY.
@@ -215,6 +218,82 @@ func TestOperatorApps_TheRegistrationRules(t *testing.T) {
 	}
 	if w := g.post("/operator/apps", good(), live); w.Code != 200 {
 		t.Fatalf("CONTROL: a good registration: %d", w.Code)
+	}
+}
+
+// TestOperatorApps_APendingScopeIsRefusedWithItsSentence (karar (koordinatör yetkisiyle, 2026-12-25)): a word whose
+// consent sentence waits for the USER's approval (oauth.PendingUserApproval -- none since O1, USER 2026-12-26; the
+// refusal cases are empty until a word is pending again). A registration naming any one -- alone or beside an open
+// scope -- is 422 with its own sentence, and nothing is written (the op_* would accept it: the SQL lists hold every
+// known word, so the refusal is Go's); the form offers none of them. CONTROL: the same registration without it is 200;
+// and each of O1's five approved words (employment:read, employment:write, leave:read, manual-records:read,
+// shifts:read) is offered by the form and registers.
+func TestOperatorApps_APendingScopeIsRefusedWithItsSentence(t *testing.T) {
+	g := newRig(t)
+	live := g.signIn(g.active())
+	form := func(scopes ...string) url.Values {
+		return url.Values{"name": {"App"}, "redirect_uris": {"https://a.example/cb"}, "scope": scopes}
+	}
+	pending := slices.DeleteFunc(slices.Clone(oauth.KnownScopes), func(w string) bool { return !oauth.PendingUserApproval(w) })
+	cases := map[string][]string{}
+	for _, p := range pending {
+		cases[p+" alone"] = []string{p}
+		cases[p+" beside an open one"] = []string{"timesheets:read", p}
+	}
+	for name, scopes := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := g.post("/operator/apps", form(scopes...), live)
+			if w.Code != http.StatusUnprocessableEntity || secretOn(w.Body.String()) != "" ||
+				!strings.Contains(w.Body.String(), "a scope you picked is not open yet") {
+				t.Fatalf("%d, the pending sentence shown: %t", w.Code, strings.Contains(w.Body.String(), "not open yet"))
+			}
+			for _, p := range pending {
+				if strings.Contains(w.Body.String(), `value="`+p+`"`) {
+					t.Fatalf("the form offers %s", p)
+				}
+			}
+			g.apps.mu.Lock()
+			n := len(g.apps.rows)
+			g.apps.mu.Unlock()
+			if n != 0 {
+				t.Fatal("a refused registration was written")
+			}
+		})
+	}
+	w := g.post("/operator/apps", form("timesheets:read"), live)
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "not open yet") {
+		t.Fatalf("CONTROL: a registration of an open scope: %d", w.Code)
+	}
+	// ANTI-VACUITY (the HTTP cases above run none while no word is pending, O1): the same refusals and the form through
+	// the seam (appScopesUnless, appScopeOptionsUnless), with a fixed check naming timesheets:read pending, and the 422's
+	// sentence the pending notice renders. TestOperatorApps_TheFormAndTheRegistrationReadTheRealPendingCheck pins that
+	// the handler's appScopes and appScopeOptions pass oauth.PendingUserApproval to them.
+	fixed := func(w string) bool { return w == oauth.ScopeTimesheetsRead }
+	for _, vs := range [][]string{{"timesheets:read"}, {"employees:read", "timesheets:read"}} {
+		if got, pending, _ := operator.AppScopesUnlessForTest(vs, fixed); got != nil || !pending {
+			t.Errorf("%v with timesheets:read pending: %v, the pending notice %t; want nothing and the pending notice", vs, got, pending)
+		}
+	}
+	if got, _, accepted := operator.AppScopesUnlessForTest([]string{"employees:read"}, fixed); !accepted || !slices.Equal(got, []string{"employees:read"}) {
+		t.Errorf("CONTROL: a word the check does not hold: %v, accepted %t", got, accepted)
+	}
+	opts := operator.AppScopeOptionsUnlessForTest(fixed)
+	if slices.ContainsFunc(opts, func(o operatorpages.AppScopeOption) bool { return o.Word == oauth.ScopeTimesheetsRead }) ||
+		len(opts) != len(oauth.KnownScopes)-1 {
+		t.Errorf("the form with timesheets:read pending offers %d option(s), timesheets:read among them: want %d, without it",
+			len(opts), len(oauth.KnownScopes)-1)
+	}
+	if n := operator.AppPendingNoticeForTest(); !n.Alert || !strings.Contains(n.Text, "a scope you picked is not open yet") {
+		t.Errorf("the pending notice renders %+v", n)
+	}
+	page := g.get("/operator/apps", live).Body.String()
+	for _, a := range []string{"employment:read", "employment:write", "leave:read", "manual-records:read", "shifts:read"} {
+		if !strings.Contains(page, `value="`+a+`"`) {
+			t.Errorf("O1: the form does not offer the approved %s", a)
+		}
+		if w := g.post("/operator/apps", form(a), live); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "not open yet") {
+			t.Errorf("O1: a registration of the approved %s: %d", a, w.Code)
+		}
 	}
 }
 

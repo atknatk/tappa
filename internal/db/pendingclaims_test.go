@@ -80,7 +80,7 @@ func TestPendingPunchClaims_TheCountIsTheClaimsWithoutADecision(t *testing.T) {
 			var got, ref int64
 			if err := app.WithTenant(context.Background(), w.tenant, func(ctx context.Context, tx pgx.Tx) error {
 				var e error
-				if got, e = store.New(tx).CountPendingPunchClaims(ctx, store.CountPendingPunchClaimsParams{TenantID: w.tenant, Cap: cap}); e != nil {
+				if got, e = store.New(tx).CountPendingPunchClaims(ctx, store.CountPendingPunchClaimsParams{ScopeAll: true, TenantID: w.tenant, Cap: cap}); e != nil {
 					return fmt.Errorf("the shipped count: %w", e)
 				}
 				return tx.QueryRow(ctx, pcPendingReference, w.tenant, cap).Scan(&ref)

@@ -267,7 +267,7 @@ func (s *Surface) listTimesheets(w http.ResponseWriter, r *http.Request) {
 	for _, person := range page.People {
 		// complete reads the EXACT durations: half a minute waiting for approval is under one
 		// awaitingMinutes but it is not nothing.
-		if h := person.Hours; h.Awaiting > 0 || h.Open > 0 || h.OutWithoutIn > 0 {
+		if h := person.Hours; h.Awaiting > 0 || h.Open > 0 || h.OutWithoutIn > 0 || h.Unbucketed > 0 {
 			out.Complete = false
 		}
 		out.Data = append(out.Data, timesheetOf(person, page.Period, zone))

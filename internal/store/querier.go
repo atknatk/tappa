@@ -47,6 +47,22 @@ type Querier interface {
 	// prev's outputs (old_uid/old_ctr) removes any bare `uid` and satisfies both
 	// sqlc and Postgres.
 	AdvanceTagCounter(ctx context.Context, arg AdvanceTagCounterParams) (AdvanceTagCounterRow, error)
+	// The employee row's direct identifiers, the link and the marker, on an archived row that is not anonymised yet: a
+	// second run finds no row (the caller reads ErrAlreadyAnonymised from LockEmployeeForAnonymise before it gets here).
+	// full_name takes the caller's fixed placeholder (NOT NULL, 00003). first_name, last_name, email, employee_code and role
+	// are cleared (each CHECK holds only on a value, 00037). external_ref is cleared, or on a row with no home venue becomes
+	// 'deleted-<id>' (00037's employees_home_or_external_ref; the shape regex holds; a deactivated row is outside
+	// employees_tenant_external_ref_key). admin_user_id, the ADR 0037 link, is cleared: 00135's arm admits the change only
+	// under an owner's mark, which the domain writes first, and 00132's trigger writes the link's own trail row; admin_users
+	// is not touched (U2). anonymised_at is the transaction's now() (00181), and employees_anonymised_stays_archived keeps
+	// the row deactivated. The booleans say which field held something before (the trail names them; it never carries a
+	// value).
+	AnonymiseEmployee(ctx context.Context, arg AnonymiseEmployeeParams) (AnonymiseEmployeeRow, error)
+	// The person's K6 row (00123): every personal field NULL and the greeting flag back to its default (true). The row is
+	// kept -- tappa_app has no DELETE on the table, and its column-listed UPDATE (privcatalog) is all this needs. No row:
+	// the person never had personal details (pgx.ErrNoRows -- nothing to clear). The booleans say which field held
+	// something before.
+	AnonymiseEmployeePersonalDetails(ctx context.Context, arg AnonymiseEmployeePersonalDetailsParams) (AnonymiseEmployeePersonalDetailsRow, error)
 	// DID A DIRECTED RECORD OF THIS PERSON'S COMMIT AFTER THIS TRANSACTION BEGAN? (M15-05; ADR 0032
 	// §A.6 "Eşzamanlı yazım"). internal/domain/manual asks it right after taking the person's tap
 	// lock (LockEmployeeForTap), and starts its transaction again when the answer is yes.
@@ -152,9 +168,23 @@ type Querier interface {
 	AttachPolicyResource(ctx context.Context, arg AttachPolicyResourceParams) (AttachPolicyResourceRow, error)
 	// Is the row with this id this tenant's? It is what RecordAuditEventOnce's 0 rows means.
 	AuditEventVisible(ctx context.Context, arg AuditEventVisibleParams) (bool, error)
+	// worklock.sql -- M17-31 (ADR 0053 §2.1-§2.4; docs/plan/m17-ik.md M17-31): a unit's week lock (00161's work_week_locks and
+	// its two snapshot tables) and the unit advisory keys every stopped write holds against it. Every statement carries the
+	// explicit tenant predicate beside RLS (§4.5).
+	//
+	// THE KEY OF A UNIT is hashtextextended('hr-unit:' || tenant || ':' || location || ':' || coalesce(department, '-'), 0),
+	// written here (a unit is 'location:department-or-dash', internal/domain/tenant's UnitWeek.unitText) and in 00161's
+	// belt the same way (the belt takes it shared without waiting). Writers take it SHARED
+	// (HoldUnitWeeks), the locker EXCLUSIVE (LockUnitForLocking) -- one key, so the locker cannot be in a cycle.
+	// The bound of Hold's (and the locker's) wait (choice 6): the value in force before, then 5s for this transaction. Hold
+	// puts the previous value back after its keys (RestoreLockTimeout), so a later wait keeps today's bound.
+	BoundLockTimeout(ctx context.Context) (BoundLockTimeoutRow, error)
 	// One open invitation, by its id in this business. No row: unknown here, spent, or cancelled
 	// already -- the caller writes no audit row then.
 	CancelAdminInvite(ctx context.Context, arg CancelAdminInviteParams) (CancelAdminInviteRow, error)
+	// Every live panel password-reset link of the business (00006's password_resets, one per admin row): cancelled_at,
+	// the one-way stamp of this table's discipline (used_at and cancelled_at both NULL in the WHERE; nothing deleted).
+	CancelLivePasswordResetsForErasure(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	// admininvites.sql -- the owner's side of an administrator invitation (M14-15, ADR 0031 §5.11;
 	// migration 00077). The owner issues, lists and cancels its own business's invitations.
 	//
@@ -215,6 +245,13 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit tenant_id predicate on top of
 	// RLS. A foreign employee id retires nothing.
 	CancelPendingInvitesForEmployee(ctx context.Context, arg CancelPendingInvitesForEmployeeParams) ([]uuid.UUID, error)
+	// Retires every spendable invitation of one employee that a PASSWORD SIGN-IN issued (origin
+	// 'password', 00182; M16-52 issues them) and returns their ids (M16-51, ADR 0051 §2.3.5, [A2-A18]).
+	// A new password -- and an employee's deletion request (M16-52) -- must kill the codes the old password
+	// bought: whoever signed in with it before must not finish setting up a phone afterwards. The
+	// employer's invitations are NOT touched (origin 'employer'): a manager's link stays the manager's.
+	// The same one-way stamp and the same three conditions as CancelPendingInvitesForEmployee above.
+	CancelPendingPasswordInvitesForEmployee(ctx context.Context, arg CancelPendingPasswordInvitesForEmployeeParams) ([]uuid.UUID, error)
 	// /v1's bearer chain (ADR 0047 §8.1 step 4), after resolve_oauth_token_by_hash carried the token's
 	// facts: whether the access token is still live by the DATABASE's clock (§14.2's one clock -- the
 	// resolver carries expires_at and a Go clock would be a second source). No row: the token is not an
@@ -316,6 +353,12 @@ type Querier interface {
 	// RETURNING carries no tenant name (a RETURNING clause cannot join); the caller
 	// already knows which tenant it just closed a period for.
 	CloseBillingPeriod(ctx context.Context, arg CloseBillingPeriodParams) (CloseBillingPeriodRow, error)
+	// Ends a period covering a new start on the day before it. end_date >= start_date is the table's CHECK;
+	// the writer only ever closes a period that starts before the new start.
+	CloseEmployeePayPeriod(ctx context.Context, arg CloseEmployeePayPeriodParams) (uuid.UUID, error)
+	// The business's webhook endpoint switched off (ADR 0051 §2.9.9: the suspension does not stop deliveries). The row,
+	// its address and its sealed key stay; nothing is delivered to an inactive endpoint.
+	CloseWebhookEndpointsForErasure(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	// THE COLLECTION, ONE STATEMENT: the approved, uncollected, unexpired request of this invitation and
 	// binding is stamped collected. It runs inside the consuming transaction (internal/invite
 	// ActivateApproved / ActivateDeviceApproved), so "the invitation was consumed on a manager's
@@ -323,6 +366,12 @@ type Querier interface {
 	// rolled-back consumption un-collects nothing because nothing committed. pgx.ErrNoRows: no approval
 	// to collect.
 	CollectActivationApproval(ctx context.Context, arg CollectActivationApprovalParams) (CollectActivationApprovalRow, error)
+	// THE LAST WRITE of the erasure (Q13-S5): completed_at, in the transaction that made the final state and read it back
+	// (ReadErasureLeftovers, every count 0). Only an approved request that is neither completed nor cancelled -- 00185's
+	// one-way trigger says the same, and the row is the transaction's own lock (MarkErasureSource's FOR UPDATE). After it
+	// 00187's arm refuses the transaction's further archives, and the identity functions answer nothing (no approved,
+	// open request any more).
+	CompleteBusinessDeletionRequest(ctx context.Context, arg CompleteBusinessDeletionRequestParams) (int64, error)
 	// Did THIS admin, in THIS business, remove THIS row, JUST NOW?
 	//
 	// 🔴 IT EXISTS SO THE PANEL CAN ACKNOWLEDGE A DELETION WITHOUT LYING (user decision,
@@ -675,6 +724,11 @@ type Querier interface {
 	// api_keys.id) and its detail says it came through the API -- an administrator's deactivation in
 	// the panel is never charged to a key. `at` is the database's clock (00005's DEFAULT).
 	CountAPIDeactivations(ctx context.Context, arg CountAPIDeactivationsParams) (CountAPIDeactivationsRow, error)
+	// Q13-S5 (M16-61, ADR 0051 §2.9.9): the business eraser's readback of the panel invitations, in its last transaction
+	// after identity_erase_tenant_invites (00186) -- how many of the business's invitation rows do NOT hold the erasure's
+	// placeholders (the address 'deleted-<invite id>@deleted.invalid', the placeholder name) or are still pending. The
+	// eraser completes the request only at 0. A count, never a value; explicit tenant predicate beside RLS.
+	CountAdminInvitesNotErased(ctx context.Context, arg CountAdminInvitesNotErasedParams) (int64, error)
 	// anomalies.sql -- the reads behind the ANOMALIES section (M6-11).
 	//
 	// WHAT THIS FILE IS FOR. The panel's other sections answer "what happened".
@@ -789,6 +843,10 @@ type Querier interface {
 	// (counter_gaps -- K-1i hands the employer the gap --, other_venue, training, manager_typed,
 	// unanswerable) count every row. The inventory is TestEvidenceReaders_EveryOneIsClassified.
 	CountAnomalySignals(ctx context.Context, arg CountAnomalySignalsParams) (CountAnomalySignalsRow, error)
+	// The band "N records you must decide" (ADR 0037 §4): flagged records nobody has decided and claims with no decision
+	// whose person's row is linked to a MANAGER login other than the reader -- that manager cannot decide them (00133), so
+	// they wait for an owner or another head-office manager. Practice rows excluded.
+	CountAwaitingAnotherDecider(ctx context.Context, arg CountAwaitingAnotherDeciderParams) (CountAwaitingAnotherDeciderRow, error)
 	// How many times this level's cutoff has been changed: the trail rows of its one action for
 	// this subject (tenant.DayCutoffs.Set writes exactly one per change, in the write's own
 	// transaction). It is the VERSION a review's confirmation is bound to beside the value on
@@ -806,6 +864,15 @@ type Querier interface {
 	// answer "in use" for a department that is not. Measured: sqlc v1.28 emitted exactly
 	// that before the cast was added.
 	CountDepartmentReferences(ctx context.Context, arg CountDepartmentReferencesParams) (CountDepartmentReferencesRow, error)
+	// The People directory's stat cards (M17-06, HR-REF §1.3.1), counted from THE SAME FILTERED SET the list shows: the
+	// view, the status, the venue, the department, the search and the two card filters -- spelled exactly as
+	// ListPanelEmployees spells them (internal/domain/tenant's TestDirectoryCounts_ShareTheListsPredicates) -- and no
+	// cursor: a count is of the whole list, not of the page. No name, no address, no personal detail is selected.
+	//   total      the people the filters leave
+	//   on_books   of those, the ones not archived (status <> 'deactivated')
+	//   units      the distinct home units (venue, department) among them
+	//   new_hires  hired in [hired_since, today]
+	CountDirectory(ctx context.Context, arg CountDirectoryParams) (CountDirectoryRow, error)
 	// How many unconsumed, unexpired nonces one device holds: a READ for M16-07's cap on live nonces per
 	// device (the table cannot be inflated by a device asking without spending). ⚠️ It is NOT the cap:
 	// this count and then IssueAppRequestNonce is read-then-write, and concurrent issues exceed it.
@@ -1026,6 +1093,9 @@ type Querier interface {
 	//
 	// The 2026-10-20 plan (seed tenant, 72 rows) read 78 pages with the old anti-join; it is
 	// superseded by T272's numbers above.
+	// 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+	// by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+	// the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
 	CountOnTheFloorByVenue(ctx context.Context, arg CountOnTheFloorByVenueParams) ([]CountOnTheFloorByVenueRow, error)
 	// The staff app's "waiting for your manager" line (M16-31): in the window [from_at, to_at), the
 	// person's flagged records nobody has decided and their claims with no decision (anchored in the
@@ -1106,6 +1176,8 @@ type Querier interface {
 	// today's window, no filter: Bitmap Index Scan on transactions_tenant_occurred_idx -> Bitmap Heap
 	// Scan (21 rows) -> Aggregate, the CTE never executed; shared hit=5, 0.31 ms.
 	CountPanelTransactionsByVerdict(ctx context.Context, arg CountPanelTransactionsByVerdictParams) (CountPanelTransactionsByVerdictRow, error)
+	// The pre-lock list's pending claims (choice 13 (2)): claims anchored on the week's raw rows that no decision closed.
+	CountPendingClaimsOnRecords(ctx context.Context, arg CountPendingClaimsOnRecordsParams) (int64, error)
 	// reviews.sql -- the FLAGGED approval queue (M6-04): two reads and one write.
 	//
 	// 🔴 SECTION 4.3 IS THE WHOLE DESIGN OF THIS FILE. A manager approving or
@@ -1159,6 +1231,14 @@ type Querier interface {
 	// rather than a theoretical one. Bounding it properly is an index question (a
 	// partial index on the pending set is not expressible, because "pending" spans two
 	// tables) or a schema question, i.e. a migration -- deliberately not this task's.
+	// 🔴 THE CHANNEL CLASS (M17-50, ADR 0052 Ç1 "Kanal ayrımı"): deciding a flagged TAP (nfc, qr, qr_live)
+	// and deciding a flagged MANUAL record are two acts of the permission matrix (internal/permission's
+	// ActTapFlagDecide, ActManualFlagDecide), and the split is carried HERE, in the statement, not by a Go
+	// filter after it: @channel_class is 'tap', 'manual' or 'both', chosen by the handler from the matrix
+	// (internal/handler's reviewChannelClass), and any other value matches NOTHING (fail-closed). The scope
+	// filter (a branch manager's locations, M17-04) sits beside it. The class is a filter, not a bound:
+	// the index walk and its LIMIT are unchanged.
+	//
 	// How many flagged records are still waiting, COUNTED UP TO A CAP.
 	//
 	// 🔴 IT IS CAPPED BECAUSE AN UNCAPPED COUNT IS A SEQUENTIAL SCAN. There is no index
@@ -1173,6 +1253,12 @@ type Querier interface {
 	// the caller renders "100+" and never a wrong exact figure. What it does NOT do is
 	// hide a record -- the list below pages through every one of them.
 	CountPendingFlagged(ctx context.Context, arg CountPendingFlaggedParams) (int32, error)
+	// How many of the business's records wait for a decision, by type: the screen's "they stay pending" count beside a
+	// type whose approval is turned off (M17-24 choice 4 -- turning approval off writes no decision). Pending is derived,
+	// never read from born_status alone: live (the anti-join), not approved, and born pending or submitted. HEAD OFFICE
+	// ALONE asks it (internal/domain/leave settings.go, ActLeaveSettings): head office's view of a record does not look
+	// at a unit (M17-22's view.go), so the business-wide count is exactly what its view holds. No LIMIT (M17-20's Bedel).
+	CountPendingLeaveByType(ctx context.Context, tenantID uuid.UUID) ([]CountPendingLeaveByTypeRow, error)
 	// HOW MANY CLAIMS WAIT FOR A DECISION, AS FAR AS IT COUNTS (M15-18 review round, user decision "Üç yerde
 	// sayı", 2026-10-26): The Spike's "Time claims · N" link, its empty state and The Pass's "On the spike"
 	// card. It rides the panel chrome's badge read (internal/domain/ledger.Pending), so it is paid on every
@@ -1197,6 +1283,11 @@ type Querier interface {
 	// Hash Anti Join over two Parallel Seq Scans; the generic plan a Merge Anti Join over two Index Only
 	// Scans, 1 478), this form 158 (two Index Only Scans, Heap Fetches 0). The numbers before: 0.12-0.38 ms
 	// at 5 claims (M15-18 builder) and ~82 ms at 100 000 (M15-18 security lens) -- their figures, not ours.
+	//
+	// 🔴 THE SCOPE (M17-04): the identity above counts the WHOLE business, so it answers only head office's view
+	// (scope_all). A branch manager's view takes the anti-join, capped, over the claims ListPendingPunchClaims would
+	// show it -- the same predicate, so the link's number and the list are one set; another branch's claims never
+	// move it. The CASE is the one place scope_all is read alone, and it reads the explicit bit, never the list.
 	CountPendingPunchClaims(ctx context.Context, arg CountPendingPunchClaimsParams) (int64, error)
 	// How many TRAINING taps fall in the reporting period (M6-07 phase A).
 	//
@@ -1241,6 +1332,27 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5): explicit predicate beside RLS, tenant from the session.
 	CountRecordsAtPartnerVenues(ctx context.Context, arg CountRecordsAtPartnerVenuesParams) (int64, error)
+	// ------------------------------------------------------------------------------------------- Q13 S7 --
+	// THE RETENTION ACTION (Q13 step S7, internal/domain/tenant/retention.go): the owner's "anonymise people past
+	// retention" -- every archived person whose last working day is before the cutoff, in batches, each through
+	// Staff.Anonymise's own write (AnonymiseEmployee, AnonymiseEmployeePersonalDetails, cutOldBonds and the person's trail
+	// row). THE ELIGIBLE PERSON, one definition for the two statements below and for the dry run's left_people
+	// (retention.sql's CountRetentionReach): status 'deactivated', not anonymised yet (00181), termination_date set and
+	// before the cutoff. The cutoff is the caller's: the business's own date today (workweek.DateIn in tenants.timezone)
+	// minus the period's days -- "termination_date + days < today" with no date arithmetic here. An UNDATED archive
+	// (termination_date NULL, archived before 00137) is never eligible (U7): it is counted apart, for the page's sentence,
+	// and is anonymised one by one from its card. Neither statement reads or writes a value of a person.
+	// TENANT SCOPE (section 4.5): every arm carries the explicit tenant predicate beside RLS.
+	// The retention page's figures, in the business's own context: how many people the period has reached (eligible),
+	// how many archived people have no last working day and are left out (undated), how many of the eligible are linked to
+	// a panel sign-in (linked: the automatic job leaves them for the owner's press, LockRetentionBatch's include_linked),
+	// and the two set-wide facts behind the page's conditional costs -- GetPersonAnonymiseCosts' two arms over the eligible people (at_partner_sites: a record
+	// of one of them is a holding tap at a partner's site; in_feed: an event of one of them in the business's own punch
+	// feed carries a reference or a staff code). Reads only.
+	CountRetentionEligible(ctx context.Context, arg CountRetentionEligibleParams) (CountRetentionEligibleRow, error)
+	// CountRetentionReach is one business's five figures. The business's own row gives the cutoff; a business the
+	// context cannot see gives no row (pgx.ErrNoRows), never zeros.
+	CountRetentionReach(ctx context.Context, arg CountRetentionReachParams) (CountRetentionReachRow, error)
 	// How many flagged records a manager of THIS business decided since @since (M12-25): The Spike's
 	// "N decided today". The caller passes the tenant's LOCAL midnight (ledger.Reader.Queue derives
 	// it from GetTenantClock in the same transaction), so "today" is the business's day and not UTC's
@@ -1274,6 +1386,14 @@ type Querier interface {
 	// A seq scan of a three-row table is the planner's answer at that size and says nothing about a
 	// business with a year of decisions. One observation with its conditions, not a property.
 	CountReviewsSince(ctx context.Context, arg CountReviewsSinceParams) (int32, error)
+	// How many times the login decided a record of the employee row in the past (ADR 0037 §4's confirmation screen: "if
+	// this link is right, they have decided their own record N times"): the flagged records it reviewed and the claims it
+	// decided whose person is this row. Read only to say it; nothing is relabelled (ADR 0037 §4: no report label).
+	CountSelfDecisions(ctx context.Context, arg CountSelfDecisionsParams) (int32, error)
+	// The person's link budget (ADR 0051 §2.5: 1 an hour, 3 a day).
+	CountStaffPasswordLinksForEmployee(ctx context.Context, arg CountStaffPasswordLinksForEmployeeParams) (CountStaffPasswordLinksForEmployeeRow, error)
+	// The business's link budget (ADR 0051 §2.5: 10 an hour, 30 a day), from the links themselves.
+	CountStaffPasswordLinksForTenant(ctx context.Context, tenantID uuid.UUID) (CountStaffPasswordLinksForTenantRow, error)
 	// HOW MANY PLAQUES THIS BUSINESS HAS, AND HOW MANY OF THEM A TAP CAN ACTUALLY USE.
 	//
 	// IT EXISTS FOR ONE SENTENCE ON ONE SCREEN (M7-03 phase B): the panel's landing
@@ -1330,6 +1450,12 @@ type Querier interface {
 	// number a sentence calls "ready" is this one. Same predicate as the bind, so the
 	// count and the refusal cannot disagree.
 	CountTenantPlaques(ctx context.Context, tenantID uuid.UUID) (CountTenantPlaquesRow, error)
+	// The directory's "Upcoming birthdays" card (M17-06, HR-REF §1.3.1; ADR 0052 K6): A COUNT, NEVER A VALUE -- no birth
+	// date, no name and no id leaves this statement, and no greeting is sent from it. The filtered set is CountDirectory's
+	// (the same predicates); month_days are the coming days as 'MM-DD' in the business's zone, worked out by the caller
+	// (the year boundary and 29 February included). One of the three statements beside the card's own that may name the
+	// personal table (internal/domain/tenant's personaldetails_scan_test.go).
+	CountUpcomingBirthdays(ctx context.Context, arg CountUpcomingBirthdaysParams) (int64, error)
 	// Opens a request for the invitation's CURRENT consent: the row is written only while the invitation
 	// is unused, uncancelled and unexpired and its consent binding is the caller's -- the INSERT selects
 	// from the invitation, so a request is born only for the browser or key that consented last. 0 rows
@@ -1404,6 +1530,8 @@ type Querier interface {
 	// (GENERATED from public_key) and created_at are the database's. A key already registered -- live
 	// or revoked, in any tenant -- is refused by app_devices_key_digest_key (23505).
 	CreateAppDevice(ctx context.Context, arg CreateAppDeviceParams) (CreateAppDeviceRow, error)
+	// A code the business already has, in any case, is 23505 on company_labels_tenant_code_key.
+	CreateCompanyLabel(ctx context.Context, arg CreateCompanyLabelParams) (uuid.UUID, error)
 	// Adds a department INSIDE a venue.
 	//
 	// 🔴 THE VENUE IS SELECTED, NOT ASSIGNED, which is the shape MoveEmployee argues
@@ -1508,6 +1636,15 @@ type Querier interface {
 	// from it without the build saying so. The braces (RLS) are asserted separately, and
 	// an audit confirmed them independently: an INSERT with a forged tenant_id is refused
 	// by the policy's WITH CHECK, not merely by the predicate above.
+	//
+	// 🔴 THE CARRY (M17-51, ADR 0037 §6) -- ONE OF THE LINK'S TWO WRITERS. A row opened with the address of a
+	// DEACTIVATED row the owner had linked to a panel login is born linked to the same login: a linked manager who
+	// (through the owner) leaves and comes back on the same address cannot shed their link by a new row. It is not an
+	// automatic link -- it copies the owner's earlier decision and only restricts. Several deactivated linked rows with
+	// the address: the newest deactivated_at wins (NULLS LAST), on a tie the greatest id. No address, a live row of
+	// the address (the unique index refuses the insert anyway) or no linked row: NULL, as before. The API's
+	// CreateEmployeeFromAPI does NOT carry (ADR 0037 §6: the owner links an API-made row). 00132 trails a row born
+	// linked; internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes pins the two writers.
 	CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (CreateEmployeeRow, error)
 	// Opens the employee for a ref this business holds no live row under (a new person, or a
 	// re-hire: ADR 0010). location_id stays NULL -- K-14: the integrator names no home venue, the
@@ -1800,6 +1937,9 @@ type Querier interface {
 	// same clock. The timestamps this file WRITES stay now() (created_at's default, the
 	// retirement time): those record when the transaction happened, not a judgement.
 	CreatePasswordReset(ctx context.Context, arg CreatePasswordResetParams) (CreatePasswordResetRow, error)
+	// THE TENANT IS SELECTED, NOT ASSIGNED (CreateLocationFromAPI's shape: the belt reads a WHERE). A name
+	// the business already has, in any case, is 23505 on positions_tenant_name_key.
+	CreatePosition(ctx context.Context, arg CreatePositionParams) (uuid.UUID, error)
 	// sessions.sql -- the TENANT-SCOPED half of "proof of person" (CLAUDE.md
 	// section 5): issuing, refreshing, revoking and listing the persistent browser
 	// session that answers "who is this phone?".
@@ -1845,6 +1985,10 @@ type Querier interface {
 	// token_hash is the HMAC of a token this query never sees; it is written, never
 	// returned. device_info is NULL when the caller has no coarse label.
 	CreateSession(ctx context.Context, arg CreateSessionParams) (CreateSessionRow, error)
+	// Mints the link: the token's HMAC, the address it goes to (the employee's own, read here -- never the
+	// request's spelling) and an expiry by the database's clock. ttl_seconds is the caller's (an hour);
+	// 00182's CHECK refuses anything longer.
+	CreateStaffPasswordLink(ctx context.Context, arg CreateStaffPasswordLinkParams) (CreateStaffPasswordLinkRow, error)
 	// Creates a business. THE FIRST WRITE INTO `tenants` THAT ANY APPLICATION PATH IN
 	// THIS PRODUCT HAS EVER MADE (M7-02): until this query, `INSERT INTO tenants`
 	// appeared only in test/fixtures/seed.sql and in test helpers, which is the fact
@@ -1919,14 +2063,14 @@ type Querier interface {
 	// exists to avoid. revoked_at stays what it was built for: a lost or stolen phone,
 	// and the second-activation replacement.
 	//
-	// 🔴 THERE IS NO REACTIVATE STATEMENT, AND THE ABSENCE IS THE DECISION. Bringing
-	// somebody back is not a lifecycle transition this product performs: the invite
-	// path refuses a deactivated employee by design (invites.sql: re-activating through
-	// an invite would be a privilege-escalation path around the manager-only
-	// deactivation), so adding a bare status flip here would open exactly that door
-	// from the other side. What a manager can do inside the product after this
-	// statement runs is nothing; docs/adr/0010 records that, its cost, and the two ways
-	// out that were considered.
+	// 🔴 THERE IS NO REACTIVATE STATEMENT, AND THE ABSENCE IS STILL THE DECISION -- WHAT
+	// CHANGED IN M17-07 IS THE WAY BACK, NOT THE DOOR. The invite path refuses a deactivated
+	// employee by design (invites.sql: re-activating through an invite would be a
+	// privilege-escalation path around the manager-only deactivation), and that stays.
+	// Bringing somebody back is UnarchiveEmployee below: head office's two-step act
+	// (ADR 0052 K3, user decision 2026-12-09), to 'invited' and never to 'active', in one
+	// transaction that revokes every old bond first. Only after it can an invitation be
+	// spent. docs/adr/0010's M17-07 note records how its §2 changed.
 	//
 	// THE STATUS TEST IS IN THE WHERE, so a second press writes nothing and the caller
 	// sees zero rows rather than a second stamp. COALESCE keeps the FIRST
@@ -1937,6 +2081,15 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A
 	// foreign id matches nothing, so this cannot end another tenant's employment.
+	//
+	// THE TERMINATION DATE (M17-07, ADR 0052 K3, HR-REF §1.2.3): the archive is this
+	// statement plus the last working day. The panel passes the date its form chose (a
+	// given day, or today in the business's zone) and NAMES THE COLUMN: a BEFORE UPDATE OF
+	// trigger runs only for the columns in the SET list, so 00132's self-card belt sees a
+	// termination date only when this statement writes it (the M17-49 hand-off). The /v1
+	// deactivation passes NULL: COALESCE keeps the column as it is and 00137's safety net
+	// stamps today in the business's zone. Either way a row that enters 'deactivated'
+	// leaves this statement with a date.
 	DeactivateEmployee(ctx context.Context, arg DeactivateEmployeeParams) (DeactivateEmployeeRow, error)
 	// THE DECISION, ONE STATEMENT, ONE WAY: an open, unexpired request is approved or rejected by one
 	// panel account, stamped now. The one-way trigger refuses any later change. pgx.ErrNoRows: the
@@ -1947,6 +2100,12 @@ type Querier interface {
 	// request) or the send failed (back-off). The request stays, due again at @due. Only under this
 	// worker's lease.
 	DeferInviteRequest(ctx context.Context, arg DeferInviteRequestParams) (*time.Time, error)
+	// THE SOFT DELETION of one live allowance row of the person (M17-25): deleted_by alone -- the one column tappa_app may
+	// update; deleted_at is 00144's trigger's. A row of another person, a deleted one or none at all returns NO ROW. The
+	// row stays (append-only history); the resolution leaves it out.
+	DeleteAnnualEntitlement(ctx context.Context, arg DeleteAnnualEntitlementParams) (uuid.UUID, error)
+	// A label in use is refused by employees_company_label_fk (ON DELETE RESTRICT, 23503) -- by name.
+	DeleteCompanyLabel(ctx context.Context, arg DeleteCompanyLabelParams) (uuid.UUID, error)
 	// The cleanup decision of 00108: a device's dead nonces (consumed, or expired) are deleted by the
 	// issuing path before it issues the next one. Fail-closed by construction -- a consumption needs a
 	// live row, so a deleted row can only ever be a reject. Never touches a live nonce.
@@ -1954,6 +2113,10 @@ type Querier interface {
 	// Removes a department that nothing points at. Same argument as DeleteLocation: the
 	// foreign keys are the guard, the count is what the screen says.
 	DeleteDepartment(ctx context.Context, arg DeleteDepartmentParams) (DeleteDepartmentRow, error)
+	// Unarchiving a person (M17-07's tenant.Staff.Unarchive, M16-51's card: "M17-07'den devir") cuts their old
+	// password in the same transaction as every other old bond: the person comes back through a new invitation,
+	// and a password set before the archive must open nothing. tappa_app holds DELETE here (00182).
+	DeleteEmployeePasswordForUnarchive(ctx context.Context, arg DeleteEmployeePasswordForUnarchiveParams) (int64, error)
 	// The lazy delete: at most 100 of this tenant's rows older than 24 hours, oldest first, SKIP LOCKED.
 	// It runs in a short transaction of its own (internal/apikey, Writes.Run): inside a write's
 	// transaction its locks lived as long as the write and two writes deadlocked on each other's swept
@@ -1997,8 +2160,11 @@ type Querier interface {
 	// oauth_tokens_delete_expired holds the same bound.
 	DeleteExpiredOAuthTokensForGrant(ctx context.Context, arg DeleteExpiredOAuthTokensForGrantParams) (int64, error)
 	// Takes the employee out of the queue whatever its lease: they were deactivated, or their
-	// address was removed -- nothing is left to send.
-	DeleteInviteRequest(ctx context.Context, arg DeleteInviteRequestParams) error
+	// address was removed -- nothing is left to send. Since M17-07 also unarchived: a request
+	// queued before the archive (deferred by a limit or a closed API, up to its 72 hours) would
+	// mint and mail a link the moment the person reads 'invited' again -- an old bond (ADR 0052 K3
+	// #3a); the unarchive's trail counts the rows (0 or 1).
+	DeleteInviteRequest(ctx context.Context, arg DeleteInviteRequestParams) (int64, error)
 	// Removes a venue that nothing points at.
 	//
 	// 🔴 THE FOREIGN KEYS ARE THE GUARD, NOT THE COUNT ABOVE. Six ON DELETE RESTRICT keys
@@ -2017,6 +2183,8 @@ type Querier interface {
 	// Every column here exists so the deleted row can be described, not so it can be
 	// restored -- there is no undelete.
 	DeleteLocation(ctx context.Context, arg DeleteLocationParams) (DeleteLocationRow, error)
+	// A position in use is refused by employees_position_fk (ON DELETE RESTRICT, 23503) -- by name.
+	DeletePosition(ctx context.Context, arg DeletePositionParams) (uuid.UUID, error)
 	// THE SWEEP (T130): at most @max_rows of this business's settled deliveries older than the retention,
 	// oldest first, SKIP LOCKED -- the Idempotency ledger's lazy delete (apiidempotency.sql) as the
 	// precedent, run by the delivery job in a short transaction of its own on the business's turn (K-19:
@@ -2032,6 +2200,16 @@ type Querier interface {
 	// the bound is a stable expression of a bare parameter, so it is the index condition (CLAUDE.md §6).
 	// The policy webhook_deliveries_delete_settled re-checks every row the DELETE reaches.
 	DeleteSettledWebhookDeliveries(ctx context.Context, arg DeleteSettledWebhookDeliveriesParams) (int64, error)
+	// A template's soft deletion: its one change (00142's trigger stamps deleted_at). A template already deleted writes no
+	// row.
+	DeleteShiftTemplate(ctx context.Context, arg DeleteShiftTemplateParams) (uuid.UUID, error)
+	// Every app password link of the person, live, spent, revoked or expired: each row keeps the address it went to
+	// (link_email, 00182), so revoking would leave the old address behind -- the approved text says the step removes the
+	// email. Unarchive revokes instead (RevokeLiveStaffPasswordLinksForUnarchive) because its person comes back and the rows
+	// are the budgets' history; an anonymised person never asks again (email is NULL, the row stays deactivated, 00181).
+	// The business's link budget (CountStaffPasswordLinksFor*) gets these rows back: at most a few links of one person.
+	// tappa_app holds DELETE here (00182).
+	DeleteStaffPasswordLinksForAnonymise(ctx context.Context, arg DeleteStaffPasswordLinksForAnonymiseParams) (int64, error)
 	// Remove one binding. A REAL DELETE, which 00007 grants on this table alone.
 	//
 	// 🔴 IT IS NOT A §4.6 VIOLATION AND THE DIFFERENCE IS WORTH STATING, because
@@ -2226,6 +2404,15 @@ type Querier interface {
 	// updated_by are written; created_at and updated_at take their defaults and every
 	// brand field stays NULL until step 3.
 	EnsureTenantBrand(ctx context.Context, arg EnsureTenantBrandParams) error
+	// The employee row's direct identifiers (ADR 0051 §2.9.9): full_name the placeholder (NOT NULL, 00003); first_name,
+	// last_name, email, employee_code and role cleared (each CHECK holds only on a value, 00037); external_ref cleared, or
+	// on a row with no home venue 'deleted-<id>' (00037's employees_home_or_external_ref; the shape regex holds; a
+	// deactivated row is outside employees_tenant_external_ref_key). Only an ARCHIVED row: the eraser archives it first,
+	// through DeactivateEmployee. anonymised_at (00181) is the transaction's now() unless the owner anonymised the person
+	// before (the mark is written once, 00181's employees_keep_the_anonymised_mark): it keeps the row archived for good
+	// (employees_anonymised_stays_archived). admin_user_id, the ADR 0037 link, STAYS -- 00135's owner arm refuses every
+	// source, 'erasure' included, and the admin_users row is erased by identity_erase_member instead (00187's note).
+	EraseEmployeeIdentifiers(ctx context.Context, arg EraseEmployeeIdentifiersParams) (int64, error)
 	// THE SAME MANUAL RECORD, ALREADY WRITTEN (backlog T258, user decision 2026-11-09). The panel
 	// confirmation is not single-use (T12, ADR 0005), so a double press of "Record it" sends the same
 	// confirmed entry twice; this is the read manual.Record makes UNDER THE PERSON'S TAP LOCK before it
@@ -2338,6 +2525,11 @@ type Querier interface {
 	// the natural answer is that the picker only ever sees the candidates whose hash
 	// VERIFIED (OBLIGATION 5), which bounds this loop as a side effect.
 	GetAdminForTenantChoice(ctx context.Context, arg GetAdminForTenantChoiceParams) (GetAdminForTenantChoiceRow, error)
+	// A person notice addressed to an ADMINISTRATOR of the business (internal/handler's personNotices, the
+	// business deletion receipt -- M16-55): the address the business stores for the row now, the business's
+	// name and VIES verdict (names are printed only for a verified business) and its zone (the day). Read by
+	// the notice's job when it runs, never carried by the request.
+	GetAdminNoticeRecipient(ctx context.Context, arg GetAdminNoticeRecipientParams) (GetAdminNoticeRecipientRow, error)
 	// ============================================================================
 	// T73 -- CHANGE MY OWN PASSWORD FROM THE PANEL (M7-05). Three queries, all
 	// authorised by the CURRENT SESSION's identity rather than by a token. This is the
@@ -2388,6 +2580,16 @@ type Querier interface {
 	// and those are the ones that must not move. The join is one row under the tenants
 	// policy (which scopes on id), so it adds no scope surface.
 	GetBillingPeriod(ctx context.Context, arg GetBillingPeriodParams) (GetBillingPeriodRow, error)
+	// businessdeletion.sql -- an owner's request to delete their business (M16-55, migration 00185, ADR
+	// 0051 §2.9.4-§2.9.5). Every statement runs inside the business's own context (SET LOCAL
+	// app.tenant_id) AND names its tenant_id explicitly (CLAUDE.md §4.5's belt and braces). The operator's
+	// half -- approval, cancellation, the list -- is op_* (operator.sql); the erasure is M16-61's.
+	// The requesting owner in this business, re-read inside the request's transaction (the proof of
+	// step 1 is up to ten minutes old): the row's role and status, the address the completion e-mail
+	// will go to (confirm_to, §2.9.10), and the business's name (step 2's typed name) and VIES verdict
+	// (the notices print names only for a verified business). FOR SHARE: a disable or a role change
+	// committing meanwhile waits for this request, or this request reads it.
+	GetBusinessDeletionOwner(ctx context.Context, arg GetBusinessDeletionOwnerParams) (GetBusinessDeletionOwnerRow, error)
 	// daycutoff.sql -- the PANEL's reads behind the business-day settings screen (M15-07,
 	// ADR 0032 §A.7): which people take their cutoff from a level, which shifts they work,
 	// and which venues they tapped at lately. READS ONLY. The four writes are M15-02's
@@ -2508,33 +2710,41 @@ type Querier interface {
 	//
 	// 🔴 THE GREPPABILITY THE OLD SENTENCE RELIED ON IS KEPT BY COUNTING RATHER THAN BY
 	// ABSENCE. invites.sql said `UPDATE employees` appears once in the whole directory.
-	// It now appears three times, and a reader can list them:
+	// It appeared three times when this list was first written; it now appears TEN times
+	// (measured 2026-12-15, M17-07 -- the list had fallen behind by three: the card, the
+	// day cutoff and the manager link were never added), and a reader can list them:
 	//
 	//	$ grep -rn '^UPDATE employees' db/queries/
-	//	db/queries/employees.sql:...  DeactivateEmployee        status -> 'deactivated'
-	//	db/queries/employees.sql:...  MoveEmployee              location_id / department_id
-	//	db/queries/employees.sql:...  SetEmployeeEmail          email (M10 EM-6)
-	//	db/queries/employees.sql:...  SetEmployeeExternalRef    external_ref (M11 API-1)
-	//	db/queries/employees.sql:...  UpdateEmployeeNamesFromAPI  first/last/full name, code (M11 API-6)
-	//	db/queries/invites.sql:...    ConsumeInviteAndActivate  status -> 'active'
+	//	db/queries/employees.sql:...    DeactivateEmployee          status -> 'deactivated', termination_date (M17-07)
+	//	db/queries/employees.sql:...    UnarchiveEmployee           status 'deactivated' -> 'invited' (M17-07)
+	//	db/queries/employees.sql:...    MoveEmployee                location_id / department_id
+	//	db/queries/employees.sql:...    SetEmployeeEmail            email (M10 EM-6)
+	//	db/queries/employees.sql:...    SetEmployeeExternalRef      external_ref (M11 API-1)
+	//	db/queries/employees.sql:...    UpdateEmployeeNamesFromAPI  first/last/full name, code (M11 API-6)
+	//	db/queries/employees.sql:...    SetEmployeeDayCutoff        day_cutoff (M15-07)
+	//	db/queries/employeecard.sql:... SetEmployeeEmployment       the card's employment fields (M17-05)
+	//	db/queries/managerlinks.sql:... SetEmployeeManagerLink      admin_user_id (M17-51)
+	//	db/queries/invites.sql:...      ConsumeInviteAndActivate    status -> 'active'
 	//
 	// None of them writes updated_at: migration 00037's trigger owns it (K-21) and moves it
-	// only when a column the integration directory shows changes -- so of the six,
-	// DeactivateEmployee, SetEmployeeExternalRef, UpdateEmployeeNamesFromAPI (when a value
-	// changes) and a FIRST ConsumeInviteAndActivate move it, MoveEmployee and SetEmployeeEmail
-	// never do.
+	// only when a column the integration directory shows changes (names, code, external_ref,
+	// status) -- so DeactivateEmployee, UnarchiveEmployee, SetEmployeeExternalRef,
+	// UpdateEmployeeNamesFromAPI (when a value changes) and a FIRST ConsumeInviteAndActivate
+	// move it; the others never do.
 	//
-	// ⚠️ THE ANCHOR IS PART OF THE COMMAND. Without `^` the same grep returns SIX lines:
-	// the three statements plus three sentences of prose that name them, one of which is
-	// this paragraph. An audit read that as the comment misreporting its own output --
+	// ⚠️ THE ANCHOR IS PART OF THE COMMAND. Without `^` it also returns the sentences of
+	// prose that name the statements (when this was written, the three statements plus three
+	// sentences, one of which was this paragraph). An audit read that as the comment misreporting its own output --
 	// the claim ("three statements") was right and the reproduction was not, which is
 	// the same defect as a stale number and is corrected the same way: print the command
 	// that actually produces the list
 	//
-	// Each writes a DIFFERENT part of the row and no two of them overlap:
-	// deactivation never sets 'active', activation never sets 'deactivated', and the
-	// move and address statements do not name status at all. That is the property; the
-	// list is how a reader checks it.
+	// Each writes a DIFFERENT part of the row and no two of them overlap: deactivation
+	// never sets 'active', activation never sets 'deactivated', unarchiving (M17-07) sets
+	// only 'invited' and only from 'deactivated', and the other seven do not name status at
+	// all. That is the property; the list is how a reader checks it. Since M17-07 the
+	// database holds the lifecycle's two edges too: 00137's safety net dates every entry
+	// into 'deactivated' and refuses any exit but 'invited'.
 	//
 	// 🔴 THE CREATION SIDE IS COUNTED THE SAME WAY, and it is a SEPARATE count because
 	// an INSERT is a different verb with a different risk. It is the whole of how a row
@@ -2555,7 +2765,8 @@ type Querier interface {
 	// generated store could write anything. What this buys is that the generated
 	// Querier -- the only database surface a handler may touch (CLAUDE.md section 3) --
 	// offers exactly the UPDATEs listed above and no others. There is deliberately NO
-	// reactivate query: see DeactivateEmployee.
+	// reactivate query (nothing here writes 'active'); the way back from 'deactivated' is
+	// UnarchiveEmployee, to 'invited', through a new activation (M17-07, ADR 0052 K3).
 	//
 	// TENANT SCOPE (CLAUDE.md section 4.5, belt + braces on RLS): every query here
 	// carries an explicit tenant_id predicate and runs inside db.(*DB).WithTenant.
@@ -2605,6 +2816,19 @@ type Querier interface {
 	// screens that greet somebody is the point, and a second near-identical query
 	// would be the drift this file's header warns about.
 	GetEmployeeActivationContext(ctx context.Context, arg GetEmployeeActivationContextParams) (GetEmployeeActivationContextRow, error)
+	// ------------------------------------------------------------- the card's screens (M17-06) --
+	// The person card's header and employment panel (M17-06, HR-REF §1.3.2), READ IN THE REQUEST'S VIEW: a branch
+	// manager reads only a person whose home venue the view shows (ADR 0052 Ç1, M17-04's handover) -- inside the
+	// statement, so a person of another branch is no row at all, exactly like a person who does not exist. Every other
+	// read of the card runs after this one, in the same transaction, and only when it answered a row.
+	//
+	// employee_code is DISPLAY ONLY here (Q75 stays deferred: only /v1 writes it). admin_user_id is the ADR 0037 link
+	// (00129): the screen draws a linked manager's own protected fields read only. No personal detail, no address.
+	GetEmployeeCardInView(ctx context.Context, arg GetEmployeeCardInViewParams) (GetEmployeeCardInViewRow, error)
+	// The person's ADR 0037 link (00129), read inside a card write's own transaction after the row is locked: the
+	// domain stamps an owner's own protected change self_decided; a linked manager's is the database's belt's (00132) to
+	// refuse. A read: the link's two writers are elsewhere (managerlinks.sql's header).
+	GetEmployeeCardLink(ctx context.Context, arg GetEmployeeCardLinkParams) (*uuid.UUID, error)
 	// The address on file for ONE person (M10 EM-6): what the action card shows.
 	//
 	// 🔴 IT IS A SEPARATE READ FROM GetPanelEmployeeForAction, NOT A WIDENING OF IT.
@@ -2620,6 +2844,30 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A
 	// foreign id returns no row, which the caller reads as "not on this roster".
 	GetEmployeeEmail(ctx context.Context, arg GetEmployeeEmailParams) (GetEmployeeEmailRow, error)
+	// employeecard.sql -- the employee card (M17-05, ADR 0052 K6): the employment fields on employees, the
+	// three dictionaries, the dated pay type and the personal details (00123, 00124).
+	//
+	// internal/domain/tenant is the one caller (employeecard.go, payperiods.go, employeepersonal.go); every
+	// statement binds its own subject's tenant_id to @tenant_id beside RLS (§4.5's belt -- the package's
+	// query_test.go), and a write's tenant is SELECTED from a row of that tenant, never assigned.
+	//
+	// 🔴 THE PERSONAL DETAILS ARE NAMED BY THREE STATEMENTS AND NO OTHER (GetEmployeePersonalDetails,
+	// InsertEmployeePersonalDetails, UpdateEmployeePersonalDetails): the tap path, /v1, the feed, the ledger's
+	// readers and the CSV / XLSX / PDF writers never name the table (internal/domain/tenant's
+	// TestPersonalDetails_EveryNamingIsOnTheClosedList).
+	// ---------------------------------------------------------------- the employment fields --
+	// The card's employment fields of one employee. The hours come as text: numeric is never a float here
+	// (CLAUDE.md §6), and the domain reads the decimal as written.
+	// Q13 S6: the marker rides along so LockEmployeeEmployment's row converts to this one (employmentOf); unread here.
+	GetEmployeeEmployment(ctx context.Context, arg GetEmployeeEmploymentParams) (GetEmployeeEmploymentRow, error)
+	// --------------------------------------------------------- the /v1 employment (M17-43) --
+	// What GET and PUT /v1/employees/{ref}/employment answer, for one employee: the employment fields, the home venue and
+	// the ref the integrator knows it by (NULL when the venue was opened in the panel and carries none). NOT the position,
+	// the company label or the personal details: /v1 names none of them.
+	//
+	// ⚠️ THE VENUE'S TENANT PREDICATE SITS IN A LEFT JOIN ... ON (ListPanelEmployees' counted note): the composite key
+	// employees (location_id, tenant_id) -> locations is what makes another business's venue unreachable here.
+	GetEmployeeEmploymentAPI(ctx context.Context, arg GetEmployeeEmploymentAPIParams) (GetEmployeeEmploymentAPIRow, error)
 	// Everything the DECISION engine needs to know about the person tapping
 	// (M5-05). It is a SECOND read of the same table rather than a widening of
 	// GetEmployeeActivationContext above, and the reason is that the two answer
@@ -2706,6 +2954,7 @@ type Querier interface {
 	// 'invited' person is sent an invitation by the queue (K-15: an activated person gets none; a
 	// deactivated one could never spend it).
 	GetEmployeeInviteStatus(ctx context.Context, arg GetEmployeeInviteStatusParams) (string, error)
+	GetEmployeePersonalDetails(ctx context.Context, arg GetEmployeePersonalDetailsParams) (GetEmployeePersonalDetailsRow, error)
 	// The staff app's "Usual shift" line and the switch that allows it (M16-45, ADR 0050 (iv); Q52
 	// (1) (a), (2) (c)): the person's department's shift, and their PROFILE location's shift and name.
 	// The profile, not a tapped venue: the line says "usual", there is no tap, and it computes no late
@@ -2719,6 +2968,25 @@ type Querier interface {
 	// A person with no home venue (K-14) still gets a row: the location's three columns are NULL, so
 	// only a department's shift can apply, and the line names no venue.
 	GetEmployeeUsualShift(ctx context.Context, arg GetEmployeeUsualShiftParams) (GetEmployeeUsualShiftRow, error)
+	GetEmploymentTypeLabel(ctx context.Context, arg GetEmploymentTypeLabelParams) (string, error)
+	// businesserase.sql -- Q13-S5 / M16-61 (ADR 0051 §2.9.7-§2.9.9, K-A, K-D): the business eraser's own statements
+	// (internal/domain/tenant/businesserase.go). Every one runs inside an eraser transaction of tappa_app in the deleted
+	// business's own context (SET LOCAL app.tenant_id), after MarkErasureSource has locked the approved, open request
+	// (erasuresource.go) -- and names its tenant_id explicitly beside RLS (CLAUDE.md §4.5's belt and braces). The rest
+	// of the inventory is done by statements that already exist (DeactivateEmployee, cutOldBonds' four, the
+	// anonymisation's personal row and password deletes, RevokeAdminSessionsForAdmin, RevokeAllAPIKeys,
+	// DisconnectOAuthGrant, SetTenantStaffPasswordSignin) and by the two identity functions of 00186, which the eraser
+	// calls by hand (a definer is never named here).
+	//
+	// 🔴 NO STATEMENT HERE READS OR WRITES transactions, punch_events, site_punches, leave_records, leave_steps or tags
+	// (CLAUDE.md §4.3, K-D; the plaque keys are never touched). NONE HANDS A PERSONAL VALUE BACK TO GO: the lists are ids
+	// and a status, the readback is counts.
+	// The owner's membership that asked for the deletion (requested_by): the actor DisconnectOAuthGrant records for
+	// every grant the erasure ends (ADR 0051 §2.9.9, B4-D11). The row stays -- anonymised, disabled -- so the grants'
+	// revoked_by key holds.
+	GetErasureRequester(ctx context.Context, arg GetErasureRequesterParams) (uuid.UUID, error)
+	// The business's HR parameters (M17-20's hr_settings). No row: the caller answers the preset.
+	GetHRSettings(ctx context.Context, tenantID uuid.UUID) (GetHRSettingsRow, error)
 	// The recorded request after a claim found a row.
 	GetIdempotency(ctx context.Context, arg GetIdempotencyParams) (GetIdempotencyRow, error)
 	// GetIdempotency's twin for an OAuth grant (00106).
@@ -2895,6 +3163,30 @@ type Querier interface {
 	// them. Whether this entry is still in the tap's business day is the engine's question
 	// (M15-03), and ADR 0032 §A.6 says why this query does not need the classification
 	// while the cutoff stays fixed.
+	//
+	// A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a), user decision 2026-12-22). M17-29's
+	// void filter (two shapes, below) on the three record sets: the latest `in` (l) skips a
+	// voided entry, so the entry before it is the one asked about; the two "closed by a later `out`"
+	// probes (o, p) skip a voided `out`, so a voided checkout closes nothing. With no void the three
+	// void predicates hold for every row and the answer is today's (TestVoidedRecord_
+	// GetLastOpenTransactionSkipsIt, its void=false arms). The read is the same statement -- no new round, no row lock
+	// (transaction_voids is read plainly; the tap's lock inventory is unchanged) -- and a failure is
+	// this query's failure, on the path it already had. The engine (tap.PredictDirection, tap.Decide)
+	// is unchanged: only its input is.
+	// TWO SHAPES, MEASURED (M17-52 third-eye round, a person of 20 003 rows, as tappa_app): l stops at
+	// its first row that is not voided, so it probes transaction_voids' UNIQUE (tenant_id,
+	// transaction_id) per row. o and p may walk the person's whole out history under a generic plan
+	// (693 pages before M17-52), and a per-row probe there read 10 697; so they ask NOT IN over the
+	// business's voids, read once into a hashed SubPlan -- 695 pages (custom plan 11 -> 13).
+	// transaction_id is NOT NULL, so NOT IN is the anti-join. Named costs: the hash is the business's
+	// voids, read once per tap whose entry has a later out to check, so it grows with the business's
+	// lifetime void count (append-only; measured with 10 000 voids: custom plan 547 pages, 4.3 ms); and
+	// a business whose voids outgrow work_mem loses the hash and the probe becomes a scan of them per
+	// row. Narrowing the hash to the person's voids (joined to transactions on (tenant_id, id) with
+	// employee_id) was measured and refused (M17-52 final gate, 20 003-row person, 10 000 business
+	// voids, rolled back): custom 1 019-1 553 / generic 51 311 pages against this shape's 148-681 /
+	// 988-1 018 -- the join reads every void's record. p is a belt: a practice row is not voidable
+	// (00147's belt (d)), so no test can void one.
 	GetLastOpenTransaction(ctx context.Context, arg GetLastOpenTransactionParams) (Transaction, error)
 	// Debounce basis (CLAUDE.md section 5, row 5): the person's single most recent
 	// tap. Debounce is PER-PERSON, not per-tag, so a queue of different people can
@@ -2904,6 +3196,34 @@ type Querier interface {
 	// The most recent row under the ref, live or not: what GET /v1/employees/{ref} answers when
 	// no live row holds the ref (the deactivated one; ADR 0010 -- a ref's history is its rows).
 	GetLatestEmployeeByExternalRef(ctx context.Context, arg GetLatestEmployeeByExternalRefParams) (uuid.UUID, error)
+	// The person's facts for the employee card's annual leave section (M17-25), WITHOUT the leave lock -- the card is a
+	// read and does not queue behind a write. The profile venue answers ONE question: may the actor read the person's
+	// leave at all (ActLeaveRead over the card's own venue, M17-06's card)? No: the one answer ErrUnknownPerson. The
+	// records' own view is the dated unit's (view.go), never this venue's. A person with no home venue is readable by head
+	// office alone (K-14). A person not on this business's roster returns no row.
+	GetLeaveCardPerson(ctx context.Context, arg GetLeaveCardPersonParams) (GetLeaveCardPersonRow, error)
+	// The person's employment facts WITHOUT the leave lock (M17-17): the shift editor's day-type gate and badges are a
+	// read, and a read does not queue behind a write. Its answer is advisory -- the label arm's write takes the lock and
+	// asks the gate again (M17-23 step 10). A person not on this business's roster returns no row. No profile venue: the
+	// editor's view is the dated unit's (view.go), and the person's scope is the grid's question, asked before this read.
+	GetLeavePerson(ctx context.Context, arg GetLeavePersonParams) (GetLeavePersonRow, error)
+	// ONE RECORD BY ID, live or not -- the lookup of Confirm, Cancel and Decide (M17-22 choice 1). It must find a record
+	// that is no longer live (a second cancellation is told so), so it is the one statement here without the liveness
+	// anti-join (TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's named exception). The state is the four step flags;
+	// submitted_by is the actor who put a planned record to pending (Q90 (b)'s "writer", fourth round O1). No unit filter:
+	// the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist. created_by is
+	// NULL on an employee's own request (00180, M17-56), whose four-eyes writer is requester_link, the person's panel login
+	// frozen at the request (NULL when they had none).
+	// One submitted step at most (00144's unique key on (tenant_id, record_id, step)).
+	GetLeaveRecord(ctx context.Context, arg GetLeaveRecordParams) (GetLeaveRecordRow, error)
+	// The names of a label's unit: the plan write's 409 names another unit's label by its unit (Q85 (a)). No leave row.
+	GetLeaveUnitName(ctx context.Context, arg GetLeaveUnitNameParams) (GetLeaveUnitNameRow, error)
+	// One membership of this business as the link screen shows it: its name, address, role and status. No row: no
+	// membership here.
+	GetLinkMember(ctx context.Context, arg GetLinkMemberParams) (GetLinkMemberRow, error)
+	// One employee row as the Managers page reads it for "Invite as manager" (ADR 0037 §10 T148-4: the URL carries the
+	// employee's id, never an address -- the server reads the name and the address here). No row: not this business's.
+	GetLinkRow(ctx context.Context, arg GetLinkRowParams) (GetLinkRowRow, error)
 	// ===========================================================================================
 	// THE INTEGRATION API'S EMPLOYEE (M11 API-6; ADR 0028 §9, K-14, K-15, K-16, K-18, K-21, K-24).
 	// internal/domain/tenant (staffapi.go) is the one caller; it runs these inside the API's write
@@ -2937,6 +3257,9 @@ type Querier interface {
 	// an inactive venue's or a suspended business's screen shows no code. The composite key makes the
 	// join one row and the tenants join is by primary key; no digest is returned.
 	GetLiveQRDisplayForScreen(ctx context.Context, arg GetLiveQRDisplayForScreenParams) (GetLiveQRDisplayForScreenRow, error)
+	// A live template of this business: its unit, its name and the week it was saved from. Its deletion reads it first,
+	// for the unit's scope; the UPDATE then names deleted_at IS NULL again.
+	GetLiveShiftTemplate(ctx context.Context, arg GetLiveShiftTemplateParams) (GetLiveShiftTemplateRow, error)
 	// locations.sql -- tenant-scoped location reads for proof-of-place, plus the one
 	// read the activation page needs. EVERY query here carries an explicit tenant_id
 	// filter (CLAUDE.md section 4.5, belt + braces on RLS).
@@ -3016,6 +3339,12 @@ type Querier interface {
 	// it must be RECORDED (hand-off N5). All this does is make sure the decision is
 	// never made on another tenant's evidence.
 	GetLocationForTap(ctx context.Context, arg GetLocationForTapParams) (GetLocationForTapRow, error)
+	// The venue this business has bound to the integrator's ref, NOT locked (M17-43): the employment PUT names a home
+	// venue by its ref and resolves it before it takes its unit keys. A ref another business holds -- a holding peer's
+	// included -- is no row here (RLS and the explicit predicate), the same answer as a ref nobody holds, so the 404 tells
+	// the caller nothing about other businesses (the card's Kabul 6). M17-44: GET /v1/shifts' `location` filter resolves
+	// its ref here too, in the shifts read's own transaction; a venue whose external_ref is NULL is never found by it.
+	GetLocationIDByExternalRef(ctx context.Context, arg GetLocationIDByExternalRefParams) (uuid.UUID, error)
 	// THE ACTIVATION READ (M5-02 phase B / Q14): the network name the page asks the
 	// employee to join, for ONE location. Separate from the two queries above on
 	// purpose -- neither of them is the activation path. GetLocationByIP is keyed by
@@ -3094,6 +3423,8 @@ type Querier interface {
 	// required even though RLS is on, and both LEFT JOINs restate it in their own ON
 	// clause. A foreign id returns no row, which the caller reads as "not on this
 	// roster" -- never as another tenant's person.
+	// Q13 S6: the 00181 marker -- the action card draws no way back for an anonymised person, and the unarchive
+	// reads it before the integration's rule (an anonymised row with no home venue carries 'deleted-<id>').
 	GetPanelEmployeeForAction(ctx context.Context, arg GetPanelEmployeeForActionParams) (GetPanelEmployeeForActionRow, error)
 	// One venue, for the edit form and for the BEFORE half of the audit row.
 	//
@@ -3152,6 +3483,16 @@ type Querier interface {
 	// Seq Scan a 23-row sessions table (on a large one they probe sessions_tenant_idx
 	// (tenant_id, employee_id), as ListPanelEmployees measures), 1.3 ms.
 	GetPanelPersonSummary(ctx context.Context, arg GetPanelPersonSummaryParams) (GetPanelPersonSummaryRow, error)
+	// The two per-person facts behind the confirmation page's conditional sentences (security delta MEDIUM-1, MEDIUM-2),
+	// read in the business's own context:
+	//   at_partner_sites  some record of this person is a holding tap at a partner's site (site_tenant_id set, 00043):
+	//                     the partner's site_punches projection (00046) keeps the name, and it stays after the membership
+	//                     ends -- so the measure is the person's own records, not today's membership;
+	//   in_feed           some event of this person's in the business's own punch feed carries their reference or staff
+	//                     code (punch_feed writes both on every ok tap, connected or not -- 00049); a key made later can
+	//                     page them out.
+	// §4.5: both arms carry the explicit tenant predicate beside RLS. Neither reads an evidence or decision column.
+	GetPersonAnonymiseCosts(ctx context.Context, arg GetPersonAnonymiseCostsParams) (GetPersonAnonymiseCostsRow, error)
 	// ============================================================================
 	// M6-09 PHASE B — THE WRITE SIDE. Everything above this line is a SELECT or an
 	// idempotent provisioning INSERT the TAP path owns; everything below is the
@@ -3347,6 +3688,26 @@ type Querier interface {
 	// as "no cursor" and answers with the first page -- more of the caller's OWN roster,
 	// never somebody else's.
 	GetRosterCursorAnchor(ctx context.Context, arg GetRosterCursorAnchorParams) (string, error)
+	// The unit a write names: its venue, and -- when a department is named -- the venue that department really sits
+	// under (NULL when there is no such department in this business). The writer asks the scope about both venues and
+	// refuses a pair whose two halves disagree (00142's named cost (b): the database holds no key for it).
+	GetShiftUnit(ctx context.Context, arg GetShiftUnitParams) (GetShiftUnitRow, error)
+	// Whom a person notice goes to, read when it is sent: the employee's address as stored ("": none any
+	// more), their name and the business's name with its VIES verdict (ADR 0051 §2.3.6: a name is written
+	// only for a verified business).
+	GetStaffNoticeRecipient(ctx context.Context, arg GetStaffNoticeRecipientParams) (GetStaffNoticeRecipientRow, error)
+	// The page's POST: the link its token names, LOCKED, with the facts that decide whether it may set a
+	// password. live and address_holds are computed here, by the database's clock and citext's equality:
+	// the link must still work AND the address it went to must still be the employee's ([B2-H2]: an address
+	// changed by any path kills the link). The digest of the token goes in; nothing secret comes out.
+	GetStaffPasswordLinkForUse(ctx context.Context, arg GetStaffPasswordLinkForUseParams) (GetStaffPasswordLinkForUseRow, error)
+	// The resolver's row RE-READ in its own business, under the lock above: the resolver ran a moment
+	// earlier and outside any transaction, so every one of its filters is asked again here -- the address
+	// (citext, the column's own equality), the business not suspended and its switch on, the person's app
+	// sign-in not revoked, active or invited with a live EMPLOYER invitation (Q59 (b)), and no active panel
+	// administrator of this business holding the address. No row: something changed, and nothing is sent.
+	// The address comes back in the spelling the business stored -- the one the link goes to.
+	GetStaffPasswordTarget(ctx context.Context, arg GetStaffPasswordTargetParams) (GetStaffPasswordTargetRow, error)
 	// One plaque, for the detail/edit card. Same column set as the list -- no
 	// aes_key_ref (see the header), and encoded_at for the list's reason.
 	//
@@ -3395,7 +3756,8 @@ type Querier interface {
 	// described where they are declared; the display sentence lives in internal/handler.
 	//
 	// staff_shift_visible (00116, M16-45) is the owner's "these are my staff's real shifts" switch,
-	// drawn on this screen beside the business's other facts.
+	// drawn on this screen beside the business's other facts; staff_password_signin (00182, M16-51) the
+	// owner's "staff may sign in to the app with a password" switch.
 	GetTenantAccount(ctx context.Context, tenantID uuid.UUID) (GetTenantAccountRow, error)
 	// The activation family's per-page read (M10 WL-13; ADR 0023's WL-13 note): the brand
 	// fields a page draws, the business's NAME (the logo's alt) and whether VIES confirmed
@@ -3505,6 +3867,27 @@ type Querier interface {
 	// if the stored name is one the Go runtime cannot load, because an unparseable
 	// zone must not cost the manager their page.
 	GetTenantClock(ctx context.Context, tenantID uuid.UUID) (GetTenantClockRow, error)
+	// Whether this business has EVER had a connected system -- one half of the confirmation page's second conditional
+	// sentence (GetPersonAnonymiseCosts below is the other). The set is closed and read in this one statement:
+	//   api_keys           any key ever created, revoked included (revocation is an UPDATE; tappa_app has no DELETE, 00051)
+	//   oauth_grants       any grant ever made, revoked included (the same; 00104)
+	//   webhook_endpoints  any endpoint ever set, active or not (00048; tappa_app has no DELETE)
+	//   tenants.rms_connected_at  the operator's connected-system mark (00166) as it is now -- op_set_rms_connected(off)
+	//                      NULLs it, so it alone does not say "ever";
+	//   audit_log 'tenant.rms_connected_set'  the business's own trail row of every mark the operator ever set (00166
+	//                      writes it with each accepted "on" that changed the row; tappa_app SELECTs audit_log and has no
+	//                      UPDATE or DELETE on it) -- the "ever" of the RMS mark after it was cleared.
+	// Each is a way a person's external_ref, employee_code or name can have left the panel (/v1 reads, webhook bodies, the
+	// RMS). "Ever" is the measure because what was sent stays sent. A business that does not exist (or RLS hides) answers
+	// false: every arm is an EXISTS. §4.5: every arm carries the explicit tenant predicate beside RLS.
+	GetTenantEverConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	// When the operator opened this business's corrections (M17-46's switch, 00166's feed_corrections_from), NULL while
+	// closed -- the ONE read of GET /v1/manual-records' switch (M17-53; tenant.FeedCorrections, behind ledger's
+	// CorrectionsSwitch). It runs in the manual records read's own transaction, under that read's statement bound
+	// (tenant.APIReadTimeout), before the page: a record is listed only when written at or after the instant it answers.
+	// §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is RLS's; a business that does not exist, or one
+	// RLS hides, is no row -- pgx.ErrNoRows, answered as an outage (503), never as "open" and never as "closed".
+	GetTenantFeedCorrectionsFrom(ctx context.Context, tenantID uuid.UUID) (*time.Time, error)
 	// The logo's bytes and the type they are served as, for the logo routes (WL-6).
 	// Addressed by tenant AND digest: another tenant's digest and a digest nobody stored
 	// both find no row -- the same pgx.ErrNoRows, which WL-6 turns into the same 404
@@ -3530,11 +3913,31 @@ type Querier interface {
 	// subject, tenant_branding. tenants.id is bound to the same parameter as well: each
 	// table this statement reads names the tenant (section 4.5).
 	GetTenantPanelBrand(ctx context.Context, tenantID uuid.UUID) (GetTenantPanelBrandRow, error)
+	// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
+	// rms_connected_at). SEVEN READERS: the panel's (M17-55, and M17-54's drawing and early refusals;
+	// tenant.Staff.Connected), /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen), since M17-44 GET /v1/shifts'
+	// `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own transaction, beside its rows; it gates nothing
+	// there, false answers authoritative true), since M17-47 the week lock's writers (worklock: the panel's lock and unlock
+	// rules, and the /v1 venue lock, each in its own write's transaction; a row-less business is an error), the Work Hours
+	// grid (its presses) and the tap's week lock step (checkin, in a savepoint of the decision's transaction, only while
+	// the parity switch is on), and since M17-54 the panel's gate on the connected system's fields (tenant's
+	// rmsConnectedTx, in each write's own transaction: writeEmployment, SetPayType, Move and SaveVenue; a row-less business
+	// is an error, never "not connected"). M17-44b's closure of the panel's slices reads the mark with its own FOR SHARE
+	// statement (LockTenantRMSConnected), not this one. For the gate:
+	// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
+	// in its own bounded transaction, before the route's work: a mark cleared while a request is past
+	// this read lets that one request finish (the gate decides the next request, as the suspension gate
+	// does -- ADR 0025 limit 6). §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is
+	// RLS's; a business that does not exist, or one RLS hides, is no row -- pgx.ErrNoRows, answered as an
+	// outage (503), never as "open".
+	GetTenantRMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// What the staff app's My hours read needs about the business (M16-31): the window and the zone
 	// (the window is whole weeks in the business's zone).
 	GetTenantStaffHours(ctx context.Context, tenantID uuid.UUID) (GetTenantStaffHoursRow, error)
 	// The My hours window BEFORE an owner's change, locked, for the trail's "before" (M16-30).
 	GetTenantStaffHoursWeeksForUpdate(ctx context.Context, tenantID uuid.UUID) (*int16, error)
+	// The password sign-in switch BEFORE an owner's change, locked, for the trail's "before" (M16-51).
+	GetTenantStaffPasswordSigninForUpdate(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// The switch's value BEFORE an owner's change, locked, for the trail's "before" (Accounts.Save's
 	// rule: the row describes the change that happened, not one read a moment earlier).
 	GetTenantStaffShiftVisibleForUpdate(ctx context.Context, tenantID uuid.UUID) (bool, error)
@@ -3560,6 +3963,12 @@ type Querier interface {
 	// one RLS hides, is no row: pgx.ErrNoRows, which the checkpoint answers as an outage (503), never
 	// as "not suspended".
 	GetTenantSuspended(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	// The business's zone and its first instant (00001's created_at): the range a connected system's week lock may name
+	// (M17-47 choice 1) -- from the week the business was created in, in its own zone, to the business's current week. Read
+	// in the /v1 week lock's own transaction, before any statement that carries the asked week (CLAUDE.md §7: the client's
+	// date is checked in Go, never sent to a query out of range). §4.5: `id = @tenant_id` is the explicit predicate and
+	// app.tenant_id is RLS's; a business with no row is pgx.ErrNoRows, an error, never "in range".
+	GetTenantWeekLockRange(ctx context.Context, tenantID uuid.UUID) (GetTenantWeekLockRangeRow, error)
 	// WHO decided this record, and how. Read ONLY after a unique violation, to answer
 	// the one question the refusal cannot answer on its own: was it you?
 	//
@@ -3577,6 +3986,14 @@ type Querier interface {
 	// foreign transaction id simply matches nothing here, so this cannot become an
 	// oracle for whether an id exists in another business.
 	GetTransactionReview(ctx context.Context, arg GetTransactionReviewParams) (GetTransactionReviewRow, error)
+	// The decision banner's read-back (internal/domain/ledger Reader.Decision, M17-04 audit D2): how a record was decided,
+	// only when the record is one the panel's view shows -- the read side's PUNCH shape on the record (its venue in the
+	// view AND its person's home in it; internal/db/scopefilter_test.go). Another branch's record matches nothing, so
+	// "?done=approved&for=<id>" confirms nothing about it. GetTransactionReview above stays the decision path's own read
+	// (the domain asks the scope there itself).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): both tables by @tenant_id, on top of RLS.
+	GetTransactionReviewInView(ctx context.Context, arg GetTransactionReviewInViewParams) (string, error)
 	// webhooks.sql -- the owner's webhook endpoint (M11 API-9, ADR 0028 §6; table from migration 00048).
 	//
 	// Every statement runs inside WithTenant and carries an explicit tenant_id filter (CLAUDE.md §4.5,
@@ -3592,6 +4009,15 @@ type Querier interface {
 	// The endpoint with its sealed key, for a request that signs (the ping). The key is opened with the
 	// row's own id as AAD, so a sealed value moved to another row does not open.
 	GetWebhookEndpointForSigning(ctx context.Context, tenantID uuid.UUID) (GetWebhookEndpointForSigningRow, error)
+	// Whether the person holds a link that still works: then a request sends NOTHING (ADR 0051 §2.3,
+	// [H51-d]) -- the link in their inbox is the answer, and a stranger asking again cannot replace it.
+	HasLiveStaffPasswordLink(ctx context.Context, arg HasLiveStaffPasswordLinkParams) (bool, error)
+	// Hold's one statement (choice 6): every unit's key SHARED, in the caller's order (the keys' byte order, deduplicated by
+	// the caller; a unit is 'location:department-or-dash'), then -- in the same statement, after the keys -- the
+	// transaction's declaration of the unit-weeks it checked (tappa.hr_unit_weeks, transaction-local: the belt reads it).
+	// Only internal/domain/worklock calls this (redline R5g). The subquery's ORDER BY is the acquisition order: a volatile
+	// target is evaluated after the sort.
+	HoldUnitWeeks(ctx context.Context, arg HoldUnitWeeksParams) (HoldUnitWeeksRow, error)
 	// apikeys.sql -- the integration API's keys (M11 API-3, ADR 0028 §3; migration 00051).
 	//
 	// Every statement here runs inside WithTenant and carries an explicit tenant_id filter (CLAUDE.md
@@ -3608,16 +4034,114 @@ type Querier interface {
 	// so it writes no audit row either (TestApiKeyRevocation_ConcurrentAndBulkAreSafe).
 	// id and created_at are the table's defaults; tappa_app cannot write them (00051).
 	InsertAPIKey(ctx context.Context, arg InsertAPIKeyParams) (InsertAPIKeyRow, error)
+	// One worked slice from the connected system. THE UNIT PAIR IS CHECKED IN THE STATEMENT, as the panel's
+	// InsertPlannedShift does: with a department named, the row is written only when that department sits under the
+	// venue -- a mismatched pair writes NO ROW.
+	InsertAPIPlannedShift(ctx context.Context, arg InsertAPIPlannedShiftParams) (uuid.UUID, error)
+	// ---------------------------------------------- the plan write from the API (M17-44b) --
+	//
+	// THE CONNECTED SYSTEM'S REPLACE-DAY (docs/plan/m17-ik.md M17-44b choices 3, 4; migration 00178): the panel's three
+	// statements (shifts.sql's InsertReplaceDaysEntry, InsertShiftLogChild, InsertPlannedShift) with NO WRITER. They run
+	// only inside the /v1 runner's transaction (internal/apikey's Writes marks it 'api'), so every row's source DEFAULT is
+	// 'api' and 00178's CHECK takes the NULL writer; in an unmarked transaction the same rows are 'panel' with no writer,
+	// which the CHECK refuses. 00178's closure belt refuses them at a business that is not connected. §4.5: tenant_id is
+	// named in every statement and every subquery.
+	// The API write's parent entry (kind replace_days): its unit is the write's; every child names it again (00142's
+	// child belt -- its writer comparison holds NULL against NULL).
+	InsertAPIReplaceDaysEntry(ctx context.Context, arg InsertAPIReplaceDaysEntryParams) (uuid.UUID, error)
+	// A child of the API write's parent: 'created' for a slice it inserted, 'removed' for a live slice it replaced.
+	InsertAPIShiftLogChild(ctx context.Context, arg InsertAPIShiftLogChildParams) error
 	// id, created_at, used_at and cancelled_at are not tappa_app's to write (00077). The row is written
 	// FROM the inviter's own membership row: an active OWNER of this business (the panel's policy gate
 	// decided first; this is the belt -- no row, nothing written). tenant_id is the source row's own.
 	InsertAdminInvite(ctx context.Context, arg InsertAdminInviteParams) (InsertAdminInviteRow, error)
+	// A dated annual allowance row (M17-25). created_by is the transaction's actor (00144's actor belt); 00144's own-row
+	// belt refuses a linked manager's own row (leave_not_on_own_row). days 0-366 is checked at the boundary first.
+	InsertAnnualEntitlement(ctx context.Context, arg InsertAnnualEntitlementParams) (uuid.UUID, error)
+	// A template application's parent entry (kind apply_template). ITS UNIT IS THE TEMPLATE'S, READ IN THE STATEMENT, AND
+	// THE TEMPLATE IS LIVE (the D5 hand-over: an entry names only its own unit's live template) -- a deleted template, or
+	// one of another business, writes NO ROW, which the writer reads as the template's absence.
+	InsertApplyTemplateEntry(ctx context.Context, arg InsertApplyTemplateEntryParams) (uuid.UUID, error)
+	// One OPEN request per business (business_deletion_requests_one_open_key): while one is open this
+	// inserts nothing and returns no row (pgx.ErrNoRows -- the repeat: no write, no notice, the same
+	// answer). requested_at is the trigger's (now()), the stamps are born NULL.
+	InsertBusinessDeletionRequest(ctx context.Context, arg InsertBusinessDeletionRequestParams) (InsertBusinessDeletionRequestRow, error)
+	// ------------------------------------------------- templates and copying a week (M17-15) --
+	//
+	// A COPY AND A TEMPLATE ARE THE EDITOR'S WRITE REPLAYED (HR-REF §2.10, §2.12/6): their rows are written by
+	// InsertPlannedShift and their children by InsertShiftLogChild, under a parent of their own kind. A template is the
+	// unit's configuration, not evidence: its slots are written once, by the transaction that writes the template, and
+	// never after (the card's D5 hand-over); its one change is its deletion (00142's shift_templates_stamp_the_deletion).
+	// A copy's parent entry (kind copy_week): the unit and the week it was copied from.
+	InsertCopyWeekEntry(ctx context.Context, arg InsertCopyWeekEntryParams) (uuid.UUID, error)
+	// A tier's value from @effective_from ("from today" -- the writer refuses any other day; ADR 0052 K2).
+	InsertDayCutoffTierHistory(ctx context.Context, arg InsertDayCutoffTierHistoryParams) (InsertDayCutoffTierHistoryRow, error)
+	// One day's exception (NULL = the exception withdrawn: a tombstone).
+	InsertEmployeeDayCutoffException(ctx context.Context, arg InsertEmployeeDayCutoffExceptionParams) (InsertEmployeeDayCutoffExceptionRow, error)
+	// A person's value from @effective_from (NULL = back to the cascade). source and created_at are the database's; 00160's
+	// belts check the writer is the transaction's actor and not the person's own linked manager login.
+	InsertEmployeeDayCutoffHistory(ctx context.Context, arg InsertEmployeeDayCutoffHistoryParams) (InsertEmployeeDayCutoffHistoryRow, error)
+	// The first password. Run only when UpdateEmployeePassword changed nothing, under the business's lock
+	// (LockTenantForInviteLimits), so two settings of one person cannot both insert. The address is the
+	// link's link_email (UpdateEmployeePassword says why).
+	InsertEmployeePassword(ctx context.Context, arg InsertEmployeePasswordParams) (int64, error)
+	InsertEmployeePayPeriod(ctx context.Context, arg InsertEmployeePayPeriodParams) (uuid.UUID, error)
+	InsertEmployeePersonalDetails(ctx context.Context, arg InsertEmployeePersonalDetailsParams) (uuid.UUID, error)
+	// One dated row of the person's home-unit history (M17-08, migration 00127): the unit the employees row
+	// holds NOW, from @effective_from (a Monday the caller worked out in the business's zone --
+	// internal/domain/tenant's writer). Written in the same transaction as CreateEmployee or MoveEmployee, right
+	// after it, so the pair copied here is the pair that statement just validated (the department belongs to the
+	// venue); nothing a request supplied is the unit.
+	//
+	// A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows: an API-managed employee, K-14, is unit-less). The
+	// panel never writes such a person, so the writer reads zero rows as a fault.
+	//
+	// created_by IS THE TRANSACTION'S ACTOR, and 00127's trigger refuses anything else (42501); source is not
+	// named -- tappa_app cannot write it, and its DEFAULT is 'panel'. id and created_at are the database's.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, and that row is
+	// matched by @tenant_id as a top-level conjunct, on top of RLS and the composite keys.
+	InsertEmployeeUnitAssignment(ctx context.Context, arg InsertEmployeeUnitAssignmentParams) (InsertEmployeeUnitAssignmentRow, error)
+	// InsertEmployeeUnitAssignment's /v1 twin (M17-43, migration 00167): the unit the employees row holds NOW, from
+	// @effective_from, written inside the /v1 runner's transaction. created_by is not named -- the writer is an API key or
+	// an OAuth grant, not an admin_users row (its id is in the trail, K-23) -- and source is not named either: its DEFAULT
+	// reads the runner's 'api' marker (00167), and 00127's CHECK holds that an api row names no writer. Without the marker
+	// the DEFAULT is 'panel' and the same CHECK refuses the writer-less row, so this statement cannot write a panel row.
+	//
+	// A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows); the writer sets the venue first, in the same transaction.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, matched by @tenant_id as a
+	// top-level conjunct, on top of RLS and the composite keys.
+	InsertEmployeeUnitAssignmentAPI(ctx context.Context, arg InsertEmployeeUnitAssignmentAPIParams) (InsertEmployeeUnitAssignmentAPIRow, error)
+	InsertEmploymentTypeLabel(ctx context.Context, arg InsertEmploymentTypeLabelParams) (string, error)
+	// THE MATERIALISER'S SETTINGS ROW, written after the six type rows.
+	InsertHRSettingsPreset(ctx context.Context, arg InsertHRSettingsPresetParams) error
+	// A Work Hours record (M17-22's Mark): no unit, no plan entry (00144 choice 3). created_by is the transaction's actor
+	// (00144's actor belt); id and created_at are the database's. The cast keeps the writer a value: a panel record always
+	// names one (00180's leave_records_writer_unless_requested).
+	InsertLeaveRecord(ctx context.Context, arg InsertLeaveRecordParams) (uuid.UUID, error)
+	// The employee's own request: origin 'employee', born 'pending', no writer, no unit; requester_link is the person's
+	// link read by LockLeaveRequester (NULL when they have none). 00180's CHECKs and belts hold every part again.
+	InsertLeaveRequest(ctx context.Context, arg InsertLeaveRequestParams) (uuid.UUID, error)
+	// One transition of a record (Confirm's submitted / approved, Decide's approved / rejected, Cancel's cancelled). 00144's
+	// lifecycle belt judges it under the person's leave lock; a second of the same step is the unique key's 23505. reason is
+	// a rejection's alone (NULL otherwise), trimmed and 1-1000 characters -- checked at the boundary before it gets here.
+	InsertLeaveStep(ctx context.Context, arg InsertLeaveStepParams) error
+	// THE MATERIALISER'S TYPE ROW (M17-20 choice 9): the preset's row for one code, or nothing when the business has it
+	// already. The caller writes the six in leaverules' closed code order, then the settings row, so two first writes of
+	// one business wait on each other at the unique key instead of deadlocking. The two day counts are NULL for every
+	// type but sick and maternity (00144's leave_types_days_on_limited_types): the caller passes NULL there.
+	InsertLeaveTypePreset(ctx context.Context, arg InsertLeaveTypePresetParams) error
 	// THE MANAGER'S OWN RECORD AT A PEER'S VENUE (M11 API-1c, ADR 0027 §9 "Manuel kayıt"; K-1a: the
 	// record is the EMPLOYER's). InsertManualTransaction's statement and its narrowing, with the
-	// venue a PEER's: site_tenant_id and site_location_id are set, location_id and tag_uid are NULL
-	// (K-30: a row naming a site names no local venue and no plaque). Everything above that statement
-	// says about verdict, channel, practice, queued, the absent evidence columns, trust and the
-	// deactivated employee holds here word for word.
+	// venue a PEER's -- and verdict still the LITERAL 'ok' (M17-50): a pending holding manual row is never
+	// born, because its decision would reach the site's projection (00112's holding_feed, ADR 0052 Ç2 and
+	// open topic 16 -> (a)); internal/domain/manual refuses a branch manager, a linked head-office
+	// manager's own record and a "send for review" here, and 00133's trigger refuses them again.
+	// site_tenant_id and site_location_id are set, location_id and tag_uid are NULL (K-30: a row naming a
+	// site names no local venue and no plaque). Everything above that statement says about channel,
+	// practice, the absent evidence columns, trust and the deactivated employee holds here word for word;
+	// queued is the literal false that goes with the literal 'ok'.
 	//
 	// 🔴 WHERE THE TWO SITE VALUES COME FROM. Not the form: the form posts a location id, and the
 	// caller resolves it through holding_site_locations -- the closed list's reader of a PEER's venues
@@ -3641,10 +4165,10 @@ type Querier interface {
 	// narrowing in a Go file where the next edit can widen it silently. Here the narrowing
 	// IS the statement:
 	//
-	//	verdict   literal 'ok'      this path cannot produce reject, flag or ignored
+	//	verdict   'ok' or 'flag'    from one boolean; this path cannot produce reject or ignored
 	//	channel   literal 'manual'  and therefore cannot masquerade as a tap
 	//	practice  literal false     a manager's keystroke is nobody's training tap
-	//	queued    literal false     queued is the APPROVAL queue (00005: flag -> true)
+	//	queued    = the flag        queued is the APPROVAL queue (00005: flag -> true)
 	//	tag_uid / ctr / sun_valid / source_ip / ip_match /
 	//	gps_lat / gps_lng / gps_match / the four policy columns
 	//	                            NOT IN THE COLUMN LIST AT ALL -> NULL
@@ -3658,17 +4182,25 @@ type Querier interface {
 	// never applied, and internal/domain/checkin's insertParams already refuses to write
 	// it for the same reason.
 	//
-	// 🔴 verdict = 'ok' IS A DECISION, NOT A DEFAULT, and it is the one thing here worth
-	// arguing with. Section 4.6 says a tap with insufficient evidence is flagged, and a
-	// manual record has NO machine evidence at all -- so `flag` looks like the careful
-	// answer. It is not: Q18 says the record "always rests on a human's declaration", and
-	// the declaration IS the evidence, carried by entered_by, which names somebody
-	// answerable. A flagged manual record would sit in the approval queue forever (the
-	// person who would approve it is the person who wrote it), its hours would stay out
-	// of the payroll total (internal/domain/ledger's endpointState), and the manager
-	// closing a forgotten checkout would find the total still short -- which is the exact
-	// failure Q18 exists to prevent. What makes the row honest is not a worse verdict but
-	// the CHANNEL, which every report already separates.
+	// 🔴 verdict IS 'ok' OR 'flag' AND NOTHING ELSE, AND WHICH ONE IS A DECISION MADE ABOVE THIS STATEMENT
+	// (M17-50, ADR 0052 Ç2; ADR 0037 §9 question 2 (a)). It used to be the literal 'ok', argued as "the
+	// declaration IS the evidence, carried by entered_by" -- with the corollary that a flagged manual record
+	// would sit in the queue forever because "the person who would approve it is the person who wrote it".
+	// That corollary no longer holds: since M17-50 a manual flag is decided by SOMEBODY ELSE (four eyes,
+	// 00134's manual_review_four_eyes), so a flag is no longer a dead end. The rule that chooses is one pure
+	// function, internal/domain/manual.VerdictFor: 'ok' only when the writer is an active owner or an
+	// active manager of the whole business ('all' mode), the record is not a linked manager's OWN, and the
+	// writer did not ask to send it for review; otherwise 'flag'. Q18's cost ("the total stays short until
+	// somebody approves it") is ACCEPTED for those writers (ADR 0037 §9 question 2 (a)) and is exactly the
+	// Awaiting state the report already has (internal/domain/ledger's endpointState); for the approvers'
+	// own ordinary records it does not arise, because those are still written 'ok'.
+	//
+	// THE NARROWING STAYS IN THE STATEMENT: the only input is a boolean (@pending), and the CASE below can
+	// produce 'ok' or 'flag' and nothing else -- never reject or ignored. queued follows the verdict, as the
+	// tap engine writes it (queued = verdict is flag). The database belts the choice (00133's
+	// transactions_manual_names_its_writer): an 'ok' needs an owner or an 'all' writer
+	// (manual_record_ok_writer), a linked manager's own record is never 'ok' (manual_record_self_ok).
+	// What makes the row honest is still, first of all, the CHANNEL, which every report separates.
 	//
 	// 🔴 trust IS PASSED AND IT IS THE BASELINE (section 5: 20 + 50 IP + 30 GPS). It
 	// measures EVIDENCE, not outcome (M4-06), so a record with neither place-proof scores
@@ -3724,8 +4256,7 @@ type Querier interface {
 	// 🔴 type IS A PARAMETER AND IT IS THE ONLY ONE THAT SHAPES THE RECORD'S MEANING.
 	// It is cast to text (not sqlc.narg), so Go cannot pass NULL; transactions_type_check
 	// refuses anything but 'in'/'out'; and transactions_ok_has_direction refuses a NULL
-	// one anyway because verdict is the literal 'ok' above. Three layers, none of them a
-	// Go `if`.
+	// one anyway on an 'ok' row. Three layers, none of them a Go `if`.
 	//
 	// THE THREE OTHER PARAMETERS ARE CAST FOR THE SAME REASON, and it is a real
 	// difference rather than decoration: trust, entered_by and employee_id are nullable
@@ -3736,9 +4267,11 @@ type Querier interface {
 	InsertManualTransaction(ctx context.Context, arg InsertManualTransactionParams) (InsertManualTransactionRow, error)
 	// THE MANAGER'S RECORD THAT ANSWERS AN EMPLOYEE'S CLAIM, FILED AT THE CLAIM'S ANCHOR'S VENUE (M15-16,
 	// ADR 0032 §C.4: "mekân = çapanın mekânı"). InsertManualTransaction's statement and its narrowing --
-	// verdict 'ok', channel 'manual', practice and queued false, no evidence column named, trust a
-	// parameter, entered_by required -- word for word, with ONE difference: location_id is READ FROM THE
-	// ANCHOR ROW rather than from the employee row.
+	// verdict 'ok' or 'flag' from one boolean, channel 'manual', practice false, queued the flag, no evidence
+	// column named, trust a parameter, entered_by required -- word for word, with ONE difference: location_id
+	// is READ FROM THE ANCHOR ROW rather than from the employee row. A claim's approval passes @pending
+	// false (its record is 'ok' -- ADR 0052 open topic 17 -> (a): only head office approves, and
+	// internal/domain/manual refuses rather than write a pending approval).
 	//
 	// 🔴 WHY THE ANCHOR AND NOT THE HOME VENUE. InsertManualTransaction files at the person's home venue
 	// and calls that a COUNTED LIMIT: "there is no tapped location here". For a claim there IS one -- the
@@ -3754,6 +4287,23 @@ type Querier interface {
 	// department is not a venue). created_at is not named: the database's clock (00068's decision trigger
 	// holds the row to being written no earlier than the claim).
 	InsertManualTransactionAtAnchor(ctx context.Context, arg InsertManualTransactionAtAnchorParams) (InsertManualTransactionAtAnchorRow, error)
+	// THE DAY MODAL'S MANUAL RECORD, FILED AT THE VENUE THE MANAGER CHOSE (M17-30 choice 3; PAGES §B.9).
+	// InsertManualTransaction's statement and its narrowing -- verdict 'ok' or 'flag' from one boolean, channel
+	// 'manual', practice false, queued the flag, no evidence column named, trust a parameter, entered_by required --
+	// word for word, with ONE difference: location_id is the PARAMETER, for everybody, not the profile's.
+	//
+	// 🔴 WHY A POSTED VENUE IS NOT "THE MANAGER'S GUESS" HERE. InsertManualTransaction keeps the profile venue so a
+	// form cannot mis-file somebody; the modal's dialog is where a manager files the shift a person covered at another
+	// branch, the record §5 wants at the TAPPED venue. The venue is still resolved by the database, never trusted: the
+	// join reads it inside THIS tenant and ACTIVE (an unknown, a foreign or an archived venue is ZERO ROWS, never a
+	// foreign write; the composite FK (location_id, tenant_id) is the braces), and internal/domain/manual holds a
+	// branch manager to the venues in their scope before the statement runs (writerInScope; ErrVenue, the same answer
+	// as a venue that does not exist).
+	//
+	// department_id IS THE EMPLOYEE'S, the pair the tap path writes for a tap at another branch
+	// (internal/domain/checkin: f.departmentID = emp.DepartmentID, whatever plaque was tapped): a department is not a
+	// venue (InsertManualSiteTransaction's sentence), so the two paths never file one shift two ways.
+	InsertManualTransactionAtVenue(ctx context.Context, arg InsertManualTransactionAtVenueParams) (InsertManualTransactionAtVenueRow, error)
 	// oauth.sql -- the OAuth 2.0 "Connected apps" statements (issue #37 phase 1; ADR 0047 §4.5, §5.2,
 	// §5.3, §6, §8.1, §11.3, §12; migrations 00104-00106).
 	//
@@ -3792,6 +4342,27 @@ type Querier interface {
 	// expires_in is the token response's (§5.4, the "Uygulama notları": from expires_at, by the
 	// database's clock, rounded down -- never a constant 3600).
 	InsertOAuthToken(ctx context.Context, arg InsertOAuthTokenParams) (InsertOAuthTokenRow, error)
+	// ---------------------------------------------------------------- the roster's labels (M17-23) --
+	//
+	// A ROSTER LABEL IS A LEAVE RECORD (Ç4): origin 'shift_plan', born 'planned', one day, naming the unit that wrote it and
+	// the plan's parent entry (00144: plan_is_born_planned, plan_names_its_unit, plan_names_its_entry, plan_is_one_day;
+	// leave_plan_entry_fits holds the unit and the writer to the parent's; the plan lock's belts hold its week). The plan
+	// write takes the person's 'shift-plan:' lock, then 'leave:' (LockLeavePerson), and only then reads.
+	// One day label of the plan write (internal/domain/leave plan.go): created_by is the transaction's actor (00144's actor
+	// belt) and the parent entry's writer (leave_plan_entry_shares_the_writer).
+	InsertPlanLeave(ctx context.Context, arg InsertPlanLeaveParams) (uuid.UUID, error)
+	// The plan write's end of its own unit's planned label: a 'cancelled' step naming the parent entry (00144's
+	// leave_plan_entry_names_the_unit holds it to the record's unit; the lifecycle belt to a live record).
+	InsertPlanLeaveCancel(ctx context.Context, arg InsertPlanLeaveCancelParams) error
+	// One worked slice. THE UNIT PAIR IS CHECKED IN THE STATEMENT (00142's named cost (b); M17-12's hand-over D4): with a
+	// department named, the row is written only when that department sits under the venue -- a mismatched pair writes
+	// NO ROW, which the writer reads as the pair's refusal. The writer has already refused the pair from
+	// GetShiftUnit; this is the belt under it.
+	InsertPlannedShift(ctx context.Context, arg InsertPlannedShiftParams) (uuid.UUID, error)
+	// One holiday the screen adds. A live holiday on the same day already: NO ROW (pgx.ErrNoRows), which the caller answers
+	// 409 -- the partial unique index decides, so two concurrent adds of one day cannot both land. created_by is the
+	// transaction's actor (00144's actor belt).
+	InsertPublicHoliday(ctx context.Context, arg InsertPublicHolidayParams) (uuid.UUID, error)
 	// punchclaims.sql -- an employee's claim of the missing half of a punch (M15-15, ADR 0032 §C.2-§C.3;
 	// migration 00068). The window, the K4 rule, the lock and the decision are M15-16's
 	// (internal/domain/claim); the schema card wrote the claim's INSERT, BUILT FROM THE ANCHOR ROW, and
@@ -3822,6 +4393,17 @@ type Querier interface {
 	// manual row answering two claims is 23505 too (one_per_record). The note is the manager's free text:
 	// stored here once, never logged and never copied into audit_log.
 	InsertPunchClaimDecision(ctx context.Context, arg InsertPunchClaimDecisionParams) (InsertPunchClaimDecisionRow, error)
+	// The write's parent log entry (kind replace_days). Its unit is the write's: every child names it again (00142's
+	// child belt). The panel's writer is named (the ::uuid keeps it a value: since 00178 the column is nullable, NULL
+	// exactly for an 'api' row, whose writer is apishifts.sql's).
+	InsertReplaceDaysEntry(ctx context.Context, arg InsertReplaceDaysEntryParams) (uuid.UUID, error)
+	// A child of a parent entry: 'created' for a row the write inserted, 'removed' for a live row it replaced.
+	InsertShiftLogChild(ctx context.Context, arg InsertShiftLogChildParams) error
+	// A template. Its name is unique among the unit's live templates whatever the case (shift_templates_live_name_key):
+	// a duplicate is 23505 on that index, which the writer answers 409.
+	InsertShiftTemplate(ctx context.Context, arg InsertShiftTemplateParams) (uuid.UUID, error)
+	// One slot of a template, in the transaction that wrote the template (its only writer: SaveTemplate).
+	InsertShiftTemplateSlot(ctx context.Context, arg InsertShiftTemplateSlotParams) error
 	// THE TAP write path -- and it stopped being THE ONLY one on 2026-08-10.
 	//
 	// 🔴 THIS COMMENT SAID "THE single write path" UNTIL M6-08 ADDED THE SECOND ONE.
@@ -3932,12 +4514,22 @@ type Querier interface {
 	// the first says which tenant owns the review, the second says which tenant's
 	// records may be read to build it.
 	//
+	// 🔴 A MANUAL RECORD MATCHES ONLY WHEN THE CALLER MAY DECIDE ONE (M17-50, ADR 0052 Ç1 "Kanal ayrımı"):
+	// @may_decide_manual is the permission matrix's ActManualFlagDecide for the signed-in admin (an owner or
+	// a manager in 'all' mode), passed by the handler. Without it a manual record is ZERO ROWS, like a
+	// foreign one, and the domain reads the record's channel to say why (review.ErrManualNeedsHeadOffice).
+	// The database belts it (00133's manual_review_needs_head_office) and adds four eyes (00134's
+	// manual_review_four_eyes).
+	//
 	// UNIQUE (transaction_id) means a second decision on the same record raises 23505.
 	// That is deliberate (00005: "a record is decided ONCE") and the caller must
 	// translate it, never swallow it: silently treating it as success would tell the
 	// loser of a race that their decision was recorded when somebody else's was
 	// (section 4.6).
 	InsertTransactionReview(ctx context.Context, arg InsertTransactionReviewParams) (InsertTransactionReviewRow, error)
+	// The void. created_at is the database's (outside the grant); 00147's belt re-checks the writer, the record, the
+	// holding row, the not-voidable classes, the own record and the writer's membership.
+	InsertTransactionVoid(ctx context.Context, arg InsertTransactionVoidParams) (InsertTransactionVoidRow, error)
 	// ============================================================================
 	// THE ENCODE SIDE (M8-05 FAZ B2c-2a, migration 00022). ADR 0017 §5.1: the row is
 	// written at step 3, BEFORE the chip's first irreversible command, and marked at
@@ -4055,6 +4647,12 @@ type Querier interface {
 	// rotated_at are the table's (default, NULL). A second endpoint of the business meets
 	// webhook_endpoints_one_per_tenant: a unique violation, SQLSTATE 23505.
 	InsertWebhookEndpoint(ctx context.Context, arg InsertWebhookEndpointParams) (time.Time, error)
+	InsertWorkWeekLock(ctx context.Context, arg InsertWorkWeekLockParams) (InsertWorkWeekLockRow, error)
+	// A snapshot row, person x day (00161's seal: only the lock's own transaction writes it). Numbers only.
+	InsertWorkWeekLockDay(ctx context.Context, arg InsertWorkWeekLockDayParams) error
+	// A snapshot row, person x week: the total, the raw rows the snapshot read (the late counter's input), the home flag and
+	// the Phase E figures (00163, 00164: all NULL on a Phase D row; the CHECKs say which are set for which version and row).
+	InsertWorkWeekLockPerson(ctx context.Context, arg InsertWorkWeekLockPersonParams) error
 	// A READ used to label a refused activation for audit_log (internal/invite
 	// classify): "nobody consented / another browser consented" versus the other
 	// refusals. It is NOT the gate -- the gate is the consuming statement's own WHERE.
@@ -4069,6 +4667,8 @@ type Querier interface {
 	// fewer). GetInviteRecipient asks the same at send time; the API asks it at the request, so the
 	// integrator hears 422 instead of a queued request the worker would refuse.
 	IsAdministratorAddress(ctx context.Context, arg IsAdministratorAddressParams) (bool, error)
+	// Whether a record is voided -- a claim approval's anchor, read under the anchor's decision key (M17-29 choice 5).
+	IsTransactionVoided(ctx context.Context, arg IsTransactionVoidedParams) (bool, error)
 	// Records a nonce for a LIVE device and returns when it expires. The INSERT reads the device row in
 	// the same statement: a revoked device, a device of another tenant or an unknown id inserts nothing
 	// and the caller sees pgx.ErrNoRows -- "a device that is not active is given no nonce" (ADR 0045
@@ -4115,6 +4715,47 @@ type Querier interface {
 	// The creator's role rides along for one reason (T189): internal/apikey's mark of a creator who
 	// cannot sign in is the members page's rule, and that rule asks about active OWNER rows alone.
 	ListAPIKeys(ctx context.Context, tenantID uuid.UUID) ([]ListAPIKeysRow, error)
+	// The rows one API write created -- its parent entry's 'created' children -- in ListAPIShiftsPage's columns and order:
+	// PUT /v1/employees/{ref}/shifts' answer and its replay's (M17-44b choice 9, O1: the runner stores the parent's id
+	// alone). IT READS REPLACED ROWS ON PURPOSE: a later write may have removed a row this entry created, and the replay
+	// answers what the write did (Kabul 11) -- so this is the entry's history, never the live plan (internal/db's
+	// plannedShiftWriters names it). Only an API entry answers (kind replace_days, source 'api'); a panel entry's id
+	// answers no row. §4.5: tenant_id in every join and the WHERE.
+	ListAPIShiftsOfEntry(ctx context.Context, arg ListAPIShiftsOfEntryParams) ([]ListAPIShiftsOfEntryRow, error)
+	// THE SHIFT PLAN'S PERIOD READ (M17-44; docs/plan/m17-ik.md M17-44 choices 1, 2, 7, 8 and 12): GET /v1/shifts.
+	//
+	// A page of the business's LIVE planned slices whose work_date is in [from_date, to_date] -- the plan's own calendar
+	// days, no zone conversion (choice 1: a slice belongs to the day it starts, shiftplan's rule). A row is live while no
+	// shift_log 'removed' child names it (00142; the predicate is shifts.sql's readers' own). Every person with a row is
+	// listed, archived or outside the employment window included (choice 3): the read is the plan, not the grid's drawing.
+	//
+	// ONE STATEMENT, THE VENUE OPTIONAL (choice 8, Kabul 14; karar (koordinatör yetkisiyle, 2026-12-25)): location_id NULL
+	// reads the whole business, a uuid reads that venue -- every unit of it, the venue unit (department_id NULL) and each of
+	// its departments (choice 1); the venue is the one GetLocationIDByExternalRef resolved in the same transaction, and an
+	// inactive venue is a venue (K-20: `active` is a label). The venue is written `IS NULL OR`, not coalesce: measured by
+	// EXPLAIN over seeded rows against two statements and coalesce (internal/handler/api's shifts_db_test.go,
+	// TestShiftsAPI_TheRangeIsAnIndexCondition; CI run 51745142781), all three kept the range an index condition in every
+	// plan, IS NULL OR read the two statements' buffers in every plan and coalesce more in the business's custom plan. Only
+	// the venue is optional: the range and the cursor stay bare parameters (CLAUDE.md §6), and the whole business's range is
+	// an index condition on planned_shifts_tenant_date_idx (00174: tenant_id, then the page's order). The venue itself is
+	// a filter in every measured plan (the card's named cost).
+	//
+	// THE CURSOR IS A POSITION IN (work_date, start_time, id) ORDER, the bounds bare parameters (§6). The first page passes
+	// after_date = from_date, after_start = 00:00 and after_id = the nil uuid: no gen_random_uuid() value is below it, so
+	// every row of from_date itself is on the page (manualrecords.sql's rule). A cell rewritten while a reader walks is the
+	// next read's (choice 7's named cost).
+	//
+	// 🔴 NOTHING ELSE LEAVES: no created_by, no created_at, no log parent, no contract figure, no label (choice 2). Every
+	// table carries an explicit tenant_id predicate on top of RLS (§4.5). There is no peer's row: the slice's person and
+	// venue are the business's own (00142's foreign keys), so no holding function is called.
+	//
+	ListAPIShiftsPage(ctx context.Context, arg ListAPIShiftsPageParams) ([]ListAPIShiftsPageRow, error)
+	// THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
+	// list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
+	// pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
+	// the list would be an option that always refuses (the dead-button trap). This read answers which of the listed ids
+	// are this business's active venues; the handler drops the rest. Ids only: no name, no address, no evidence column.
+	ListActiveVenuesAmong(ctx context.Context, arg ListActiveVenuesAmongParams) ([]uuid.UUID, error)
 	// The owner's list: newest first, at most 50, spent and cancelled ones included (the owner sees
 	// what was sent and what became of it).
 	ListAdminInvites(ctx context.Context, tenantID uuid.UUID) ([]ListAdminInvitesRow, error)
@@ -4130,6 +4771,13 @@ type Querier interface {
 	// else authenticated_at + 12 hours once that has passed. So a row past its lifetime never reads as
 	// live in a list -- the same answer resolve_admin_session_by_token_hash gives for its cookie.
 	ListAdminSessionsForAdmin(ctx context.Context, arg ListAdminSessionsForAdminParams) ([]ListAdminSessionsForAdminRow, error)
+	// The business's membership rows that do not hold the erasure's placeholders yet (the address
+	// 'deleted-<id>@deleted.invalid' identity_erase_member writes, the placeholder name, status 'disabled'), by id -- the
+	// order the erasure's one transaction erases them in. The readable identity lock order is not this statement's to read
+	// (ADR 0031 §5.1, R16): two erasures sharing identities can deadlock, Postgres refuses one with 40P01, and the eraser
+	// runs it again (bounded). row_limit is the member cap + 1: more rows than the cap and the erasure is refused before
+	// its first write (each identity_erase_member is one bcrypt at cost 12 under the locks of the calls before it).
+	ListAdminUsersToErase(ctx context.Context, arg ListAdminUsersToEraseParams) ([]uuid.UUID, error)
 	// One row per employee who carries at least one signal in the window.
 	//
 	// 🔴 THE `HAVING` IS WHAT KEEPS THIS FROM BEING A ROSTER. A list of everybody with a
@@ -4200,6 +4848,55 @@ type Querier interface {
 	// `largest_gap` is the biggest single jump rather than a sum: ten taps each one
 	// short is an ordinary busy plaque, one tap forty short is not the same event.
 	ListAnomalyPlaques(ctx context.Context, arg ListAnomalyPlaquesParams) ([]ListAnomalyPlaquesRow, error)
+	// A BRANCH VIEW'S plaque rows (M17-04 audit rounds 6-8): ListAnomalyPlaques' row and ListAnomalyPlaqueJumps' jump in
+	// one read.
+	//
+	// 🔴 WHAT THE ROW SAYS: THE VIEW'S COUNTERS (round 6). Every number -- the gaps, the largest, the jump picked (largest
+	// gap, ties to the higher counter), its "from" and the earlier read's time -- comes from the view's own verified reads
+	// (SUN valid) of the plaque, ordered by counter: a read's gap is its counter less the view's previous verified read's
+	// less one. The frozen tap:ctrGap is not used for any of them: it was frozen against tags.last_ctr, the plaque's last
+	// accepted read, which can be another branch's person's -- "from" = to - gap - 1 would be that hidden read's exact
+	// counter (round 6 measured "#95 -> #101"), and which visible read carries a frozen gap places a hidden read between
+	// two visible ones (round 8 measured it with base:ctr-gap-review off, where the verdict and the note carry nothing).
+	//
+	// 🔴 WHETHER THERE IS A ROW: THE VIEW'S GAP, READ BY A PERSON THE VIEW ALREADY KNOWS HAS A FROZEN GAP (round 9). A row
+	// stands only if one of the view's reads of the plaque at the venue in the window has a view gap > 0 AND was taken by
+	// a person with at least one frozen tap:ctrGap > 0 among the view's punches in the window (`gapped`, written as
+	// ListAnomalyPeople's counter_gaps predicate; round 10 pins the two sets equal by test --
+	// TestScopeFilterDB_ThePlaqueGateIsThePeopleBit: any verdict, SUN valid or not, practice, the window's two bounds, a
+	// snapshot <= 0 -- not by reading). So whether there is a row is a function of the person-window bit ListAnomalyPeople's
+	// counter_gaps and CountAnomalySignals carry whatever the rules decide (ADR 0052 M17-04 residual (e)) and of the view's
+	// own reads. ⚠️ THE 50-ROW CAP: `gapped` has no limit, ListAnomalyPeople's list shows at most AnomalyRowCap (50) people
+	// (the page then says the list is shortened). Past the cap a plaque row can tell the branch a person's week bit the page
+	// does not list -- the same per-person x week kind as residual (e), never finer. Round 8 gated on a
+	// frozen gap per plaque, which is finer than the person's bit: one person reading two plaques in a week, the plaque
+	// that got the row placed a hidden accepted read (round 9 measured it, TestScopeFilterDB_ThePersonsBitPlacesNoHiddenRead).
+	// Without a frozen-gap gate at all every new hire's activation tap (ADR 0026: the counter advances, no row is written)
+	// would read as one missing page. NAMED COST: that noise still makes a row when the same person has a frozen gap
+	// elsewhere in the window (another plaque, another week day) -- a one-page gap head office does not list.
+	//
+	// NAMED DIFFERENCES FROM HEAD OFFICE, even for a view covering every venue and every home:
+	//   * any accepted advance that wrote no row here -- an activation tap, a holding peer's read -- counts as missing pages
+	//     in the VALUE: a larger gap, an earlier "from", an earlier read's time where head office has none; the jump
+	//     picked may differ;
+	//   * a frozen-gap read with no earlier verified read of the view from @lookback_from on -- the first read after a
+	//     mount, or the previous one older than the bound (the caller's: the week's start less
+	//     ledger.CounterJumpLookback, ListAnomalyPlaqueJumps' bound) -- has no value: it is not counted, and the plaque
+	//     has no row only if no other read of the week has a value;
+	//   * the value counts another branch's reads in between too, and the reads of a person with no home venue (K-14: in
+	//     no view), without saying whose.
+	//
+	// THE EARLIER READ'S TIME is head office's rule over the view: the latest verified read of the view before the jump by
+	// declared time (occurred_at <= the jump's, ties to the higher counter) from @lookback_from on; the caller prints its
+	// time only when its counter IS "from" (declared times can be out of counter order).
+	//
+	// The row's record count is every punch of the view on the plaque in the week, as ListAnomalyPlaques'. Head office
+	// reads ListAnomalyPlaques and ListAnomalyPlaqueJumps.
+	//
+	// `placed` IS MATERIALIZED (round 9): inlined, its correlated lookup ran once per punched row of the join below rather
+	// than once per jump (EXPLAIN, see the card's round 9 block).
+	// Joined back by its key, as ListAnomalyPlaqueJumps' (sqlc types a LEFT JOIN's columns nullable), with the same bound.
+	ListAnomalyPlaquesInView(ctx context.Context, arg ListAnomalyPlaquesInViewParams) ([]ListAnomalyPlaquesInViewRow, error)
 	// Which rule decided how many records in the window (M3-07).
 	//
 	// 🔴 IT IS THE ONE BREAKDOWN ON THIS SCREEN THAT IS NOT A SUSPICION. A guardrail
@@ -4266,6 +4963,38 @@ type Querier interface {
 	// transactions_tenant_occurred_idx; locations by locations_id_tenant_key) -- the three FILTERs add
 	// no node, they are evaluated in the one aggregate pass.
 	ListAnomalyVenues(ctx context.Context, arg ListAnomalyVenuesParams) ([]ListAnomalyVenuesRow, error)
+	// /v1's APPROVED LEAVE (M17-45; docs/plan/m17-ik.md M17-45 choices 3-5; ADR 0054 D2 (a)): one page of the business's
+	// records that REACHED APPROVAL -- born approved, or given an approved step (a planned label Confirm approved
+	// included) -- whose days touch [from_day, to_day]: start_date <= to_day AND end_date >= from_day. A record cancelled
+	// AFTER its approval stays listed, with its cancellation's instant: the connected system learns of it on its next read
+	// of the period (choice 5). A record that never reached approval -- a planned label never confirmed, a pending one, a
+	// rejected one, one cancelled before any approval -- is never listed. The state is the steps', as stateFrom derives
+	// it (rejected stands over everything; a rejection follows no approval -- 00144's lifecycle -- and is excluded anyway).
+	//
+	// NOT LIVE, AND LIMITED (TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's two named exceptions): the read reaches past
+	// liveness on purpose (a cancelled approval is listed), and it carries a LIMIT because /v1's view is the whole business
+	// and its filter is this statement's own -- the bound comes after the filter, not before a Go one (M17-20's rule is for
+	// the panel's view).
+	//
+	// THE CLASS IS DECIDED HERE AND THE TYPE NEVER LEAVES (choice 4, D7): the CASE is leaverules.ClassOf's mapping, held to
+	// it code by code by a test; the statement returns the class and never type_code, so no Go struct carries the type. A
+	// code outside the CASE is NULL, which COALESCE turns into '' so the column is a typed, never-NULL text (sqlc: string;
+	// a bare ::text would make it string too, but a NULL would then fail inside pgx's scan as an anonymous error rather
+	// than as the closed class); the caller's closed three-value check refuses '' and fails the whole read (never a row
+	// dropped, never a silent 'paid').
+	//
+	// THE WINDOW'S BOUNDS ARE BARE PARAMETERS (CLAUDE.md §6). floor_day is from_day - 365, computed in Go: a record spans at
+	// most 366 days (00144's leave_records_range_within_a_year), so no record touching the window starts before it, and
+	// the bound keeps the scan to a year. It rides 00175's leave_records_tenant_start_idx (tenant_id, start_date, id): the
+	// window an index condition after tenant_id's equality, the order the index's (choice 8; chosen on reasoning, its plans
+	// printed in CI by internal/handler/api's TestLeaveAPI_TheWindowIsAnIndexCondition, the 50 ms criterion not measured
+	// here). The cursor is a position in (start_date, id) order; the first page passes after_day = floor_day and after_id =
+	// the nil uuid (no gen_random_uuid() value is below it).
+	//
+	// NO admin_users JOIN (choice 3, O2): a record whose writer or approver is gone or inactive is listed. The employees JOIN
+	// has no status, archive or termination filter: an archived or departed person's approved leave is still paid for.
+	// Every table carries an explicit tenant_id predicate on top of RLS (§4.5).
+	ListApprovedLeaveForAPI(ctx context.Context, arg ListApprovedLeaveForAPIParams) ([]ListApprovedLeaveForAPIRow, error)
 	// The frozen history, newest month first.
 	//
 	// THE LIMIT IS THE CALLER'S AND IT IS ASKED FOR ONE ROW MORE THAN IT CAN SHOW -- the
@@ -4278,6 +5007,44 @@ type Querier interface {
 	// backwards. The tenant name is joined for the reason GetBillingPeriod states: the
 	// figures are frozen, the addressee is current.
 	ListBillingPeriods(ctx context.Context, arg ListBillingPeriodsParams) ([]ListBillingPeriodsRow, error)
+	// businessday.sql -- the DATED business day (M17-28; ADR 0052 K2; migration 00160): a person's history and
+	// exceptions, the cascade's tier histories, and the one narrowed read the tap path and the panel resolve from.
+	//
+	// THE RESOLVER IS GO'S (internal/domain/businessday): exception › person history › department › branch › business ›
+	// the system default, each a workweek.Resolve over its own rows. These statements only NARROW the rows; none picks a
+	// winner. The branch and the department are the person's UNIT ON THE DAY (employee_unit_assignments, M17-08), not the
+	// profile (M17-28 choice 4; Q100 (a)).
+	// Every row the resolver needs to answer the person's cutoff on each day of [@from_day, @through_day] (the tap path's
+	// window and the panel's), in ONE statement so the tap opens no second error path (M17-28 choice 7):
+	//
+	//   kind 'tenant' | 'location' | 'department'   the tier rows (day_cutoff_tier_history) of the business and of every
+	//                                                venue and department the person's units name in the window
+	//   kind 'person'                                the person's own history (employee_day_cutoff_history)
+	//   kind 'exception'                             the person's exceptions on a day of the window (effective_from = the day)
+	//   kind 'unit'                                  the person's unit assignments (location_id, department_id)
+	//
+	// THE NARROWING, per dated subject: the rows that start in (@from_day, @through_day] and every row that starts on the
+	// latest start at or before @from_day (ties included -- the resolver breaks them by created_at and id). A row starting
+	// earlier can never be the latest start on a day of the window, so nothing the resolver would choose is dropped; the walk
+	// test proves the narrowed answer equals the full one on every seed person and day.
+	//
+	// The first branch fixes the column types (sqlc reads them there): its key columns and its cutoff are nullable.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
+	// with it.
+	ListBusinessDayRows(ctx context.Context, arg ListBusinessDayRowsParams) ([]ListBusinessDayRowsRow, error)
+	// ListBusinessDayRows for a SET of people in one statement (the single path's cutoffs, ledger.ParityCutoffs): the same
+	// rows, the same narrowing, per person -- each person's units, own history and exceptions are narrowed by that person's
+	// own starts (the correlated subqueries name the row's employee_id). A tier row ('tenant' | 'location' | 'department')
+	// carries no person: it is read once for every venue and department any person's units name, and the caller hands each
+	// person only the subjects their own units name (dayread.ReadPeople), so each person's facts are ListBusinessDayRows'.
+	//
+	// THE PERSON SET IS THE CALLER'S (@employee_ids) and the statement carries no view: like the overtime readers, a caller
+	// hands it only people it may read (the M17-41 audit's named cost).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every table it touches, every subquery included, names @tenant_id beside
+	// RLS; the indexes of 00127 and 00160 lead with it.
+	ListBusinessDayRowsOfPeople(ctx context.Context, arg ListBusinessDayRowsOfPeopleParams) ([]ListBusinessDayRowsOfPeopleRow, error)
 	// Checkouts in the window with no open check-in for them to close -- the person's previous
 	// record is a checkout (not a correction's surplus), a check-in of an earlier business day, or
 	// nothing: the "check-in missing" list (M15-06; ADR 0032 §A.6, classes (b) other_day and (c) orphan).
@@ -4364,11 +5131,75 @@ type Querier interface {
 	// plan, transactions_tenant_occurred_idx filtering the 300 000 rows in the generic one, ~7 000-15 000
 	// buffers): once per statement, not once per checkout -- backlog T244.
 	ListCheckoutsWithoutCheckIn(ctx context.Context, arg ListCheckoutsWithoutCheckInParams) ([]ListCheckoutsWithoutCheckInRow, error)
+	ListCompanyLabels(ctx context.Context, tenantID uuid.UUID) ([]ListCompanyLabelsRow, error)
 	// §12: the business's live grants, newest first, each with its approver (the "Approver disabled"
 	// pill reads the membership's status -- the grant is the business's, §12) and whether it still has a
 	// live refresh token (none: "Expired -- reconnect from the app", the "Uygulama notları"). The app's
 	// name and state are resolve_oauth_client's (tappa_app reads nothing of oauth_clients).
 	ListConnectedApps(ctx context.Context, tenantID uuid.UUID) ([]ListConnectedAppsRow, error)
+	// GET /v1/timesheets' page on the parity path (ADR 0046): at most page_size employees, in id order after the cursor,
+	// among those with a countable punch in [from_at, to_at) -- the caller passes the punches' widened window, so a
+	// business day's after-midnight punch pages its person -- ListTimesheetShiftEvents' page CTE with the countable set's
+	// predicates (no void, no practice, a direction). The punches themselves are then read by
+	// ListCountablePunches over the widened window for exactly these people. /v1 has no branch view (the key is the
+	// business's), so the statement carries no scope.
+	ListCountablePeople(ctx context.Context, arg ListCountablePeopleParams) ([]uuid.UUID, error)
+	// M17-32 (ADR 0052 K1, K2, §6; ADR 0053 §2.6): the parity path's reads. The algorithm is M17-27's pure engine
+	// (internal/domain/parity); internal/domain/ledger asks the switch once per request and, when it is on, reads the
+	// hours through these statements instead of the chain's (ListWorkedShiftEvents and its two siblings).
+	// THE COUNTABLE SET (FD-10), ONE STATEMENT: every punch that may enter a parity day of the request.
+	//
+	// 🔴 IT IS A READ AND ONLY A READ (§4.3): no total is stored; internal/domain/ledger recomputes on every view.
+	//
+	// THE COLUMNS ARE ListWorkedShiftEvents' OWN, IN ITS ORDER, PLUS t.id AND t.direction_source. internal/domain/ledger
+	// maps each row onto a store.ListWorkedShiftEventsRow field by field (countableRow) so the same events() names the
+	// venue and resolves the shift for the lateness column; the engine orders two punches at one instant by t.id and the
+	// review warnings read direction_source. Everything ListWorkedShiftEvents' block says about what is NOT selected
+	// (no gps_lat, gps_lng, source_ip, policy_context, entered_by -- section 4.7) and about the LEFT JOINs (section 4.6)
+	// holds here.
+	//
+	// WHAT IS IN THE SET, IN THE STATEMENT (choice 3):
+	//   * a voided record is never read (M17-29's transaction_voids, the anti-join) -- in no total and no raw count;
+	//   * reject and ignored carry no direction (00014), so `t.type IS NOT NULL` leaves them out; practice is left out;
+	//   * a pending and a refused flag ARE read: the engine puts them in the raw and pending counts, never in the total
+	//     (the caller's class from the verdict and the review).
+	//
+	// THE WINDOW IS THE CALLER'S ±24 h WIDENING (HR-REF §4.3.2/1): from_at is the range's first local midnight minus
+	// 24 h, until_at its last plus 24 h; the engine drops the buckets outside the range. Bounds are bare parameters
+	// (CLAUDE.md §6, API-8). employee_ids NULL reads every person; a list narrows to them (My hours, /v1's page).
+	//
+	// THE SCOPE (M17-04, choice 3): ListWorkedShiftEvents' predicate -- the punch's venue AND the person's profile venue
+	// in the view -- inside the statement, before the LIMIT. A holding peer's row (location_id NULL) is head office's.
+	//
+	// TENANT SCOPE (§4.5): the explicit predicate beside RLS; every JOIN restates tenant_id.
+	//
+	// ORDERED BY (employee_id, occurred_at, id) and LIMITed one past ReportEventCap: a cut person is a floor, never a
+	// total (ADR 0046 §3, readLimit/truncatedBy).
+	//
+	// THE PLAN (M17-37, M17-32's named cost): EXPLAIN (ANALYZE, BUFFERS) of the GENERIC plan -- PREPARE with bare
+	// parameters, plan_cache_mode = force_generic_plan (the API-8 method) -- 2026-12-22, after ANALYZE, on M17-33's
+	// throwaway test database (the seed's reading follows), its largest business: 24 000
+	// directed rows over ten days, the widened window returning 12 000, employee_ids NULL, scope all, row_limit 20 001;
+	// transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_occurred_idx with the type,
+	// practice, people and scope predicates as its Filter, the four left joins probed per row (e and l by their
+	// id_tenant keys, rv by transaction_reviews_tenant_idx on (tenant_id, transaction_id), d by departments_tenant_idx
+	// with the id as a Join Filter; re-read 2026-12-22, 138.8 ms), a Nested Loop
+	// Anti Join whose inner side is a Seq Scan on transaction_voids run once PER ROW (loops=12 000, 68 rows each), then
+	// a quicksort of the ORDER BY (about 2 MB); 131.5 / 118.7 ms, against ListWorkedShiftEvents' 21 ms for the same
+	// rows on the same day (that statement's index yields its order and its voids scan runs once). One observation: it
+	// names the shape, not a property; a larger voids table is expected to move the inner side to
+	// transaction_voids_one_per_record -- not measured here. No index is added on it.
+	// THE SEED (re-read 2026-12-22, M17-37 gate 4): the seeded day could be simulated once scripts/seed.sh's second
+	// step (seedkeys) had run -- the earlier 500 was a database loaded from seed.sql alone, which newSeedFlow now
+	// refuses by name. Same method, both GENERIC and CUSTOM (force_custom_plan), as tappa_app under the tenant's
+	// context, after ANALYZE: the KF tenant held 106 rows (seed.sql plus this machine's simulated days), the window
+	// returned 78, no voids, no reviews. Generic, three runs: an Index Scan on transactions_tenant_occurred_idx (tenant
+	// and range as its Index Cond), employees hashed once (a Hash Right Join), the other three joins and the voids
+	// anti-join probed per row (loops=78), a quicksort;
+	// shared hit 193, 1.40 / 1.20 / 1.20 ms. Custom: a Seq Scan of the table, hash joins, the voids side once under a
+	// Materialize; shared hit 18, 0.70 / 0.55 / 0.62 ms, planning 1.5 ms. At this size the times say nothing about
+	// scale (the throwaway reading above does); the seed answers the statement in the same shape.
+	ListCountablePunches(ctx context.Context, arg ListCountablePunchesParams) ([]ListCountablePunchesRow, error)
 	// Every department with its venue, its stored cutoff (NULL = inherit) and its own shift.
 	ListDayCutoffDepartments(ctx context.Context, arg ListDayCutoffDepartmentsParams) ([]ListDayCutoffDepartmentsRow, error)
 	// The people a level's cutoff can reach: everybody who is not deactivated (a person who
@@ -4378,6 +5209,9 @@ type Querier interface {
 	// decided in Go from these four facts; the three optional filters only narrow the read
 	// to the level asked about (a branch, a department, one person) and are not the rule.
 	ListDayCutoffPeople(ctx context.Context, arg ListDayCutoffPeopleParams) ([]ListDayCutoffPeopleRow, error)
+	// One tier subject's whole history, oldest start first: the business (@level 'tenant', both keys NULL), a venue or a
+	// department. The tier writer's reach and its same-value check read it.
+	ListDayCutoffTierHistory(ctx context.Context, arg ListDayCutoffTierHistoryParams) ([]ListDayCutoffTierHistoryRow, error)
 	// The venues each of these people TAPPED at since @since (ADR 0032 §A.7 (2), the named
 	// window tenant.CutoffTouchedWindow): a cutoff comes from the profile branch, but the
 	// work may be done elsewhere -- a Sliema-profile worker on Rusty Bar's 18:00-02:00 night
@@ -4391,6 +5225,23 @@ type Querier interface {
 	// venuePageLimit); row_limit is the caller's ceiling and reaching it is reported, never
 	// silently cut.
 	ListDayCutoffVenues(ctx context.Context, arg ListDayCutoffVenuesParams) ([]ListDayCutoffVenuesRow, error)
+	// The business-day screen's world on ONE day, @as_of (today in the business's zone): every row the resolver needs to
+	// answer every person's cutoff that day, for the whole business in one statement (the M17-28 review's B2 and B4). The
+	// review, its heirs, the person card, the move preview and Set's "the value is already this" read the dated rows
+	// through it, as the tap does, not the 00064 columns (their mirror):
+	//
+	//   kind 'tenant' | 'location' | 'department'   every tier row starting on or before @as_of
+	//   kind 'person'                                every person's history row starting on or before @as_of
+	//   kind 'unit'                                  EVERY unit row, later ones too: a day before a person's first row
+	//                                                reads the earliest (businessday.UnitOn, B5)
+	//
+	// @employee_id narrows the person and unit rows to one person (the person level's read); NULL reads everybody. The
+	// resolver picks; this statement only reads.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
+	// with it. Every branch's row is r: the belt scan reads a UNION as one statement and its first table's alias as the
+	// subject every WHERE binds (internal/domain/tenant's TestStaffQueries_CarryAnExplicitTenantPredicate).
+	ListDayCutoffWorldRows(ctx context.Context, arg ListDayCutoffWorldRowsParams) ([]ListDayCutoffWorldRowsRow, error)
 	// The tenant's departments, for the panel's DEPARTMENT filter (M6-03).
 	//
 	// It exists beside GetDepartmentShift rather than widening it, which is the split
@@ -4416,6 +5267,19 @@ type Querier interface {
 	// first row and filtered 150 001 rows away (90 ms a page); bare, it reads the page (0.8 ms).
 	// TestEmployeeDirectory_TheBoundIsTheIndexsNotAFilter pins it.
 	ListDirectoryEmployees(ctx context.Context, arg ListDirectoryEmployeesParams) ([]ListDirectoryEmployeesRow, error)
+	// The card's "Recent activities" (HR-REF §1.3.2/8): the trail rows of one person's pay type, business-day and
+	// employment changes, newest first. 🔴 THE VIEW IS IN THE STATEMENT (M17-06 round 2): the rows are read only while the
+	// person is in it (the EXISTS over their home venue -- the card's own rule), so the feed never answers for a person
+	// the view does not show, whatever the caller did first. The detail is the writers' own value-free payload (a type and
+	// a date, a clock time, field NAMES) -- it names no venue, department or person, and the feed prints nothing else.
+	// audit_log_tenant_target_idx (00021) serves the (tenant, target) probe. The detail travels as TEXT: the store
+	// surface's []byte results are a pinned, §4.7-shaped set (cmd/tappa storekeyshape_test.go).
+	ListEmployeeCardActivity(ctx context.Context, arg ListEmployeeCardActivityParams) ([]ListEmployeeCardActivityRow, error)
+	// The exception rows of one person's one day; the newest is in force (the resolver's rule).
+	ListEmployeeDayCutoffExceptionsOn(ctx context.Context, arg ListEmployeeDayCutoffExceptionsOnParams) ([]ListEmployeeDayCutoffExceptionsOnRow, error)
+	// A person's whole history, oldest start first: the writer's reach (the next break after a day) and its "the value is
+	// already this" check read it in the write's transaction (M17-28 choices 2 and 9).
+	ListEmployeeDayCutoffHistory(ctx context.Context, arg ListEmployeeDayCutoffHistoryParams) ([]ListEmployeeDayCutoffHistoryRow, error)
 	// The person's latest "delete my account" request from the staff app (M16-37), for the People
 	// card: at most one instant, none when they never asked. From the trail itself -- the request
 	// writes no other row. TENANT SCOPE (section 4.5): explicit predicate beside RLS; the target is the
@@ -4427,7 +5291,30 @@ type Querier interface {
 	// text, so a detail of another shape reads false instead of failing the cast (ListAPIBudgetAlerts'
 	// lesson); deactivated is the detail's flag.
 	ListEmployeeDeletionRequests(ctx context.Context, arg ListEmployeeDeletionRequestsParams) ([]ListEmployeeDeletionRequestsRow, error)
-	// One page of the queue, newest first.
+	// One person's periods, by start. The reader's order is the database's, never the order of the writes.
+	ListEmployeePayPeriods(ctx context.Context, arg ListEmployeePayPeriodsParams) ([]ListEmployeePayPeriodsRow, error)
+	// The rows the unit resolver chooses from on day @as_of (M17-08): every row of the business already in force
+	// on that day (effective_from <= @as_of). internal/domain/tenant hands them, per employee, to
+	// internal/domain/workweek's Resolve -- the latest start, then the newest created_at, then the largest id --
+	// so the rule is written once; a week asks with its Monday, a month with its last day.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx.
+	ListEmployeeUnitAssignmentsUpTo(ctx context.Context, arg ListEmployeeUnitAssignmentsUpToParams) ([]ListEmployeeUnitAssignmentsUpToRow, error)
+	// One person's unit history (M17-08's append-only rows), newest first: the card's "Unit / Department history"
+	// (HR-REF §1.3.2/8). It runs after GetEmployeeCardInView answered the person in the view, in the same transaction.
+	// 🔴 THE VIEW IS IN THE STATEMENT (M17-06 round 2): the whole timeline is the person's and every row is returned with
+	// its dates, but a row whose venue the view does not show comes back MASKED -- in_view false and no venue or department
+	// name ('') -- so a branch manager never reads another branch's (or its department's) name from a person who moved.
+	// A venue or a department in the history cannot be deleted (00127's RESTRICT keys), so an in-view name is always
+	// there. Bounded: a decade of weekly moves is far below it.
+	ListEmployeeUnitHistory(ctx context.Context, arg ListEmployeeUnitHistoryParams) ([]ListEmployeeUnitHistoryRow, error)
+	// Every employee row of the business, any status, by id: the eraser archives the ones not archived yet and writes the
+	// placeholders on all of them (a second run writes the same values).
+	ListEmployeesToErase(ctx context.Context, tenantID uuid.UUID) ([]ListEmployeesToEraseRow, error)
+	ListEmploymentTypeLabels(ctx context.Context, tenantID uuid.UUID) ([]ListEmploymentTypeLabelsRow, error)
+	// One page of the queue, newest first, of one channel class (CountPendingFlagged's paragraph on
+	// @channel_class: the badge and the list are the same set).
 	//
 	// THE COLUMN LIST IS ListPanelTransactions' LIST, and the reason is section 4.7:
 	// gps_lat, gps_lng, source_ip and policy_context are absent here for exactly the
@@ -4502,7 +5389,40 @@ type Querier interface {
 	// over Function Scan on unnest; per id Limit / Incremental Sort (Presorted Key
 	// occurred_at) / Index Scan using transactions_tenant_employee_occurred_idx (loops=25,
 	// 2 rows each, Filter NOT practice), 0.6 ms with the probe's own id array built in.
+	//
+	// THE VIEW (M17-04 audit, ADR 0052 Ç1's punch rule): a branch view's last tap is the newest punch AT A VENUE OF THE
+	// VIEW of a person whose profile venue is in it -- the PUNCH shape every other punch read carries
+	// (internal/db/scopefilter_test.go). A tap at another branch is not this branch's to show, so the probe walks on to
+	// the newest one that is; a person with none shows "no tap yet". 'all' reads as before.
 	ListLastTapsForEmployees(ctx context.Context, arg ListLastTapsForEmployeesParams) ([]ListLastTapsForEmployeesRow, error)
+	// THE PERSON'S PUNCHES THAT A LEAVE DAY READS, over [@from_at, @until_at) of occurred_at (M17-22 step 7 and choice 8;
+	// rides transactions_tenant_employee_occurred_idx, 00005). Each row's day is the caller's (tenant.PunchDay: the
+	// business day's date when business_day_start is set, else the local date of occurred_at, in the business's zone), so
+	// the window is one calendar day wider on each side than the days asked about.
+	//
+	// WHICH ROWS: practice rows never; of the rest, ok rows and flag rows that no review rejected -- every channel, the
+	// manual ones and a holding tap of this business's person included (the employer's record). reject and ignored rows are
+	// not attendance. blocks is the "a punch on the day" 409's set (a PENDING flag counts there: it may yet be approved);
+	// countable is M17-27's set, Q92 (a)'s Punched (ok, or a flag a review approved). The statement reads every venue and
+	// every partner venue of the person: the 409's named cost (third eye O2) -- the answer carries no venue, time or count.
+	ListLeavePunches(ctx context.Context, arg ListLeavePunchesParams) ([]ListLeavePunchesRow, error)
+	// The business's type rows (M17-20's leave_types). Fewer than six -- none, before the first leave write -- is read as
+	// the preset's (leaverules.Types.Config): a missing row is a value, not a permission.
+	ListLeaveTypes(ctx context.Context, tenantID uuid.UUID) ([]ListLeaveTypesRow, error)
+	// The employee rows the owner may pick for a link: every row that is not deactivated, by name, with its address
+	// (the owner's own page; the confirmation shows both sides' address, ADR 0037 §4) and its current link. same_address
+	// marks a row whose address is the login's own (ADR 0037 §3: a suggestion, never an automatic link).
+	ListLinkCandidates(ctx context.Context, arg ListLinkCandidatesParams) ([]ListLinkCandidatesRow, error)
+	// Every employee row linked to a login, with its status: the Managers page's "linked to" / "not linked" (computed in
+	// the domain over the rows that are NOT deactivated -- a login linked to a deactivated row alone is not shown as
+	// linked, ADR 0037 §10 T148-4). Bounded: a business's panel people are a handful, and a login has few rows.
+	ListLinkedEmployees(ctx context.Context, tenantID uuid.UUID) ([]ListLinkedEmployeesRow, error)
+	// The person's dated annual allowance rows that are not soft-deleted (M17-21's Allowance resolves them at the year's
+	// end; a deleted row never takes part).
+	ListLiveAnnualEntitlements(ctx context.Context, arg ListLiveAnnualEntitlementsParams) ([]ListLiveAnnualEntitlementsRow, error)
+	// The business's live connected-app grants, by id: each ends through DisconnectOAuthGrant (reason 'owner', the
+	// requester as revoked_by), which every token of the grant stops resolving with.
+	ListLiveOAuthGrantsForErasure(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID, error)
 	// The resets of one administrator that could still be spent RIGHT NOW: not consumed,
 	// not retired, not expired.
 	//
@@ -4543,10 +5463,37 @@ type Querier interface {
 	// token_hash is NOT selected (section 4.7); used_at and cancelled_at are not selected
 	// either, because the WHERE pins both to NULL for every returned row.
 	ListLivePasswordResetsForAdmin(ctx context.Context, arg ListLivePasswordResetsForAdminParams) ([]ListLivePasswordResetsForAdminRow, error)
+	// ListLivePersonLeave for several people at once (a grid week, a plan log day; M17-23 reads it): the live records of
+	// every person of @employee_ids overlapping [@from_day, @through_day]. The caller filters them by the view in Go,
+	// after one read of the same people's unit rows (ListUnitAssignmentsOfPeople).
+	ListLivePeopleLeave(ctx context.Context, arg ListLivePeopleLeaveParams) ([]ListLivePeopleLeaveRow, error)
+	// The given people's live rows of one week at EVERY unit: the contract split's input (M17-13's Allocate spends the
+	// weekly budget home first, then the other units, so a unit's Fixed and Overtime need the person's whole week).
+	// Head office's grid alone reads it -- a branch manager's grid draws "Sum" and no split (PAGES §A.10).
+	ListLivePeopleShiftsInWeek(ctx context.Context, arg ListLivePeopleShiftsInWeekParams) ([]ListLivePeopleShiftsInWeekRow, error)
+	// ONE PERSON'S LIVE RECORDS overlapping [@from_day, @through_day] (both inclusive), with the derived state: the write's
+	// overlap check, its gates' counters (the year, the maternity episodes, the week) and the person reader. Rides
+	// leave_records_tenant_employee_start_idx. The bounds are bare parameters (CLAUDE.md §6).
+	ListLivePersonLeave(ctx context.Context, arg ListLivePersonLeaveParams) ([]ListLivePersonLeaveRow, error)
+	// One person's live rows on the given days, at EVERY unit, with the unit's names: the write's ownership split (a
+	// row of the target unit is replaced, any other is kept) and its cross-unit clash (SH-12), whose sentence names
+	// the other unit, its date and its time (Q85 (a)). The person × day reader. location_external_ref is for /v1's clash
+	// answer alone (M17-44b choice 8 B8: the other unit's venue by its ref); the panel's sentence names the venue.
+	ListLivePersonShiftsOnDays(ctx context.Context, arg ListLivePersonShiftsOnDaysParams) ([]ListLivePersonShiftsOnDaysRow, error)
 	// The screens of one location, newest first (the panel's list, M16-20): when each was created,
 	// whether it is waiting for its code (paired_at NULL, until pairing_expires_at), paired, or revoked,
 	// and -- since 00114 -- when a paired one last asked for a code. No digest is returned.
 	ListLiveQRDisplaysForLocation(ctx context.Context, arg ListLiveQRDisplaysForLocationParams) ([]ListLiveQRDisplaysForLocationRow, error)
+	// A unit's live templates (PAGES §A.7.4, §A.14/10): the name, the week it was saved from and its worked and label
+	// slots, by name.
+	ListLiveShiftTemplates(ctx context.Context, arg ListLiveShiftTemplatesParams) ([]ListLiveShiftTemplatesRow, error)
+	// One unit's live rows of one week (Monday to Sunday, both inclusive): the unit × week reader -- the grid's (M17-16)
+	// and the write's own tests'. A venue unit (no department) is its own unit: a department's rows at the same venue
+	// are not its rows. created_by is NULL for a row the connected system wrote through /v1 (00178).
+	ListLiveUnitShiftsInWeek(ctx context.Context, arg ListLiveUnitShiftsInWeekParams) ([]ListLiveUnitShiftsInWeekRow, error)
+	// One unit's live rows of the given people on the given days: a bulk write's conflicts (a target day that already
+	// holds this unit's row of the person).
+	ListLiveUnitShiftsOnDays(ctx context.Context, arg ListLiveUnitShiftsOnDaysParams) ([]ListLiveUnitShiftsOnDaysRow, error)
 	// §11.3 step 2, the invitation queue's gate when neither K-22 column is set: the apps holding a live
 	// grant with employees:write in this business -- a grant that still has a live refresh token (a dead
 	// grant does not open the gate: the "Uygulama notları"). No LIMIT: the partial UNIQUE (tenant_id,
@@ -4558,6 +5505,58 @@ type Querier interface {
 	// computes the haversine distance from the tap's GPS to each location and checks
 	// the < 150 m radius. Returns every location in the tenant so that check can run.
 	ListLocationsForTenant(ctx context.Context, tenantID uuid.UUID) ([]Location, error)
+	// The overtime reader's locked weeks (M17-38 choice 11, T7 (a)): each asked person's home row in the snapshot of a
+	// unit-week whose newest event is a lock, for the weeks from @from_week through @through_week (Mondays). A person is home
+	// at one unit a week (the dated unit; a locked week's unit rows cannot move), so a second row is not expected; should
+	// one appear, the newest lock's row is the one (DISTINCT ON). Rides work_week_locks_tenant_unit_week_idx.
+	ListLockedHomeWeeks(ctx context.Context, arg ListLockedHomeWeeksParams) ([]ListLockedHomeWeeksRow, error)
+	// The queues' "Week locked" badge (M17-47q choice 2): of the page's records (@transaction_ids), the candidate unit-weeks
+	// that are locked. A candidate is the week of the record's local day, of the day before and of the day after (the
+	// business's zone; workweek.BusinessDayAt answers one of the three), on the person's home unit on that week's Monday
+	// (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest created_at, then the largest
+	// id), locked when that unit-week's newest event is 'lock'. The caller keeps a record only when its READ-TIME business
+	// day (tenant.RecordDays, RecordDay's step) falls in one of its rows' weeks: the set is wider than the badge, never
+	// narrower. A unit-less week has no row. ONE statement per page; the view (M17-04) is inside it twice: the queues' own
+	// predicate on the record, and the home unit's location -- a lock on a unit outside the view is not this reader's to
+	// name. The explicit tenant predicate is on every table it reads (§4.5).
+	ListLockedRecordsOfPage(ctx context.Context, arg ListLockedRecordsOfPageParams) ([]ListLockedRecordsOfPageRow, error)
+	// The business's locked unit-weeks from @from_week on (each unit-week's newest event is a lock): the business-day
+	// writers' lock check (M17-31 choice 11, coarse by level). Rides work_week_locks_tenant_unit_week_idx.
+	ListLockedUnitWeeksFrom(ctx context.Context, arg ListLockedUnitWeeksFromParams) ([]ListLockedUnitWeeksFromRow, error)
+	// THE MANUAL RECORDS' PERIOD READ (M17-53; docs/plan/m17-ik.md M17-53 choices 1-7; ADR 0054 K-6 (b), question 11b (a2)).
+	//
+	// A page of the business's manual records (channel = 'manual') whose occurred_at falls in [from_time, to_time) -- the
+	// local days the caller asked for, as instants (ledger.RangeOf) -- each with what a connected system needs to know of it
+	// NOW: its verdict, its one review's outcome, whether it is voided, whether a claim's approval wrote it. The status is
+	// Go's (ledger.manualStatus), from these three facts; the statement does not decide it.
+	//
+	// WHY A PERIOD READ AND NOT A FEED (choice 1). transactions has no commit-ordered column: created_at is DEFAULT now(),
+	// the writing transaction's START, so a cursor on it skips a row whose transaction commits late. The feed's seq is a
+	// per-business counter row (ADR 0028 K-13); a manual record has no event. The connected system rereads its open period
+	// and matches records by id, so a record's later review or void reaches it on the next read.
+	//
+	// THE CURSOR IS A POSITION IN (occurred_at, id) ORDER, both bounds bare parameters (CLAUDE.md §6: a coalesce() in the
+	// bound turns the index condition into a filter). The first page passes after_time = from_time and after_id = the nil
+	// uuid: no gen_random_uuid() value is below it, so every row at from_time itself is on the page. A row written BEHIND the
+	// cursor while a reader walks is not in that walk; the next read of the period has it (choice 6's named cost).
+	//
+	// THE SWITCH (choice 4, S3 (a)): only records written at or after M17-46's opening (opened_from) are listed -- a record
+	// written before it is the connected system's under the guide's old rule, and listing it would count a correction the
+	// business already typed there a second time. Whether the switch is open is asked before this statement runs; a closed
+	// switch never reaches it.
+	//
+	// OWN ONLY (choice 3; ADR 0047 OA-4): an OAuth token's read passes own_only = true and a record at a holding peer's
+	// venue (site_tenant_id set) is not on its page; an API key passes false and the record is listed with its site ids --
+	// the peer venue's name is holding_site_locations' (ledger, never a join here: tappa_app cannot read the peer's row).
+	//
+	// THE EMPLOYEE IS A LEFT JOIN so a manual row with no person is listed and REFUSED in Go (ErrManualRecordShape), never
+	// dropped by the join (§4.6). No manual writer produces one: 00005 lets employee_id be NULL only on reject/ignored.
+	//
+	// 🔴 NOTHING ELSE LEAVES: no note, no review or void reason, no writer (entered_by, reviewer_id, voided_by), no trust, no
+	// evidence column (a manual row has none -- 00005's NULLs, InsertManualTransaction's absent columns). Every table carries
+	// an explicit tenant_id predicate on top of RLS (§4.5).
+	//
+	ListManualRecordsPage(ctx context.Context, arg ListManualRecordsPageParams) ([]ListManualRecordsPageRow, error)
 	// The panel's "Phones waiting for approval": the business's open, unexpired requests whose
 	// invitation can still be spent by the binding that asked (a request whose person has since
 	// activated another way, or whose consent moved to another phone, is not shown -- approving it would
@@ -4565,7 +5564,7 @@ type Querier interface {
 	// replaces_phone: the person holds a live browser session or a live app device right now, which
 	// the approval's activation signs out (Q40 (a)) -- the panel row says so (M16-23 security DÜŞÜK).
 	// "Live" is the panel card's own definition (GetPanelEmployeeSummary: revoked_at IS NULL).
-	ListOpenActivationRequests(ctx context.Context, tenantID uuid.UUID) ([]ListOpenActivationRequestsRow, error)
+	ListOpenActivationRequests(ctx context.Context, arg ListOpenActivationRequestsParams) ([]ListOpenActivationRequestsRow, error)
 	// Check-ins in the window that no checkout closes.
 	//
 	// 🔴 "OPEN" IS ADR 0032 §A.6's DEFINITION, THE ONE THE REPORTS SECTION USES TOO (M15-05).
@@ -4633,6 +5632,74 @@ type Querier interface {
 	// EXPLAIN (ANALYZE, BUFFERS): M15-05's before/after measurement is in CountMaskedOpenCheckIns'
 	// header -- the two statements share the next-record lookup and were measured together.
 	ListOpenCheckIns(ctx context.Context, arg ListOpenCheckInsParams) ([]ListOpenCheckInsRow, error)
+	// The ACTIVE managers of this business other than @admin_user_id, in id order: the candidates for "another
+	// head-office manager" in ADR 0052 Ç2's narrow owner exception (the other half is the owners who can sign in,
+	// internal/db.SignInOwners). Their mode is read through the one scope reader (adminauth.ReadScope ->
+	// ReadAdminScope; internal/db TestAdminScope_EveryStatementNamingTheScopeIsListed), not here. unlinked_at is
+	// not read (R16): a refused manager counts -- the named cost. A manager whose login is linked to the
+	// record's person (@employee_id) is not one: they cannot decide that record (ADR 0037 §4), so they are no
+	// approver of it (the card's correction of 2026-12-13; 00134's trigger reads the same).
+	ListOtherActiveManagers(ctx context.Context, arg ListOtherActiveManagersParams) ([]uuid.UUID, error)
+	// The people's dated pay periods, with the resolver's two tie-breaks (created_at, id): the week is scored under the
+	// period in force on its Monday (T1 (a)), resolved in Go by workweek.Resolve.
+	ListOvertimePayPeriods(ctx context.Context, arg ListOvertimePayPeriodsParams) ([]ListOvertimePayPeriodsRow, error)
+	// M17-38 (ADR 0052): the overtime reader's two person reads (internal/domain/workhours/grid, Service.Overtime), for a
+	// set of people at once. The people are the caller's: the viewer's view picks the set, never the minutes (M17-38
+	// choice 6), and these statements carry no view of their own -- like the grid's ListShiftGridPeople. They return
+	// numbers and dates only: no name, no personal field (ADR 0052 K6). Every statement names the business itself
+	// (CLAUDE.md §4.5, belt and braces).
+	// The contract and employment fields the engine reads (choice 3, choice 8): the weekly contract and the standard day
+	// as text (numeric is never a float here, CLAUDE.md §6), the employment type (NULL is "not set") and the employment
+	// window. A person of another business is no row.
+	ListOvertimePeople(ctx context.Context, arg ListOvertimePeopleParams) ([]ListOvertimePeopleRow, error)
+	// overtimepage.sql -- the Overtime page's row set (M17-40 choices 3 and 4). The figures are the overtime reader's
+	// (overtime.sql, M17-38); this file names who is a row, never a minute.
+	// The month's candidates in the reader's view, with the fields the row set reads in Go (internal/domain/tenant,
+	// overtimerows.go): the name and code the person cell draws, the status (archived or not) and the employment window.
+	// The profile venue (e.location_id) answers ONE question -- does the person card's own route open for the view (its
+	// scope reads that venue, GetEmployeeCardInView; tenant.CardOpensIn is its Go form)? It decides only whether the name
+	// links the card; the row's own view is the dated unit's (M17-08), never the profile venue's.
+	//
+	// THE VIEW IS IN THE STATEMENT (M17-04): head office (scope_all) reads every person of the business, a person with no
+	// unit row included; a branch reads a person only when one of their unit rows in force by @as_of (the month's last
+	// calendar day) is at a venue of the view. That is a SUPERSET of the rows: which row is in force on @as_of is the one
+	// resolver's (workweek.Resolve through tenant.ResolveUnits), and Go keeps a person only when THAT unit's venue is in
+	// the view. A person with no unit row is never a branch's candidate.
+	//
+	// THE SHAPE is M17-04's canonical PLACE predicate (internal/db/scopefilter_test.go) over the LEFT JOINed unit rows:
+	// head office's arm keeps every person, a person with no unit row too (the join's NULL row); a branch's arm keeps a
+	// person once a unit row's venue is in the list, so an empty list (= ANY('{}')) and a NULL venue read nothing. DISTINCT
+	// folds a person's several unit rows back to one.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): each block carries its own tenant_id = @tenant_id beside RLS.
+	ListOvertimeRowPeople(ctx context.Context, arg ListOvertimeRowPeopleParams) ([]ListOvertimeRowPeopleRow, error)
+	// The unit rows the resolver chooses from on @as_of (the month's last calendar day) for the month's candidates
+	// alone: ListEmployeeUnitAssignmentsUpTo's columns and order, narrowed to @employee_ids so that a branch's month does
+	// not read the unit history of the whole business. tenant.ResolveUnits picks each person's row.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx (tenant_id, employee_id, effective_from).
+	ListOvertimeRowUnits(ctx context.Context, arg ListOvertimeRowUnitsParams) ([]ListOvertimeRowUnitsRow, error)
+	// The venues each row person has a worked record at in the month's span (choice 10, the amber line of a person who
+	// worked at more than one unit): one row per (person, venue). The caller passes the rows' ids and the span's two
+	// instants, the first Monday's 00:00 and the day after the last Sunday's 00:00 in the business's zone.
+	//
+	// A WORKED RECORD is the countable set's (ListCountablePunches': a direction, no practice, no void) less a refused
+	// flag -- a flag the review rejected is listed, never worked (ledger's endpointState, HoursRefused). A flag still
+	// waiting is kept: the person was there.
+	//
+	// A PARTNER VENUE (a holding row: no location_id, the venue in site_location_id) is read only when @with_partners is
+	// true -- head office's view; a branch's view reads no partner punch (M17-04, GRP-1 2026-12-09; Work Hours' Q99 (b)),
+	// so its line names only the business's own venues (CLAUDE.md §9, K-39).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): tenant_id = @tenant_id on each table beside RLS.
+	ListOvertimeRowVenues(ctx context.Context, arg ListOvertimeRowVenuesParams) ([]ListOvertimeRowVenuesRow, error)
+	// THE PERSON'S OWN REQUESTS (the page's list): origin 'employee' alone -- what the person asked, never a record a
+	// manager wrote -- ending on or after @from_day, newest first, with the step flags the state is derived from. A refused
+	// request is listed ("Not approved"), so this reads past liveness (leaveRecordReaders' named exception); no reason, no
+	// writer and no decider is read: the person is told the outcome, never why (U5-a). The type is one of the three a
+	// request can carry (00180's leave_records_request_types). One person's history: no LIMIT (M17-20).
+	ListOwnLeaveRequests(ctx context.Context, arg ListOwnLeaveRequestsParams) ([]ListOwnLeaveRequestsRow, error)
 	// The person's own recent claims for the staff app's "Missing times" screen (M16-43, Q50 (5) (b)):
 	// what was asked, about which record, and whether a manager has decided. The decision's note and
 	// its decider are NOT selected -- the person sees the answer to their own request, nothing about
@@ -5102,6 +6169,22 @@ type Querier interface {
 	// the same rows: it names the rule whose sentence (note) describes the peer's evidence, which the
 	// reader replaces for such a row (internal/domain/ledger's evidenceSids); it is not rendered.
 	ListPanelTransactions(ctx context.Context, arg ListPanelTransactionsParams) ([]ListPanelTransactionsRow, error)
+	// The business's units in the panel's ONE order (M17-08: a unit is a venue, or a department within it):
+	// venues by name, then id -- the order of ListPanelLocations -- and under each venue the venue's own unit
+	// first, then its departments by name, then id, GROUPED under their venue. (ListPanelDepartments sorts by venue
+	// name, department name, id, with no venue id: for two venues of one name its departments interleave; here they
+	// do not -- location_id is the tie-break before any department.) The preference reader's
+	// "first unit" (head office's and the owner's default) is this list's first row, and a stored unit counts only
+	// while it is one of these rows (a venue or a department deleted since is not).
+	//
+	// ⚠️ IT IS NOT A SCOPED LIST. It names every unit of the business; the reader passes each row it uses through
+	// the permission matrix before it offers it. A page that SHOWS units to a branch manager (M17-16's picker)
+	// filters them by the scope (M17-04's rule: in the query, before any LIMIT) -- it does not render this list.
+	//
+	// THE TWO BRANCHES ARE PARENTHESISED for the §4.5 belt (internal/adminauth query_test.go): its WHERE reader
+	// ends a clause at its block's closing paren, and an unparenthesised first branch's WHERE ran on into the
+	// UNION ALL and could not be read (measured). Each branch carries its own tenant_id = @tenant_id.
+	ListPanelUnits(ctx context.Context, tenantID uuid.UUID) ([]ListPanelUnitsRow, error)
 	// The invites of one employee that are still usable RIGHT NOW: not consumed and
 	// not expired. Phase B reads this for the "this employee is already active --
 	// is this a new phone or an attack?" decision, and the panel uses it to show
@@ -5117,6 +6200,13 @@ type Querier interface {
 	// used_at is not selected: the WHERE pins it to NULL for every returned row.
 	// code_hash is not selected either (section 4.7).
 	ListPendingInvitesForEmployee(ctx context.Context, arg ListPendingInvitesForEmployeeParams) ([]ListPendingInvitesForEmployeeRow, error)
+	// THE PENDING BLOCK (M17-25; head office's alone): every live record waiting for a decision -- born pending, or a
+	// planned label submitted and not yet approved -- with its person, its writer (the actor who put it to pending:
+	// decide.go's four-eyes rule -- the birth's writer when it was born pending, else the submitted step's) and the moment
+	// it began to wait. NO LIMIT (M17-20's "Bedel"): the caller filters by the view in Go and cuts the list after it.
+	// THE WRITER IS A LEFT JOIN (M17-56): an employee's own request names no writer (created_by NULL, 00180), and an INNER
+	// JOIN would drop it from the block without a word; writer_name is then NULL and the panel says who asked.
+	ListPendingLeave(ctx context.Context, tenantID uuid.UUID) ([]ListPendingLeaveRow, error)
 	// WHICH OF THESE RECORDS CARRY A CLAIM NOBODY HAS DECIDED (M15-18): the "claim pending" mark on
 	// Odd shapes' two lists (check-ins with no checkout, check-in missing). The lists name their rows
 	// by transactions.id and this joins them to punch_claims.anchor_transaction_id -- an id, never a
@@ -5131,11 +6221,51 @@ type Querier interface {
 	// way, or whose moment has aged past manual.MaxBackdate, is STILL here: it is undecided, and the
 	// focus says "already resolved" / "expired" and offers Reject (§C.5) -- this list does not judge.
 	//
-	// What crosses the boundary is ids, the person's name, the kind, three instants (the claimed moment,
+	// What crosses the boundary is ids (the anchor's too: the queue's "Week locked" badge reads its week, M17-47q), the person's name, the kind, three instants (the claimed moment,
 	// when it was sent, the anchor's moment) and nothing the anchor was judged on. Explicit tenant on
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").
 	ListPendingPunchClaims(ctx context.Context, arg ListPendingPunchClaimsParams) ([]ListPendingPunchClaimsRow, error)
+	// The employment window of the asked people (M17-09): the home staff is the dated unit intersected with it.
+	ListPeopleEmployment(ctx context.Context, arg ListPeopleEmploymentParams) ([]ListPeopleEmploymentRow, error)
+	// ---------------------------------------------------------------- the leave screens (M17-25) --
+	// THE CARD'S ANNUAL LIST (M17-25): one person's ANNUAL records that start in [@from_day, @through_day] -- the year a
+	// record's days are counted in (M17-21: a record belongs to its start year) -- in every state, a rejected or cancelled
+	// one included, because the card draws each with its status. History, so no liveness anti-join (leaveRecordReaders).
+	// No unit filter: the caller keeps a record only when it is in the reader's view (view.go), and draws no other type.
+	// The four step flags derive the state (never born_status alone).
+	ListPersonAnnualHistory(ctx context.Context, arg ListPersonAnnualHistoryParams) ([]ListPersonAnnualHistoryRow, error)
+	// THE DAY MODAL'S REJECTED LINE (M17-35 choice 7, Q95 (a)): one person's REJECTED records overlapping
+	// [@from_day, @through_day] (both inclusive), each with its rejection -- the step's reason, writer and moment -- and the
+	// record's two writers: the birth's (created_by) and the submitted step's (NULL when it was born pending). Not live by
+	// definition, so no liveness anti-join (leaveRecordReaders); no unit filter and no LIMIT: the caller keeps a record only
+	// when it is in the reader's view (view.go's RejectedLeave) and decides there whether the reader is shown the reason.
+	// One rejected and one submitted step at most (00144's unique key on (tenant_id, record_id, step)).
+	ListPersonRejectedLeave(ctx context.Context, arg ListPersonRejectedLeaveParams) ([]ListPersonRejectedLeaveRow, error)
+	// EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
+	// fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
+	// read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set
+	// through ListPersonUnitAssignmentsUpTo, the person would look row-less and the earliest-row rule would never apply.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx.
+	ListPersonUnitAssignments(ctx context.Context, arg ListPersonUnitAssignmentsParams) ([]ListPersonUnitAssignmentsRow, error)
+	// ListEmployeeUnitAssignmentsUpTo for ONE person (M17-04): the rows a punch write's scope check hands to the same
+	// resolver (internal/domain/tenant ResolveUnits -> workweek.Resolve) -- the rule is still written once; only the
+	// set of rows is narrower. Read inside the write's own transaction (ADR 0052 Ç1's one rule: the person's unit on the
+	// Monday of the punch's week).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx.
+	ListPersonUnitAssignmentsUpTo(ctx context.Context, arg ListPersonUnitAssignmentsUpToParams) ([]ListPersonUnitAssignmentsUpToRow, error)
+	// THE PLAN LOG'S "REMOVED" LINES: the labels the given parent entries ended (a 'cancelled' step naming the entry),
+	// with the ended record's person, type and day. History, like the marked lines.
+	ListPlanLeaveEndedInEntries(ctx context.Context, arg ListPlanLeaveEndedInEntriesParams) ([]ListPlanLeaveEndedInEntriesRow, error)
+	// THE PLAN LOG'S "MARKED" LINES (M17-23 choice 7): the labels the given parent entries wrote, LIVE OR NOT -- the log
+	// is history, so a label cancelled since is still the line its entry wrote (the leaveRecordReaders exception, as
+	// ListShiftLogChildren reads removed rows). The caller decides each line's type by the record's view in Go; the
+	// person's name is the log's own (the entry names the person already).
+	ListPlanLeaveMarkedInEntries(ctx context.Context, arg ListPlanLeaveMarkedInEntriesParams) ([]ListPlanLeaveMarkedInEntriesRow, error)
 	// WHO did WHAT to this plaque, and WHEN -- the audit half of M6-06's "tag history is
 	// visible (audit)" criterion.
 	//
@@ -5387,6 +6517,28 @@ type Querier interface {
 	// DISPLAY order, never an evaluation order; the evaluator's canonical ordering
 	// lives in internal/policy and the panel re-derives it from there.
 	ListPolicyVersions(ctx context.Context, arg ListPolicyVersionsParams) ([]ListPolicyVersionsRow, error)
+	// ---------------------------------------------------------------------- the dictionaries --
+	ListPositions(ctx context.Context, tenantID uuid.UUID) ([]ListPositionsRow, error)
+	// hrsettings.sql -- head office's HR settings screen (M17-24; docs/plan/m17-ik.md M17-24, ADR 0052 Ç7; migration
+	// 00144): the business's public holidays, its six leave types' numbers and its HR parameters. The reader and the
+	// materialiser of the two configuration tables are M17-22's (leave.sql: ListLeaveTypes, GetHRSettings, the two
+	// *Preset inserts); this file holds the screen's writers and the holiday reads.
+	//
+	// TENANT SCOPE (CLAUDE.md §4.5, belt and braces): every statement names the business itself, although RLS is on.
+	//
+	// A HOLIDAY IS A DATE, NOT AN INSTANT (HR-REF §3.4/17): holiday_date is a `date` and travels as one -- Go reads it as
+	// workweek.Date, never through a timestamptz, so no zone can move it by a day.
+	//
+	// A HOLIDAY KEEPS ITS DAY (00144's public_holidays_keep_their_day, and tappa_app has no UPDATE on holiday_date): the
+	// edit writes name, kind and paid; a removal writes deleted_by (deleted_at is the trigger's). No statement here names
+	// holiday_date in a SET.
+	//
+	// ONE LIVE HOLIDAY A DAY: the unique index public_holidays_live_date_key is PARTIAL (WHERE deleted_at IS NULL). Both
+	// inserts name it as their ON CONFLICT target, predicate included -- an inference without the predicate does not match
+	// a partial index and the insert fails 42P10.
+	// The business's live holidays in [@from_day, @through_day] (both inclusive), in date order: the screen's year. The
+	// bounds are bare parameters (CLAUDE.md §6).
+	ListPublicHolidays(ctx context.Context, arg ListPublicHolidaysParams) ([]ListPublicHolidaysRow, error)
 	// The four LEGAL TEXTS (M7-06, migration 00020).
 	//
 	// 🔴 THE QUERY NAMES NO TENANT, AND THAT IS THE STRUCTURAL HALF OF section 4.5
@@ -5434,6 +6586,13 @@ type Querier interface {
 	// created_at is selected because the classification's W reads it (the database's write instant --
 	// TestTransactions_NoStatementWritesCreatedAt). Nothing read here is evidence: direction, two
 	// instants, the frozen business day and the channel.
+	//
+	// A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a)): both halves carry M17-29's anti-join, so a voided
+	// `in` is no anchor and offers no card, and a voided `out` closes nothing -- the set the parity path reads
+	// (ListCountablePunches) and the anomaly chain's (M17-32). A void is written only while the business's key
+	// is on (FD-1), so this matters after a roll-back; with no void the chain is today's. The anchor's own read
+	// (GetPunchClaimAnchor) keeps a voided anchor; an approval's refusal is its own void read (IsTransactionVoided,
+	// before the evaluation: ErrAnchorVoided).
 	//
 	// BOUNDED BY TIME AND BY @row_limit: the caller asks for a window of hours (internal/domain/claim:
 	// the anchor's day and 18 hours on either side) and REFUSES when the limit is reached, rather than
@@ -5537,6 +6696,44 @@ type Querier interface {
 	// included on purpose; the caller filters on revoked_at, so history stays visible.
 	// token_hash is NOT selected: nothing outside the resolution path needs it.
 	ListSessionsForEmployee(ctx context.Context, arg ListSessionsForEmployeeParams) ([]ListSessionsForEmployeeRow, error)
+	// The people a unit's grid draws (M17-16): the home staff the grid chose from the dated unit history and the visitors
+	// with a live row in the unit that week -- by id, in the grid's order (full_name, then id; HR-REF §2.3). The profile
+	// venue (location_id) decides only whether the person's card is linked (the card's own scope reads it, M17-04); the
+	// grid's membership is the dated unit's, never the profile's (HR-REF §2.12/2). The contract fields feed the Fixed
+	// and Overtime split (M17-13); a visitor whose home is outside the scope is drawn with its name, code and home unit
+	// alone (the handler drops the position -- permission.LimitedFields' three fields).
+	ListShiftGridPeople(ctx context.Context, arg ListShiftGridPeopleParams) ([]ListShiftGridPeopleRow, error)
+	// The children of the given parent entries (a parent row opens its children, HR-REF §2.11): what each 'created' and
+	// 'removed' child names -- the person, the day and the times. A child names its parent's unit (00142's child belt);
+	// the view's predicate is restated here anyway. IT READS REMOVED ROWS ON PURPOSE: a 'removed' child's row is the
+	// log's own subject, so this statement is history, not the live plan (internal/db plannedShiftWriters names it).
+	ListShiftLogChildren(ctx context.Context, arg ListShiftLogChildrenParams) ([]ListShiftLogChildrenRow, error)
+	// The shift log's parent entries in the view (M17-16; HR-REF §2.2, §2.11), newest first, at most @max_entries: the
+	// writer's NAME (never an address -- CLAUDE.md §7), the unit's names, and what the entry did as two counts. Every
+	// entry belongs to one unit (M17-12), so the view's predicate on its venue is the whole scope rule: no "audit read"
+	// act is opened in the matrix. The filters are bare parameters (CLAUDE.md §6): the range is [@from_at, @until_at),
+	// the writer and the kind are optional. THE WRITER IS A LEFT JOIN (M17-44b choice 15): an 'api' entry (00178) names
+	// no member, so it comes back with no name and its source, and the reader labels it; a writer filter selects members'
+	// entries alone.
+	ListShiftLogEntries(ctx context.Context, arg ListShiftLogEntriesParams) ([]ListShiftLogEntriesRow, error)
+	// The log's "User" filter (HR-REF §2.11): the panel members who wrote an entry in the view, by name -- names only.
+	// An INNER join on purpose (M17-44b): an 'api' entry (00178) names no member, and a NULL choice could select nothing
+	// (ListShiftLogEntries' writer filter is NULL for "every writer"), so the connected system is not offered here.
+	ListShiftLogWriters(ctx context.Context, arg ListShiftLogWritersParams) ([]ListShiftLogWritersRow, error)
+	// A template's slots, by person, day and start (a code slot after the worked ones of its day).
+	ListShiftTemplateSlots(ctx context.Context, arg ListShiftTemplateSlotsParams) ([]ListShiftTemplateSlotsRow, error)
+	// ---------------------------------------------------------------- the Shifts page (M17-16) --
+	//
+	// THE GRID AND THE LOG ARE READS IN THE REQUEST'S SCOPE (ADR 0052 Ç1, M17-04's rule): the picker's units and the
+	// log's entries are filtered by the view INSIDE the statement (the canonical scope predicates of
+	// internal/db/scopefilter_test.go); the grid's people and rows are read only for a unit the scope has already allowed
+	// (the handler asks permission.Decide(ActShiftRead) on the unit's venue first, the domain reads after it).
+	// The units the Shifts picker offers (M17-16; PAGES §A.3): ListPanelUnits' order -- venues by name then id, each
+	// venue's own unit first, then its departments by name then id, grouped under their venue -- FILTERED BY THE VIEW IN
+	// THE STATEMENT. ListPanelUnits is the unfiltered list and is never drawn (M17-10's hand-over). A department is
+	// offered when its venue is in the view (a department always sits under a venue). The two branches are parenthesised
+	// for the §4.5 belt, as ListPanelUnits' are; each carries its own tenant_id = @tenant_id.
+	ListShiftUnitsInView(ctx context.Context, arg ListShiftUnitsInViewParams) ([]ListShiftUnitsInViewRow, error)
 	// This business's LOST or retired plaques a peer's employee touched, in [from_at, to_at) by the
 	// SERVER's clock (created_at -- ADR 0027 §9, 11th round: one forged URL declaring 2099 must
 	// neither move an alert nor hide one). One row per plaque: how many refusals reached this
@@ -5650,6 +6847,19 @@ type Querier interface {
 	// tag_uid IS NOT NULL: manual rows (channel='manual') carry no plaque, and a NULL
 	// group would be a row the caller can never join to anything.
 	ListTagLastSeen(ctx context.Context, tenantID uuid.UUID) ([]ListTagLastSeenRow, error)
+	// A BRANCH VIEW'S "Last seen" AND "Chip reads" (M17-04 audit rounds 6-8), per plaque the view has a punch on: the last
+	// punch's declared time and the largest counter of the view's own verified reads (SUN valid: the reads the chip's
+	// advance accepted), under the punch rule -- a branch manager's plaque card is the last tap of ITS branch's people at
+	// ITS venues. tags.last_ctr is advanced by every accepted read, another branch's person's included, so a branch reading
+	// it would learn that a hidden tap happened and its exact counter; the branch's card prints view_ctr instead, 0 when
+	// the view has no verified read (what a plaque nobody has read prints; "a hidden read exists" and "none" read alike).
+	// Only a branch view calls it (Plaques.Screen); head office reads ListTagLastSeen above, its text and plan untouched by
+	// M17-04 (round 7 measured a scoped, two-aggregate form spilling head office's sort). As ListTagLastSeen, a plaque with
+	// no row here has never been tapped in the view, and the GROUP BY keeps last_seen honestly NOT NULL.
+	// LAST SEEN IS HEAD OFFICE'S RULE OVER THE VIEW (audit round 9): the latest punch of any kind -- a refused or unverified
+	// read included, as ListTagLastSeen counts every row --; only view_ctr is limited to verified reads
+	// (TestPlaquesDB_ABranchsChipReadsAreItsOwnReads holds both).
+	ListTagViewCounters(ctx context.Context, arg ListTagViewCountersParams) ([]ListTagViewCountersRow, error)
 	// ============================================================================
 	// THE PANEL SIDE (M6-06 phase B, migration 00013). Everything below serves the
 	// INVENTORY MODEL: Tappa encodes a plaque and LOADS the row, the panel only
@@ -5709,7 +6919,7 @@ type Querier interface {
 	// this" and nothing more -- incident A-1 (2026-09-24) was a panel that read it as
 	// more. It is a timestamp, not key material: tappa_app holds a column-level SELECT
 	// on it (00022 Part 3), and aes_key_ref / app_key_ref stay out (see the header).
-	ListTagsForTenant(ctx context.Context, tenantID uuid.UUID) ([]ListTagsForTenantRow, error)
+	ListTagsForTenant(ctx context.Context, arg ListTagsForTenantParams) ([]ListTagsForTenantRow, error)
 	// Pairs of people whose taps land at the same venue within seconds of each other, on
 	// more than one day (the buddy-punching signal).
 	//
@@ -5829,6 +7039,25 @@ type Querier interface {
 	// read, RLS beside both, every JOIN re-stating tenant_id. The tenant is the API key's, never a
 	// request parameter.
 	ListTimesheetShiftEvents(ctx context.Context, arg ListTimesheetShiftEventsParams) ([]ListTimesheetShiftEventsRow, error)
+	// The voids of a set of records, with the writer's name: the record's history line on its docket (M17-29 choice 10)
+	// and the void set a reader subtracts. The caller passes ids it already read in this business; the predicate and RLS
+	// keep it there.
+	ListTransactionVoids(ctx context.Context, arg ListTransactionVoidsParams) ([]ListTransactionVoidsRow, error)
+	// ListPersonUnitAssignments for several people in one read (M17-22; a grid week, a plan log day -- M17-23): every row
+	// of every person of @employee_ids, unfiltered by day, for the same in-memory resolution.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx.
+	ListUnitAssignmentsOfPeople(ctx context.Context, arg ListUnitAssignmentsOfPeopleParams) ([]ListUnitAssignmentsOfPeopleRow, error)
+	// The raw rows a unit's week can hold (choice 4, FD-10), in ONE statement: every row of the home staff (every venue) and
+	// every row at the unit's venue, in [from_at, through_at) -- the week's business days read with a day's margin each side
+	// (the caller buckets each row into its read-time business day and keeps the week's). reject, ignored, practice and
+	// voided rows are not raw rows; a pending or a rejected flag is. The venue is the row's own or, on a holding row, its
+	// site's (FD-19).
+	ListUnitWeekRawPunches(ctx context.Context, arg ListUnitWeekRawPunchesParams) ([]ListUnitWeekRawPunchesRow, error)
+	// The newest event of each asked unit-week: units[i] ('location:department-or-dash'), weeks[i] and onward[i] (every week
+	// from weeks[i] on). Hold reads it after its keys; the caller keeps the ones whose newest action is 'lock'.
+	ListUnitWeekStates(ctx context.Context, arg ListUnitWeekStatesParams) ([]ListUnitWeekStatesRow, error)
 	// THE DELIVERY LOG (the owner's panel): the business's deliveries, newest first, a page at a time.
 	// The position is the last row shown, (created_at, id): every row strictly before it in that order.
 	// created_at <= @before_at is the index condition (webhook_deliveries_tenant_created_idx); the id
@@ -5836,6 +7065,14 @@ type Querier interface {
 	// delivery carries); nothing of the endpoint's address is read. A settled row past the retention is
 	// not shown (THE RETENTION above).
 	ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeliveriesParams) ([]ListWebhookDeliveriesRow, error)
+	// workhours.sql -- the Work Hours grid's reads (M17-34; internal/domain/workhours grid.go). Every statement names
+	// @tenant_id beside RLS (section 4.5); none writes, none calls a definer.
+	// A lock's snapshot of days: the unit's and the elsewhere minutes of each person's day, the figures a locked week draws
+	// (ADR 0053 §2.2).
+	ListWeekLockDays(ctx context.Context, arg ListWeekLockDaysParams) ([]ListWeekLockDaysRow, error)
+	// A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them) and their Phase E figures
+	// (figures_version NULL: a Phase D row).
+	ListWeekLockPeople(ctx context.Context, arg ListWeekLockPeopleParams) ([]ListWeekLockPeopleRow, error)
 	// The REPORTS section's read (M6-07 phase A): the raw material worked hours are
 	// computed from. One row per DIRECTION-CARRYING record, ordered so that one pass
 	// over the result reconstructs each person's in/out chain.
@@ -5995,6 +7232,26 @@ type Querier interface {
 	// only for a row without a snapshot -- every row before 00095 and every manual row -- which the
 	// report counts and names on the screen. Still no minutes_late: the snapshot is an input the
 	// record carries, not a total, and the one lateness function (tap.MinutesLate) computes from it.
+	//
+	// M17-37 (the plan after M17-29's void anti-join, named M17-32's cost): EXPLAIN (ANALYZE, BUFFERS) of the GENERIC
+	// plan -- PREPARE with bare parameters, plan_cache_mode = force_generic_plan (the API-8 method) -- 2026-12-22, after
+	// ANALYZE, on M17-33's throwaway test database (the seed's reading follows), its
+	// largest business: 24 000 directed rows over ten days, a week window returning 12 000, scope all, row_limit 20 001;
+	// transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_employee_directed_idx (it
+	// yields the ORDER BY, no Sort), the four left joins each reading the business's rows ONCE under a Materialize (a
+	// tenant-index scan, the id as a Join Filter per row), and a Nested Loop Anti Join whose inner side is a Seq Scan on
+	// transaction_voids, also once under a Materialize (loops=1); 21.3 / 21.0 ms (re-read 2026-12-22: 24.8 ms). One observation on a small voids
+	// table: with many voids the planner's inner side is expected to move to transaction_voids_one_per_record
+	// (tenant_id, transaction_id) -- not measured here.
+	// THE SEED (re-read 2026-12-22, M17-37 gate 4): once scripts/seed.sh's second step (seedkeys) had run -- the earlier
+	// 500 was a database loaded from seed.sql alone. Same method, GENERIC and CUSTOM (force_custom_plan), as tappa_app
+	// under the tenant's context, after ANALYZE: 106 KF rows, the week window returning 78, no voids. The seed does NOT
+	// read transactions_tenant_employee_directed_idx: generic is an Index Scan on transactions_tenant_occurred_idx,
+	// employees hashed once (a Hash Right Join), the other three joins and the voids anti-join probed per row (loops=78)
+	// and a quicksort of the 78 rows; shared hit 193,
+	// 1.23 / 1.24 / 1.20 ms. Custom: a Seq Scan, hash joins, the voids side once under a Materialize; shared hit 18,
+	// 0.51 / 0.55 / 0.51 ms. The ordered index is the throwaway's 24 000-row choice; at the seed's size the planner
+	// sorts instead, and the times say nothing about scale.
 	ListWorkedShiftEvents(ctx context.Context, arg ListWorkedShiftEventsParams) ([]ListWorkedShiftEventsRow, error)
 	// The staff app's My hours totals (M16-31): ListWorkedShiftEvents for ONE PERSON.
 	//
@@ -6085,6 +7342,11 @@ type Querier interface {
 	// closed: a revoked device locks nothing (pgx.ErrNoRows) and is given no nonce. The lock needs
 	// UPDATE on a column of app_devices, which tappa_app holds (last_used_at, revoked_at; 00108).
 	LockAppDeviceForNonce(ctx context.Context, arg LockAppDeviceForNonceParams) (uuid.UUID, error)
+	// The same row, FOR NO KEY UPDATE until the card write's transaction ends: the change is decided
+	// against the values it locked (the trail names what changed), and two saves of one card serialise.
+	// NO KEY: a tap's foreign-key check (FOR KEY SHARE) does not wait on it.
+	// Q13 S6: an anonymised person's card takes no write (tenant.ErrAlreadyAnonymised), read under the lock.
+	LockEmployeeEmployment(ctx context.Context, arg LockEmployeeEmploymentParams) (LockEmployeeEmploymentRow, error)
 	// One employee, row-locked FOR UPDATE until the API write's transaction ends -- the mode
 	// LockEmployeeForEmailChange takes and for its reason: it conflicts with the FOR KEY SHARE a
 	// concurrent CreateInvite's foreign-key check holds, so an invitation being minted right now
@@ -6092,6 +7354,31 @@ type Querier interface {
 	// retirement (staffapi.go) then sees it. activated_at says whether the person has ever
 	// activated (K-15: an activated person's new address gets no invitation).
 	LockEmployeeForAPI(ctx context.Context, arg LockEmployeeForAPIParams) (LockEmployeeForAPIRow, error)
+	// anonymise.sql -- Q13 step S6: the owner's "anonymise this person" (internal/domain/tenant/anonymise.go). The step's
+	// four statements run in ONE transaction by tenant.Staff.Anonymise, after the actor's mark and with the employee row
+	// locked (refuseOwnLinkedRow's FOR NO KEY UPDATE), beside staffpasswords.sql's DeleteEmployeePasswordForUnarchive.
+	// None of them reads or writes transactions, punch_events, site_punches, leave_records or leave_steps (CLAUDE.md
+	// section 4.3; U4, U5): those keep employee_id. Two more statements are the confirmation page's reads
+	// (GetTenantEverConnected, GetPersonAnonymiseCosts): EXISTS tests only, writing nothing; the last two are Q13 S7's
+	// retention action and job (CountRetentionEligible, LockRetentionBatch -- see their block at the end), which read and
+	// lock and write nothing themselves. The name is anonymised on the
+	// employee row, which every screen of this business reads it from; it is NOT the only copy -- a holding peer's
+	// site_punches keeps a snapshot (name, external_ref, employee_code; 00046) and punch_events keeps external_ref and
+	// employee_code (00048), both append-only, and the confirmation page names them where they hold for the person.
+	//
+	// 🔴 NO VALUE COMES BACK. The before-image each write needs (which fields held something, for the trail's list of
+	// changed field NAMES -- ADR 0052 K6, CLAUDE.md section 7) is returned as booleans, computed in the statement. Go
+	// never holds a personal value of the person it anonymises.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every statement carries the explicit tenant_id predicate beside RLS.
+	// The person as the step judges them, under the transaction's row lock: the status (an archived person only), the
+	// marker (a second press), and the name the owner typed to confirm -- compared in the statement, so the name does not
+	// come back to Go either. The confirmation compares the trimmed text case-insensitively (lower() on both sides).
+	LockEmployeeForAnonymise(ctx context.Context, arg LockEmployeeForAnonymiseParams) (LockEmployeeForAnonymiseRow, error)
+	// The person a history or exception write is for, held FOR NO KEY UPDATE until the write commits: two writes of one
+	// person's business day queue here, so the second reads the first's row before it judges "the value is already this"
+	// (SDH-06). NO KEY: a tap's foreign-key check (FOR KEY SHARE) does not wait on it.
+	LockEmployeeForDayCutoff(ctx context.Context, arg LockEmployeeForDayCutoffParams) (LockEmployeeForDayCutoffRow, error)
 	// SERIALISE ONE PERSON'S DELETION REQUESTS (M16-37's repeat rule). A deactivated person keeps their
 	// app device (T59), so they can ask again and again; a repeat inside RecentDeletionRequestExists'
 	// window writes nothing. That is a READ-THEN-DECIDE, and without a lock two concurrent requests both
@@ -6129,6 +7416,7 @@ type Querier interface {
 	// produce one write.
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
+	// Q13 S6: the 00181 marker -- no address is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
 	LockEmployeeForEmailChange(ctx context.Context, arg LockEmployeeForEmailChangeParams) (LockEmployeeForEmailChangeRow, error)
 	// The integration identity on file for ONE person, row-locked until the transaction ends
 	// (M11 API-1, internal/domain/tenant.Staff.ChangeExternalRef).
@@ -6140,7 +7428,23 @@ type Querier interface {
 	// a tap that names this employee is not held up by it.
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
+	// Q13 S6: the 00181 marker -- the panel's reference change refuses an anonymised person (tenant.ErrAlreadyAnonymised).
 	LockEmployeeForExternalRefChange(ctx context.Context, arg LockEmployeeForExternalRefChangeParams) (LockEmployeeForExternalRefChangeRow, error)
+	// M17-51 (ADR 0037 §4, §6, §9 question 3 (a), §10 T148-4): the link between a panel login and the employee row of the
+	// same person (employees.admin_user_id, 00129) -- the owner's link screen, its reads and its one writer.
+	//
+	// 🔴 THE LINK HAS EXACTLY TWO WRITERS (ADR 0037 §4): SetEmployeeManagerLink below (the owner's screen) and the carry in
+	// employees.sql's CreateEmployee. A third statement only CLEARS it: anonymise.sql's AnonymiseEmployee (Q13 S6), on an
+	// archived row, under the owner's mark. internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes refuses a fourth
+	// statement in db/queries and any Go string that writes the column; 00135 refuses a change whose transaction names no
+	// owner who can sign in; 00132 trails every change.
+	//
+	// TENANT SCOPE (§4.5, belt + braces on RLS): every table reference below binds its tenant_id to @tenant_id.
+	// The employee row the owner links or unlinks, locked FOR NO KEY UPDATE -- the lock the UPDATE below takes anyway,
+	// taken FIRST (ADR 0052's M17-50 note (c)): 00134's review trigger locks the record's person FOR SHARE and only then
+	// the owners' rows, so a link writer that holds the employee row first and never an owner row cannot close a cycle
+	// with it. A tap's FOR KEY SHARE (the transactions key) is not blocked by this mode. No row: not this business's.
+	LockEmployeeForLink(ctx context.Context, arg LockEmployeeForLinkParams) (LockEmployeeForLinkRow, error)
 	// The same state, FOR SHARE, inside the minting transaction after the retirements and before
 	// the insert: FOR SHARE conflicts with the FOR NO KEY UPDATE an activation's UPDATE employees
 	// and a deactivation take, and with the FOR UPDATE an address change takes, so none of them can
@@ -6192,6 +7496,74 @@ type Querier interface {
 	// lock (a 200-request flood finished in 40 ms, all rate limited), which reads as
 	// "no difference". Use distinct sessions for the flood and one shot for the victim.
 	LockEmployeeForTap(ctx context.Context, arg LockEmployeeForTapParams) error
+	// The person's name, FOR NO KEY UPDATE until the rename's transaction ends: the change is decided against the name
+	// it locked, and two renames of one person serialise. A tap's FOR KEY SHARE does not wait on it.
+	// Q13 S6: an anonymised person keeps the placeholder (tenant.ErrAlreadyAnonymised).
+	LockEmployeeName(ctx context.Context, arg LockEmployeeNameParams) (LockEmployeeNameRow, error)
+	// -------------------------------------------------------------------------- the pay type --
+	// SERIALISE ONE PERSON'S PAY TYPE WRITES (M17-05): the write reads the periods, decides which to close
+	// and where the new one ends, and writes -- a read-then-decide. The EXCLUDE constraint
+	// (employee_pay_periods_no_overlap) is the guarantee that no two periods share a day; this lock is what
+	// makes the end dates the writer computes right, so two concurrent writes do not meet 23P01 for nothing.
+	// It is the transaction's first statement after the actor's mark (which takes no lock).
+	//
+	// THE KEY IS NAMESPACED ('pay-periods:' keeps it apart from LockEmployeeForTap's bare
+	// "<tenant>:<employee>" -- a pay type write never waits behind a tap) and taken by this statement alone.
+	// IT READS THE PERSON'S ROW (LockEmployeeForDeletionRequest's shape): a person not on this business's
+	// roster returns NO ROW and takes no lock.
+	// Q13 S6: the panel's pay type write refuses an anonymised person (tenant.ErrAlreadyAnonymised).
+	LockEmployeePayPeriods(ctx context.Context, arg LockEmployeePayPeriodsParams) (LockEmployeePayPeriodsRow, error)
+	// ------------------------------------------------------------------- the personal details --
+	// SERIALISE ONE PERSON'S PERSONAL DETAILS WRITES: read-then-insert-or-update under a namespaced key
+	// ('personal-details:'), the person's row read in the same statement (no row, no lock).
+	// Q13 S6: no personal value is written back onto an anonymised person (tenant.ErrAlreadyAnonymised).
+	LockEmployeePersonalDetails(ctx context.Context, arg LockEmployeePersonalDetailsParams) (LockEmployeePersonalDetailsRow, error)
+	// The business's HR parameters, locked for their change (the materialiser has written the row in the same transaction).
+	LockHRSettings(ctx context.Context, tenantID uuid.UUID) (LockHRSettingsRow, error)
+	// leave.sql -- the leave write path and its live reads (M17-22; docs/plan/m17-ik.md M17-22, ADR 0052 "M17-20 uygulama
+	// notu"; migration 00144).
+	//
+	// THE LIVE SHAPE (M17-20's one form, TestLeave00144_EveryLeaveReadIsLiveAndUnlimited reads this file): a record is live
+	// while no 'rejected' or 'cancelled' step names it. Every statement here that reads leave_records carries NOT EXISTS
+	// (SELECT 1 FROM leave_steps AS x WHERE ... x.step IN ('rejected', 'cancelled') AND x.record_id = r.id), but the one
+	// lookup by id (GetLeaveRecord), which must find a record that is no longer live to say so -- it is listed by name in
+	// that test's exceptions. The current state is derived from the birth and the submitted / approved steps, never read
+	// from born_status alone.
+	//
+	// NO LIMIT ANYWHERE (M17-20's "Bedel"): a record's visibility is decided in Go (internal/domain/leave view.go), so no
+	// reader limits its rows before that filter. The lists are naturally bounded: one person's history, one week's people.
+	// The panel's rule; the exceptions are named in internal/db's leaveLimitedReaders (/v1's ListApprovedLeaveForAPI pages
+	// the whole business, its filter its own -- M17-45).
+	//
+	// TENANT SCOPE (CLAUDE.md §4.5, belt and braces): every statement carries its own tenant_id predicate and every join
+	// restates it, although RLS is on. No unit filter: the view is Go's (M17-20's definition).
+	//
+	// NOTHING HERE UPDATES OR DELETES A LEAVE ROW: the record and its steps are append-only for every role (00144). The two
+	// configuration tables are only INSERTed, ON CONFLICT DO NOTHING (the materialiser). The one UPDATE here is an annual
+	// allowance row's soft deletion (deleted_by alone, M17-25) -- an entitlement is configuration, not a leave record.
+	// THE PERSON'S LEAVE LOCK, and the facts the write checks about them, in one statement (shifts.sql's LockPlanPerson
+	// shape): a person not on this business's roster returns NO ROW and takes no lock. The employees row is read with a
+	// plain SELECT -- no FOR SHARE or FOR UPDATE (M17-22 step 4, third eye D4): 00144's belts take the row FOR SHARE at the
+	// INSERT, and only they.
+	//
+	// THE KEY IS NAMESPACED ('leave:'), the one 00144's belts take again: a leave write never waits behind a tap (the tap's
+	// person lock is unprefixed) nor a tap behind a leave write, and a plan write takes 'shift-plan:' before it.
+	// The profile venue answers one question: may the actor read the person (ActEmployeeRead, M17-14's rule)?
+	LockLeavePerson(ctx context.Context, arg LockLeavePersonParams) (LockLeavePersonRow, error)
+	// ------------------------------------------------------------- the employee's own request (M17-56) --
+	//
+	// THE EMPLOYEE ASKS FOR THEIR OWN LEAVE (U5; 00180): a record of origin 'employee', born pending, naming no writer. The
+	// person comes from the session cookie alone (internal/handler/myleave); nothing here takes a person from a request
+	// body. The write runs in the request's own marked transaction (internal/domain/leave request.go).
+	// LockLeavePerson for the employee's own request, with the person's row held FOR SHARE until the commit (the card's
+	// S1 race decision, coordinator 2026-12-25): admin_user_id -- the link the request freezes into requester_link -- is
+	// read under that lock, and 00180's belt reads the same row FOR SHARE again at the INSERT, so no Unlink or Link can
+	// land between the read and the write. The leave lock is taken in the select list first (the panel's order: the
+	// 'leave:' key, then the row). A person not on this business's roster returns no row.
+	LockLeaveRequester(ctx context.Context, arg LockLeaveRequesterParams) (LockLeaveRequesterRow, error)
+	// One type row of the business, locked for its change (the materialiser has written it in the same transaction). The
+	// day counts are NULL on every type but sick and maternity (00144's leave_types_days_on_limited_types).
+	LockLeaveType(ctx context.Context, arg LockLeaveTypeParams) (LockLeaveTypeRow, error)
 	// §5.3 step 2: the grant's row, locked -- every refresh of one grant runs behind this lock, which is
 	// what makes the tolerance (step 4) leave exactly one live pair (§5.3's "Eşzamanlılık kanıtı"). No
 	// row: the grant is revoked (invalid_grant). scopes are the grant's: a refresh may narrow the access
@@ -6202,6 +7574,10 @@ type Querier interface {
 	// the first's lock and reads the committed revoked_at. pgx.ErrNoRows: no such screen in this tenant.
 	// No digest is returned.
 	LockLiveQRDisplay(ctx context.Context, arg LockLiveQRDisplayParams) (LockLiveQRDisplayRow, error)
+	// GetLiveShiftTemplate for its application: FOR SHARE holds the row against a deletion until the application commits,
+	// so a template is never applied after its deletion has committed (tappa_app's UPDATE (deleted_by) is the privilege
+	// FOR SHARE needs).
+	LockLiveShiftTemplate(ctx context.Context, arg LockLiveShiftTemplateParams) (LockLiveShiftTemplateRow, error)
 	// ---------------------------------------------------------------------------
 	// THE INTEGRATION API'S VENUE WRITE (M11 API-5, ADR 0028 §9: PUT /v1/locations/{ref}).
 	// internal/domain/tenant/venueapi.go is the one caller; it runs inside the API's write
@@ -6231,6 +7607,46 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
 	LockLocationForExternalRefChange(ctx context.Context, arg LockLocationForExternalRefChangeParams) (LockLocationForExternalRefChangeRow, error)
+	// shifts.sql -- the shift plan's write path and its one family of live reads (M17-14; docs/plan/m17-ik.md M17-14,
+	// ADR 0052 "M17-12 uygulama notu" and "M17-14 uygulama notu"; migrations 00142, 00143).
+	//
+	// THE LIVE SHAPE. A planned row is live while no 'removed' child names it (00142's choice 1 (d)): every statement
+	// here that reads planned_shifts carries NOT EXISTS (SELECT 1 FROM shift_log ... kind = 'removed' AND shift_id =
+	// s.id) -- TestShiftPlan00142_EveryPlanReadSkipsTheRemovedRows reads this file.
+	//
+	// TENANT SCOPE (CLAUDE.md §4.5, belt and braces): every statement carries its own tenant_id predicate, and every
+	// join restates it in its ON clause, although RLS is on.
+	//
+	// NOTHING HERE DELETES OR UPDATES A ROW: a removal is an INSERT of a 'removed' child (00142: append-only for every
+	// role).
+	// THE PERSON'S SHIFT-PLAN LOCK, and the facts the write checks about them, in one statement (the pay periods'
+	// LockEmployeePayPeriods shape): a person not on this business's roster returns NO ROW and takes no lock. The
+	// profile venue is the person's home branch for the scope question (tenant.PersonInScopeTx's rule): only an actor
+	// who may read the person is told why a person cannot be planned (M17-14 round 2).
+	//
+	// THE KEY IS NAMESPACED ('shift-plan:' keeps it apart from LockEmployeeForTap's bare "<tenant>:<employee>"): a plan
+	// write never waits behind a tap and a tap never waits behind a plan write. Two writes of one person from two
+	// units queue here, so the second reads the first's committed rows before it decides (a read-then-write that two
+	// units could otherwise pass together).
+	LockPlanPerson(ctx context.Context, arg LockPlanPersonParams) (LockPlanPersonRow, error)
+	// One live holiday by id, locked for its edit or removal: the values the edit compares (an unchanged edit writes
+	// nothing) and the date the trail names. A removed or unknown holiday: no row.
+	LockPublicHoliday(ctx context.Context, arg LockPublicHolidayParams) (LockPublicHolidayRow, error)
+	// voids.sql -- M17-29 (ADR 0052 Ç3; docs/plan/m17-ik.md M17-29): a record's void, the second append-only row beside it
+	// (00147's transaction_voids). Every statement carries the explicit tenant predicate beside RLS (§4.5). The reason is
+	// read only by the record's history (the docket) and never by a count.
+	// The record's decision key (ADR 0053 §2.4; M17-29 choice 4): a void, a review's decision and a claim's approval of
+	// the same record take it, so none of them reads the other's absence and commits beside it (a write skew). Taken
+	// before the tap's person lock in every path that takes both; the tap never takes this namespace. A batch takes its
+	// keys in the transaction ids' byte order.
+	LockPunchDecision(ctx context.Context, arg LockPunchDecisionParams) error
+	// One batch of eligible people, locked FOR NO KEY UPDATE -- the lock refuseOwnLinkedRow and AnonymiseEmployee take on
+	// each row anyway -- in id order (uuid byte order: two batches lock in one order and cannot close a cycle), at most
+	// batch_size of them. SKIP LOCKED: a row another transaction holds (a second press, an unarchive in flight) is left
+	// for the next batch, not waited on. include_linked false leaves out every row linked to a panel sign-in
+	// (admin_user_id, ADR 0037): clearing a link needs an owner's mark (00135), so a writer without one never picks such a
+	// row. The ids only; the domain re-reads nothing else of a person.
+	LockRetentionBatch(ctx context.Context, arg LockRetentionBatchParams) ([]uuid.UUID, error)
 	// The sandbox's simulated tap holds the plaque it touches from the read of its counter to the end
 	// of the write's transaction (M11 API-11 fix 1). A simulation mints the chip's NEXT read --
 	// last_ctr+1 -- and the atomic advance then judges it (CLAUDE.md §4.4); two simulations of one
@@ -6273,6 +7689,36 @@ type Querier interface {
 	// Only the e-mail mode takes it (internal/invite); the panel mode's issuing
 	// transaction is unchanged.
 	LockTenantForInviteLimits(ctx context.Context, tenantID uuid.UUID) error
+	// staffpasswords.sql -- an employee's app password and the e-mailed link that sets it (M16-51, ADR 0051
+	// §2.2, §2.3; migration 00182). Every statement runs inside WithTenant, under RLS, and names its tenant
+	// explicitly too (§4.5, belt + braces). The cross-tenant half -- which businesses an address belongs to --
+	// is 00182's resolver, called by hand from internal/db/staffpassword.go.
+	//
+	// WHAT NEVER LEAVES A STATEMENT HERE: the token (only its HMAC goes in, and no statement returns it) and
+	// the password (only its bcrypt digest goes in, and tappa_app cannot read it back).
+	// SERIALISE ONE BUSINESS'S LINK REQUESTS (ADR 0051 §2.3.4): the business and person budgets and the
+	// one-live-link rule are a read-then-decide (LockTenantForInviteLimits' reasoning, measured there), so
+	// the lock is the FIRST statement of the transaction that re-reads the person, counts and mints. The key
+	// is the tenant, namespaced apart from the invitation limits' lock: a link request and a panel
+	// invitation of one business do not wait for each other. A hash collision serialises two unrelated
+	// requests; it never mixes their data (every statement after it carries its own tenant predicate).
+	LockTenantForStaffPasswordLimits(ctx context.Context, tenantID uuid.UUID) error
+	// Whether the operator has marked this business connected to its RMS (00166's rms_connected_at), held FOR SHARE to the
+	// end of the plan write's transaction (M17-44b choice 6, K-b (i)): op_set_rms_connected's UPDATE waits for a write that
+	// read the mark, and a write waits for an UPDATE in flight -- so the mark the write decided on is the mark at its commit,
+	// which 00178's closure belt reads again. Both writers read it (the panel's slice arm, CopyWeek, ApplyTemplate; the
+	// /v1 replace). FOR SHARE needs UPDATE on a column of tenants (TestShiftsWrite_TheAppMayLockTheTenantRowForShare).
+	// §4.5: `id = @tenant_id` is the explicit predicate; no row (RLS hides it, or no such business) is pgx.ErrNoRows -- an
+	// outage, never "not connected".
+	// THE NAMED COST (GetTenantSuspended's API-4b measurement is the precedent): FOR SHARE conflicts with every UPDATE of
+	// the business's tenants row -- op_set_rms_connected, and the owner's own settings saves (UpdateTenantAccount, the
+	// staff switches) -- so they wait for the plan writes in flight, and share lockers that keep arriving can be granted
+	// past a waiting UPDATE. The card chose it (K-b (i)) so the mark cannot change under a write; the plan writes are
+	// short, panel- or RMS-paced, and the tap path never takes this lock.
+	LockTenantRMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	// The lock and unlock transactions' one key (choice 10), EXCLUSIVE: it waits for every writer holding the unit shared,
+	// and every later writer queues behind it.
+	LockUnitForLocking(ctx context.Context, arg LockUnitForLockingParams) error
 	// SERIALISE ONE BUSINESS'S PINGS (and, with API-10, its "resend"s -- ADR 0028 §6: one bucket, ten an
 	// hour). The bucket is a READ-THEN-DECIDE over audit_log (ReadWebhookBucket), and without a lock N
 	// concurrent pings all count before any has committed and all pass. LockAPIDeactivationBudget's
@@ -6294,6 +7740,26 @@ type Querier interface {
 	// it answers "when was the most recent login", not "when was the first". The
 	// history of logins is audit_log's job (phase B writes it), not this column's.
 	MarkAdminLoggedIn(ctx context.Context, arg MarkAdminLoggedInParams) (MarkAdminLoggedInRow, error)
+	// retention.sql -- M16-63 (Q13's preparation): what a retention period WOULD reach, counted and nothing else.
+	//
+	// EVERY STATEMENT HERE IS A SELECT and the package that calls them (internal/domain/retention) has no write path: its
+	// source scan holds this file to SELECT-only statements with no write verb, and its two names to the package's store
+	// allow-list. Nothing in this file deletes, anonymises or writes a value; the periods are not decided (Q13) and no
+	// constant names one -- the day count is the caller's argument.
+	//
+	// THE DEFINITION (the M16-63 card; deploy/README.md's dry-run block counts the same five, per business):
+	//   a LEFT person   status = 'deactivated' and termination_date before the cutoff, the cutoff being the clock's date in
+	//                   the business's zone (tenants.timezone) minus after_days;
+	//   UNDATED archive status = 'deactivated' and termination_date IS NULL -- 00124 added the column with no backfill and
+	//                   00137 stamps it only on later transitions, so everyone archived before 00137 is here. No date is
+	//                   inferred (deactivated_at is no fallback: 00016 has undated rows); the erasure card decides them;
+	//   personal rows   the left people's employee_personal_details rows with at least one of the ten value columns filled
+	//                   (greetings_enabled has a default and is not a value);
+	//   leave records   the left people's leave_records rows, and leave steps: those records' leave_steps rows.
+	// MarkRetentionReadOnly makes the transaction read-only. It is the first statement of the package's one transaction
+	// after WithTenant's tenant context (readOnlyTenant): switching a transaction to read-only after its first query is
+	// allowed (only the other way is refused), and every write after it is refused with 25006.
+	MarkRetentionReadOnly(ctx context.Context) error
 	// STEP 9: the chip took its keys, so stamp the row.
 	//
 	// 🔴 coalesce() MAKES IT IDEMPOTENT AT THE STATEMENT LEVEL, which is what lets a
@@ -6558,9 +8024,23 @@ type Querier interface {
 	//	SELECT count(*) FILTER (WHERE tappa_employee_lifecycle_status(activated_at, deactivated_at) <> status)
 	//	FROM employees WHERE tenant_id = '...';
 	//
-	// ⚠️ IN PRODUCTION THAT COUNT IS EXPECTED TO BE ZERO, and the conjunct is a
+	// M17-07 (00138, 00139, 00140; user decisions 2026-12-17 and 2026-12-19): A PERSON
+	// BROUGHT BACK FROM THE ARCHIVE keeps both stamps, and tappa_employee_is_billable bills
+	// that row (deactivated_at set; status 'invited', or 'active' with activated_at) over its
+	// FIRST period. The unarchive also writes a PERMANENT mark, employees.returned_at, and the
+	// unstamped count is "status disagrees with the stamps OR returned_at IS NOT NULL" -- in
+	// the preview, in the close, and in op_read_tenant_billing (00140). The mark matters
+	// after a SECOND archive: both stamps are COALESCE'd, so the row agrees again and the
+	// disagreement alone would let it go. That count is how the operator sees THE LEVER: an
+	// owner can stop billing for staff by archive -> unarchive (the new working period is
+	// never billed); the operator sees every returned person in unstamped_employees, for
+	// good, until docs/backlog.md T328 (a lifecycle events table) bills every period.
+	//
+	// ⚠️ IN PRODUCTION THAT COUNT IS EXPECTED TO BE ZERO BUT FOR RETURNED PEOPLE (above),
+	// and the conjunct is a
 	// DEFENCE rather than a repair: the two lifecycle writes both COALESCE their stamp,
-	// so no product path can create such a row. In a development database it is not
+	// so no product path but the unarchive (billed, and counted here on purpose) can
+	// create such a row. In a development database it is not
 	// zero and it GROWS PER TEST RUN, because a handful of test fixtures insert
 	// employees directly. 0016's tappa_employee_is_billable names the fixtures and the
 	// two statements. Those rows are excluded from the count AND counted into
@@ -6590,6 +8070,106 @@ type Querier interface {
 	// amount_due comes from the same function the frozen column is generated from, so a
 	// preview and the row it becomes cannot print different totals.
 	PreviewBillingPeriod(ctx context.Context, arg PreviewBillingPeriodParams) (PreviewBillingPeriodRow, error)
+	// adminpreferences.sql -- a panel member's own preferences (M17-10, ADR 0052; migration 00128): the unit a
+	// grid shows, the columns it hides or shows, the branch a scoped panel opens on.
+	//
+	// 🔴 A PREFERENCE IS NEVER A PERMISSION. These statements read and write ONE membership's choice; which units
+	// that membership may read is the scope's (internal/permission over adminauth.ReadScope), decided again on
+	// every request. The Go reader (internal/adminauth, preferences.go) offers a stored unit only while the matrix
+	// lets the membership read it today and falls back otherwise -- nothing here filters by scope, and nothing
+	// here needs to: the value read is a suggestion the reader checks, never a filter a page applies.
+	//
+	// THE MEMBERSHIP IS THE VERIFIED SESSION'S. Every statement names @tenant_id and @admin_user_id, and the Go
+	// callers take both from adminauth.Actor -- which only Verify makes -- never from a request.
+	//
+	// TENANT SCOPE (CLAUDE.md §4.5, belt + braces on RLS): every statement binds tenant_id to @tenant_id as a
+	// top-level conjunct of its own WHERE (or as the VALUE an INSERT writes, and again in the upsert's DO UPDATE).
+	// One membership's value for one key. pgx.ErrNoRows: nothing stored -- the reader's default, never an error
+	// the page shows.
+	ReadAdminPreference(ctx context.Context, arg ReadAdminPreferenceParams) ([]byte, error)
+	// adminscopes.sql -- a panel manager's location scope (M17-03, ADR 0052 Ç1; migration 00122): the ONE
+	// reader of admin_user_scopes.
+	//
+	// 🔴 THE ONLY sqlc STATEMENT THAT NAMES THE SCOPE TABLE, AND IT COUNTS ONLY THE CURRENT GENERATION.
+	// A scope row counts while its scope_gen equals its manager's (admin_users.scope_gen): the trigger of
+	// 00122 moves the manager's generation when a refused manager is revived and when head office is made a
+	// branch manager, so the rows of an earlier period never come back. The three writes (the mode, a row,
+	// the rows' removal) are raw SQL in internal/db/adminscope.go -- each carries the owners' predicate,
+	// resolve_admin_owners_by_tenant, which no sqlc statement may name (cmd/tappa
+	// TestResolverAccess_NoSqlcQueryNamesADefiner). internal/db TestAdminScope_EveryStatementNamingTheScopeIsListed
+	// holds every statement naming the table or writing scope_mode to that closed list.
+	//
+	// Nothing here names unlinked_at (R16: tappa_app cannot read it).
+	// One membership's mode and, when it is 'locations', the locations its current generation names (an
+	// empty list is a branch manager with no scope: "nothing", fail-closed; an 'all' membership always
+	// answers an empty list). pgx.ErrNoRows: no such membership in this business -- the caller treats that
+	// as a failure, never as "everything". One row, so the per-request read is one QueryRow.
+	//
+	// M17-04: and the membership's ROLE, from the same row of the same statement -- the matrix's actor (role x mode x
+	// scope) is one snapshot, never a role read by one statement and a scope by another (READ COMMITTED takes a snapshot
+	// per statement).
+	ReadAdminScope(ctx context.Context, arg ReadAdminScopeParams) (ReadAdminScopeRow, error)
+	// THE READBACK BEFORE completed_at (Q13-S5): in the erasure's own transaction, after every write, what of the business
+	// still does NOT hold the erasure's state -- counts only, no value. The eraser completes the request only when every
+	// count is 0 -- and CountAdminInvitesNotErased (admininvites.sql, the one file that names the panel invitations) is 0
+	// too. Each arm is one table of ADR 0051 §2.9.9's inventory that the eraser clears for every row:
+	//   admin_users          a row without the placeholder address, the placeholder name or status 'disabled';
+	//   admin_sessions       a panel session not revoked;
+	//   password_resets      a live panel reset link;
+	//   employees            a row not archived, without the placeholder name, with an identifier, or without the mark;
+	//   personal_details     a K6 row holding any value (or the greeting flag off);
+	//   staff_passwords, staff_password_links  any row (they hold an address);
+	//   staff_sessions, app_devices  a live one;
+	//   staff_invites        a spendable invitation;
+	//   activation_requests  an open approval request (no decision, not withdrawn);
+	//   invite_requests      any queued request;
+	//   api_keys, oauth_grants  a live one;
+	//   webhook_endpoints    an active one;
+	//   staff_password_signin  the business's switch still on.
+	ReadErasureLeftovers(ctx context.Context, arg ReadErasureLeftoversParams) (ReadErasureLeftoversRow, error)
+	// A decider's or a writer's membership of THIS business and whether a person is their own (M17-50, ADR
+	// 0037 §4, ADR 0052 Ç2): the role and the status the domain's gates read (manual.VerdictFor, the claim's and
+	// the review's gates), and own_record -- the person's employee row is linked to this
+	// membership (employees.admin_user_id, 00129). No row: the id is no membership of this business, which the
+	// caller refuses ("entered_by çözülmezse ret"). A person of another business, or none, is own_record false
+	// (the LEFT JOIN carries the tenant), never a foreign read. The database re-reads all of it under the
+	// person's FOR SHARE in its triggers (00133, 00134): this read names the refusal, the trigger is the belt.
+	ReadMembershipOnPerson(ctx context.Context, arg ReadMembershipOnPersonParams) (ReadMembershipOnPersonRow, error)
+	// The tap's week lock facts (M17-47, ADR 0054 D6; the checkin decision's one read for its step after the verdict): the
+	// tap's candidate weeks -- the week of its local day and of the day before, in the business's zone (00161's
+	// tappa_hr_week_open, the belt's model; one row when both days are in one week) -- each with whether the person had a
+	// home unit on its Monday (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest
+	// created_at, then the largest id) and whether that unit-week's newest event is 'lock' -- of either source: the read does
+	// not ask work_week_locks.source, so a panel lock set before the business connected counts as well as the connected
+	// system's (more review, never less). A unit-less week is a row with homed false. A plain read: no row lock, no unit key, no function that raises -- the tap waits on nothing here, and a
+	// lock committed after it is the late counter's (M17-31). The location's own week is not read. The explicit tenant
+	// predicate is on every table it reads (§4.5).
+	ReadPersonWeekLockedForTap(ctx context.Context, arg ReadPersonWeekLockedForTapParams) ([]ReadPersonWeekLockedForTapRow, error)
+	// What the review's domain gates read about the record before the INSERT (M17-50): its person (whose
+	// link decides "own record"), its channel (tap or manual: the class), its writer (four eyes on a manual
+	// record), its verdict, and its direction and instant (a refused attempt's trail row names them -- ADR
+	// 0037 §4). No evidence column; the row is this business's (explicit predicate + RLS), and an id of
+	// another business or none at all is no row.
+	//
+	// M17-04: and the three facts the scope check reads (ADR 0052 Ç1's one rule): the punch's venue, whether it is a peer
+	// venue's row (no branch scope contains one), and its business-day anchor (the week whose Monday names the person's
+	// unit).
+	//
+	// M17-29 (choice 5): and whether the record is voided -- a voided record takes no decision (review.ErrVoided, read after
+	// the scope so another branch's voided record answers as one that does not exist).
+	ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error)
+	// Whether the unit is this business's: the venue, and the department under it (the pair read from departments, M17-08).
+	ReadUnitPair(ctx context.Context, arg ReadUnitPairParams) (bool, error)
+	// One unit-week's newest event (its state, its moment, its actor and its source): the lock transaction's idempotent
+	// short-circuit, the unlock rule's source (M17-47 choice 5: 'panel' | 'api', 00176) and the page's state. actor_id is
+	// NULL exactly for an event from the connected system.
+	ReadUnitWeekEvent(ctx context.Context, arg ReadUnitWeekEventParams) (ReadUnitWeekEventRow, error)
+	// What the void's gates read about a record, under its decision key (M17-29 choice 3): its person, its venue and its
+	// business-day anchor (the scope's two facts), whether it is a holding peer's row, its verdict, channel, writer and
+	// practice bit (the not-voidable classes and the pending flag's decision class), whether it is already voided, and
+	// whether it carries a decision (a `flag` without one is pending). No evidence column. Another business's id, or none,
+	// is no row.
+	ReadVoidTarget(ctx context.Context, arg ReadVoidTargetParams) (ReadVoidTargetRow, error)
 	// How many slots of the bucket this business spent in the last hour, and when the oldest was spent
 	// (the next slot frees an hour after it). A slot is a trail row of one of @actions -- the ping's row
 	// is written BEFORE the request goes out, in the transaction that holds the lock, so a slot is spent
@@ -6601,6 +8181,8 @@ type Querier interface {
 	// audit.sql's ConfirmRecentRemoval does) -- now() is evaluated once per statement, so `at > <constant>` stays the index condition
 	// under the generic plan. TestWebhookPing_CountsTheLastHourOnly dates slots 59 and 61 minutes back.
 	ReadWebhookBucket(ctx context.Context, arg ReadWebhookBucketParams) (ReadWebhookBucketRow, error)
+	// The name of the panel login that locked a week (the band's "Locked by"): the business's own admin row.
+	ReadWorkHoursLockActor(ctx context.Context, arg ReadWorkHoursLockActorParams) (string, error)
 	// A new address for THIS endpoint; its key is unchanged.
 	ReaddressWebhookEndpoint(ctx context.Context, arg ReaddressWebhookEndpointParams) (int64, error)
 	// Did this person already ask, in the last @window_seconds (the repeat rule's window)? Read under
@@ -6697,6 +8279,12 @@ type Querier interface {
 	// @delay_seconds of back-off, dead) from the class and the claimed attempt; the remote's text is
 	// never here (ADR 0028 §6: only the closed class and the status). The lease ends with the result.
 	RecordWebhookDeliveryResult(ctx context.Context, arg RecordWebhookDeliveryResultParams) (RecordWebhookDeliveryResultRow, error)
+	// A soft removal: deleted_by is the transaction's actor (00144's actor belt); deleted_at is the trigger's.
+	RemovePublicHoliday(ctx context.Context, arg RemovePublicHolidayParams) (int64, error)
+	// The membership row's name, AFTER identity_erase_member in the same transaction (ADR 0051 B6-M2: the other order
+	// deadlocked on PG17 -- the definer has no full_name grant, tappa_app has). Exact: only a row identity_erase_member
+	// has just erased (disabled, its placeholder address); the eraser requires one row and rolls back otherwise.
+	RenameErasedAdminUser(ctx context.Context, arg RenameErasedAdminUserParams) (int64, error)
 	// Change a customer policy's NAME, and only a customer's.
 	//
 	// 🔴 IT EXISTS BECAUSE THE CONFIRMATION SCREEN PROMISED IT. The authoring form makes
@@ -6734,6 +8322,7 @@ type Querier interface {
 	// revived by a resend gets ONE try -- failing, it is dead again -- so one bucket slot is one request;
 	// a pending one keeps the rest of its schedule. Not under a live lease (the caller refused that).
 	ResendWebhookDelivery(ctx context.Context, arg ResendWebhookDeliveryParams) (int64, error)
+	RestoreLockTimeout(ctx context.Context, previous string) error
 	// RETIRE: the old plaque of a "Replace tag", stamped with what replaced it.
 	//
 	// THE ROW IS NOT DELETED AND CANNOT BE (00004 revokes DELETE from tappa_app):
@@ -6862,6 +8451,10 @@ type Querier interface {
 	// RevokeSessionsForEmployee and before the trail row -- sessions, then devices, then nonces -- and
 	// retries the whole transaction on 40P01.
 	RevokeAppDevicesForEmployee(ctx context.Context, arg RevokeAppDevicesForEmployeeParams) ([]uuid.UUID, error)
+	// An expired link nobody spent or revoked still holds the one-live-link index (00182), so a mint first
+	// revokes the person's expired live links, in its own transaction ([A3-N22], [H51-p]). A live one is not
+	// touched: HasLiveStaffPasswordLink already stopped the request.
+	RevokeExpiredStaffPasswordLinks(ctx context.Context, arg RevokeExpiredStaffPasswordLinksParams) (int64, error)
 	// Revokes one screen (the panel's revoke, M16-20). COALESCE keeps the FIRST stamp, so a repeat is
 	// idempotent and never rewrites when the screen died. The row is matched whatever its state, so
 	// pgx.ErrNoRows means "no such screen in this tenant" -- a different answer from "already revoked".
@@ -6869,6 +8462,9 @@ type Querier interface {
 	// statement: a dead code must not hold its value in the global UNIQUE (00111's header). A paired
 	// screen holds no code, so the second assignment changes nothing there.
 	RevokeLiveQRDisplay(ctx context.Context, arg RevokeLiveQRDisplayParams) (RevokeLiveQRDisplayRow, error)
+	// The same act's links: every link of the person that could still set a password is revoked (not deleted:
+	// the row is the link's history and counts against the budgets, as RevokeOtherStaffPasswordLinks').
+	RevokeLiveStaffPasswordLinksForUnarchive(ctx context.Context, arg RevokeLiveStaffPasswordLinksForUnarchiveParams) (int64, error)
 	// §6: an access token presented to /oauth/revoke ends alone; the grant lives (§18.2 item 13). 0
 	// rows: already revoked or not an access token of this tenant -- RFC 7009 answers 200 either way.
 	RevokeOAuthAccessToken(ctx context.Context, arg RevokeOAuthAccessTokenParams) (int64, error)
@@ -6897,6 +8493,8 @@ type Querier interface {
 	// refresh tokens (the presented one among them) are left alone, so a used token never falls into
 	// step 5 and its window keeps counting from its own first use. Then exactly one new pair is minted.
 	RevokeOtherLiveOAuthTokens(ctx context.Context, arg RevokeOtherLiveOAuthTokensParams) (int64, error)
+	// With a password set, every other link of the person is dead.
+	RevokeOtherStaffPasswordLinks(ctx context.Context, arg RevokeOtherStaffPasswordLinksParams) (int64, error)
 	// Revokes one session. COALESCE keeps the FIRST revocation timestamp: a repeated
 	// revoke is idempotent AND does not rewrite when the session actually died
 	// (audit truth). Because the row is matched regardless of its revocation state,
@@ -6928,6 +8526,13 @@ type Querier interface {
 	// A new sealed key for THIS endpoint (the id is the seal's AAD -- a key sealed for another id would
 	// not open here), and the moment it changed. The old key no longer signs anything from the commit on.
 	RotateWebhookEndpointKey(ctx context.Context, arg RotateWebhookEndpointKeyParams) (*time.Time, error)
+	// The Add Employee modal's cover search (M17-17; PAGES §A.7.2, HR-REF §1.2.11's exception): the business's people
+	// whose name, code or department name contains the query, case-insensitive, at most 20, the grid's own people left out
+	// (@exclude). ONLY THE THREE LIMITED FIELDS (permission.LimitedFields): the name, the code and the department's name --
+	// no position, no address, no personal-details table, no card. The pattern arrives escaped (the caller's
+	// shifts.coverPattern: a backslash, % and _ are literal), and the ESCAPE clause names the escape character. An
+	// archived person is not offered: the write would refuse them.
+	SearchCoverPeople(ctx context.Context, arg SearchCoverPeopleParams) ([]SearchCoverPeopleRow, error)
 	// THE SERVER-CLOCK LEG OF THE DEBOUNCE (ADR 0006): when did this person's most
 	// recent TAP get WRITTEN? Not "claim to have happened" -- written.
 	//
@@ -6989,11 +8594,16 @@ type Querier interface {
 	// never debounces (the safe zero value, section 4.6) — the same answer the
 	// unbounded query produced by returning an age too large to win the min.
 	SecondsSinceLastRecordedTap(ctx context.Context, arg SecondsSinceLastRecordedTapParams) (float64, error)
+	// One day of "Seed Malta holidays for YYYY" (HR-REF §3.2.9), the caller's loop over the preset's year in one
+	// transaction; the rows written are the count the screen reports. IDEMPOTENT: a day already live keeps its row as it
+	// is (name, kind and paid untouched); a removed holiday is not live, so seeding the year brings it back as a new row.
+	SeedPublicHoliday(ctx context.Context, arg SeedPublicHolidayParams) (int64, error)
 	// owner <-> manager, on an ACTIVE membership only. No row when it is not here, not active, or
 	// already holds @role.
 	SetAdminMemberRole(ctx context.Context, arg SetAdminMemberRoleParams) (uuid.UUID, error)
 	// active <-> disabled. No row when the membership is not here or already holds @status.
 	SetAdminMemberStatus(ctx context.Context, arg SetAdminMemberStatusParams) (uuid.UUID, error)
+	SetCompanyLabelActive(ctx context.Context, arg SetCompanyLabelActiveParams) (uuid.UUID, error)
 	// The business-day cutoff of a DEPARTMENT: it applies to its employees whatever their
 	// profile branch, and beats the branch level
 	// (M15-02, migration 00064, ADR 0032 §A.2). NULL = inherit the next level up;
@@ -7033,6 +8643,10 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A
 	// foreign id matches nothing.
 	SetEmployeeEmail(ctx context.Context, arg SetEmployeeEmailParams) (SetEmployeeEmailRow, error)
+	// Writes the card's employment fields. NOT termination_date (its writer is M17-07's archive) and nothing
+	// else of the row. The hours arrive as decimal text the domain checked; the database's CHECKs (00124) are
+	// the authority on every value: the cross rule (probation => no registration status) by name.
+	SetEmployeeEmployment(ctx context.Context, arg SetEmployeeEmploymentParams) (uuid.UUID, error)
 	// Binds ONE person to the integrator's identity, or unbinds them (NULL) (M11 API-1, K-18:
 	// the owner links an existing employee to the RMS/ERP record before the API is switched
 	// on, so the first sync does not create a second row).
@@ -7052,6 +8666,20 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A foreign id
 	// matches nothing.
 	SetEmployeeExternalRef(ctx context.Context, arg SetEmployeeExternalRefParams) (SetEmployeeExternalRefRow, error)
+	// The card's rename (M17-06): full_name and nothing else. The name arrives normalised and checked by the panel's
+	// rule (tenant.panelPersonName); /v1's names (first_name, last_name) are not touched -- the panel has one name.
+	SetEmployeeFullName(ctx context.Context, arg SetEmployeeFullNameParams) (uuid.UUID, error)
+	// The /v1 employment PUT's new home venue (M17-43): the venue changes now and the department is cleared -- a department
+	// sits under one venue, and /v1 names no department (the panel chooses one). The venue is JOINED inside the tenant, so a
+	// venue of another business is zero rows, never a foreign write (MoveEmployee's argument; the composite key is the
+	// second wall). status is not named.
+	SetEmployeeLocationFromAPI(ctx context.Context, arg SetEmployeeLocationFromAPIParams) (SetEmployeeLocationFromAPIRow, error)
+	// THE OWNER'S LINK STATEMENT -- one of the link's two writers. admin_user_id NULL is the unlink. The composite key
+	// (00129) refuses a login of another business; 00135 refuses a transaction whose actor is no owner of this business
+	// who can sign in (the domain marks the verified actor first); 00132 writes the trail row.
+	SetEmployeeManagerLink(ctx context.Context, arg SetEmployeeManagerLinkParams) (uuid.UUID, error)
+	// "The same start": the period's type changes in place, its dates do not.
+	SetEmployeePayPeriodType(ctx context.Context, arg SetEmployeePayPeriodTypeParams) (uuid.UUID, error)
 	// The business-day cutoff of a BRANCH: it applies to the employees whose PROFILE branch
 	// this is (employees.location_id) -- never to whoever taps one of its plaques
 	// (M15-02, migration 00064, ADR 0032 §A.2). NULL = inherit the next level up;
@@ -7072,6 +8700,11 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
 	SetLocationExternalRef(ctx context.Context, arg SetLocationExternalRefParams) (SetLocationExternalRefRow, error)
+	// The add form's hire date and position (M17-06), written in the add's own transaction right after the row is
+	// born -- the only other columns the add form carries. Not a card edit, but the row may already be linked:
+	// CreateEmployee carries the link of the newest deactivated row of the address (00135), so 00132's own-card belt
+	// refuses a linked manager's hire date on their own row (42501; tenant.employmentWriteErr names it ErrOwnCardField).
+	SetNewEmployeeHire(ctx context.Context, arg SetNewEmployeeHireParams) (uuid.UUID, error)
 	// §5.2 step 7: the grant the code bore, in the exchange's transaction -- what a later presentation
 	// of the spent code revokes. One way (00104's trigger): only a consumed code without a grant.
 	SetOAuthCodeGrant(ctx context.Context, arg SetOAuthCodeGrantParams) (int64, error)
@@ -7108,6 +8741,7 @@ type Querier interface {
 	// belongs to another business or does not exist -- the same answer for both, on
 	// purpose: telling those two apart across a tenant boundary is a probe.
 	SetPolicyEnabled(ctx context.Context, arg SetPolicyEnabledParams) (SetPolicyEnabledRow, error)
+	SetPositionActive(ctx context.Context, arg SetPositionActiveParams) (uuid.UUID, error)
 	// Saves the accent. @accent is the canonical six upper-case hex digits
 	// (internal/brand.Color.Hex); the CHECK `^[0-9A-F]{6}$` and the column length refuse
 	// the nine other spellings measured in TestTenantBranding_ChecksRefuseHostileValues.
@@ -7137,6 +8771,10 @@ type Querier interface {
 	SetTenantLogo(ctx context.Context, arg SetTenantLogoParams) (int64, error)
 	// The owner's My hours setting (M16-30): NULL is off, else 1, 2, 4 or 13 whole weeks (00117's CHECK).
 	SetTenantStaffHoursWeeks(ctx context.Context, arg SetTenantStaffHoursWeeksParams) (int64, error)
+	// The owner's "staff may sign in to the app with a password" switch (M16-51, ADR 0051 §2.8, Q56 (b)), and
+	// signup.Provision's switching a NEW business on in its registration's transaction. The one column 00182
+	// grants on tenants. It opens nothing alone: the business must also be in TAPPA_STAFF_PASSWORD_TENANTS.
+	SetTenantStaffPasswordSignin(ctx context.Context, arg SetTenantStaffPasswordSigninParams) (int64, error)
 	// The owner's switch (M16-45, ADR 0050 (iv)). The one column 00116 grants.
 	SetTenantStaffShiftVisible(ctx context.Context, arg SetTenantStaffShiftVisibleParams) (int64, error)
 	// Switch the endpoint off or on. Only a change matches: switching off an endpoint that is off writes
@@ -7185,7 +8823,7 @@ type Querier interface {
 	// makes it cheaper than the plaque count beside it, which fetched five heap blocks.
 	//
 	// TENANT SCOPE (section 4.5): explicit predicate beside RLS.
-	TenantHasAnyTransaction(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	TenantHasAnyTransaction(ctx context.Context, arg TenantHasAnyTransactionParams) (bool, error)
 	// last_used_at at most once a minute per key (ADR 0028 §3): a busy integration writes this row
 	// once a minute rather than once a request. A revoked key is not touched.
 	TouchAPIKey(ctx context.Context, arg TouchAPIKeyParams) (int64, error)
@@ -7348,6 +8986,49 @@ type Querier interface {
 	// pgx.ErrNoRows instead of silently stamping a dead session as freshly used.
 	// Returns nothing but the row identity and the new stamp -- no hash, no token.
 	TouchSession(ctx context.Context, arg TouchSessionParams) (TouchSessionRow, error)
+	// Brings an archived person back (M17-07, ADR 0052 K3 and its sub-decision #3a, user
+	// decision 2026-12-09): status 'deactivated' -> 'invited'. The person comes back through
+	// a NEW activation -- this statement does not write 'active' (ConsumeInviteAndActivate
+	// stays its only writer, Q59) and 00137's safety net refuses any other way out of
+	// 'deactivated'.
+	//
+	// 🔴 IT IS ONE HALF OF ONE TRANSACTION. tenant.Staff.Unarchive runs it with the
+	// employee row locked and, in the same transaction, revokes the person's sessions and
+	// app devices, cancels their pending invitations, withdraws the open approval requests
+	// of those invitations, deletes a queued invitation request, and writes the
+	// employee.unarchived trail row. Run alone it would bring back a person whose old phone
+	// and old links still work -- the "old bonds come alive" the sub-decision refuses.
+	//
+	// WHAT IT CLEARS, AND WHAT IT KEEPS:
+	//   termination_date  cleared: the archive's date (ADR 0052 K3; 00137 clears it too --
+	//                     the column is named so 00132's belt sees the change: a linked
+	//                     manager may not unarchive their own row).
+	//   activated_at,     KEPT (user decision 2026-12-17, option 1; 00138). They are the
+	//   deactivated_at    billing stamps, and their one writer stays COALESCE(..., now())
+	//                     (the pricing page's fact): cleared, every unfrozen month the
+	//                     person worked would stop counting them. Kept, the row describes its
+	//                     FIRST period, and 00138 bills the returned shape (deactivated_at
+	//                     set, status 'invited' -- or 'active' after the new activation,
+	//                     whose COALESCE keeps activated_at) over [activated_at,
+	//                     deactivated_at). It STAYS counted as unstamped (user decision
+	//                     2026-12-19): that is the operator's view of the lever -- an
+	//                     owner can stop billing for staff by archive -> unarchive. NAMED
+	//                     COST: the new working period is not billed until a lifecycle
+	//                     events table exists (docs/backlog.md T328) -- toward the customer.
+	//   returned_at       WRITTEN ONCE (user decision 2026-12-19, "Kalıcı işaret"; 00139):
+	//                     COALESCE keeps the FIRST return's instant, and 00139's trigger
+	//                     refuses any other writer, any change and any clearing; 00141's
+	//                     refuses a way out of 'deactivated' that does not write it. Archived
+	//                     again, the stamps agree once more (both COALESCE) -- the mark is
+	//                     what keeps the person in unstamped_employees (billing.sql's two
+	//                     counts, 00140's operator read) for good, until T328.
+	//
+	// NO external_ref PREDICATE: the domain refuses an integration-managed row before this
+	// runs (#3b, the row locked), and employees_tenant_external_ref_key's 23505 is the belt,
+	// recognised by name. The address's twin, employees_tenant_email_key (K-24), refuses a
+	// person whose address another live row holds now. No row: the person is not archived
+	// (any more) -- a second press.
+	UnarchiveEmployee(ctx context.Context, arg UnarchiveEmployeeParams) (UnarchiveEmployeeRow, error)
 	// UN-BIND: take a plaque off its wall and put it back in stock.
 	//
 	// 🔴 IT EXISTS BECAUSE MOUNTING WAS OTHERWISE IRREVERSIBLE, AND TWO SHIPPED COMMENTS
@@ -7401,6 +9082,22 @@ type Querier interface {
 	// name the panel's roster shows -- so a rename reaches the panel. updated_at moves through
 	// 00037's trigger (K-21): every column named here is a directory column.
 	UpdateEmployeeNamesFromAPI(ctx context.Context, arg UpdateEmployeeNamesFromAPIParams) (uuid.UUID, error)
+	// A new password over an old one: the digest, the address it belongs to and the instant, together.
+	//
+	// 🔴 THE ADDRESS IS THE LINK'S, NOT A FRESH READ OF employees.email ([B2-H2], the M16-51 security lens).
+	// GetStaffPasswordLinkForUse locks only the link and checks link_email = employees.email; under READ
+	// COMMITTED an address change committed between that statement and this one (the panel, /v1, an import)
+	// would bind the password to the NEW address if this read employees.email again. Written from the link's
+	// own link_email, such a race leaves a password bound to the OLD address -- one the sign-in's resolver no
+	// longer matches (p.set_email = e.email): a dead password, the safe side.
+	UpdateEmployeePassword(ctx context.Context, arg UpdateEmployeePasswordParams) (int64, error)
+	UpdateEmployeePersonalDetails(ctx context.Context, arg UpdateEmployeePersonalDetailsParams) (uuid.UUID, error)
+	// The value never moves; only its label does.
+	UpdateEmploymentTypeLabel(ctx context.Context, arg UpdateEmploymentTypeLabelParams) (string, error)
+	// The business's HR parameters. They are dateless (M17-20 choice 10): a change reaches every week that is not locked.
+	UpdateHRSettings(ctx context.Context, arg UpdateHRSettingsParams) (int64, error)
+	// One type row's numbers. The caller passes NULL day counts for an unlimited type (00144's CHECK).
+	UpdateLeaveType(ctx context.Context, arg UpdateLeaveTypeParams) (int64, error)
 	// Rewrites a venue's configuration.
 	//
 	// 🔴 EVERY COLUMN IS ASSIGNED, INCLUDING THE ONES BEING CLEARED, and that is the
@@ -7423,6 +9120,8 @@ type Querier interface {
 	// Renames the venue and sets its label. Nothing else: the evidence, the shift and the network
 	// name are the panel's (see the block header), and tenant_id is not in the SET list.
 	UpdateLocationFromAPI(ctx context.Context, arg UpdateLocationFromAPIParams) (UpdateLocationFromAPIRow, error)
+	// A holiday's name, kind and paid -- never its date (the file's header).
+	UpdatePublicHoliday(ctx context.Context, arg UpdatePublicHolidayParams) (int64, error)
 	// Rewrites the three facts a business may change about itself (M7-05).
 	//
 	// 🔴 THE THREE COLUMNS tappa_app MAY UPDATE, AND THE TWO ABSENCES ARE THE DECISION
@@ -7459,6 +9158,14 @@ type Querier interface {
 	// what was stored rather than from what was posted -- so a value the database
 	// normalised, or a column somebody else changed in between, is what the customer sees.
 	UpdateTenantAccount(ctx context.Context, arg UpdateTenantAccountParams) (UpdateTenantAccountRow, error)
+	// Spends the link -- ONE statement whose WHERE carries the state test (§4.4's shape): two requests with
+	// one token, one spends it.
+	UseStaffPasswordLink(ctx context.Context, arg UseStaffPasswordLinkParams) (uuid.UUID, error)
+	// Every open approval request of the business (no decision, not withdrawn) is withdrawn -- whatever its invitation's
+	// state: expired, the invitation used (activated by NFC), cancelled or expired. cutOldBonds withdraws only the requests
+	// of the invitations it cancels; one left open would block the readback's activation_requests arm for good. 00115's
+	// trigger stamps the withdrawal now() (allowed on an expired request); tappa_app has UPDATE (withdrawn_at).
+	WithdrawActivationRequestsForErasure(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	// Opening a new request withdraws the invitation's open one first, in the same transaction
 	// (00115's one-open UNIQUE): the newest request is the one the panel shows.
 	WithdrawOpenActivationRequests(ctx context.Context, arg WithdrawOpenActivationRequestsParams) (int64, error)
@@ -7479,6 +9186,18 @@ type Querier interface {
 	// retired one keeps its first retirement time. Nothing is deleted (section 4.6); the
 	// undelivered row in audit_log says why the link was retired.
 	WithdrawPasswordReset(ctx context.Context, arg WithdrawPasswordResetParams) error
+	// A minted link that could not be handed to its sender (the outbox full or closing, the relay refusing)
+	// is DELETED, not revoked: a revoked row would still count against the business's and the person's link
+	// budgets (CountStaffPasswordLinksFor*), and the person -- who received nothing -- could not ask again for
+	// an hour. Deleting it gives both budgets back, so they may ask again at once. The link never left; the
+	// trail keeps the attempt (staff.password_link.undelivered names the link's id). A link already spent is
+	// never deleted here.
+	WithdrawStaffPasswordLink(ctx context.Context, arg WithdrawStaffPasswordLinkParams) (int64, error)
+	// One membership's value for one key, in ONE statement: the first write inserts the row, a later one replaces
+	// its value (tappa_app's only UPDATE privilege). updated_at is the database's (00128's trigger), returned so a
+	// write that changed nothing is still seen to have happened. The DO UPDATE's WHERE repeats the membership: an
+	// upsert touches only the caller's own row (the conflict key already says so; the belt says it out loud).
+	WriteAdminPreference(ctx context.Context, arg WriteAdminPreferenceParams) (time.Time, error)
 }
 
 var _ Querier = (*Queries)(nil)

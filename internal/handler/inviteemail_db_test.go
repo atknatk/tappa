@@ -425,16 +425,18 @@ func TestInviteEmailDB_OnlyTheOwnerSeesALinkOnScreen(t *testing.T) {
 	}
 
 	// A MANAGER of the same business, signed in on a browser of their own.
+	managerID := uuid.New()
 	managerEmail := "manager-" + uuid.NewString() + "@m6.example"
 	if err := p.data.WithTenant(context.Background(), p.tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, e := tx.Exec(ctx,
 			`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
 			 VALUES ($1, $2, 'E2E Manager', $3, $4, 'manager', 'active')`,
-			uuid.New(), p.tenantID, managerEmail, victimDigest)
+			managerID, p.tenantID, managerEmail, victimDigest)
 		return e
 	}); err != nil {
 		t.Fatalf("insert manager: %v", err)
 	}
+	headOfficeAll(t, managerID) // the role is the point here, not the branch (M17-04)
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)

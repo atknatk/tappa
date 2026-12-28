@@ -58,3 +58,43 @@ WHERE tenant_id = @tenant_id
   AND status = 'active'
   AND role <> @role
 RETURNING id;
+
+-- name: ReadMembershipOnPerson :one
+-- A decider's or a writer's membership of THIS business and whether a person is their own (M17-50, ADR
+-- 0037 §4, ADR 0052 Ç2): the role and the status the domain's gates read (manual.VerdictFor, the claim's and
+-- the review's gates), and own_record -- the person's employee row is linked to this
+-- membership (employees.admin_user_id, 00129). No row: the id is no membership of this business, which the
+-- caller refuses ("entered_by çözülmezse ret"). A person of another business, or none, is own_record false
+-- (the LEFT JOIN carries the tenant), never a foreign read. The database re-reads all of it under the
+-- person's FOR SHARE in its triggers (00133, 00134): this read names the refusal, the trigger is the belt.
+SELECT a.role, a.status,
+       coalesce(e.admin_user_id = a.id, false)::boolean AS own_record
+FROM admin_users a
+LEFT JOIN employees e
+       ON e.tenant_id = @tenant_id
+      AND e.id = sqlc.arg('employee_id')::uuid
+WHERE a.tenant_id = @tenant_id
+  AND a.id = sqlc.arg('admin_user_id')::uuid;
+
+-- name: ListOtherActiveManagers :many
+-- The ACTIVE managers of this business other than @admin_user_id, in id order: the candidates for "another
+-- head-office manager" in ADR 0052 Ç2's narrow owner exception (the other half is the owners who can sign in,
+-- internal/db.SignInOwners). Their mode is read through the one scope reader (adminauth.ReadScope ->
+-- ReadAdminScope; internal/db TestAdminScope_EveryStatementNamingTheScopeIsListed), not here. unlinked_at is
+-- not read (R16): a refused manager counts -- the named cost. A manager whose login is linked to the
+-- record's person (@employee_id) is not one: they cannot decide that record (ADR 0037 §4), so they are no
+-- approver of it (the card's correction of 2026-12-13; 00134's trigger reads the same).
+SELECT a.id
+FROM admin_users a
+WHERE a.tenant_id = @tenant_id
+  AND a.id <> sqlc.arg('admin_user_id')::uuid
+  AND a.role = 'manager'
+  AND a.status = 'active'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM employees e
+      WHERE e.tenant_id = @tenant_id
+        AND e.id = sqlc.arg('employee_id')::uuid
+        AND e.admin_user_id = a.id
+  )
+ORDER BY a.id;

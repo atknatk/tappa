@@ -508,7 +508,10 @@ report WARN R1 "R1 muafiyeti kullanildi (yola sinirli, ADR 0012) — muafiyet se
 # `<uses-permission android:name="...ACCESS_BACKGROUND_LOCATION" tools:node="remove"/>`
 # KORUYUCU bir satirdir ama burada FAIL verir. Muafiyet bugun EKLENMEDI (o satir yok);
 # M16-11 gerekirse yola VE satira bagli, gerekceli bir muafiyet yazar (kart Tuzaklar).
-R2_LINE='watchPosition|BackgroundGeolocation|(?i:geofenc)|ACCESS_BACKGROUND_LOCATION|FOREGROUND_SERVICE(_TYPE)?_LOCATION|foregroundServiceType\s*=\s*["\x27][^"\x27]*\blocation\b|requestLocationUpdates|requestAlwaysAuthorization|allowsBackgroundLocationUpdates|startMonitoringSignificantLocationChanges|startMonitoringVisits|startMonitoringForRegion:|CLCircularRegion|addProximityAlert|startRangingBeacons|CLBeaconRegion|startUpdatingLocation|CLMonitor|CLLocationUpdate|\.liveUpdates\(|CLBackgroundActivitySession|NSLocationAlways(AndWhenInUse)?UsageDescription'
+# M16-46 EKI: UNLocationNotificationTrigger -- bolgeye girisle tetiklenen yerel bildirim bir
+# geofence'tir (§4.2); hatirlatma yalniz UNTimeIntervalNotificationTrigger kullanir. Agacta 0
+# isabet olculdu (2026-11-28). Pin: TestRedline_M16_MobileBackgroundLocation.
+R2_LINE='watchPosition|BackgroundGeolocation|(?i:geofenc)|ACCESS_BACKGROUND_LOCATION|FOREGROUND_SERVICE(_TYPE)?_LOCATION|foregroundServiceType\s*=\s*["\x27][^"\x27]*\blocation\b|requestLocationUpdates|requestAlwaysAuthorization|allowsBackgroundLocationUpdates|startMonitoringSignificantLocationChanges|startMonitoringVisits|startMonitoringForRegion:|CLCircularRegion|addProximityAlert|startRangingBeacons|CLBeaconRegion|startUpdatingLocation|CLMonitor|CLLocationUpdate|\.liveUpdates\(|CLBackgroundActivitySession|NSLocationAlways(AndWhenInUse)?UsageDescription|UNLocationNotificationTrigger'
 # UIBackgroundModes icinde `location`: Info.plist'te anahtar ile deger AYRI satirlardadir,
 # bu yuzden -U ile ayri bir tarama. Dort yazim: plist dizisi (<key> ... <array> ...
 # <string>location</string>, dizideki baska modlar dahil) · ayni satirda deger
@@ -1104,15 +1107,23 @@ policy_tautology() {
 # sekizincisi `site_punches` (holding sahasinin izdusumu — M11 API-1c), 00048'in
 # dokuzuncusu `punch_events` (dis punch akisi — M11 API-2) ve 00068'in onuncusu ile
 # on birincisi `punch_claims`, `punch_claim_decisions` (eksik yari talebi ve karari —
-# M15-15) ve 00097'nin on ikincisi `tenant_plan_history` (her faturalama ayinin plani —
-# T27). Bu liste,
+# M15-15), 00097'nin on ikincisi `tenant_plan_history` (her faturalama ayinin plani —
+# T27), 00127'nin on ucuncusu `employee_unit_assignments` (calisanin tarihli ev birimi —
+# M17-08), 00142'nin on dorduncu ile on besincisi `planned_shifts`, `shift_log` (birimin
+# vardiya plani ve gunlugu — M17-12), 00144'un on altincisi ile on yedincisi `leave_records`,
+# `leave_steps` (kisinin izni ve yasam dongusu — M17-20), 00160'in on sekizinci, on dokuzuncu
+# ve yirmincisi `employee_day_cutoff_history`, `employee_day_cutoff_exceptions`,
+# `day_cutoff_tier_history` (tarihli is gunu: kisinin gecmisi, tek gunluk istisnasi ve
+# kademenin gecmisi — M17-28), 00147'nin yirmi birincisi `transaction_voids` (kaydin
+# iptali — M17-29) ve 00161'in yirmi ikinci, yirmi ucuncu ve yirmi dorduncusu `work_week_locks`,
+# `work_week_lock_days`, `work_week_lock_people` (birimin hafta kilidi ve goruntusu — M17-31). Bu liste,
 # scripts/pg-restore-verify.sh'in `trunc_tables` listesi ve migration'lardaki
 # tappa_forbid_mutation tetikleyicileri UC temsildir; cmd/tappa/scriptguards_test.go
 # kumeyi migration'lardan TURETIP ikisini de karsilastirir, yani bir sekizincisi
 # eklenip burada unutulursa test kirmizi verir.
 # ⚠️ `operator_audit_log` asagidaki `[^ ]*` onekiyle `audit_log` alt dizgisinden de
 # yakalanirdi (tesadufen); acikca yazilir ki liste turetilmis kumeyle esit olsun.
-APPEND_ONLY='(transactions|audit_log|transaction_reviews|policy_versions|billing_periods|legal_documents|operator_audit_log|site_punches|punch_events|punch_claims|punch_claim_decisions|tenant_plan_history)'
+APPEND_ONLY='(transactions|audit_log|transaction_reviews|policy_versions|billing_periods|legal_documents|operator_audit_log|site_punches|punch_events|punch_claims|punch_claim_decisions|tenant_plan_history|employee_unit_assignments|planned_shifts|shift_log|leave_records|leave_steps|transaction_voids|employee_day_cutoff_history|employee_day_cutoff_exceptions|day_cutoff_tier_history|work_week_locks|work_week_lock_days|work_week_lock_people)'
 
 # R5b'nin 00058 muafiyetinin dosya sekli (asagida, muafiyetin yorumunda gerekcesiyle). 0 = sekil
 # sevk edilen dosyanin sekli; baska her sey (sha256 araci yoksa dahil) 1 -- muafiyet yok, FAIL.
@@ -1362,6 +1373,53 @@ done
 # constraint operator_read_tickets_kind_check` (NOT VALID / VALIDATED dallari); EXECUTE kodu yok;
 # yetki/RLS/politika/sahiplik degistirmiyor. Pin dosyanin butun govdelerinin (op_* ve 00063'tan birebir
 # kopyalanan op_begin_read / op_read_audit dahil) ozetidir.
+# 00123 (M17-05, ADR 0052 K6, ADR 0051 §2'nin DO blogu deseni): Up'ta bir DO blogu, govdesinde 2 `revoke`
+# -- `REVOKE ALL ON public.employee_personal_details FROM tappa_readonly` ve `... FROM tappa_readwrite`, her
+# biri kendi `IF EXISTS (rolname = ...)` dalinda (rol yoksa -- dev, CI -- hicbir sey yapmaz). Statik, tablo
+# ve rol adi yazili, yalniz GERI ALIR (yetki vermez, RLS/politika/sahiplik degistirmez); EXECUTE kodu yok.
+# Pin dosyanin butun govdelerinin (on kosul ve son kosul DO'lari dahil) ozetidir.
+# 00144 (M17-20, ADR 0052 "M17-20 uygulama notu"): 00123'un sekli -- Up'ta bir DO blogu, govdesinde 2 `revoke`
+# -- `REVOKE ALL ON public.leave_records, public.leave_steps FROM tappa_readonly` ve `... FROM tappa_readwrite`,
+# her biri kendi `IF EXISTS (rolname = ...)` dalinda (rol yoksa -- dev, CI -- hicbir sey yapmaz). Statik, tablo ve
+# rol adlari yazili, yalniz GERI ALIR; EXECUTE kodu yok. Pin dosyanin butun govdelerinin (on kosul, on tetikleyici
+# fonksiyonu, sablon on kosulu ve son kosul DO'lari dahil) ozetidir.
+# 00166 (M17-42, 2026-12-24): 00063'un sekli -- Up'ta bir, Down'da bir DO blogu, govdelerinde 4 `alter`in 4'u
+# `alter table public.operator_audit_log add constraint operator_audit_log_kind_check` (NOT VALID / VALIDATED
+# dallari; Up dort RMS eylemini ekler, Down 00107'nin kumesine doner); EXECUTE kodu yok; yetki/RLS/politika/
+# sahiplik degistirmiyor. Pin dosyanin butun govdelerinin (iki yeni op_set_*, 00107'den kopyalanan
+# op_begin_read / op_read_audit ve op_read_tenant_detail dahil) ozetidir.
+# 00167 (M17-43, S4; 2026-12-24): 00107'nin sekli -- Up'ta bir, Down'da bir DO blogu, govdelerinde 4 `alter`in 4'u
+# `alter table public.operator_audit_log add constraint operator_audit_log_kind_check` (NOT VALID / VALIDATED
+# dallari; yeni tur `oauth_client_scopes_changed`); EXECUTE kodu yok; yetki/RLS/politika/sahiplik degistirmiyor.
+# 00166'nin uzerine yazildi: tur CHECK'i 00166'nin kumesi + yeni tur, op_begin_read / op_read_audit 00166'nin
+# govdeleri; Up'in on kosulu (00166'nin yolu) CHECK'i ve degistirdigi bes govdeyi ozetle sinar. Pin dosyanin butun
+# govdelerinin (00161'in birim kemeri, 00166'dan ve 00107'den kopyalanan op_* govdeleri, 00105'in cozumleyicisi,
+# op_set_oauth_client_scopes, Up'in iki on kosul DO'su ve Down'un ret DO'su dahil) ozetidir.
+# 00182 (M16-51, ADR 0051 §2.2 [B3-N11]; 2026-11-28'de 00118 olarak yazildi, Q13-S2 yeniden numaraladi): 00077'nin sekli -- Up'ta tek bir DO
+# blogu, govdesinde 2 `revoke`: `REVOKE ALL ON public.employee_passwords, public.employee_password_links
+# FROM tappa_readonly` / `... FROM tappa_readwrite`, her biri yalniz o rol VARKEN (ADR 0048'in BYPASSRLS
+# okuyuculari yalniz uretim kumesinde; gelistirmede blok bir sey yapmaz). Statik, tablo ve rol adi
+# yazili, yetkiyi yalniz GERI ALIR (vermez; RLS/politika/sahiplik degistirmez); EXECUTE kodu yok. Pin
+# dosyanin butun govdelerinin (iki cozumleyici ve tanik DO bloklari dahil) ozetidir.
+# 00185 (M16-55, ADR 0051 §2.9.6; 2026-11-30'da 00121 olarak yazildi, Q13-S2 00167'nin uzerine yeniden yazdi):
+# 00107'nin sekli -- Up'ta iki, Down'da iki DO
+# blogu, govdelerinde 8 `alter`in 8'i `alter table public.operator_audit_log add constraint
+# operator_audit_log_kind_check` ya da `alter table public.operator_read_tickets add constraint
+# operator_read_tickets_kind_check` (NOT VALID / VALIDATED dallari); EXECUTE kodu yok; yetki/RLS/politika/
+# sahiplik degistirmiyor (yetkiler ve RLS govde disinda, duz ifadelerde). Pin dosyanin butun govdelerinin
+# (dort op_*, tetikleyici fonksiyonu, 00167/00063'ten birebir kopyalanan op_begin_read / op_read_audit /
+# op_reinstate_tenant ve tanik DO bloklari dahil) ozetidir. Pin 2026-12-26'da yenilendi (M16-55'in son denetimi, Q13-S2): onay
+# tenants satirini suzgecsiz kilitler; alter sayisi (8) degismedi, 00185 kalici hicbir yerde uygulanmadi.
+# 00189 (Q13 Parti 28, koordinator karari kullanici adina, 2026-12-28; yalniz yeni iki tablo -- 00147, 00185 -- ve iki ops
+# rolu): 00182'nin sekli, iki farkla -- Up'ta iki DO blogu; ilkinin govdesinde 8 `revoke` ve 4 `grant`, ikincisi (oz denetim,
+# 55000) DDL'siz. Her rol kendi `IF EXISTS (rolname = ...)` dalinda (rol yoksa hicbir sey yapmaz); her tabloda once,
+# YALNIZ rol tabloyu TABLO duzeyinde SELECT ile tutuyorsa (`aclexplode(relacl)`; uretimde ADR 0048'in varsayilan yetkisi),
+# `REVOKE SELECT ON public.<tablo> FROM <rol>` ve hemen ardindan `GRANT SELECT (<obur sutunlar>) ON public.<tablo> TO
+# <rol>` -- dort `grant`in dordu bu cevirmedir: sutun listesi statik, bir ifade once tutulan tablo SELECT'inin kati alt
+# kumesi, hicbir sey tutmayan role hicbir sey vermez (gelistirmede ve CI'da iki rol hicbir sey tutmaz, privCatalogAllowed
+# onlara tablo satiri tanimaz); sonra `REVOKE SELECT/INSERT/UPDATE/REFERENCES (<sutun>)`. Tablo ve rol adlari yazili, yetkiyi
+# yalniz DARALTIR; RLS/politika/sahiplik degistirmiyor; EXECUTE kodu yok. Down DDL'siz (sutunlari geri vermez, 00061'in
+# emsali). Pin dosyanin butun govdelerinin (oz denetim ve Down'un DO'su dahil) ozetidir.
 R5B_BODY_DDL='
 00027_move_legal_publishing_to_the_operator.sql ff642e7342eea75e9bd9e5a1f565ed86236a67bce4df45224a1f076ba82d6515
 00029_read_tenants_from_the_operator.sql 40dfbcc6552251d0262e558bafe6b232c9002f5aafa380ffd11dc05310258d1b
@@ -1376,13 +1434,24 @@ R5B_BODY_DDL='
 00077_invite_administrators.sql 5cb0b95eefc218083148f9d8c1c13573e3302c5fca5bbfb99f02765ee4349382
 00078_verify_signups_by_e_mail.sql c87177d2b719e11b4782e7737c73c2fba68311bfa8ebf029fbfb9094d4b21e4e
 00107_register_oauth_clients_from_the_operator.sql 36c1c7060e2d19e7fbed91b069804a292189b2a65a39abc7c0608836cbbee456
+00123_add_the_employee_card_tables.sql 5c5b8d0a583e46e61d696ef8c437e47c6d5b2f373bbf15c8e897f09b58a77b2c
+00144_record_leave_in_one_model.sql ff4680e6f865ad5a7eb3415f867b9eca5914c4f2e1a79a7fdbed78d651bd71a8
+00166_mark_a_connected_business.sql 25a85d14d1065d00b9d54fd38085aaf3c5434514cd029006c4c3603283261a5f
+00167_write_employment_from_the_api.sql 89644e7cd7b81e906e516c621dbe5f78329d0cd502da2c2c98fa07913927da3f
+00182_add_staff_passwords.sql 41ce83449823d3101a94c3c6eb31d842b18b18ffda5dde9004e059b3f5d6c61d
+00185_create_business_deletion_requests.sql 278d8892b7da0633460d051237e5ae58e1ae4c1be5a82a021500d06167bd75c7
+00189_keep_two_free_text_columns_from_the_ops_roles.sql ca343e82f3132a26427a68fda95f7192c5624e5c77b3d37589e0a33569419d51
 '
 
 # R5B_SET_CONFIG -- bir migration'in `set_config` ile kurabilecegi ayarlar (fix1, 2026-10-19). Sevk
 # edilen agacin yedi adi (olculdu: 00048 `app.tenant_id`, 00049 `tappa.feed_counters`, 00050
 # planlayici ve zaman asimi ayarlari); hicbiri dize ayirimini, rolu ya da RLS'i degistirmez. Yeni bir
 # ad yalniz okunup gerekcesi yazilarak eklenir.
-R5B_SET_CONFIG="app.tenant_id enable_bitmapscan enable_seqscan enable_sort jit lock_timeout tappa.feed_counters"
+#   tappa.admin_actor_source (M17-05): bir migration'in satir yazarken kurdugu acik kaynak isareti -- aktor
+#   okuyan tetikleyiciler (M17-49'un oz-kart kemerleri) bir aktor yerine onu kabul eder; dize ayirimini, rolu
+#   ya da RLS'i degistirmez, islem-yereldir. Aktorun kendisi (tappa.admin_actor) listede DEGILDIR: migration
+#   onu yalniz okur (R5d).
+R5B_SET_CONFIG="app.tenant_id enable_bitmapscan enable_seqscan enable_sort jit lock_timeout tappa.admin_actor_source tappa.feed_counters"
 
 for f in db/migrations/*.sql; do
   [[ -e $f ]] || continue
@@ -2201,8 +2270,13 @@ for f in db/migrations/*.sql; do
       rls_mutations+="$f: set_config — '$name' R5B_SET_CONFIG listesinde degil (inceleme + listeye ekleme gerekir)"$'\n'
     fi
   done < <(grep -E $'^setcfg\t' <<<"$scan" || true)
+  # Burada BORU YOK (2026-12-24): `grep -E … | grep -qE …` pipefail altinda bir yaristi -- grep -q ilk
+  # isabette cikar, ciktisi ~4 KiB'yi asan ilk grep hala yazarken SIGPIPE ile oluyor, boru 141 donuyor ve
+  # gercek bir pg_settings / SET NAMES isabeti TEMIZ okunuyordu (make audit'te sahte yesil). Ilk grep'in
+  # ciktisi once tamamen okunur, ikincisi onu here-string olarak alir: erken cikan okuyucunun arkasinda
+  # yazan kimse kalmaz (ayni kalip: scripts/ci-android-gate.sh).
   if grep -qE $'^qsettings\t' <<<"$scan" ||
-    grep -E $'^(top|body\t[a-z]+)\t' <<<"$scan" | grep -qE '(^|[^a-z0-9_$])(pg_settings|set (local |session )?names)([^a-z0-9_$]|$)'; then
+    grep -qE '(^|[^a-z0-9_$])(pg_settings|set (local |session )?names)([^a-z0-9_$]|$)' <<<"$(grep -E $'^(top|body\t[a-z]+)\t' <<<"$scan")"; then
     rls_mutations+="$f: pg_settings / SET NAMES kodda — bir ayari adini yazmadan degistirir"$'\n'
   fi
   if grep -qE $'^uident\t' <<<"$scan"; then
@@ -2277,6 +2351,278 @@ report WARN R5 "SET LOCAL degil duz SET — havuzdaki baglantiyi kirletir" \
 R5C_SCOPE=("${SRC[@]}" Makefile)
 report FAIL R5c "tappa.feed_counters migration disinda — TF001'in tek sayac kumesi kontrolunu atlatma yolu" \
   "$(scan_in R5C_SCOPE -i -e 'tappa\s*"?\s*\.\s*"?\s*feed_counters' --glob '!db/migrations/**' || true)"
+
+# R5d -- AKTOR ISARETI TEK YARDIMCININDIR (M17-05; docs/plan/m17-ik.md M17-05, ADR 0052 "M17-05 uygulama
+# notu"). Panel yazmasi kendi isleminde aktorunu islem-yerel `tappa.admin_actor` ayarina yazar; 00126'nin
+# kapsam kollari (ve M17-49'un oz-kart kemerleri) onu OKUR ve yoksa reddeder. Isaret bir ATIFTIR, kimlik
+# dogrulama degil (00097 emsali): onu kimin YAZABILDIGI kuralin kendisidir.
+#   * `tappa.admin_actor` urun kodunda YALNIZ internal/adminauth/actor.go'da ve YALNIZ
+#     `set_config('tappa.admin_actor', $n[::text], true)` biciminde, TEK kez gecer -- ucuncu arguman metinde
+#     `true` literali (bir parametre `false` gecip ayari havuzdaki baglantida birakabilirdi). O yardimci
+#     dogrulanmis oturumun tipini (adminauth.Actor; yalniz Verify uretir) alir, ciplak uuid degil.
+#   * `tappa.admin_actor_source` (API'nin ve migration'in acik isareti) YALNIZ /v1 yazma kosucusunda
+#     (internal/apikey/writes.go), `set_config('tappa.admin_actor_source', 'api', true)` biciminde, ve
+#     db/migrations/'ta gecer (R5B_SET_CONFIG'de).
+#   * Q13-S4 (kullanici karari U3, 2026-12-26; 00187): ikinci ve SON urun yazari isletme silicisinin kaynagidir --
+#     YALNIZ internal/domain/tenant/erasuresource.go'da, YALNIZ `set_config('tappa.admin_actor_source', 'erasure', true)`
+#     biciminde ve TEK kez. Kosucu 'erasure' yazamaz, silici 'api' yazamaz; baska dosya ikisini de yazamaz. 00187'nin
+#     iki kemeri kaynagi yalniz isletmenin onaylanmis, acik silme talebi varken ve yalniz bagli satirin arsivi icin kabul eder.
+#   * IKI ISTISNA, baska yok (ikisi de kuralin testinde birer vaka): db/migrations/ -- tetikleyici govdesi
+#     aktoru `current_setting('tappa.admin_actor', ...)` ile OKUR, ya da 00126'nin katalog bekcisi adi veri
+#     olarak karsilastirir (R5D_GUARD); her GECIS sayilir, YORUMLAR DAHIL (2. denetim turu): SET, SET LOCAL,
+#     fonksiyonun SET cumlesi ve set_config reddedilir. Bir migration yorumu aktoru yalniz okuma biciminde
+#     anar -- yorumu satirdan ayirmak `SELECT '--'; SET LOCAL …` ve satirlara yayilan bir dizenin `--` ile
+#     baslayan satiriyla aşılıyordu (olculdu); bedeli ucuz bir yanlis alarm -- ve `_test.go` dosyalari
+#     (fail-closed testleri isareti ve aktoru kurar).
+#   * Kapsam R5c'ninki: SRC (db/queries dahil -- bir sqlc ifadesi isareti kuramaz) + kok Makefile; desen
+#     bicime degil ADA bakar (harf duyarsiz; tirnakli ve boslukli yazilis).
+#   ⚠️ KANIT DEGILDIR (R5c'nin siniri): parcalardan kurulan bir ad hicbir satir-grep'ine gorunmez.
+# Pin: cmd/tappa/scripttest TestRedline_R5d_TheActorMarkerIsTheOneHelpers.
+R5D_ACTOR_HELPER="internal/adminauth/actor.go"
+R5D_SOURCE_RUNNER="internal/apikey/writes.go"
+# Desenler kucuk harfe cevrilmis satira uygulanir; izinli bicimler (R5D_*_FORM) satirin KENDISINE.
+# Sayim SATIR DEGIL GECIS basinadir (1. denetim turu): izinli bir bicimi tasiyan satir butunuyle
+# atlanmaz -- ayni satira eklenen ikinci bir yazma da sayilir.
+R5D_SRC_ANY='tappa[[:space:]]*"?[[:space:]]*\.[[:space:]]*"?[[:space:]]*admin_actor_source'
+R5D_ACT_ANY='tappa[[:space:]]*"?[[:space:]]*\.[[:space:]]*"?[[:space:]]*admin_actor'
+R5D_SRC_FORM="set_config\\('tappa\\.admin_actor_source', 'api', true\\)"
+R5D_ERASURE_SETTER="internal/domain/tenant/erasuresource.go"
+R5D_ERASURE_FORM="set_config\\('tappa\\.admin_actor_source', 'erasure', true\\)"
+R5D_ACT_FORM="set_config\\('tappa\\.admin_actor', \\\$[0-9]+(::text)?, true\\)"
+R5D_READ="current_setting[[:space:]]*\\([[:space:]]*'tappa\\.admin_actor'[[:space:]]*,"
+# 00126'nin katalog bekcisi (1. denetim turu): pg_db_role_setting'te bir rol/veritabani varsayilani isareti
+# adlandiriyor mu -- adi bir VERI olarak okur, yazmaz. Tek bicim, birebir (kucuk harfli kod satirinda).
+R5D_GUARD="in \\('tappa\\.admin_actor', 'tappa\\.admin_actor_source'\\)"
+# r5d_count <ere> <metin>: desenin metindeki ust uste binmeyen gecis sayisi.
+r5d_count() {
+  local re=$1 rest=$2 n=0
+  while [[ $rest =~ $re ]]; do
+    n=$((n + 1))
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+  done
+  echo "$n"
+}
+# r5d_strip <ere> <metin>: desenin her gecisi silinmis metin (kaynak adi aktorun adini icerir).
+r5d_strip() {
+  local re=$1 rest=$2 out=""
+  while [[ $rest =~ $re ]]; do
+    out+=${rest%%"${BASH_REMATCH[0]}"*}
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+  done
+  printf '%s' "$out$rest"
+}
+r5d_hits=$(scan_in R5C_SCOPE -i -e 'tappa\s*"?\s*\.\s*"?\s*admin_actor' --glob '!*_test.go' || true)
+r5d_bad=""
+r5d_helper_count=0
+r5d_erasure_count=0
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  file=${hit%%:*}
+  rest=${hit#*:}
+  text=${rest#*:}
+  if [[ $file == db/migrations/* ]]; then
+    # Satirin TAMAMI okunur, yorumu dahil (2. denetim turu: `--`'dan kesmek bir dizenin icindeki `--`'da
+    # kesiyordu -- `SELECT '--'; SET LOCAL tappa.admin_actor = …` exit 0 veriyordu; yorum satirini atlamak
+    # satirlara yayilan bir dizenin `--` ile baslayan satirini atliyordu). Aktorun her gecisi bir
+    # current_setting('tappa.admin_actor', ...) OKUMASI ya da 00126'nin katalog bekcisi (R5D_GUARD) olmali
+    # -- SET / SET LOCAL / fonksiyonun SET cumlesi / set_config aktoru YAZAR ve reddedilir. Kaynak adi
+    # migration'da serbesttir (R5b'nin listesi).
+    lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+    n_guard=$(r5d_count "$R5D_GUARD" "$lower")
+    lower=$(r5d_strip "$R5D_SRC_ANY" "$lower")
+    n_act=$(r5d_count "$R5D_ACT_ANY" "$lower")
+    n_read=$(( $(r5d_count "$R5D_READ" "$lower") + n_guard ))
+    (( n_act <= n_read )) || r5d_bad+="$hit  (migration: aktor yalniz current_setting('tappa.admin_actor', ...) ile okunur)"$'\n'
+    continue
+  fi
+  lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+  n_src=$(r5d_count "$R5D_SRC_ANY" "$lower")
+  n_src_ok=0
+  [[ $file == "$R5D_SOURCE_RUNNER" ]] && n_src_ok=$(r5d_count "$R5D_SRC_FORM" "$text")
+  if [[ $file == "$R5D_ERASURE_SETTER" ]]; then
+    n_src_ok=$(r5d_count "$R5D_ERASURE_FORM" "$text")
+    r5d_erasure_count=$((r5d_erasure_count + n_src_ok))
+  fi
+  if (( n_src > n_src_ok )); then
+    r5d_bad+="$hit  (kaynak isareti yalniz $R5D_SOURCE_RUNNER'da set_config(..., 'api', true) ve $R5D_ERASURE_SETTER'da set_config(..., 'erasure', true) biciminde)"$'\n'
+  fi
+  lower=$(r5d_strip "$R5D_SRC_ANY" "$lower")
+  n_act=$(r5d_count "$R5D_ACT_ANY" "$lower")
+  n_act_ok=0
+  [[ $file == "$R5D_ACTOR_HELPER" ]] && n_act_ok=$(r5d_count "$R5D_ACT_FORM" "$text")
+  if (( n_act > n_act_ok )); then
+    r5d_bad+="$hit  (aktor isareti yalniz $R5D_ACTOR_HELPER'da, set_config(..., \$n, true) biciminde)"$'\n'
+  fi
+  r5d_helper_count=$((r5d_helper_count + n_act_ok))
+done <<<"$r5d_hits"
+if (( r5d_helper_count > 1 )); then
+  r5d_bad+="$R5D_ACTOR_HELPER: aktor isaretini $r5d_helper_count kez yaziyor -- tek yardimci, tek ifade"$'\n'
+fi
+if (( r5d_erasure_count > 1 )); then
+  r5d_bad+="$R5D_ERASURE_SETTER: silicinin kaynagini $r5d_erasure_count kez yaziyor -- tek yazar, tek ifade"$'\n'
+fi
+report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir kimligi aktor yapma yolu" "${r5d_bad%$'\n'}"
+
+# R5d (devam) -- ISTEGIN ISARETI TEK YARDIMCININDIR (M17-56, U5-e; ADR 0052 "M17-56 uygulama notu"). Calisanin kendi izin
+# istegi kendi isleminde dogrulanmis oturumun kisisini islem-yerel `tappa.leave_requester` ayarina yazar; 00180'in aktor
+# kemeri 'employee' kokenli satiri ona baglar (isaret satirin kisisini adlandirmali, panelin aktor isareti bos olmali).
+# Panelin kaynak isareti GENISLETILMEDI: 00132/00135/00137 bos olmayan her kaynagi sistem yazari sayar.
+#   * `tappa.leave_requester` urun kodunda YALNIZ internal/domain/leave/request.go'da ve YALNIZ
+#     `set_config('tappa.leave_requester', $n[::text], true)` biciminde, TEK kez gecer. O yardimci leave.Requester'i
+#     alir (yalniz internal/handler/myleave kurar -- TestNewRequester_IsCalledByTheStaffPageAlone).
+#   * db/migrations/: her gecis bir `current_setting('tappa.leave_requester', ...)` OKUMASI ya da 00180'in katalog
+#     bekcisi (`in ('tappa.leave_requester')`) olmali; yorumlar dahil (R5d'nin 2. tur kurali). `_test.go` haric.
+#   ⚠️ KANIT DEGILDIR (R5c'nin siniri): parcalardan kurulan bir ad hicbir satir-grep'ine gorunmez; R5e adi duz dize sabiti
+#   olmaya zorlar.
+# Pin: cmd/tappa/scripttest TestRedline_R5d_TheRequesterMarkerIsTheOneHelpers.
+R5D_REQ_HELPER="internal/domain/leave/request.go"
+R5D_REQ_ANY='tappa[[:space:]]*"?[[:space:]]*\.[[:space:]]*"?[[:space:]]*leave_requester'
+R5D_REQ_FORM="set_config\\('tappa\\.leave_requester', \\\$[0-9]+(::text)?, true\\)"
+R5D_REQ_READ="current_setting[[:space:]]*\\([[:space:]]*'tappa\\.leave_requester'[[:space:]]*,"
+R5D_REQ_GUARD="in \\('tappa\\.leave_requester'\\)"
+r5d_req_hits=$(scan_in R5C_SCOPE -i -e 'tappa\s*"?\s*\.\s*"?\s*leave_requester' --glob '!*_test.go' || true)
+r5d_req_bad=""
+r5d_req_count=0
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  file=${hit%%:*}
+  rest=${hit#*:}
+  text=${rest#*:}
+  lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+  n_req=$(r5d_count "$R5D_REQ_ANY" "$lower")
+  if [[ $file == db/migrations/* ]]; then
+    n_ok=$(( $(r5d_count "$R5D_REQ_READ" "$lower") + $(r5d_count "$R5D_REQ_GUARD" "$lower") ))
+    (( n_req <= n_ok )) || r5d_req_bad+="$hit  (migration: istegin isareti yalniz current_setting('tappa.leave_requester', ...) ile okunur)"$'\n'
+    continue
+  fi
+  n_ok=0
+  [[ $file == "$R5D_REQ_HELPER" ]] && n_ok=$(r5d_count "$R5D_REQ_FORM" "$text")
+  if (( n_req > n_ok )); then
+    r5d_req_bad+="$hit  (istegin isareti yalniz $R5D_REQ_HELPER'da, set_config(..., \$n, true) biciminde)"$'\n'
+  fi
+  r5d_req_count=$((r5d_req_count + n_ok))
+done <<<"$r5d_req_hits"
+if (( r5d_req_count > 1 )); then
+  r5d_req_bad+="$R5D_REQ_HELPER: istegin isaretini $r5d_req_count kez yaziyor -- tek yardimci, tek ifade"$'\n'
+fi
+report FAIL R5d "tappa.leave_requester tek yardimcinin disinda — dogrulanmamis bir kisiyi istek sahibi yapma yolu" "${r5d_req_bad%$'\n'}"
+
+# R5e -- URUN KODUNDA HER set_config ADINI TEK BIR DUZ DIZE SABITIYLE, KAPALI BIR LISTEDEN ALIR (M17-05, 2. denetim
+# turu; R5b'nin (5a) kurali migration disina). R5c ve R5d adi metinde arar; ad PARCALARDAN kurulursa (Go'da
+# `"SELECT set_config('tappa." + "admin_actor', $1, true)"`, SQL'de `set_config('tappa.' || 'admin_actor', …)`)
+# hicbiri onu gormez (olculdu, ikisi de exit 0). Bu kural adi okumaz, BICIMI okur: her `set_config(` gecisinin
+# hemen ardindan `'<ad>'` ve virgul gelmeli ve <ad> R5E_SET_CONFIG'de olmali. Birlestirme, degisken, parametre,
+# satir sonunda kalan ilk arguman ve listede olmayan ad reddedilir; yorum da sayilir (bir yorum cagrinin
+# bicimini yaziyorsa listeden bir adla yazar). Kapsam R5c'ninki (db/queries dahil), migration'lar haric (R5b'nin
+# kendi kurali) ve `_test.go` haric. Liste sevk edilen agactan olculdu (ilk olcum M17-05'te: 8 cagri, 6 ad --
+# internal/db/tenant.go, lockwait.go, adminauth/actor.go, apikey/writes.go; sonra db/queries/worklock.sql ve
+# retention.sql ile uretilen ikizleri, bugun 8 ad); aktor ve kaynak isaretinin YERINI ayrica R5d bagler. Yeni
+# bir ad yalniz okunup gerekcesi yazilarak eklenir.
+#   ⚠️ KANIT DEGILDIR: `SET LOCAL` ayar adini bir TANIMLAYICI olarak alir ve bind parametresi almaz; Go'da
+#   parcalardan kurulan bir `SET` metni yine hicbir satir-grep'ine gorunmez (R5c'nin siniri).
+# Pin: cmd/tappa/scripttest TestRedline_R5e_EverySetConfigNamesAListedSetting.
+# tappa.hr_unit_weeks (M17-31): haftalik kilidin bildirimi; YERINI R5g baglar.
+# transaction_read_only (M16-63): saklama kuru sayiminin islemi salt okumaya gecirmesi (db/queries/retention.sql,
+# MarkRetentionReadOnly). DEGERI de okunur: bu ad yalniz ikinci arguman duz 'on' iken sayilir (R5E_READ_ONLY_ON);
+# 'off', bir parametre ya da baska bir deger reddedilir -- yani depo genelinde yalniz DARALTAN bicim gecer. Paketin
+# icinde cagrinin YERINI ayrica internal/domain/retention'in kaynak taramasi baglar (tek cagri, readOnlyTenant'ta).
+# tappa.leave_requester (M17-56): calisanin kendi izin isteginin isareti; YERINI R5d'nin istek kurali baglar.
+# scoped_access.withheld, scoped_access.txid (ADR 0048; Q13-S2 ops-scoped-leave-work'u ortak dala aldi): operatorun elle
+# kostugu deploy/db/scoped-access.sql'in islem-yerel iki ayari -- ops rollerinden geri tutulan tablolarin TEK kaynakli
+# listesi ve onu yazan islemin kimligi; ikisi de yalniz o dosyanin kendi DO bloklarinca okunur, urun kodu ikisine de dokunmaz.
+R5E_SET_CONFIG="app.tenant_id jit lock_timeout scoped_access.txid scoped_access.withheld statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks tappa.leave_requester transaction_read_only"
+R5E_CALL='set_config"?[[:space:]]*\('
+R5E_NAMED="set_config\"?[[:space:]]*\\([[:space:]]*'([a-z0-9_.]+)'[[:space:]]*,"
+R5E_READ_ONLY_ON="^[[:space:]]*'on'[[:space:]]*,"
+r5e_hits=$(scan_in R5C_SCOPE -i -e 'set_config"?\s*\(' --glob '!*_test.go' --glob '!db/migrations/**' || true)
+r5e_bad=""
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  rest=${hit#*:}
+  text=${rest#*:}
+  lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+  n_call=$(r5d_count "$R5E_CALL" "$lower")
+  n_ok=0
+  rest=$lower
+  while [[ $rest =~ $R5E_NAMED ]]; do
+    r5e_name=${BASH_REMATCH[1]}
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+    if [[ " $R5E_SET_CONFIG " == *" $r5e_name "* ]]; then
+      if [[ $r5e_name != transaction_read_only ]] || [[ $rest =~ $R5E_READ_ONLY_ON ]]; then
+        n_ok=$((n_ok + 1))
+      fi
+    fi
+  done
+  (( n_call == n_ok )) || r5e_bad+="$hit  (set_config'in ilk argumani TEK bir duz dize sabiti ve R5E_SET_CONFIG'de olmali)"$'\n'
+done <<<"$r5e_hits"
+report FAIL R5e "set_config adi parcalardan, bir degiskenden ya da listede olmayan bir ad — hangi ayari kurdugu okunamaz" "${r5e_bad%$'\n'}"
+
+# R5f -- URUN KODU ERTELENMIS BIR DENETIMI ERKEN ATESLEMEZ (M17-14; M17-12'nin 2. guvenlik turunun devri (a), ADR 0052
+# "M17-14 uygulama notu"). 00143 plan kilidini COMMIT'te bir kez daha olcer: iki DEFERRABLE INITIALLY DEFERRED kisit
+# tetikleyicisi (planned_shifts_week_is_still_open, shift_log_week_is_still_open). Bir oturum
+# `SET CONSTRAINTS planned_shifts_week_is_still_open IMMEDIATE` (ya da `ALL IMMEDIATE`) derse denetim O AN, hafta
+# hala acikken kosar ve harcanir; Pazartesi 00:00'dan sonraki commit kilitli haftaya satir birakir -- 00143'un
+# kapattigi delik geri acilir. 00142'nin `created` girdisi (planned_shifts_carry_a_created_entry) de ayni yoldan erken
+# kosup sonradan yazilan satiri goremezdi. Bu yuzden `SET CONSTRAINTS` urun kodunda HICBIR YERDE gecmez: Go, sqlc
+# sorgusu, betik, dagitim, kok Makefile. IKI ISTISNA: db/migrations/ (bir migration'in kendi isi) ve `_test.go`
+# (00143'un testi ertelenmis denetimi tappa_app olarak bilerek ateslesir; 55006'dan once `ALL IMMEDIATE` der).
+# `*.md` taranmaz (deploy/README.md'nin el isi tarifi bir insanin oturumudur, urun kodu degil). Desen harf duyarsiz ve
+# COK SATIRLIDIR (-U): `SET` ile `CONSTRAINTS` arasindaki satir sonu da yakalanir.
+#   ⚠️ KANIT DEGILDIR (R5c'nin siniri): parcalardan kurulan bir metin (`"SET " + "CONSTRAINTS"`) hicbir grep'e
+#   gorunmez. Asil garanti, urun kodunun ertelenmis kisitlara dokunan hicbir yolunun olmamasidir.
+# OLCULDU (2026-12-20, M17-14'un agaci): db/migrations/ ve `_test.go` disinda tek isabet deploy/README.md (*.md, kapsam
+# disi) -- urun kodunda 0. Pin: cmd/tappa/scripttest TestRedline_R5f_NoDeferredCheckIsFiredEarly.
+report FAIL R5f "SET CONSTRAINTS migration ve test disinda — ertelenmis plan kilidi denetimini (00143) erken harcama yolu" \
+  "$(scan_in R5C_SCOPE -i -U -e 'set\s+constraints\b' --glob '!db/migrations/**' --glob '!*_test.go' --glob '!*.md' || true)"
+
+# R5g -- HAFTA KILIDININ BILDIRIMI TEK YAZARINDIR (M17-31; R5d'nin ikizi; docs/plan/m17-ik.md M17-31 secim 6, ADR 0052
+# "M17-31 uygulama notu"). Durdurulan her yazma islemin ilk ifadesinde birim anahtarlarini PAYLASIMLI alir ve
+# denetledigi birim-haftalari islem-yerel `tappa.hr_unit_weeks` ayarina AYNI ifadede yazar; 00161'in kemeri onu
+# OKUR -- bildirmis yazari bildirmemis yazardan (fikstur, unutulmus yazar) ayirir. Bildirim bir ATIFTIR: onu kimin
+# YAZABILDIGI kuralin kendisidir (bildirilmemis bir birim-haftayi "denetledim" diye yazmak kemeri kor eder).
+#   * `set_config('tappa.hr_unit_weeks', ...)` urun kodunda YALNIZ db/queries/worklock.sql'de ve onun uretilmis
+#     kopyasi internal/store/worklock.sql.go'da, her birinde TEK kez gecer. Baska hicbir dosyada (migration'lar
+#     dahil) ayar YAZILMAZ: `SET [LOCAL] tappa.hr_unit_weeks` ve set_config reddedilir; migration onu yalniz
+#     `current_setting('tappa.hr_unit_weeks', ...)` ile okur (ya da 00161'in katalog bekcisi adi veri olarak anar).
+#   * O ifadenin sqlc metodu `HoldUnitWeeks` urun kodunda YALNIZ internal/domain/worklock/'ta CAGRILIR (worklock.Hold:
+#     kilit sirasi, 5 sn'lik bekleme siniri ve 55P03'un kendi cevabi orada).
+#   * `_test.go` haric (kemerin testleri bildirimi elle kurar); yorumlar sayilmaz -- ad bir yorumda serbesttir, yazma
+#     bicimi degil.
+#   ⚠️ KANIT DEGILDIR (R5c'nin siniri): parcalardan kurulan bir ad hicbir grep'e gorunmez; R5e set_config'in adini
+#   duz dize sabiti olmaya zorlar.
+# Pin: cmd/tappa/scripttest TestRedline_R5g_TheWeekDeclarationIsWorklocks.
+R5G_QUERY="db/queries/worklock.sql"
+R5G_STORE="internal/store/worklock.sql.go"
+R5G_PKG="internal/domain/worklock/"
+r5g_bad=""
+r5g_writes=$(scan_in R5C_SCOPE -i -e "set_config\s*\(\s*'tappa\.hr_unit_weeks'" -e 'set\s+(local\s+)?tappa\.hr_unit_weeks' --glob '!*_test.go' || true)
+r5g_query=0
+r5g_store=0
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  file=${hit%%:*}
+  rest=${hit#*:}
+  text=${rest#*:}
+  lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+  if [[ $lower =~ set[[:space:]]+(local[[:space:]]+)?tappa\.hr_unit_weeks ]]; then
+    r5g_bad+="$hit  (bildirim SET ile kurulmaz -- yalniz $R5G_QUERY'nin set_config'i)"$'\n'
+    continue
+  fi
+  case $file in
+    "$R5G_QUERY") r5g_query=$((r5g_query + 1)) ;;
+    "$R5G_STORE") r5g_store=$((r5g_store + 1)) ;;
+    *) r5g_bad+="$hit  (bildirim yalniz $R5G_QUERY'de ve uretilmis kopyasinda yazilir)"$'\n' ;;
+  esac
+done <<<"$r5g_writes"
+(( r5g_query <= 1 )) || r5g_bad+="$R5G_QUERY: bildirimi $r5g_query kez yaziyor -- tek ifade"$'\n'
+(( r5g_store <= 1 )) || r5g_bad+="$R5G_STORE: bildirimi $r5g_store kez yaziyor -- tek ifade"$'\n'
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  file=${hit%%:*}
+  [[ $file == "$R5G_PKG"* ]] && continue
+  r5g_bad+="$hit  (HoldUnitWeeks yalniz ${R5G_PKG}'ta cagrilir -- worklock.Hold)"$'\n'
+done <<<"$(scan_in R5C_SCOPE -e '\.HoldUnitWeeks\(' --glob '!*_test.go' --glob '!internal/store/**' || true)"
+report FAIL R5g "tappa.hr_unit_weeks tek yazarinin disinda — kilit kemerini bildirilmemis bir yazmaya kor etme yolu" "${r5g_bad%$'\n'}"
 
 # --- R7: sir sizintisi -------------------------------------------------------
 # `code[_a-z]*hash` ve `"code"[[:space:]]*,` (M5-02): davet AKISINDA hash bir
@@ -2585,15 +2931,41 @@ report WARN R7 "R7 muafiyeti kullanildi (yola VE belirtece sinirli) — muafiyet
 # yoktur (TestPackage_HasNoLogger) ve bu kol onu taramaz. Kapsam bir DOSYA ADI desenidir: /app/v1'e
 # app*.go adiyla eklenen her handler dosyasi kendiliginden taranir; baska adli bir dosya taranmaz --
 # sinir, adiyla. Pin: cmd/tappa/scripttest TestRedline_M16_AppSurfaceLogCalls.
+# M16-51 (ADR 0051 §4.7 + §7): ALTINCI KOK e_?mail -- POST /app/v1/password/request'in govdesi bir
+# ADRESTIR ve apppassword.go bu kalibin dosyasidir. GURULTU ONCE OLCULDU (2026-11-28, M16-51'in
+# agaci): app*.go'larda kok 0 isabet verdi (esik 5); kural kor kaldi.
 APP_SURFACE_SRC=(internal/handler)
-R7A_TRIGGERS='signature|\bsig\b|nonce|challenge|public_?key|binding'
+R7A_TRIGGERS='signature|\bsig\b|nonce|challenge|public_?key|binding|e_?mail'
 R7A_PATTERN="(slog|log|fmt)\\.[A-Za-z]+\\((?:[^()]|\\([^()]*\\))*(?i:$R7A_TRIGGERS)"
 r7a_hits=""
 if [[ -d internal/handler ]]; then
   r7a_hits=$(scan_in APP_SURFACE_SRC -U --glob 'app*.go' -e "$R7A_PATTERN")
 fi
-report FAIL R7 "Imza / nonce / challenge / acik anahtar / onay bagi uygulama yuzeyinin log cagrisinda (internal/handler/app*.go) — CLAUDE.md §7" \
+report FAIL R7 "Imza / nonce / challenge / acik anahtar / onay bagi / e-posta uygulama yuzeyinin log cagrisinda (internal/handler/app*.go) — CLAUDE.md §7" \
   "$r7a_hits"
+
+# --- R7, KISISEL VERI KOLU (M17-05, ADR 0052 K6 + CLAUDE.md §7) --------------
+#
+# NEDEN: calisan kartinin kisisel alanlari -- kimlik karti ve pasaport numarasi, dogum tarihi, cinsiyet,
+# uyruk, telefonlar, takma ad, tebrik dili, adres -- log'a, hata mesajina ve audit `detail`'ine girmez
+# (00123'un employee_personal_details'i; internal/domain/tenant/employeepersonal.go audit'e yalniz ALAN
+# ADINI yazar ve ret yalniz alani adlandirir). Bu kol R7_PATTERN'in cagri seklini (log/slog/fmt cagrisi)
+# alanlarin ADLARIYLA tarar, SRC'nin tamaminda.
+# NE EKLENDI, NE EKLENEMEDI -- ONCE OLCULDU (2026-12-10, M17-05'in agaci, log/fmt cagrisi icinde): id_?card,
+# passport, birth_?date, nationality, phone_?(primary|secondary), greeting_?language, nickname, gender --
+# her biri 0 isabet: eklendi. Ciplak `address` (80 isabet: e-posta / IP / dinleme adresi) ve ciplak
+# `phone` (21 isabet: personel uygulamasi "phone" -- cihaz) EKLENEMEDI: gurultu agi asindirir (R7'nin
+# kendi dersi); adres ve telefon degerleri yalniz employeepersonal.go'dan akar ve o dosya hicbir log
+# cagrisi yapmaz (personaldetails_scan_test.go'nun kapali listesi tabloyu adlandiran her yeri sayar).
+# Dar Go secicisi `.Address` (buyuk harfle, alan erisimi -- PersonalDetails.Address) eklendi: log/fmt
+# cagrisi icinde 0 isabet (1. denetim turu, olculdu); harf duyarli, cunku kucuk harfli `address` gurultudur.
+# Tebrik bayragi `greetings_?enabled` (GreetingsEnabled; M17 Faz A denetimi, ADR 0052 K6 "tebrik bayragi"):
+# 2026-12-20'de log/fmt cagrisi icinde 0 isabet (ayni desen agac uzerinde olculdu): eklendi.
+# Pin: cmd/tappa/scripttest TestRedline_R7k_ThePersonalFieldsAreNotLogged.
+R7K_TRIGGERS='id_?card|passport|birth_?date|nationality|phone_?(primary|secondary)|greeting_?language|greetings_?enabled|nickname|gender'
+R7K_PATTERN="(slog|log|fmt)\\.[A-Za-z]+\\((?:[^()]|\\([^()]*\\))*((?i:$R7K_TRIGGERS)|\\.Address\\b)"
+report FAIL R7 "Kisisel veri alani bir log / hata cagrisinda (kimlik, pasaport, dogum tarihi, cinsiyet, uyruk, telefon, takma ad, tebrik dili, tebrik bayragi) — CLAUDE.md §7, ADR 0052 K6" \
+  "$(scan -U -e "$R7K_PATTERN" || true)"
 
 # --- R7, MOBIL LOG KOLU (M16-02, ADR 0045 §3 + CLAUDE.md §7) -----------------
 #
@@ -2638,8 +3010,15 @@ report FAIL R7 "Imza / nonce / challenge / acik anahtar / onay bagi uygulama yuz
 # `\burl\b` EKLENMEDI (API taban adresini loglamak olagan ve zararsiz; NDEF URL'si `url`
 # adli bir degiskende tasinirsa gorunmez -- adi `sunUrl`/`ndefUrl` koymak M16-13/M16-17'nin
 # isi).
+# M16-33 EKI (Saatlerim ve personel ekranlari): tetikleyicilere kisinin saatleri, mekani, adi ve
+# kayitlari -- workedMinutes · venue · employeeName · records. GURULTU OLCULDU (2026-11-28): bu dort
+# kelimenin R7M_CALLEE + R7M_WINDOW ile R7M_SRC'de tek basina isabeti 0; tam tarama eklemeden once
+# ve sonra cikis 0, sonrasinda R7 FAIL bolumu yok. Pin: TestRedline_M16_MobileLogCalls.
+# M16-44 EKI (unutulan saat talebi): claimedAt · anchorAt -- kisinin talep ettigi saat ve talebin
+# kaydinin saati. GURULTU OLCULDU (2026-11-28): R7M_SRC'de tek basina isabet 0 (Go'nun ClaimedAt
+# alanlari buyuk harfli slog yontemleriyle loglanir, R7M_CALLEE'ye girmez). Pin: ayni test.
 R7M_CALLEE='(?:(?:^|[^.\w])(?:os_log|NSLog|print|println|debugPrint|dump|fatalError|preconditionFailure|assertionFailure)|\bSwift\.(?:print|debugPrint|dump)|\bSystem\.(?:out|err)\.print(?:ln|f)?|\b(?:Timber|Napier)\.\w+|\b\w*(?:log|Log|logger|Logger)(?:\.\w+)?\.(?:trace|debug|info|notice|log|warning|error|critical|fault|v|d|i|w|e|wtf|println))(?:\(|\s*\{)'
-R7M_TRIGGERS="$R7_TRIGGERS|signature|\\bsig\\b|nonce|(pair(ing)?|approval|activation)_?code|e_?mail|latitude|longitude|coordinate|\\blat\\b|\\blng\\b|cookie|(ndef|sun)_?url"
+R7M_TRIGGERS="$R7_TRIGGERS|signature|\\bsig\\b|nonce|(pair(ing)?|approval|activation)_?code|e_?mail|latitude|longitude|coordinate|\\blat\\b|\\blng\\b|cookie|(ndef|sun)_?url|workedMinutes|venue|employeeName|records|claimedAt|anchorAt"
 R7M_WINDOW='(?:[^()]|\([^()]*\)|\\\(|\.format\(|\(\s*format:)*'
 R7M_PATTERN="$R7M_CALLEE$R7M_WINDOW(?i:$R7M_TRIGGERS)"
 # KAPSAM: SRC eksi scripts/ (2026-11-18, main birlestirmesi). Kalip Swift/Kotlin/Go cagri

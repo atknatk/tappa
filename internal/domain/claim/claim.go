@@ -54,8 +54,13 @@ import (
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/dayread"
+	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/manual"
+	"github.com/atknatk/tappa/internal/domain/parity"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -110,6 +115,9 @@ var (
 	ErrUnknownAnchor = errors.New("claim: no such record of yours")
 	// ErrUnknownClaim: no claim with that id in this tenant.
 	ErrUnknownClaim = errors.New("claim: no such claim")
+	// ErrAnchorVoided: the record the claim answers was voided (M17-29 choice 5) -- an approval would answer a record that
+	// no longer counts. Read under the anchor's 'punch-decision:' key; a rejection stays possible.
+	ErrAnchorVoided = errors.New("claim: the record this claim answers was voided")
 	// ErrNotActive: the claimant is not active (deactivated -- §C.5 -- or not yet activated): no new
 	// claim. A pending claim stays decidable.
 	ErrNotActive = errors.New("claim: only an active employee can send a claim")
@@ -131,8 +139,16 @@ var (
 	ErrStillOpen = errors.New("claim: that check-in is still open; the next tap closes it")
 	// ErrAlreadyDecided: the claim already carries a decision (ADR 0009: final).
 	ErrAlreadyDecided = errors.New("claim: already decided")
-	// ErrSelfDecision: the decider is the claimant -- unreachable today (the package doc, G-O1).
+	// ErrSelfDecision: the decider is the claimant -- their panel login is linked to the claimant's
+	// employee row (ADR 0037, M17-49's link) and they are not an owner; an approval and a rejection alike.
+	// Nothing is written; the refused attempt leaves one trail row (ActionDecideRefused).
 	ErrSelfDecision = errors.New("claim: a claim cannot be decided by its claimant")
+	// ErrApprovalNeedsHeadOffice: an approval is head office's -- an owner or a manager of the whole
+	// business (ADR 0052 open topic 17 -> (a), the user's decision of 2026-12-09). A branch manager
+	// rejects or leaves the claim to head office; their approval POST is refused and nothing is written
+	// (00134: claim_approval_needs_head_office; the approval's manual row: 00133's manual_record_ok_writer).
+	ErrApprovalNeedsHeadOffice = errors.New("claim: only an owner or a manager of the whole business approves a claim")
+
 	// ErrNeedsConfirmation: the approval's moment is outside the shift's band, or there is no shift
 	// (§C.4, K3, G-Y1): nothing was written; the decision must be posted again with this assessment's Confirmation.
 	ErrNeedsConfirmation = errors.New("claim: this approval needs the confirmation step")
@@ -177,7 +193,9 @@ type Trail interface {
 // Recorder is the slice of internal/domain/manual a decision needs: the person's transaction (lock,
 // race retry) with the manual record's write inside it.
 type Recorder interface {
-	Within(ctx context.Context, tenantID, employeeID uuid.UUID, fn manual.TxFunc) error
+	// WithinWeeks is manual.Recorder.WithinWeeks: the unit keys of weeks first (M17-31), then first (an approval's anchor
+	// key, M17-29), then the person's lock.
+	WithinWeeks(ctx context.Context, tenantID, employeeID uuid.UUID, weeks manual.WeeksOf, first func(ctx context.Context, tx pgx.Tx) error, fn manual.TxFunc) error
 }
 
 // Service submits and decides claims. Dependencies are struct fields (§7).
@@ -201,6 +219,8 @@ type Service struct {
 	// correct WindowOf never admits such an instant. Production leaves it nil; Submit and Offer never
 	// read it.
 	widen func(Window) Window
+	// parity is the parity release switch (UseParity); only parityFor calls it.
+	parity func(uuid.UUID) bool
 }
 
 // windowOf is the decision's window: Chain.WindowOf, widened only by a test (widen).
@@ -251,9 +271,11 @@ func (s *Service) readPerson(ctx context.Context, q *store.Queries, tenantID, em
 		return person{}, err
 	}
 	p := person{status: emp.Status, zone: emp.TenantTimezone}
-	if emp.EffectiveDayCutoff.Valid {
-		p.cutoff = tap.SwitchedDayCutoff(s.businessDayFrom, now,
-			time.Duration(emp.EffectiveDayCutoff.Microseconds)*time.Microsecond, emp.TenantTimezone)
+	// The tap's own resolver (internal/domain/dayread, M17-28), read around now over the claim's
+	// span: an anchor's frozen start is a past day's, so the claim reads a year back (dayread.Claim).
+	p.cutoff, err = dayread.Cutoff(ctx, q, tenantID, employeeID, emp.TenantTimezone, s.businessDayFrom, now, now, dayread.Claim)
+	if err != nil {
+		return person{}, err
 	}
 	return p, nil
 }
@@ -316,10 +338,13 @@ func shiftOf(start, end pgtype.Time, overnight bool, zone string) *tap.Shift {
 	}
 }
 
-// readChain reads the person's chain in [from, to] and the record right before it.
-func readChain(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, from, to time.Time) (Chain, error) {
+// readChain reads the person's chain in [from, to] and the record right before it, of the records the view shows:
+// every judgement reads the whole business's (permission.ViewAll); only a branch's claim focus reads its own (M17-04
+// audit round 5: the neighbours it draws).
+func readChain(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, from, to time.Time, view permission.View) (Chain, error) {
 	rows, err := q.ListPunchClaimChain(ctx, store.ListPunchClaimChainParams{
 		TenantID: tenantID, EmployeeID: employeeID, FromAt: from, ToAt: to, RowLimit: chainRowLimit,
+		ScopeAll: view.All(), ScopeLocations: view.Locations(),
 	})
 	if err != nil {
 		return Chain{}, fmt.Errorf("read the chain: %w", err)
@@ -346,8 +371,8 @@ func readChain(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.
 
 // chainAround is the chain a claim on the record at `at` is judged on: the anchor's business day and
 // the 18 hours on either side (WindowOf and Closes read nothing further).
-func chainAround(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, at time.Time) (Chain, error) {
-	return readChain(ctx, q, tenantID, employeeID, at.Add(-chainBefore), at.Add(tap.StaleOpenIn))
+func chainAround(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, at time.Time, view permission.View) (Chain, error) {
+	return readChain(ctx, q, tenantID, employeeID, at.Add(-chainBefore), at.Add(tap.StaleOpenIn), view)
 }
 
 // pgCode is the SQLSTATE and constraint of a database error, or "".
@@ -361,3 +386,76 @@ func pgCode(err error) (code, constraint, message string) {
 
 // rfc3339 renders an instant for an audit detail: UTC, seconds.
 func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// parityBefore is how far before the earliest record a parity read reaches: the anchor of a card lies at most a
+// business day and K4's T1 before the tap, and the engine needs the 24 hours before the anchor's day (M17-27's widened
+// read). A business day under dated cutoffs is under 48 hours (one day may open at 00:00 and the next at 23:59), so
+// four days hold the common case; a day the read does not cover is said (ParityDays.covered), never judged.
+const parityBefore = 4 * 24 * time.Hour
+
+// parityAhead is how far past now a parity read reaches: a tap's declared instant may run a little ahead of the
+// server's clock (the freshness guardrail's skew), and such a record is in the set.
+const parityAhead = time.Hour
+
+// UseParity hands the service the parity release switch (M17-33 choice 1; ADR 0053 §2.6): cmd/tappa's wiring passes
+// config.ParitySwitch.On. Nil -- tests, and every business until a switch is on -- is the chain for all.
+func (s *Service) UseParity(on func(uuid.UUID) bool) { s.parity = on }
+
+// parityFor is the one question (choice 1): does this business judge its claims on the parity day? Asked by the four
+// entry points (Offer, Open, Submit and evaluate) and nowhere else; the switch field has no other caller
+// (TestParityKey_TheClaimAsksInTheFourEntryPoints).
+func (s *Service) parityFor(tenantID uuid.UUID) bool {
+	return s.parity != nil && s.parity(tenantID)
+}
+
+// readParity is the claim's one parity read (Q101 (a)): the person's countable records from `from` up to now, in the
+// caller's transaction -- under the person's lock at Submit and Decide, as the chain is read. The set is Q107 (b)'s
+// (ledger.ClaimClass, FD-10's named variant), the statement M17-32's (ListCountablePunches: no voided, no practice, no undirected record), the view
+// the whole business's: every judgement reads it all (permission.ViewAll). A person with no resolvable cutoff gives a
+// set whose every record misses nothing.
+//
+// THE DAY IS THE REPORT'S (gate 8, M17-37): each record's business day is read through ledger.ParityCutoffs -- the
+// single path's own function, M17-28's dated resolver day by day over the read's dates -- never the one cutoff
+// readPerson resolved at now. A person whose cutoff changed inside the read would otherwise see a claim on a day the
+// report does not draw. readPerson's cutoff stays the gate: nil (the business-day switch off, or no day today) is no
+// day at all, as before; a read error fails the claim, never a guessed day.
+func readParity(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, from, now time.Time, p person) (ParityDays, error) {
+	unscoped := permission.ViewAll()
+	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
+		TenantID: tenantID, FromAt: from, UntilAt: now.Add(parityAhead), EmployeeIds: []uuid.UUID{employeeID},
+		ScopeAll: unscoped.All(), ScopeLocations: unscoped.Locations(), RowLimit: chainRowLimit + 1,
+	})
+	if err != nil {
+		return ParityDays{}, fmt.Errorf("read the parity day: %w", err)
+	}
+	if len(rows) > chainRowLimit {
+		return ParityDays{}, errChainTooLong
+	}
+	events := make([]Event, 0, len(rows))
+	for _, r := range rows {
+		review := ""
+		if r.ReviewOutcome != nil {
+			review = *r.ReviewOutcome
+		}
+		if r.Type == nil || ledger.ClaimClass(r.Verdict, review) != parity.Counted {
+			continue
+		}
+		events = append(events, Event{ID: r.ID, Direction: tap.Type(*r.Type), At: r.OccurredAt, WrittenAt: r.CreatedAt,
+			DayStart: r.BusinessDayStart, Channel: tap.Channel(r.Channel)})
+	}
+	var (
+		zone   *time.Location
+		cutoff workweek.CutoffOf
+	)
+	if p.cutoff != nil {
+		if loc, err := time.LoadLocation(p.zone); p.zone != "" && err == nil {
+			rng := workweek.Range{From: workweek.DateIn(from, loc), Through: workweek.DateIn(now.Add(parityAhead), loc)}
+			days, err := ledger.ParityCutoffs(ctx, q, tenantID, []uuid.UUID{employeeID}, rng)
+			if err != nil {
+				return ParityDays{}, fmt.Errorf("read the parity day's cutoffs: %w", err)
+			}
+			zone, cutoff = loc, days[employeeID]
+		}
+	}
+	return NewParityDays(events, zone, cutoff, from), nil
+}

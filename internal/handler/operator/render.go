@@ -480,6 +480,16 @@ var (
 		BackLabel: "Back to the tenants",
 		SignedIn:  true,
 	}
+	// The RMS marks' four forms on the overview (tenantrms.go, M17-42): the fault page, the API's
+	// shape.
+	problemTenantRMSNotConfirmed = operatorpages.ProblemView{
+		Title: "The change was not confirmed",
+		Message: "The database did not confirm it. Open the business's overview again — its RMS section shows " +
+			"the marks as the database holds them — and try again from there if nothing changed.",
+		Back:      pathTenants,
+		BackLabel: "Back to the tenants",
+		SignedIn:  true,
+	}
 	problemHoldingChangeNotConfirmed = operatorpages.ProblemView{
 		Title: "The change was not confirmed",
 		Message: "The database did not confirm it. Open the holdings again — the list shows each holding's " +
@@ -570,6 +580,22 @@ var (
 			"so a wrong click changes nothing. Nothing was changed.",
 		Back: pathApps, BackLabel: "Back to the apps", SignedIn: true,
 	}
+	// M16-55 (deletions.go): the business deletion requests' three. ⚠️ DRAFT WORDING, pending the user's approval.
+	problemDeletionsUnreadable = operatorpages.ProblemView{Title: "The deletion requests could not be read",
+		Message: "Nothing was changed. Try again in a moment.", Back: pathConsole, BackLabel: "Back to the console", SignedIn: true}
+	problemDeletionUnknown = operatorpages.ProblemView{Title: "No such deletion request",
+		Message: "The list does not hold a request with that id. Nothing was changed.", Back: pathDeletions,
+		BackLabel: "Back to the deletion requests", SignedIn: true}
+	problemDeletionUnconfirmed = operatorpages.ProblemView{Title: "The box was not ticked",
+		Message: "Approving a deletion suspends the business, so it needs the box beside the button ticked: a wrong click changes nothing. Nothing was changed.",
+		Back:    pathDeletions, BackLabel: "Back to the deletion requests", SignedIn: true}
+	// The cancellation's box (M16-55's final review, Q13-S2); the sentence was approved by the USER on 2026-12-27.
+	problemDeletionCancelUnconfirmed = operatorpages.ProblemView{Title: "The box was not ticked",
+		Message: "Cancelling a deletion request can lift the business's suspension, so it needs the box beside the button ticked: a wrong click changes nothing. Nothing was changed.",
+		Back:    pathDeletions, BackLabel: "Back to the deletion requests", SignedIn: true}
+	problemDeletionNotConfirmed = operatorpages.ProblemView{Title: "The change was not confirmed",
+		Message: "The database did not confirm it. Read the list to see what it holds.", Back: pathDeletions,
+		BackLabel: "Back to the deletion requests", SignedIn: true}
 )
 
 // problemPages lists the variables above and problemTooMany(false) and (true), for the
@@ -588,10 +614,11 @@ func problemPages() []operatorpages.ProblemView {
 		problemVATUnreadable, problemVATNotRecorded,
 		problemHoldingsPageRefused, problemHoldingNotAnID, problemHoldingFormTooLarge, problemHoldingsUnreadable,
 		problemHoldingNotCreated, problemHoldingChangeNotConfirmed,
-		problemTenantAPIFormTooLarge, problemTenantAPINotConfirmed,
+		problemTenantAPIFormTooLarge, problemTenantAPINotConfirmed, problemTenantRMSNotConfirmed,
 		problemSuspensionFormTooLarge, problemSuspensionUnconfirmed, problemSuspensionReasonRefused,
 		problemReinstateUnconfirmed, problemSuspendNotConfirmed, problemReinstateNotConfirmed,
 		problemAppsUnreadable, problemAppFormTooLarge, problemAppNotAnID, problemAppNotSaved,
 		problemAppRotateUnconfirmed, problemAppDisableUnconfirmed,
+		problemDeletionsUnreadable, problemDeletionUnknown, problemDeletionNotConfirmed, problemDeletionUnconfirmed, problemDeletionCancelUnconfirmed,
 	}
 }

@@ -15,7 +15,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +32,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // outcomeWorld is n businesses with one active administrator each behind ONE address, the real
@@ -46,8 +49,13 @@ type outcomeWorld struct {
 	logged  *outcomeLog
 	mu      sync.Mutex
 	minted  []adminauth.ResetGrant
+	// stalled counts the accounts IssueForEmail answered as stalls (T310): with minted, every account a
+	// request resolved is one or the other in these worlds -- none has a live link to keep.
+	stalled int
 	// afterMint runs between the mint and the fallback writes, on the request's goroutine.
 	afterMint func([]adminauth.ResetGrant)
+	// issued is when each IssueForEmail returned, for the lock recorder's timeline.
+	issued []time.Time
 }
 
 type outcomeWorldOptions struct {
@@ -64,7 +72,7 @@ func newOutcomeWorld(t *testing.T, o outcomeWorldOptions) *outcomeWorld {
 	dsn := os.Getenv("DATABASE_URL")
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are required (real Postgres; the stalling locks are taken as the owner)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are required (real Postgres; the stalling locks are taken as the owner)")
 	}
 	ctx := context.Background()
 	if o.proxy != nil {
@@ -75,7 +83,14 @@ func newOutcomeWorld(t *testing.T, o outcomeWorldOptions) *outcomeWorld {
 		t.Fatalf("db.New: %v", err)
 	}
 	t.Cleanup(data.Close)
-	owner, err := pgx.Connect(ctx, ownerDSN)
+	// The owner connection takes the stalling locks; it carries the test's name so the lock recorder's dump
+	// tells this test's own holds from anybody else's.
+	ownerCfg, err := pgx.ParseConfig(ownerDSN)
+	if err != nil {
+		t.Fatalf("parse the owner connection string: %v", err)
+	}
+	ownerCfg.RuntimeParams["application_name"] = lockRecorderAppName(t)
+	owner, err := pgx.ConnectConfig(ctx, ownerCfg)
 	if err != nil {
 		t.Fatalf("connect as the owner: %v", err)
 	}
@@ -92,7 +107,14 @@ func newOutcomeWorld(t *testing.T, o outcomeWorldOptions) *outcomeWorld {
 		w.emails = append(w.emails, "t197-"+uuid.NewString()+"@outcome.example")
 	}
 	w.email = w.emails[0]
-	release := holdPanelTablesLock(t)
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329's rule, as internal/adminauth's reset tests hold it):
+	// internal/db's Down walks run under opTx's session lock held EXCLUSIVE -- taken on the connection before BEGIN,
+	// so before any table lock -- and hold ACCESS EXCLUSIVE on tenants and admin_users; the timed phase below gives a
+	// request 1 s, each write 500 ms and the mint 150 ms. Released after the fixtures (as it was until here), a walk
+	// could start mid-request: its lockInTurn queues for those tables, and every read and write of them queues
+	// behind it. Held, a walk waits on the advisory lock instead, holding no table, so no lock queue forms while a
+	// request is timed. The lock recorder below prints what does if a run still goes red. Cleanup releases it.
+	holdPanelTablesLock(t)
 	for i := 0; i < o.n; i++ {
 		id := uuid.New()
 		w.tenants = append(w.tenants, id)
@@ -112,7 +134,7 @@ func newOutcomeWorld(t *testing.T, o outcomeWorldOptions) *outcomeWorld {
 			t.Fatalf("insert the business: %v", err)
 		}
 	}
-	release()
+	startLockRecorder(t, w, ownerDSN)
 	trail, err := audit.New(data)
 	if err != nil {
 		t.Fatalf("audit.New: %v", err)
@@ -148,6 +170,14 @@ type mintHook struct {
 
 func (m *mintHook) IssueForEmail(ctx context.Context, email string) ([]adminauth.ResetGrant, []adminauth.Reset, []adminauth.StalledReset, error) {
 	g, k, st, err := m.Resets.IssueForEmail(ctx, email)
+	m.w.mu.Lock()
+	m.w.issued = append(m.w.issued, time.Now())
+	m.w.mu.Unlock()
+	if err == nil {
+		m.w.mu.Lock()
+		m.w.stalled += len(st)
+		m.w.mu.Unlock()
+	}
 	if err == nil && len(g) > 0 {
 		m.w.mu.Lock()
 		m.w.minted = append(m.w.minted, g...)
@@ -164,6 +194,47 @@ func (w *outcomeWorld) mintedCount() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return len(w.minted)
+}
+
+// issuedTimes is when each IssueForEmail returned (UTC, the recorder's clock format), the first 20.
+func (w *outcomeWorld) issuedTimes() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []string
+	for i, at := range w.issued {
+		if i == 20 {
+			out = append(out, fmt.Sprintf("+%d more", len(w.issued)-i))
+			break
+		}
+		out = append(out, at.UTC().Format("15:04:05.000"))
+	}
+	if len(out) == 0 {
+		return "never"
+	}
+	return strings.Join(out, " ")
+}
+
+// stalledCount is how many accounts the flow's IssueForEmail answered as stalls so far.
+func (w *outcomeWorld) stalledCount() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.stalled
+}
+
+// mintAccounting is T310's exact form of the retry-queue tests' floor: every account the requests resolved
+// either minted a link or was answered as a stall -- none is silently missing -- and, where the flow's log is
+// read (logged >= 0), each stall wrote its one lineStalledMint. The floor (at least half minted) stays the
+// premise that the queue was filled; this is what makes the count exact.
+func mintAccounting(want, minted, stalled, logged int) []string {
+	var out []string
+	if minted+stalled != want {
+		out = append(out, fmt.Sprintf("%d minted + %d stalled = %d, want every one of the %d accounts: %d went missing without a stall",
+			minted, stalled, minted+stalled, want, want-minted-stalled))
+	}
+	if logged >= 0 && logged != stalled {
+		out = append(out, fmt.Sprintf("%d stall line(s) logged, want one per stalled account (%d)", logged, stalled))
+	}
+	return out
 }
 
 // outcomeLog is a buffer two goroutines can log into, counted by sentence.
@@ -185,6 +256,36 @@ func (l *outcomeLog) String() string {
 }
 
 func (l *outcomeLog) count(sub string) int { return strings.Count(l.String(), sub) }
+
+// holdLastAccount holds FOR UPDATE, on the owner's connection, the row of the last administrator email
+// resolves to (the resolver's own order, resolve_admin_by_email's ORDER BY created_at, tenant_id): a
+// mint for it waits on its key-share lock and stalls. It returns the row's id and the release.
+func (w *outcomeWorld) holdLastAccount(t *testing.T, email string) (uuid.UUID, func()) {
+	t.Helper()
+	ctx := context.Background()
+	cands, err := w.data.GetAdminByEmail(ctx, email)
+	if err != nil || len(cands) != adminauth.ResetWindow {
+		t.Fatalf("PREMISE: %s resolves to %d account(s) (%v), want a full window", "the forced address", len(cands), err)
+	}
+	last := cands[len(cands)-1].ID
+	tx, err := w.owner.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin the forcing transaction: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM admin_users WHERE id = $1 FOR UPDATE`, last); err != nil {
+		t.Fatalf("lock the forced account: %v", err)
+	}
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			if err := tx.Rollback(context.Background()); err != nil {
+				t.Errorf("release the forced account: %v", err)
+			}
+		})
+	}
+	t.Cleanup(release)
+	return last, release
+}
 
 // stall starts a transaction on the owner's connection holding FOR UPDATE on what blocks the chosen
 // write: a link's row blocks its withdrawal's UPDATE, a tenant's row blocks audit_log's foreign-key
@@ -517,10 +618,23 @@ func awaitMint(t *testing.T, arrived <-chan struct{}, i int) {
 // runs out and sends its writes to the queue untried. All of them fit: not one write is lost, and once
 // the database answers there are 128 rows and no live link.
 //
-// MUTATION: resetRetryQueueSize 32 -> 33 rows, 95 live links -> red.
+// ONE STALL IS FORCED (T310's lens): the first request's last account -- last in the resolver's order, so
+// no account of that request mints after it on a spent budget -- has its row held FOR UPDATE from before
+// that request until it has returned from IssueForEmail, so that mint's key-share wait runs out and it
+// stalls; every other account mints. The count is then exact: 127 links, one counted stall, one line
+// naming it. Without the force no ordinary run stalls (T329), and a stall counter that counted nothing
+// would stay green.
+//
+// MUTATION: resetRetryQueueSize 32 -> 33 rows, 95 live links -> red. The hook's stall count removed ->
+// 0 stalls -> red. logStalledMint not called -> 0 lines -> red.
 func TestResetOutcomeDB_AShortStallDoesNotOverflowTheRetryQueue(t *testing.T) {
 	const requests = 16
 	w := newOutcomeWorld(t, outcomeWorldOptions{n: adminauth.ResetWindow, addresses: requests, channel: refusingChannel{&recordingChannel{}}})
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329, as the kept-rows test does): a Down walk's
+	// ACCESS EXCLUSIVE on admin_users or tenants during the mints would stall a second account and make the
+	// forced count read two.
+	holdPanelTablesLock(t)
+	forcedID, releaseForced := w.holdLastAccount(t, w.emails[0])
 	arrived, stalled := make(chan struct{}), make(chan struct{})
 	w.afterMint = func([]adminauth.ResetGrant) {
 		arrived <- struct{}{}
@@ -551,6 +665,11 @@ func TestResetOutcomeDB_AShortStallDoesNotOverflowTheRetryQueue(t *testing.T) {
 			}
 		}(i)
 		awaitMint(t, arrived, i)
+		if i == 0 {
+			// The forced request has returned from IssueForEmail (its afterMint ran): the stall is counted, the
+			// row can go, and the owner connection is free for the stall below.
+			releaseForced()
+		}
 	}
 	release := w.stall(t, true, true)
 	start = time.Now()
@@ -567,13 +686,25 @@ func TestResetOutcomeDB_AShortStallDoesNotOverflowTheRetryQueue(t *testing.T) {
 	}
 	release()
 	w.finish(t)
-	// Every link that was minted, not requests x window: past its ResetMintLockWait a mint step has a
-	// millisecond to get a connection, and one that must be OPENED takes longer and stalls (T236 (a),
-	// backlog T309; CI measured 125 of 128). A stall is not this test's subject.
+	// Every link that was minted, not requests x window: past its ResetMintLockWait a mint step stalls
+	// if the pool is exhausted (T236 (a), backlog T309). Until T329 one that had to OPEN a connection, or
+	// was merely slow to reach an idle one, stalled too (CI measured 125 of 128). A stall is not this
+	// test's subject.
 	total := w.mintedCount()
 	t.Logf("%d of %d links minted", total, requests*adminauth.ResetWindow)
 	if total < requests*adminauth.ResetWindow/2 {
 		t.Fatalf("only %d of %d links minted: the queue under test was barely filled", total, requests*adminauth.ResetWindow)
+	}
+	// T310: the floor above is a premise, not the count. Every link not minted is a counted, logged stall.
+	for _, p := range mintAccounting(requests*adminauth.ResetWindow, total, w.stalledCount(), w.logged.count(lineStalledMint)) {
+		t.Error(p)
+	}
+	// The forced stall, and only it.
+	if n := w.stalledCount(); n != 1 {
+		t.Errorf("%d stalled account(s), want the one forced", n)
+	}
+	if n := w.logged.count(lineStalledMint); n != 1 || !strings.Contains(w.logged.String(), forcedID.String()) {
+		t.Errorf("%d stall line(s), want one naming the forced account %s:\n%s", n, forcedID, w.logged)
 	}
 	if n := w.rows(t); n != total {
 		t.Errorf("%d row(s), want %d", n, total)
@@ -632,7 +763,7 @@ func TestResetOutcomeDB_AnUncertainSendCanLeaveASpendableLinkInTheOwnersBox(t *t
 func TestResetOutboxDB_AFullRetryQueueIsAccountedForAtTheDrain(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
 	}
 	ctx := context.Background()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(withSmallPool(dsn))})
@@ -1082,4 +1213,509 @@ func recordHas(r slog.Record, key, value string) bool {
 		return true
 	})
 	return found
+}
+
+// TestMintAccounting_CatchesAMissingAccountTheFloorPasses is T310's CONTROL: the shapes a run can take,
+// against the exact form and against the floor it tightens. A run where one account neither minted nor
+// stalled (a silent skip) passed the floor (at least half minted) and is a finding now; so is a stall
+// without its line. The shapes CI measured -- every link minted, or a few stalled and logged -- pass.
+func TestMintAccounting_CatchesAMissingAccountTheFloorPasses(t *testing.T) {
+	const want = 128
+	floor := func(minted int) bool { return minted >= want/2 }
+	for _, tc := range []struct {
+		name                    string
+		minted, stalled, logged int
+		findings                int
+	}{
+		{"every link minted", 128, 0, 0, 0},
+		{"three stalled, each logged (125 of 128 minted, as CI measured before T329)", 125, 3, 3, 0},
+		{"the flood test's form: the lines are not read", 125, 3, -1, 0},
+		{"one account silently missing", 125, 2, 2, 1},
+		{"a stall without its line", 125, 3, 2, 1},
+		{"half the window gone without a word", 64, 0, 0, 1},
+		{"a stall counted twice", 125, 4, 4, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mintAccounting(want, tc.minted, tc.stalled, tc.logged)
+			if len(got) != tc.findings {
+				t.Errorf("mintAccounting(%d, %d, %d, %d) = %q, want %d finding(s)", want, tc.minted, tc.stalled, tc.logged, got, tc.findings)
+			}
+			if tc.findings > 0 && tc.minted+tc.stalled != want && !floor(tc.minted) {
+				t.Errorf("PREMISE: %q is a case the old floor already refused; the CONTROL is for what it passed", tc.name)
+			}
+		})
+	}
+}
+
+// lockRecorderTables are the tables a reset request's timed writes touch: the resolver and the mint read
+// tenants and admin_users, the link is password_resets, the outcome row is audit_log (keyed to tenants).
+var lockRecorderTables = []string{"tenants", "admin_users", "audit_log", "password_resets"}
+
+// lockRecorderAppName is a test's name as an application_name (printable ASCII, at most 63 bytes), the
+// spelling internal/db's opAppName gives its owner connections.
+func lockRecorderAppName(t *testing.T) string {
+	b := []byte(t.Name())
+	for i, c := range b {
+		if c < 0x20 || c > 0x7e {
+			b[i] = '?'
+		}
+	}
+	if len(b) > 63 {
+		b = b[:63]
+	}
+	return string(b)
+}
+
+// lockRecorderKeep is how many rows the recorder keeps, the newest.
+const lockRecorderKeep = 400
+
+// lockRecorder samples, every 25 ms on its own owner connection, (1) every lock of this database that is
+// WAITED FOR, of any type (relation, tuple, transactionid, advisory, ...), (2) the relation locks on
+// lockRecorderTables held in a mode a reset write can queue behind (Share and stronger), and (3) for every
+// pid a waiter is blocked by (pg_blocking_pids), that blocker's session -- whatever its own lock is. It is
+// diagnosis only: the three CI reds of the reset family were read as a Down walk's ACCESS EXCLUSIVE on
+// tenants and admin_users landing inside the request's 150 ms / 500 ms / 1 s budgets, but the lock's owner
+// was never measured. The ring keeps CHANGES, not samples. Every row of a sample has a key: all it says but
+// the transaction's age (pid, application name, lock and object, mode, granted, the sorted blocked_by,
+// wait event, statement shape). A key that was not in the previous sample is written "+" with its age at
+// that moment; a key of the previous sample that is not in this one is written "-" (key only). So a lock
+// that stays unchanged is one "+" and, when it goes, one "-"; a waiter whose blockers, wait event or
+// statement change is a "-" of the old key and a "+" of the new one in the same sample. That way 400 rows
+// span the test, not its last seconds (dropped rows are counted). A prepared transaction's blocker shows
+// as pid 0 in blocked_by (pg_blocking_pids' convention) and has no session to resolve. On a failed test
+// the cleanup prints the ring.
+type lockRecorder struct {
+	conn    *pgx.Conn
+	cancel  context.CancelFunc
+	done    chan struct{}
+	started time.Time
+	// Written only by the sampling goroutine until done is closed.
+	rows    []string
+	next    int
+	dropped int
+	samples int
+	errs    []string
+	seen    map[string]bool
+}
+
+// startLockRecorder starts the recorder for w and registers its stop; ownerDSN is the owner's, so
+// pg_stat_activity shows the other sessions' statements. A recorder that cannot connect is no reason to
+// fail the test it would only describe: it says so and records nothing.
+func startLockRecorder(t *testing.T, w *outcomeWorld, ownerDSN string) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	conn, err := pgx.Connect(ctx, ownerDSN)
+	if err != nil {
+		cancel()
+		t.Logf("the lock recorder could not connect, nothing is recorded: %v", err)
+		return
+	}
+	r := &lockRecorder{conn: conn, cancel: cancel, done: make(chan struct{}), started: time.Now(), seen: map[string]bool{}}
+	go r.run(ctx)
+	t.Cleanup(func() {
+		r.cancel()
+		<-r.done
+		if err := r.conn.Close(context.Background()); err != nil {
+			t.Logf("close the lock recorder: %v", err)
+		}
+		if !t.Failed() {
+			return
+		}
+		t.Logf("LOCK RECORDER (%d sample(s) from %s to %s, %d minted, %d stalled; issued at %s):\n%s",
+			r.samples, r.started.UTC().Format("15:04:05.000"), time.Now().UTC().Format("15:04:05.000"),
+			w.mintedCount(), w.stalledCount(), w.issuedTimes(), r.dump())
+	})
+}
+
+// lockRecorderLocks is (1) and (2) of lockRecorder: one row per lock, its object named by type.
+const lockRecorderLocks = `
+	SELECT coalesce(l.pid, 0), l.locktype,
+	       CASE l.locktype
+	            WHEN 'relation' THEN coalesce(c.relname::text, l.relation::text)
+	            WHEN 'tuple' THEN coalesce(c.relname::text, l.relation::text) || ' (' || l.page || ',' || l.tuple || ')'
+	            WHEN 'transactionid' THEN 'xid ' || l.transactionid::text
+	            WHEN 'virtualxid' THEN 'vxid ' || l.virtualxid
+	            WHEN 'advisory' THEN 'key ' || l.classid || '/' || l.objid || '/' || l.objsubid
+	            WHEN 'object' THEN 'object ' || l.classid || '/' || l.objid || '/' || l.objsubid
+	            ELSE coalesce(c.relname::text, '') END,
+	       l.mode, l.granted, coalesce(pg_catalog.pg_blocking_pids(l.pid), '{}'),
+	       coalesce(a.application_name, ''),
+	       coalesce((extract(epoch FROM clock_timestamp() - a.xact_start) * 1000)::bigint, -1),
+	       coalesce(a.wait_event_type, '') || '/' || coalesce(a.wait_event, ''), left(coalesce(a.query, ''), 200)
+	  FROM pg_catalog.pg_locks l
+	  LEFT JOIN pg_catalog.pg_class c ON c.oid = l.relation
+	  LEFT JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid
+	 WHERE l.pid IS DISTINCT FROM pg_catalog.pg_backend_pid()
+	   AND (l.database IS NULL OR l.database = 0
+	        OR l.database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database()))
+	   AND (l.locktype NOT IN ('transactionid', 'virtualxid') OR a.datname = current_database())
+	   AND (NOT l.granted
+	        OR (l.locktype = 'relation' AND c.relnamespace = 'public'::regnamespace AND c.relname::text = ANY ($1::text[])
+	            AND l.mode IN ('AccessExclusiveLock', 'ExclusiveLock', 'ShareRowExclusiveLock', 'ShareLock')))
+	 ORDER BY l.granted, l.pid`
+
+// lockRecorderBlockers is (3) of lockRecorder: the sessions of the given pids.
+const lockRecorderBlockers = `
+	SELECT a.pid, coalesce(a.application_name, ''),
+	       coalesce((extract(epoch FROM clock_timestamp() - a.xact_start) * 1000)::bigint, -1),
+	       coalesce(a.state, ''), coalesce(a.wait_event_type, '') || '/' || coalesce(a.wait_event, ''),
+	       left(coalesce(a.query, ''), 200)
+	  FROM pg_catalog.pg_stat_activity a
+	 WHERE a.pid = ANY ($1::int[])
+	 ORDER BY a.pid`
+
+func (r *lockRecorder) run(ctx context.Context) {
+	defer close(r.done)
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		r.sample(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// sample reads one snapshot and keeps what changed since the last one: each row is keyed by what it says
+// without its clock (the transaction's age), so a lock that stays is written once, when it appears.
+func (r *lockRecorder) sample(ctx context.Context) {
+	at := time.Now().UTC().Format("15:04:05.000")
+	now := map[string]string{}
+	blockers := map[int32]bool{}
+	rows, err := r.conn.Query(ctx, lockRecorderLocks, lockRecorderTables)
+	if err != nil {
+		r.fail(ctx, err)
+		return
+	}
+	for rows.Next() {
+		var pid int32
+		var locktype, object, mode, app, wait, query string
+		var granted bool
+		var blocking []int32
+		var ageMs int64
+		if err := rows.Scan(&pid, &locktype, &object, &mode, &granted, &blocking, &app, &ageMs, &wait, &query); err != nil {
+			rows.Close()
+			r.fail(ctx, err)
+			return
+		}
+		slices.Sort(blocking)
+		for _, b := range blocking {
+			if b != 0 {
+				blockers[b] = true
+			}
+		}
+		key := fmt.Sprintf("lock pid=%d app=%q %s %s %s granted=%t blocked_by=%v wait=%s stmt=%s",
+			pid, app, locktype, object, mode, granted, blocking, wait, lockRecorderStatement(query))
+		now[key] = fmt.Sprintf("%s xact_age=%dms", key, ageMs)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		r.fail(ctx, err)
+		return
+	}
+	if len(blockers) > 0 {
+		pids := make([]int32, 0, len(blockers))
+		for p := range blockers {
+			pids = append(pids, p)
+		}
+		slices.Sort(pids)
+		rows, err := r.conn.Query(ctx, lockRecorderBlockers, pids)
+		if err != nil {
+			r.fail(ctx, err)
+			return
+		}
+		for rows.Next() {
+			var pid int32
+			var app, state, wait, query string
+			var ageMs int64
+			if err := rows.Scan(&pid, &app, &ageMs, &state, &wait, &query); err != nil {
+				rows.Close()
+				r.fail(ctx, err)
+				return
+			}
+			key := fmt.Sprintf("blocker pid=%d app=%q state=%s wait=%s stmt=%s", pid, app, state, wait, lockRecorderStatement(query))
+			now[key] = fmt.Sprintf("%s xact_age=%dms", key, ageMs)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			r.fail(ctx, err)
+			return
+		}
+	}
+	r.samples++
+	var added, gone []string
+	for key, line := range now {
+		if !r.seen[key] {
+			added = append(added, line)
+		}
+	}
+	for key := range r.seen {
+		if _, ok := now[key]; !ok {
+			gone = append(gone, key)
+		}
+	}
+	slices.Sort(added)
+	slices.Sort(gone)
+	for _, k := range gone {
+		r.keep(at + " - " + k)
+		delete(r.seen, k)
+	}
+	for _, line := range added {
+		r.keep(at + " + " + line)
+	}
+	for key := range now {
+		r.seen[key] = true
+	}
+}
+
+// fail keeps the first few sampling errors; the one the stop itself causes is not one.
+func (r *lockRecorder) fail(ctx context.Context, err error) {
+	if ctx.Err() != nil || len(r.errs) >= 5 {
+		return
+	}
+	r.errs = append(r.errs, err.Error())
+}
+
+func (r *lockRecorder) keep(line string) {
+	if len(r.rows) < lockRecorderKeep {
+		r.rows = append(r.rows, line)
+		return
+	}
+	r.rows[r.next] = line
+	r.next = (r.next + 1) % lockRecorderKeep
+	r.dropped++
+}
+
+// dump is the ring oldest first, then the sampling errors. Called after done is closed.
+func (r *lockRecorder) dump() string {
+	var b strings.Builder
+	if r.dropped > 0 {
+		fmt.Fprintf(&b, "  (%d older row(s) dropped from the ring)\n", r.dropped)
+	}
+	if len(r.rows) == 0 {
+		b.WriteString("  (no waited-for lock, and no strong lock on " + strings.Join(lockRecorderTables, ", ") + ", was seen)\n")
+	}
+	for i := range r.rows {
+		b.WriteString("  " + r.rows[(r.next+i)%len(r.rows)] + "\n")
+	}
+	for _, e := range r.errs {
+		b.WriteString("  sampling error: " + e + "\n")
+	}
+	return b.String()
+}
+
+// lockRecorderShapes are the statements whose text the recorder prints: the ones that take a strong table
+// lock or a row lock. The text is masked first (lockRecorderMasked) and the shape is read on the masked
+// text, so a comment cannot make a statement look like one. Any other statement is printed by its first
+// keyword only: another session's text can carry values, and CLAUDE.md §7 keeps tokens, addresses,
+// digests and passwords out of every log. A leading sqlc name comment is printed as the query's name.
+var (
+	lockRecorderShapes  = regexp.MustCompile(`(?is)^(LOCK|ALTER|DROP|CREATE)\b|^SELECT\b.*\bFOR\s+(NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b`)
+	lockRecorderKeyword = regexp.MustCompile(`^[A-Za-z]+`)
+	lockRecorderSqlc    = regexp.MustCompile(`^\s*--\s*name:\s*([A-Za-z0-9_]+)`)
+)
+
+// lockRecorderIdent reports whether c continues an identifier (or a $n parameter): a digit after it is
+// part of a name, not a number.
+func lockRecorderIdent(c byte) bool {
+	return c == '_' || c == '$' || c >= 0x80 || ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+}
+
+// lockRecorderMasked is query with every value and comment replaced by a placeholder, read left to right
+// so that a marker inside one (a quote in a comment, "--" in a literal) is not taken for another:
+//   - a literal, plain or E-string (its backslash escapes read), to '?' -- an unterminated one to the end;
+//   - a dollar-quoted body, from its opening tag (empty, or any letters, digits, _ and non-ASCII, not
+//     starting with a digit) to the END of the text, $…$ -- over-masking is fine, a body is never printed.
+//     A tag right after an identifier character is not one ($1$tag$ is read as $1 and plain text): in
+//     PostgreSQL 16/17 that text is a syntax error, so a statement spelled so never ran and holds or
+//     waits on no lock of its own;
+//   - a "quoted identifier" passes through (a name, not a value; "" is its escaped quote), so a ' inside
+//     it opens no literal -- an unterminated one masks to the end;
+//   - a -- comment to the end of its line, --…;
+//   - a /* */ comment with its nested ones counted, /*…*/ -- an unterminated one to the end;
+//   - a number not inside a name (123, 1.5e10, 0x1F), ? -- a $1 parameter stays.
+func lockRecorderMasked(q string) string {
+	var b strings.Builder
+	for i := 0; i < len(q); {
+		c := q[i]
+		prevIdent := i > 0 && lockRecorderIdent(q[i-1])
+		switch {
+		case c == '\'' || ((c == 'E' || c == 'e') && !prevIdent && i+1 < len(q) && q[i+1] == '\''):
+			escapes := c != '\''
+			if escapes {
+				i++
+			}
+			for i++; i < len(q); i++ {
+				if escapes && q[i] == '\\' {
+					i++
+					continue
+				}
+				if q[i] == '\'' {
+					if i+1 < len(q) && q[i+1] == '\'' {
+						i++
+						continue
+					}
+					i++
+					break
+				}
+			}
+			b.WriteString("'?'")
+		case c == '"':
+			// A quoted identifier (U&"..." too: its U& is plain text before it) is a name, not a value: it
+			// passes through, "" read as an escaped quote, so a ' inside it opens no literal. An unterminated
+			// one is masked to the end.
+			j := i + 1
+			for j < len(q) {
+				if q[j] == '"' {
+					if j+1 < len(q) && q[j+1] == '"' {
+						j += 2
+						continue
+					}
+					break
+				}
+				j++
+			}
+			if j >= len(q) {
+				b.WriteString(`"?"`)
+				return b.String()
+			}
+			b.WriteString(q[i : j+1])
+			i = j + 1
+		case c == '$' && !prevIdent && lockRecorderDollarTag(q[i+1:]):
+			b.WriteString("$…$")
+			return b.String()
+		case c == '-' && i+1 < len(q) && q[i+1] == '-':
+			for i < len(q) && q[i] != '\n' {
+				i++
+			}
+			b.WriteString("--…")
+		case c == '/' && i+1 < len(q) && q[i+1] == '*':
+			depth := 0
+			for i < len(q) {
+				if i+1 < len(q) && q[i] == '/' && q[i+1] == '*' {
+					depth++
+					i += 2
+					continue
+				}
+				if i+1 < len(q) && q[i] == '*' && q[i+1] == '/' {
+					depth--
+					i += 2
+					if depth == 0 {
+						break
+					}
+					continue
+				}
+				i++
+			}
+			b.WriteString("/*…*/")
+		case '0' <= c && c <= '9' && !prevIdent:
+			for i < len(q) && (lockRecorderIdent(q[i]) || q[i] == '.') {
+				i++
+			}
+			b.WriteString("?")
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return b.String()
+}
+
+// lockRecorderDollarTag reports whether rest (what follows a $) completes a dollar-quote's opening tag.
+func lockRecorderDollarTag(rest string) bool {
+	for j := 0; j < len(rest); j++ {
+		c := rest[j]
+		switch {
+		case c == '$':
+			return true
+		case c == '_' || c >= 0x80 || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z'):
+		case '0' <= c && c <= '9' && j > 0:
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// lockRecorderStatement is what the recorder prints of a statement's text (lockRecorderShapes).
+func lockRecorderStatement(query string) string {
+	name := ""
+	if n := lockRecorderSqlc.FindStringSubmatch(query); n != nil {
+		name = "[" + n[1] + "] "
+	}
+	q := lockRecorderMasked(strings.TrimSpace(query))
+	for {
+		rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(q, "--…"), "/*…*/"))
+		if rest == q {
+			break
+		}
+		q = rest
+	}
+	switch {
+	case q == "":
+		return name + "-"
+	case lockRecorderShapes.MatchString(q):
+		return name + strconv.Quote(q)
+	}
+	if kw := lockRecorderKeyword.FindString(q); kw != "" {
+		return name + strings.ToUpper(kw) + " ..."
+	}
+	return name + "(other)"
+}
+
+// TestLockRecorderStatement_PrintsOnlyTheLockShapes keeps the recorder's text rule: a lock-taking
+// statement is printed with its literals and comments masked, any other only by its first keyword.
+func TestLockRecorderStatement_PrintsOnlyTheLockShapes(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"LOCK TABLE public.zz_t IN ACCESS EXCLUSIVE MODE NOWAIT", `"LOCK TABLE public.zz_t IN ACCESS EXCLUSIVE MODE NOWAIT"`},
+		{"  alter table zz_t drop constraint x", `"alter table zz_t drop constraint x"`},
+		{"SELECT 1 FROM zz_t WHERE email = 'a@b.example' FOR UPDATE", `"SELECT ? FROM zz_t WHERE email = '?' FOR UPDATE"`},
+		{"CREATE FUNCTION f() RETURNS int AS $f$ SELECT 'x' $f$ LANGUAGE sql", `"CREATE FUNCTION f() RETURNS int AS $…$"`},
+		{"-- name: GetAdminByEmail :many\nSELECT id FROM zz_t WHERE email = $1", `[GetAdminByEmail] SELECT ...`},
+		{"/* x */ LOCK TABLE zz_t IN SHARE MODE", `"LOCK TABLE zz_t IN SHARE MODE"`},
+		// E'' escapes: a backslash-escaped quote does not end the literal.
+		{`SELECT 1 FROM zz_t WHERE a = E'it\'s a@b.example' FOR UPDATE`, `"SELECT ? FROM zz_t WHERE a = '?' FOR UPDATE"`},
+		{`LOCK TABLE zz_t IN SHARE MODE; SELECT e'a\\' , 'a@b.example'`, `"LOCK TABLE zz_t IN SHARE MODE; SELECT '?' , '?'"`},
+		// Comments in the middle and at the end, terminated or not.
+		{"LOCK TABLE zz_t IN SHARE MODE -- a@b.example\n", `"LOCK TABLE zz_t IN SHARE MODE --…"`},
+		{"ALTER TABLE zz_t /* a@b.example */ DROP CONSTRAINT x", `"ALTER TABLE zz_t /*…*/ DROP CONSTRAINT x"`},
+		{"ALTER TABLE zz_t -- a@b.example\nDROP CONSTRAINT x", "\"ALTER TABLE zz_t --…\\nDROP CONSTRAINT x\""},
+		{"LOCK TABLE zz_t /* a@b.example", `"LOCK TABLE zz_t /*…*/"`},
+		{"/* a@b.example */ -- b@c.example\n LOCK TABLE zz_t", `"LOCK TABLE zz_t"`},
+		// A quote inside a comment, and a comment marker inside a literal.
+		{"LOCK TABLE zz_t /* it's a@b.example */ IN SHARE MODE", `"LOCK TABLE zz_t /*…*/ IN SHARE MODE"`},
+		{"SELECT 1 FROM zz_t WHERE a = 'x -- a@b.example' FOR UPDATE", `"SELECT ? FROM zz_t WHERE a = '?' FOR UPDATE"`},
+		// Dollar tags with digits and non-ASCII letters mask to the end of the text.
+		{"CREATE FUNCTION f() RETURNS int AS $f1$ SELECT 'a@b.example' $f1$ LANGUAGE sql", `"CREATE FUNCTION f() RETURNS int AS $…$"`},
+		{"CREATE FUNCTION f() RETURNS int AS $é$ SELECT 'a@b.example' $é$ LANGUAGE sql", `"CREATE FUNCTION f() RETURNS int AS $…$"`},
+		{"CREATE FUNCTION f() RETURNS int AS $$ a@b.example $$", `"CREATE FUNCTION f() RETURNS int AS $…$"`},
+		// Nested block comments: the inner */ does not end the outer one.
+		{"ALTER TABLE zz_t /* a /* b */ a@b.example */ DROP CONSTRAINT x", `"ALTER TABLE zz_t /*…*/ DROP CONSTRAINT x"`},
+		{"LOCK TABLE zz_t /* a /* b */ a@b.example", `"LOCK TABLE zz_t /*…*/"`},
+		// Numbers are values; digits inside a name and $n parameters are not.
+		{"SELECT id FROM zz_t1 WHERE pin = 739104 AND f = 1.5e10 AND h = 0x1F AND p = $2 FOR SHARE", `"SELECT id FROM zz_t1 WHERE pin = ? AND f = ? AND h = ? AND p = $2 FOR SHARE"`},
+		// A ' inside a quoted identifier opens no literal, so the real literal after it is masked.
+		{`LOCK TABLE "we'ird" IN SHARE MODE; SELECT 's@x'`, `"LOCK TABLE \"we'ird\" IN SHARE MODE; SELECT '?'"`},
+		{`SELECT 1 FROM t WHERE "a'" = 'secret@x' AND "b'" = 1 FOR UPDATE`, `"SELECT ? FROM t WHERE \"a'\" = '?' AND \"b'\" = ? FOR UPDATE"`},
+		{`LOCK TABLE U&"d\0061t""a'" IN SHARE MODE; SELECT 's@x'`, `"LOCK TABLE U&\"d\\0061t\"\"a'\" IN SHARE MODE; SELECT '?'"`},
+		{`LOCK TABLE "unterminated 's@x'`, `"LOCK TABLE \"?\""`},
+		// A comment cannot make a statement a lock shape.
+		{"SELECT a FROM zz_t -- FOR UPDATE a@b.example", `SELECT ...`},
+		{"INSERT INTO zz_t (email) VALUES ('a@b.example')", `INSERT ...`},
+		{"UPDATE zz_t SET cancelled_at = now() WHERE token_hash = 'abc'", `UPDATE ...`},
+		{"SELECT email FROM zz_t WHERE email = 'a@b.example'", `SELECT ...`},
+		{"<insufficient privilege>", `(other)`},
+		{"", `-`},
+	} {
+		got := lockRecorderStatement(tc.in)
+		if got != tc.want {
+			t.Errorf("lockRecorderStatement(%q) = %s, want %s", tc.in, got, tc.want)
+		}
+		if strings.Contains(got, "@") || strings.Contains(got, "abc") || strings.Contains(got, "secret") ||
+			strings.Contains(got, "739104") || strings.Contains(got, "1.5e10") {
+			t.Errorf("lockRecorderStatement(%q) prints a value: %s", tc.in, got)
+		}
+	}
 }

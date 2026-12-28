@@ -13,7 +13,9 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -184,6 +186,11 @@ func (a *AdminAuth) employeesView(w http.ResponseWriter, r *http.Request, reject
 	if rejected != nil {
 		f = rosterFilterFrom(r.PostForm)
 	}
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return pages.EmployeesView{}, false
+	}
+	f.View = view
 
 	screen, err := a.ledger.Roster(r.Context(), id.TenantID(), f)
 	if err != nil {
@@ -261,7 +268,7 @@ func (a *AdminAuth) employeesView(w http.ResponseWriter, r *http.Request, reject
 	// one option list and one extra charged request when a manager opens it.
 	// THE PHONES WAITING FOR APPROVAL (M16-23): read beside the roster, never instead of it -- a
 	// failed read says so on the card (§4.6) and the list below still stands.
-	if pending, err := a.staff.PendingApprovals(r.Context(), id.TenantID()); err != nil {
+	if pending, err := a.staff.PendingApprovals(r.Context(), id.TenantID(), view); err != nil {
 		a.log.Error("panel: could not read the phones waiting for approval", "err", err)
 		v.ApprovalsUnread = true
 	} else {
@@ -271,8 +278,11 @@ func (a *AdminAuth) employeesView(w http.ResponseWriter, r *http.Request, reject
 	v.ApprovalDone = oneOfWords(r.URL.Query().Get("approval"), approvalWords...)
 
 	v.Actions, v.Problem = a.rosterActions(w, r, f, screen, v.Problem, now)
+	a.directory(r, f, &v)
 	v.Done = a.confirmedRosterAction(r, v.Actions)
 	v.Add = a.rosterAdd(r, f, screen, rejected)
+	// Q13 S7: the owner's link to the retention action, "" while the switch is off (retention.go).
+	v.RetentionHref = a.retentionPeopleHref(r)
 	// THE ADD FORM IS ITS OWN LAYOUT ON THE SAME URL (M12-31): a trail back to the list,
 	// the eyebrow and the title "New person". Nothing else about the request changes.
 	if v.Add.Possible && v.Add.Open {
@@ -392,6 +402,21 @@ func (a *AdminAuth) rosterAdd(r *http.Request, f ledger.RosterFilter, screen led
 	form.Departments = optionViews(screen.Options.Departments)
 	form.BillingNote = addBillingNote
 	form.InviteByEmail = a.inviteMail != nil
+	if a.card != nil {
+		// THE CARD BLOCK (M17-06): a branch manager's add requires it whole and is born on probation.
+		fields := staffCardFieldsOr(form.Card)
+		fields.Branch = permission.Branch(reviewActor(httpx.AdminOf(r).Admin))
+		if positions, err := a.card.Positions(r.Context(), httpx.AdminOf(r).TenantID()); err != nil {
+			a.log.Error("panel: could not read the positions for the add form", "err", err)
+		} else {
+			var current *uuid.UUID
+			if id, err := uuid.Parse(fields.PositionID); err == nil {
+				current = &id
+			}
+			fields.Positions = dictionaryOptions(positionOptions(positions), current, "")
+		}
+		form.Card = &fields
+	}
 	if form.LocationID == "" && len(locations) == 1 {
 		// ONE VENUE IS THE COMMON CASE AND PRE-SELECTING IT REMOVES A DECISION THAT HAS
 		// ONLY ONE ANSWER.
@@ -470,7 +495,17 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 	if err != nil {
 		return nil, firstWord(problem, "unknown")
 	}
+	view, err := a.viewOf(r)
+	if err != nil {
+		a.log.Error("panel: could not decide the request's scope for the action card", "err", err)
+		return nil, firstWord(problem, "actions-unavailable")
+	}
 	person, err := a.staff.Person(r.Context(), httpx.AdminOf(r).TenantID(), employeeID)
+	// THE VIEW (M17-04): a person whose home venue the view does not show is answered EXACTLY as a person who does not
+	// exist -- no card, the same word.
+	if err == nil && !view.All() && (person.LocationID == nil || !view.Shows(*person.LocationID)) {
+		err = tenant.ErrUnknownEmployee
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, tenant.ErrUnknownEmployee):
@@ -509,7 +544,7 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 	if errors.Is(err, tenant.ErrUnknownEmployee) {
 		return nil, firstWord(problem, "unknown")
 	}
-	recent := a.ledger.RecentTaps(r.Context(), httpx.AdminOf(r).TenantID(), person.ID)
+	recent := a.ledger.RecentTaps(r.Context(), httpx.AdminOf(r).TenantID(), person.ID, view)
 
 	hidden := []components.FormField{{Name: "id", Value: person.ID.String()}}
 	for key, values := range rosterQuery(f) {
@@ -563,6 +598,32 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		}
 	}
 
+	// M17-07: the way back from an archive. Offered only where the POST would go ahead -- an archived person, a
+	// head-office viewer (scope.go refuses a branch manager the route), a row no integration manages (#3b: the
+	// integration rehires with a new row, K-25) -- and the warning is minted only then.
+	headOfficeOnly := permission.Branch(reviewActor(httpx.AdminOf(r).Admin))
+	// Q13 S6: never for an anonymised person -- the archive is final for them (tenant.ErrUnarchiveAnonymised).
+	canUnarchive := person.Deactivated() && person.ExternalRef == "" && !headOfficeOnly && !person.Anonymised
+	// The pill is the row's fact, drawn whatever the step's switch says (security delta LOW-3): with the switch off an
+	// anonymised row with no home venue (it carries a placeholder reference) must not read "your connected system
+	// manages this person".
+	anonymisedMarker := ""
+	if person.Anonymised {
+		anonymisedMarker = pages.AnonymisedMarker
+	}
+	unarchiving := r.URL.Query().Get("confirm") == "unarchive" && canUnarchive
+	unarchiveToken := ""
+	if unarchiving {
+		token, err := a.setConfirmation(w, r, confirmActionUnarchive, person.ID.String())
+		if err != nil {
+			a.log.Error("panel: could not mint the unarchive confirmation", "err", err)
+			unarchiving = false
+			problem = firstWord(problem, "actions-unavailable")
+		} else {
+			unarchiveToken = token
+		}
+	}
+
 	v := &components.RosterActionsView{
 		Name:          person.Name,
 		Status:        person.Status,
@@ -575,10 +636,23 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		InviteLabel:   inviteLabel(person.Status),
 		InviteAction:  employeeInviteHref,
 		CanDeactivate: !person.Deactivated(),
-		Confirming:    confirming,
-		ConfirmToken:  confirmToken,
-		ConfirmField:  confirmField,
-		ConfirmHref:   confirmDeactivateHref(f, person.ID),
+		// M17-04: a branch manager is drawn neither the move nor the deactivation (both head office's).
+		HeadOfficeOnly: headOfficeOnly,
+		Confirming:     confirming,
+		// M17-07: the archive's last working day, defaulting to today in the business's zone (and no later).
+		TerminationField: "termination_date",
+		Today:            workweek.DateIn(now, screen.Zone).String(),
+		CanUnarchive:     canUnarchive,
+		Anonymised:       person.Anonymised,
+		AnonymisedMarker: anonymisedMarker,
+		Unarchiving:      unarchiving,
+		UnarchiveToken:   unarchiveToken,
+		UnarchiveHref:    confirmUnarchiveHref(f, person.ID),
+		UnarchiveAction:  employeeUnarchiveHref,
+		ConfirmToken:     confirmToken,
+		ConfirmField:     confirmField,
+		ConfirmHref:      confirmDeactivateHref(f, person.ID),
+		CardHref:         a.cardLink(person.ID),
 		// M6-08. It is built here rather than in the template for the reason every
 		// other href on this card is: the section owns its own addresses, and a
 		// hand-written target is what M6-04 measured going dead with the whole package
@@ -607,6 +681,20 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		CanChangeExternalRef: mayChangeExternalRef(httpx.AdminOf(r)),
 		ExternalRefAction:    employeeExternalRefHref,
 		Initials:             components.Initials(person.Name),
+		// M17-51 (ADR 0037 §10 T148-4): the owner's "Invite as manager" -- the employee's id, never an address.
+		ManagerInviteHref: a.managerInviteHref(r, person.ID, person.Deactivated()),
+	}
+	// M17-54 choice 3: on a connected business a person with a ref is moved by the panel only to their own venue (a
+	// department change) or to a venue with no ref. The venues' refs are read only then; a read that fails leaves
+	// the list whole (the move's own refusal stays).
+	if !headOfficeOnly && a.rmsOwned(r, person.ExternalRef) {
+		if vs, err := a.venues.Screen(r.Context(), httpx.AdminOf(r).TenantID(), permission.ViewAll()); err == nil {
+			refs, deptVenue := venueRefsOf(vs)
+			v.Locations = rmsMoveLocations(v.Locations, v.LocationID, refs)
+			v.Departments = rmsMoveDepartments(v.Departments, deptVenue, v.Locations)
+		} else {
+			a.log.Error("panel: could not read the venues' refs for the move form", "err", err)
+		}
 	}
 	// M15-07: the person's business day -- the value the tap uses, its source, the form.
 	v.BusinessDay = a.personBusinessDay(r, person.ID, hidden)
@@ -668,6 +756,10 @@ func (a *AdminAuth) confirmedRosterAction(r *http.Request, actions *components.R
 		return ""
 	}
 	if done == "added" && actions.Status != ledger.StatusInvited {
+		return ""
+	}
+	// M17-07: "brought back" only beside a person the same request read as 'invited'.
+	if done == "unarchived" && actions.Status != ledger.StatusInvited {
 		return ""
 	}
 	// T59: "signed out" is shown only beside a MEASURED zero -- the card this request read says
@@ -743,6 +835,16 @@ func confirmSignOutHref(f ledger.RosterFilter, employeeID uuid.UUID) string {
 		return to + "&confirm=signout"
 	}
 	return to + "?confirm=signout"
+}
+
+// confirmUnarchiveHref is the GET that asks before bringing an archived person back (M17-07) --
+// confirmDeactivateHref's shape, its own word.
+func confirmUnarchiveHref(f ledger.RosterFilter, employeeID uuid.UUID) string {
+	to := rosterReturn(f, employeeID, "", "")
+	if strings.Contains(to, "?") {
+		return to + "&confirm=unarchive"
+	}
+	return to + "?confirm=unarchive"
 }
 
 // firstWord keeps the FIRST problem rather than the last: the outcome of the action
@@ -936,7 +1038,10 @@ func fillPersonSummary(v *components.RosterActionsView, s tenant.PersonSummary, 
 	}
 	switch s.Status {
 	case ledger.StatusActive:
-		if s.Activated != nil {
+		// M17-07 (00138): a person brought back from the archive keeps the first period's stamps, so an active row
+		// with a deactivated_at is a returned one and activated_at is not when this period began -- no line rather
+		// than a wrong date.
+		if s.Activated != nil && s.Deactivated == nil {
 			v.SinceLine = "Active since " + rosterDate(s.Activated, zone)
 		}
 	case ledger.StatusDeactivated:
@@ -1134,6 +1239,14 @@ func rosterFilterFrom(q url.Values) ledger.RosterFilter {
 	f.Status = oneOf(q.Get("status"), panelStatuses)
 	f.LocationID = optionalUUID(q.Get("location"))
 	f.DepartmentID = optionalUUID(q.Get("department"))
+	// THE CARD'S FILTERS (M17-06, HR-REF §1.3.1): closed words, anything else dropped (they can only narrow).
+	if t, reg, ok := strings.Cut(oneOfWords(q.Get("employment"), employmentFilterWords...), "."); t != "" {
+		f.EmploymentType = t
+		if ok {
+			f.RegistrationStatus = reg
+		}
+	}
+	f.PayType = oneOfWords(q.Get("pay"), tenant.PayHourly, tenant.PayDaily, tenant.PayMonthly)
 
 	// 🔴 THE CURSOR IS AN ID AND NOTHING ELSE, AND THE NAME HALF USED TO BE HERE.
 	// It was bounded, because a query string is no place for an unbounded value, and
@@ -1170,5 +1283,22 @@ func rosterQuery(f ledger.RosterFilter) url.Values {
 	setIf(q, "status", f.Status)
 	setIf(q, "location", uuidParam(f.LocationID))
 	setIf(q, "department", uuidParam(f.DepartmentID))
+	setIf(q, "employment", employmentParam(f))
+	setIf(q, "pay", f.PayType)
 	return q
+}
+
+// employmentFilterWords are the employment filter's closed values: the three types, and the two registrable types
+// with their registration status (HR-REF §1.3.1: "Full time – Registered" …).
+var employmentFilterWords = []string{
+	"full_time.registered", "full_time.unregistered", "part_time.registered", "part_time.unregistered",
+	tenant.EmploymentFullTime, tenant.EmploymentPartTime, tenant.EmploymentProbation,
+}
+
+// employmentParam is the filter's one URL word for the type and registration status.
+func employmentParam(f ledger.RosterFilter) string {
+	if f.EmploymentType != "" && f.RegistrationStatus != "" {
+		return f.EmploymentType + "." + f.RegistrationStatus
+	}
+	return f.EmploymentType
 }

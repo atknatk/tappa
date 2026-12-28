@@ -1,0 +1,17 @@
+package components
+
+// ShiftWriteView is the answer to a replace-of-days press (M17-14): the HTMX fragment the shift modal swaps in.
+// Saved, or the one sentence that says why nothing was written. The modal and its red slot are M17-17's; this is the
+// fragment's content, nothing more.
+type ShiftWriteView struct {
+	Saved   bool
+	Problem string
+}
+
+templ ShiftWriteResult(v ShiftWriteView) {
+	if v.Saved {
+		<p id="shift-write-result" class="text-sm text-ink" data-shift-saved="true">Saved.</p>
+	} else {
+		<p id="shift-write-result" class="text-sm text-tomato" role="alert">{ v.Problem }</p>
+	}
+}

@@ -11,9 +11,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/review"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -66,12 +68,12 @@ type panelReviewer interface {
 // panelLedger on purpose: the two sections read different things, and one wide
 // interface would let a change to the day view break the queue's wiring silently.
 type panelQueue interface {
-	Queue(ctx context.Context, tenantID uuid.UUID, after *ledger.Cursor) (ledger.QueuePage, error)
-	Pending(ctx context.Context, tenantID uuid.UUID) (ledger.Pending, error)
+	Queue(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass, view permission.View, after *ledger.Cursor) (ledger.QueuePage, error)
+	Pending(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass, view permission.View) (ledger.Pending, error)
 	// Decision is read ONLY to confirm a decision the caller says they just made.
 	// See the confirmation branch in reviewSection for why a banner printed from a
 	// query string alone was a claim rather than a measurement.
-	Decision(ctx context.Context, tenantID, transactionID uuid.UUID) (string, bool, error)
+	Decision(ctx context.Context, tenantID, transactionID uuid.UUID, view permission.View) (string, bool, error)
 }
 
 // reviewHref is the section's own URL, READ FROM THE SECTION TABLE rather than
@@ -136,10 +138,26 @@ const maxReviewBody = 8 << 10
 
 // reviewSection renders the queue.
 func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
+	a.renderReview(w, r, http.StatusOK, nil)
+}
+
+// renderReview renders the queue with status. decided is a pending leave decision's outcome (M17-25: the block's form
+// is answered by this page, drawn by the decision's own request); nil for a plain visit.
+func (a *AdminAuth) renderReview(w http.ResponseWriter, r *http.Request, status int, decided *pendingResult) {
 	id := httpx.AdminOf(r)
 	after := reviewCursor(r)
 
-	page, err := a.queue.Queue(r.Context(), id.TenantID(), after)
+	class, ok := reviewChannelClass(id.Admin)
+	if !ok {
+		a.log.Error("panel: the review queue has no channel class for this membership", "role", id.Admin.Role)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return
+	}
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	page, err := a.queue.Queue(r.Context(), id.TenantID(), class, view, after)
 	if err != nil {
 		// §4.6: say the read failed. Do NOT fall through to an empty queue — "every
 		// flagged tap has been decided" is a claim, and a database timeout is not
@@ -158,7 +176,7 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 		Action:  reviewHref,
 		Queried: page.Queried,
 		Done:    a.confirmedDecision(r),
-		Problem: oneOfWords(r.URL.Query().Get("problem"), "taken", "gone", "yours", "unreadable"),
+		Problem: oneOfWords(r.URL.Query().Get("problem"), append([]string{"taken", "gone", "yours", "own", "own-entry", "head-office", "voided", "unreadable"}, weekLockWords...)...),
 		// Was is WHICH decision the caller had already recorded. It only means
 		// anything beside problem=yours; the template gates on that rather than on
 		// this being non-empty, so a hand-edited URL cannot make the page describe a
@@ -168,6 +186,10 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 		// boundary allows and was cut. It is a closed value like the two above, so a
 		// hand-edited URL can turn the sentence on but cannot put anything in it.
 		Clipped: r.URL.Query().Get("clipped") == "1",
+	}
+	// M17-47q: the week lock's refusal says the lock's own words, not the queue's.
+	if lock, ok := weekLockNotice(id.Admin, v.Problem); ok {
+		v.Lock, v.Problem = lock, ""
 	}
 	if a.claims != nil {
 		v.Queues = pages.SpikeQueuesView{ReviewHref: reviewHref, ClaimsHref: claimsHref, ClaimsCount: v.PanelChrome.Pending.Claims.Count(),
@@ -182,6 +204,11 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 		zone = time.UTC
 	}
 	v.ZoneLabel = zone.String()
+	// M17-25: head office's pending leave block -- nil (the page as it was) when nothing waits.
+	if p := a.leavePendingBlock(r, decided, zone); p != nil {
+		p.Shown = true
+		v.LeavePending = *p
+	}
 	// THE FOCUS LINKS KEEP THE PAGE'S KEYSET POSITION, so choosing a record on page three
 	// reloads page three rather than the first. The position is re-encoded from the parsed
 	// cursor, never echoed from the address: half a position or a malformed one is dropped
@@ -207,15 +234,17 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 			// THE DAY IS PART OF THE TIME HERE AND NOT IN THE TRANSACTIONS SECTION,
 			// because the queue spans days: a bare "23:14:02" on a worklist that
 			// reaches back weeks tells a manager nothing about which shift it was.
-			Docket:    queueDocketView(rec, zone),
-			When:      queueWhen(rec.OccurredAt, now, zone),
-			FocusHref: focusHref(rec.ID.String()),
+			Docket:     queueDocketView(rec, zone),
+			When:       queueWhen(rec.OccurredAt, now, zone),
+			FocusHref:  focusHref(rec.ID.String()),
+			WeekLocked: rec.WeekLocked,
 		})
 	}
 	if len(v.Items) > 0 {
 		i := focusIndex(v.Items, r.URL.Query().Get("focus"))
 		v.Items[i].Current = true
 		v.FocusID = v.Items[i].ID
+		v.FocusWeekLocked = v.Items[i].WeekLocked
 		v.Focus = components.SpikeFocus(v.Items[i].Docket)
 		v.Pager = pages.ReviewPager{Pos: i + 1, Of: len(v.Items)}
 		if i > 0 {
@@ -232,7 +261,7 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 		v.MoreHref = reviewHref + "?" + q.Encode()
 	}
 
-	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminReview(v))
+	a.renderPanel(w, r, status, v.PanelChrome, pages.AdminReview(v))
 }
 
 // confirmedDecision returns the outcome to confirm, having CHECKED IT, or "".
@@ -271,7 +300,12 @@ func (a *AdminAuth) confirmedDecision(r *http.Request) string {
 	if err != nil {
 		return ""
 	}
-	got, ok, err := a.queue.Decision(r.Context(), httpx.AdminOf(r).TenantID(), txnID)
+	// IN THE VIEW (M17-04 audit D2): another branch's decided record is not confirmed -- the banner would say it exists.
+	view, err := a.viewOf(r)
+	if err != nil {
+		return ""
+	}
+	got, ok, err := a.queue.Decision(r.Context(), httpx.AdminOf(r).TenantID(), txnID, view)
 	if err != nil {
 		// A failed check is NOT a confirmation. The section still renders — the queue
 		// is the page's job and it answered — but nothing is claimed about a decision
@@ -420,11 +454,12 @@ func (a *AdminAuth) reviewDecision(w http.ResponseWriter, r *http.Request) {
 
 	note, clipped := reviewNote(r.PostFormValue("note"))
 	err = a.reviewer.Record(r.Context(), review.Decision{
-		TenantID:      id.TenantID(),
-		TransactionID: txnID,
-		ReviewerID:    id.Admin.AdminUserID,
-		Outcome:       outcome,
-		Note:          note,
+		TenantID:        id.TenantID(),
+		TransactionID:   txnID,
+		ReviewerID:      id.Admin.AdminUserID,
+		Outcome:         outcome,
+		Note:            note,
+		MayDecideManual: mayDecideManual(id.Admin),
 	})
 	var decided *review.DecidedError
 	switch {
@@ -458,6 +493,27 @@ func (a *AdminAuth) reviewDecision(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("panel review: the record was already decided by somebody else",
 			"transaction_id", txnID)
 		a.redirect(w, reviewHref+"?problem=taken")
+	case errors.Is(err, review.ErrSelfReview):
+		// ADR 0037 §4: the record is the manager's own (their login is linked to its employee row). The
+		// domain left one trail row; the record stays in the queue for somebody else.
+		a.log.Info("panel review refused: the record is the reviewer's own", "transaction_id", txnID)
+		a.redirect(w, reviewHref+"?problem=own")
+	case errors.Is(err, review.ErrFourEyes):
+		// M17-50: the manager wrote this manual record; somebody else decides it.
+		a.log.Info("panel review refused: the reviewer wrote this manual record", "transaction_id", txnID)
+		a.redirect(w, reviewHref+"?problem=own-entry")
+	case errors.Is(err, review.ErrManualNeedsHeadOffice):
+		a.log.Info("panel review refused: a manual record needs head office", "transaction_id", txnID)
+		a.redirect(w, reviewHref+"?problem=head-office")
+	case errors.Is(err, review.ErrVoided):
+		// M17-29: the record was voided -- its void is its decision. Before "gone", which it is a sub-class of.
+		a.log.Info("panel review refused: the record was voided", "transaction_id", txnID)
+		a.redirect(w, reviewHref+"?problem=voided")
+	case weekLockWord(err) != "":
+		// M17-47q: the record's week is locked (or its unit moved, or someone is locking it). Before "gone": the
+		// record is still waiting, and the page says the lock's own sentence -- this used to fall to the default, a 500.
+		a.log.Info("panel review refused: the record's week is locked", "transaction_id", txnID, "reason", weekLockWord(err))
+		a.redirect(w, reviewHref+"?problem="+weekLockWord(err))
 	case isReviewGone(err):
 		a.log.Warn("panel review refused: not a reviewable record", "transaction_id", txnID)
 		a.redirect(w, reviewHref+"?problem=gone")
@@ -466,19 +522,46 @@ func (a *AdminAuth) reviewDecision(w http.ResponseWriter, r *http.Request) {
 		// would tell a manager their decision was refused when in fact the database
 		// was unreachable — and would hide an outage behind a plausible sentence.
 		a.log.Error("panel: could not record the review", "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 	}
 }
 
-// isReviewTaken / isReviewGone name the two refusals the screen can explain.
+// isReviewTaken / isReviewGone name two of the refusals the screen can explain.
 //
-// THE SELF-REVIEW CASE IS FOLDED INTO "gone" rather than given a sentence of its
-// own: it is unreachable today (a reviewer id comes from admin_users and the
-// reviewed party from employees, two different id spaces) and inventing a screen
-// for it would be describing a state the product cannot produce.
+// SINCE M17-50 THE SELF-REVIEW CASE HAS A SENTENCE OF ITS OWN ("own"): ADR 0037's link made it
+// reachable (a manager's login linked to the record's employee row). The reviewer that is no active
+// membership (review.ErrNotAReviewer) folds into "gone": the session that posted it was live a moment
+// ago, and the record is not theirs to decide.
 func isReviewTaken(err error) bool { return errors.Is(err, review.ErrAlreadyDecided) }
 func isReviewGone(err error) bool {
-	return errors.Is(err, review.ErrNotReviewable) || errors.Is(err, review.ErrSelfReview)
+	return errors.Is(err, review.ErrNotReviewable) || errors.Is(err, review.ErrNotAReviewer)
+}
+
+// mayDecideManual is the permission matrix's ActManualFlagDecide for the session's admin, on no particular
+// record (M17-50): an owner or a manager in 'all' mode. Whose entry it is (four eyes) is the domain's and
+// the database's question.
+func mayDecideManual(admin adminauth.Resolved) bool {
+	return permission.Decide(reviewActor(admin), permission.ActManualFlagDecide, permission.Target{}).Allow
+}
+
+// reviewChannelClass is which flagged records the session's queue and its badge show (M17-50, ADR 0052
+// Ç1 "Kanal ayrımı"): both classes for whoever may decide a manual record, the tap class for a branch
+// manager (ActTapFlagDecide without ActManualFlagDecide; the scope filter is M17-04's). An admin the matrix
+// knows neither way has no class (false): the caller says the read could not be made rather than show an
+// empty queue (§4.6: "nothing waits" would be a claim nobody measured) -- never every record.
+func reviewChannelClass(admin adminauth.Resolved) (ledger.ChannelClass, bool) {
+	if mayDecideManual(admin) {
+		return ledger.ChannelsBoth, true
+	}
+	a := reviewActor(admin)
+	if a.Role == permission.RoleManager && a.Scope.Mode == permission.ModeLocations {
+		return ledger.ChannelsTap, true
+	}
+	return "", false
+}
+
+func reviewActor(admin adminauth.Resolved) permission.Actor {
+	return permission.Actor{Role: permission.Role(admin.Role), Scope: admin.Scope}
 }
 
 // reviewNote validates the manager's sentence at the boundary (§7), so the domain
@@ -627,6 +710,12 @@ func (a *AdminAuth) chrome(r *http.Request, tab pages.PanelTab) pages.PanelChrom
 	// for a business in no group (the brand's rule above: the chrome falls back to what it was before
 	// the feature, the error is logged) -- the section itself stays reachable by its address, and its
 	// own read fails loudly (group.go).
+	//
+	// A BRANCH MANAGER'S CHROME READS NO GROUP (M17-04, #22 -> (a)): the tab is head office's (class 1), so the
+	// question is not asked and the tab is not drawn.
+	if !permission.HeadOffice(reviewActor(httpx.AdminOf(r).Admin)) {
+		return a.chromeInGroup(r, tab, false)
+	}
 	in, err := a.ledger.InGroup(r.Context(), httpx.AdminOf(r).TenantID())
 	if err != nil {
 		a.log.Error("panel: could not read whether the business is in a group", "err", err)
@@ -640,12 +729,25 @@ func (a *AdminAuth) chrome(r *http.Request, tab pages.PanelTab) pages.PanelChrom
 func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup bool) pages.PanelChrome {
 	id := httpx.AdminOf(r)
 	c := pages.PanelChrome{
-		FullName: id.Admin.FullName,
-		Role:     id.Admin.Role,
-		Tab:      tab,
-		Brand:    a.panelBrand(r.Context(), id.TenantID()),
-		Business: a.panelBusiness(id),
-		InGroup:  inGroup,
+		FullName:      id.Admin.FullName,
+		Role:          id.Admin.Role,
+		BranchManager: id.Live() && permission.Branch(reviewActor(id.Admin)),
+		Tab:           tab,
+		Brand:         a.panelBrand(r.Context(), id.TenantID()),
+		Business:      a.panelBusiness(id),
+		InGroup:       inGroup,
+		// The Shifts tab is drawn while the plan's reader is wired (M17-16): a panel without it draws the chrome
+		// as it was before M17-16, byte for byte.
+		Shifts: a.shiftGrid != nil,
+		// The HR settings tab (M17-24) likewise: drawn while the service is wired, and for head office alone
+		// (HeadOfficeOnly); without it the chrome is as it was before M17-24, byte for byte.
+		HR: a.hr != nil,
+		// The Work Hours tab (M17-34): drawn while the grid's reader is wired AND the parity release switch is on for
+		// the business (FD-1); otherwise the chrome is as it was before M17-34, byte for byte.
+		WorkHours: a.workHoursOn(id.TenantID()),
+		// The Overtime tab (M17-40): drawn while its readers are wired AND the switch is on; otherwise the chrome is as
+		// it was before M17-40, byte for byte.
+		Overtime: a.overtimeOn(id.TenantID()),
 	}
 	// THE SUSPENSION STRIP (ADR 0025 §3) is built here for the reason the badge and the
 	// brand are: it sits in the chrome, so every section gets it from this one place.
@@ -659,7 +761,24 @@ func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup b
 	// THE LINK BY E-MAIL'S BANNER (M14-22): every section of a linked sign-in while another business
 	// of its address is on no sign-in (accountlinkbusinesses.go). Nothing is read for anybody else.
 	c.AddBusiness = a.addBusinessBanner(r, id)
-	p, err := a.queue.Pending(r.Context(), id.TenantID())
+	// THE OVERTIME RELEASE'S ANNOUNCEMENT (T21 (a)): every section of head office's panel on the Work Hours switch, until this
+	// membership dismisses it. A branch manager's chrome reads nothing for it (announcement.go).
+	c.OvertimeAnnouncement = a.overtimeAnnouncement(r, id)
+	// THE BRANCH SELECTOR (M17-04): a branch manager of several branches; nothing is read for anybody else.
+	c.Branch = a.branchSelector(r)
+	class, ok := reviewChannelClass(id.Admin)
+	if !ok {
+		// The badge stays unknown (Known false), never 0.
+		return c
+	}
+	// THE BADGE COUNTS THE VIEW (M17-04): a branch manager's figure never moves for another branch's record. A
+	// view that cannot be decided leaves the badge unknown, never "all".
+	view, err := a.viewOf(r)
+	if err != nil {
+		a.log.Error("panel: could not decide the request's scope for the review badge", "err", err)
+		return c
+	}
+	p, err := a.queue.Pending(r.Context(), id.TenantID(), class, view)
 	if err != nil {
 		a.log.Error("panel: could not count the review queue", "err", err)
 		return c

@@ -778,3 +778,35 @@ Tests: `TapFlowTest` (`aLiveQrIsASignedReadOfItsQueryAndTheSamePress`, `…OfAno
 `WireTest` (the `liveQR` body), `MergedManifestTest` (three URL filters, `/q` VIEW only;
 `noCameraIsAskedForOrDeclared`), `RedactionTest` (the live query). Mutations (2026-11-19): the `/q`
 filter's path set to `/t` → `MergedManifestTest` red; a live QR sent as `sun` → `TapFlowTest` red.
+
+## Store screenshots — debug builds only (2026-11-30)
+
+An emulator cannot activate (the key is born in the hardware Keystore and bound by a real plaque
+read), so the store screenshots come from a **debug-only** activity that draws the real screens
+(`ui/TapScreens.kt`, `ui/StaffScreens.kt`, `ui/Native.kt`, unchanged) over fixed demo replies:
+`app/src/debug/kotlin/mt/taptime/app/ScreenshotActivity.kt`, declared in
+`app/src/debug/AndroidManifest.xml`. Both files are in the **debug source set**, so the release
+variant compiles and merges none of it (measured: `apkanalyzer dex packages` and the dex strings of
+`app-release-unsigned.apk` carry no `ScreenshotActivity`, `Taptime Demo` or `Alex Morgan`; the
+merged release manifest has no such activity). It makes no request, opens no key, reads no
+location and writes nothing. The data is the iOS twin's (`mobile/ios/Taptime/ScreenshotMode.swift`,
+`-screenshotMode <shot>`): a made-up "Alex Morgan" at "Taptime Demo", place "Front door".
+
+The activity is exported (no intent filter, no URL) because the shell user cannot start one that is
+not: measured, `am start` of a non-exported activity fails with a SecurityException.
+
+```sh
+make mobile-android                       # debug APK, installed on the running emulator
+adb shell settings put global sysui_demo_allowed 1
+adb shell am broadcast -a com.android.systemui.demo -e command enter
+adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941
+adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false
+adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
+for s in tap result today hours settings missing; do
+  adb shell am start -S -W -n mt.taptime.app/.ScreenshotActivity -e shot "$s"; sleep 3
+  adb exec-out screencap -p > "android-phone-$s.png"
+done
+```
+
+Google Play wants each side 320–3840 px and the long side at most twice the short one: an AVD at
+1080×2160 (density 420) fits; a 1080×2400 phone profile does not.

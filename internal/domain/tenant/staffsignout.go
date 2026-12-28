@@ -171,6 +171,11 @@ func (s *Staff) signOutOnce(ctx context.Context, c SignOutCommand) (SignedOut, e
 			}
 			return fmt.Errorf("load employee: %w", err)
 		}
+		// THE SCOPE, INSIDE THE WRITE (M17-04): another branch's person is ErrUnknownEmployee, nothing revoked or
+		// trailed.
+		if err := PersonInScopeTx(ctx, tx, c.TenantID, c.ActorID, c.EmployeeID); err != nil {
+			return err
+		}
 		if who.Status == statusDeactivated {
 			return ErrSignOutDeactivated
 		}

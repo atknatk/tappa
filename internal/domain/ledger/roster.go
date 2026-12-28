@@ -36,6 +36,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -157,13 +158,23 @@ type RosterFilter struct {
 	// name. The NAME half of the keyset is read from the database — see the block
 	// above for why it is not carried here.
 	AfterID *uuid.UUID
+	// The directory's card filters (M17-06, HR-REF §1.3.1), "" meaning any: the employment type (full_time,
+	// part_time, probation), the registration status (registered, unregistered) and the pay type in force today
+	// (hourly, daily, monthly). The handler validates each against its closed set before it gets here (§7).
+	EmploymentType     string
+	RegistrationStatus string
+	PayType            string
+	// View is the request's scope (M17-04, ADR 0052 Ç1): the people whose home venue it shows, inside every
+	// statement and before the page's LIMIT; the chips count the same people. Its zero value shows NOBODY.
+	View permission.View
 }
 
 // Narrowed reports whether anything is filtering the roster. The empty state uses
 // it to pick which claim it is making -- "nobody works here" and "nobody matches
 // that" are different sentences and only one can be true.
 func (f RosterFilter) Narrowed() bool {
-	return f.Name != "" || f.Status != "" || f.LocationID != nil || f.DepartmentID != nil
+	return f.Name != "" || f.Status != "" || f.LocationID != nil || f.DepartmentID != nil ||
+		f.EmploymentType != "" || f.RegistrationStatus != "" || f.PayType != ""
 }
 
 // Person is one row of the roster.
@@ -325,10 +336,10 @@ type StatusTally struct {
 
 // Roster loads one page of the people who work for this tenant.
 //
-// ONE TRANSACTION, THREE QUERIES -- the same shape Screen uses. The tenant's zone
-// has to come from the same snapshot as the rows or a page could render its dates
-// against a zone that changed between round trips, and the two dropdowns have to
-// agree with the list they filter.
+// ONE TRANSACTION, THREE QUERIES -- the same shape Screen uses: one tenant context, not one snapshot. The transaction
+// is READ COMMITTED (db.WithTenant's plain Begin), so each statement takes its own snapshot (T35; Screen's note): a
+// zone changed between the statements can still render the page's dates against the new zone, and a dropdown can
+// disagree with the list it filters by a write committed between them.
 //
 // 🔴 THERE IS NO FRAGMENT VARIANT OF THIS, unlike Day/Screen, and that is a
 // decision rather than an omission: the employees section loads NO SCRIPT, so its
@@ -351,14 +362,22 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 			LocationID:   narrow.location,
 			DepartmentID: narrow.department,
 			FullName:     narrow.name,
-			PageSize:     RosterPageSize + 1, // one extra: see below
+			// The directory's card filters (M17-06).
+			EmploymentType:     narrow.employment,
+			RegistrationStatus: narrow.registration,
+			PayType:            narrow.pay,
+			PageSize:           RosterPageSize + 1, // one extra: see below
+			// The scope (M17-04): inside the statement, before its LIMIT.
+			ScopeAll:       narrow.view.All(),
+			ScopeLocations: narrow.view.Locations(),
 		}
 		if f.Status != "" {
 			s := f.Status
 			params.Status = &s
 		}
-		// THE ANCHOR IS RESOLVED INSIDE THIS TRANSACTION, so the name the keyset is
-		// built from and the rows it selects come from one snapshot.
+		// THE ANCHOR IS RESOLVED INSIDE THIS TRANSACTION, in the page's tenant context -- by its own statement:
+		// under READ COMMITTED the anchor's read and the page's are two snapshots (T35), so a rename committed
+		// between them is seen by the page's read alone.
 		//
 		// AN UNRESOLVABLE ID IS "NO CURSOR", NOT AN ERROR. It means a stale bookmark,
 		// a hand-edited URL, or an id belonging to another tenant — none of which the
@@ -367,8 +386,10 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 		// with an error page would turn a stale link into a dead end.
 		if f.AfterID != nil {
 			name, err := q.GetRosterCursorAnchor(ctx, store.GetRosterCursorAnchorParams{
-				TenantID: tenantID,
-				ID:       *f.AfterID,
+				TenantID:       tenantID,
+				ID:             *f.AfterID,
+				ScopeAll:       narrow.view.All(),
+				ScopeLocations: narrow.view.Locations(),
 			})
 			switch {
 			case err == nil:
@@ -407,11 +428,11 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 		}
 
 		// EACH ROW'S LAST TAP, for THIS PAGE'S people only (ListLastTapsForEmployees says
-		// why it is a second statement). In the page's snapshot, in its own savepoint: a
+		// why it is a second statement). In the page's transaction (its own snapshot -- T35), in its own savepoint: a
 		// failure leaves every row without one and the page saying it could not read them.
 		out.LastTaps = ReadFailed
 		if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
-			return lastTaps(ctx, q, tenantID, out.People)
+			return lastTaps(ctx, q, tenantID, narrow.view, out.People)
 		}); err != nil {
 			for i := range out.People {
 				out.People[i].LastTap = nil
@@ -422,15 +443,15 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 			out.LastTaps = Measured
 		}
 
-		if out.Options, err = options(ctx, q, tenantID); err != nil {
+		if out.Options, err = options(ctx, q, tenantID, f.View); err != nil {
 			return err
 		}
 
-		// THE CHIPS ARE A WIDGET, NOT THE LIST. Their read rides in the page's transaction --
-		// one snapshot, so a chip cannot disagree with the rows under it because somebody was
-		// hired between two round trips -- but inside a savepoint, so a failed count costs
-		// the chips and never the roster (§4.6; advisories_db_test.go measured why the
-		// savepoint, not the swallowed error, is what keeps the page).
+		// THE CHIPS ARE A WIDGET, NOT THE LIST. Their read rides in the page's transaction -- not its snapshot: under
+		// READ COMMITTED each statement takes its own (T35), so somebody hired between the list's statement and the
+		// chips' makes a chip disagree with the rows under it until the next load -- and inside a savepoint, so a
+		// failed count costs the chips and never the roster (§4.6; advisories_db_test.go measured why the savepoint,
+		// not the swallowed error, is what keeps the page).
 		out.Tally = StatusTally{State: ReadFailed}
 		if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
 			tally, err := statusTally(ctx, q, tenantID, narrow)
@@ -453,7 +474,7 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 
 // lastTaps fills each person's LastTap from ListLastTapsForEmployees. A page with nobody on it
 // asks nothing and is measured: there is no row whose tap could be unknown.
-func lastTaps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people []Person) error {
+func lastTaps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, view permission.View, people []Person) error {
 	if len(people) == 0 {
 		return nil
 	}
@@ -464,8 +485,10 @@ func lastTaps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people 
 		at[p.ID] = i
 	}
 	rows, err := q.ListLastTapsForEmployees(ctx, store.ListLastTapsForEmployeesParams{
-		TenantID:    tenantID,
-		EmployeeIds: ids,
+		TenantID:       tenantID,
+		EmployeeIds:    ids,
+		ScopeAll:       view.All(),
+		ScopeLocations: view.Locations(),
 	})
 	if err != nil {
 		return fmt.Errorf("list last taps: %w", err)
@@ -487,15 +510,27 @@ type rosterNarrowing struct {
 	location   *uuid.UUID
 	department *uuid.UUID
 	name       *string
+	view       permission.View
+	// The directory's card filters (M17-06): nil is "any".
+	employment, registration, pay *string
 }
 
 func rosterNarrowingOf(f RosterFilter) rosterNarrowing {
-	n := rosterNarrowing{location: f.LocationID, department: f.DepartmentID}
+	n := rosterNarrowing{location: f.LocationID, department: f.DepartmentID, view: f.View,
+		employment: optionalWord(f.EmploymentType), registration: optionalWord(f.RegistrationStatus), pay: optionalWord(f.PayType)}
 	if f.Name != "" {
 		escaped := escapeLike(f.Name)
 		n.name = &escaped
 	}
 	return n
+}
+
+// optionalWord is "" as nil: a filter nobody set narrows nothing.
+func optionalWord(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // statusTally reads CountPanelEmployeesByStatus.
@@ -509,6 +544,13 @@ func statusTally(ctx context.Context, q *store.Queries, tenantID uuid.UUID, n ro
 		LocationID:   n.location,
 		DepartmentID: n.department,
 		FullName:     n.name,
+		// The directory's card filters (M17-06), like the list's.
+		EmploymentType:     n.employment,
+		RegistrationStatus: n.registration,
+		PayType:            n.pay,
+		// The scope (M17-04): "everyone" is everyone the view shows.
+		ScopeAll:       n.view.All(),
+		ScopeLocations: n.view.Locations(),
 	})
 	if err != nil {
 		return StatusTally{}, fmt.Errorf("count employees by status: %w", err)
@@ -605,12 +647,16 @@ type RecentTap struct {
 // employeeID only narrows inside tenantID: a foreign or unknown id finds nothing and answers a
 // Measured empty strip, which is true of this tenant (no record of that id). The card itself is
 // built from tenant.Staff.Person, which already answers "not on this roster".
-func (r *Reader) RecentTaps(ctx context.Context, tenantID, employeeID uuid.UUID) RecentTaps {
+//
+// The view (M17-04) filters the strip inside its statement, before the LIMIT.
+func (r *Reader) RecentTaps(ctx context.Context, tenantID, employeeID uuid.UUID, view permission.View) RecentTaps {
 	var out RecentTaps
 	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := store.New(tx).ListRecentTapsForEmployee(ctx, store.ListRecentTapsForEmployeeParams{
-			TenantID:   tenantID,
-			EmployeeID: &employeeID,
+			TenantID:       tenantID,
+			EmployeeID:     &employeeID,
+			ScopeAll:       view.All(),
+			ScopeLocations: view.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("list recent taps: %w", err)

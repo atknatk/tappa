@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // setWeeks sets the business's My hours window as the owner (nil = off).
@@ -76,7 +78,7 @@ func TestOwnHours_TheTotalIsThePanelReportsFigure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	panel, err := w.r.Hours(w.ctx, w.tenant, ReportFilter{Day: w.week.FirstDay})
+	panel, err := w.r.Hours(w.ctx, w.tenant, ReportFilter{View: permission.ViewAll(), Day: w.week.FirstDay})
 	if err != nil {
 		t.Fatal(err)
 	}

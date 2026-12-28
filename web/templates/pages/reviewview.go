@@ -1,6 +1,13 @@
 package pages
 
-import "github.com/atknatk/tappa/web/templates/components"
+import (
+	"context"
+	"io"
+
+	"github.com/a-h/templ"
+
+	"github.com/atknatk/tappa/web/templates/components"
+)
 
 // The REVIEW QUEUE's view model (M6-04).
 //
@@ -33,6 +40,9 @@ type ReviewItem struct {
 	FocusHref string
 	// Current marks the record in focus. Exactly one item carries it on a non-empty page.
 	Current bool
+	// WeekLocked: the record's own unit-week is locked (M17-47q), so its focus is drawn "Week locked" and without the
+	// decision form. The record stays in the queue (§4.6).
+	WeekLocked bool
 }
 
 // ReviewPager is the phone's way through the page's records, one at a time (M12-28): the
@@ -60,6 +70,10 @@ type ReviewView struct {
 
 	// Queues is the pair of links to the Spike's two queues (M15-18). The zero value draws nothing.
 	Queues SpikeQueuesView
+
+	// LeavePending is head office's pending leave block (M17-25); unless Shown it draws nothing -- the page it was. A
+	// value, not a pointer: the view walk (TestSpikeViews_CarryNothingACoordinateCouldTravelIn) reads every field.
+	LeavePending components.LeavePendingView
 
 	// Action is where a decision POSTs — the section's OWN URL, supplied by the
 	// handler from pages.PanelSections.
@@ -138,6 +152,11 @@ type ReviewView struct {
 	// are separate words because the database is asked which one it is; collapsing
 	// them was this screen's first version and it fabricated the who.
 	Problem string
+	// Lock is the week lock's refusal (M17-47q choice 1: ?problem=week-locked, unit-changed or unit-busy), in the words
+	// every writer the lock stops says; the zero value draws nothing. Problem is "" beside it.
+	Lock ProblemView
+	// FocusWeekLocked: the record in focus is WeekLocked -- the docket without the form.
+	FocusWeekLocked bool
 	// Was is the outcome ALREADY on record, and it is meaningful only beside
 	// Problem == "yours". Empty otherwise.
 	Was string
@@ -151,4 +170,23 @@ type ReviewView struct {
 	// two halves and needs both: this sentence, and the note being rendered back on
 	// the record's docket so they can see what was actually kept.
 	Clipped bool
+}
+
+// spikeHead is the Spike's pair of queue links followed by head office's pending leave block (M17-25). It is a Go
+// component, not a templ `if`, because templ writes a separating space around every node whether or not it draws:
+// with no block the page must stay byte-identical to the one before M17-25 (TestPendingBlock_NothingPendingIsThePageItWas,
+// TestScopeGolden_OwnerAndHeadOfficeAnswerAsBeforeTheCard), so the space is written only with the block.
+func spikeHead(v ReviewView) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		if err := SpikeQueues(v.Queues).Render(ctx, w); err != nil {
+			return err
+		}
+		if !v.LeavePending.Shown {
+			return nil
+		}
+		if _, err := io.WriteString(w, " "); err != nil {
+			return err
+		}
+		return components.LeavePending(v.LeavePending).Render(ctx, w)
+	})
 }

@@ -9,6 +9,7 @@ package db
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,9 +44,15 @@ var qrLiveBodies = []struct{ fn, before, after string }{
 // qrLiveDownTables are the tables 00112's and 00113's Downs lock (ACCESS EXCLUSIVE, in a tap's order).
 var qrLiveDownTables = []string{"transactions", "punch_events", "site_punches"}
 
-// qlDown runs 00113's and 00112's Downs inside sp: the step an older migration's walk (00043's,
+// qlWalkTables are the tables qlDown's Downs lock: 00168's (M17-46: it replaced 00112's punch_feed, so it walks
+// first) and 00112's/00113's. A caller of qlDown takes them first (lockForDowns) and allows its strong locks on them.
+var qlWalkTables = append(slices.Clone(fvDownTables), "transactions", "site_punches")
+
+// qlDown runs 00168's, 00113's and 00112's Downs inside sp: the step an older migration's walk (00043's,
 // 00048's, 00067's, 00095's -- each Down re-adds a set or a body 00112 replaced) takes first, in
-// goose's own order, before clDown. Since M16-21 the tap path commits qr_live rows (other packages'
+// goose's own order, before clDown. 00168 (M17-46) replaced 00112's punch_feed, whose body 00112's Down
+// pins by md5, so its Down comes first -- with the corrections other packages' tests may commit set
+// aside (fvSetAsideSQL) -- and qlUp gives it back last. Since M16-21 the tap path commits qr_live rows (other packages'
 // tests write them), so the rows are set aside first (qrLiveRowsSetAsideSQL), inside the same
 // rolled-back savepoint. The caller holds transactions, punch_events and site_punches
 // (lockForDowns / holdingLockedSavepoint).
@@ -53,6 +60,13 @@ func qlDown(t *testing.T, ctx context.Context, sp pgx.Tx) {
 	t.Helper()
 	_, down13 := opMigrationSections(t, op00113File)
 	_, down12 := opMigrationSections(t, op00112File)
+	_, down168 := opMigrationSections(t, fvFile)
+	// 00168 is walked by opAtVersion since 00166 (its dependency, an operator migration) is: a caller that took
+	// the transaction below 00166 first finds it already down.
+	if fvApplied(t, ctx, sp) {
+		opRunSection(t, ctx, sp, fvSetAsideSQL, "set the feed's corrections aside")
+		opRunSection(t, ctx, sp, down168, "00168 Down")
+	}
 	opRunSection(t, ctx, sp, down13, "00113 Down")
 	opRunSection(t, ctx, sp, qrLiveRowsSetAsideSQL, "set the live QR rows aside")
 	opRunSection(t, ctx, sp, down12, "00112 Down")
@@ -80,13 +94,32 @@ ALTER TABLE site_punches DISABLE TRIGGER site_punches_no_mutation;
 UPDATE site_punches SET channel = 'qr' WHERE channel = 'qr_live';
 ALTER TABLE site_punches ENABLE TRIGGER site_punches_no_mutation;`
 
-// qlUp runs 00112's and 00113's Ups inside sp: the step such a walk takes last, after clUp.
+// qlUp runs 00112's, 00113's and 00168's Ups inside sp: the step such a walk takes last, after clUp.
 func qlUp(t *testing.T, ctx context.Context, sp pgx.Tx) {
 	t.Helper()
 	up12, _ := opMigrationSections(t, op00112File)
 	up13, _ := opMigrationSections(t, op00113File)
+	up168, _ := opMigrationSections(t, fvFile)
 	opRunSection(t, ctx, sp, up12, "00112 Up")
 	opRunSection(t, ctx, sp, up13, "00113 Up")
+	// 00168 goes back only where qlDown took it and its dependency is there: below 00166 (opAtVersion walked
+	// both) the transaction stays below it.
+	if !fvApplied(t, ctx, sp) && fvSwitchColumnExists(t, ctx, sp) {
+		opRunSection(t, ctx, sp, up168, "00168 Up")
+	}
+}
+
+// fvApplied says whether 00168 is applied in the transaction: its void trigger exists.
+func fvApplied(t *testing.T, ctx context.Context, q opQuerier) bool {
+	t.Helper()
+	return opInt(t, ctx, q, `SELECT count(*) FROM pg_trigger WHERE tgname = 'transaction_voids_punch_feed'`) == 1
+}
+
+// fvSwitchColumnExists says whether 00166's switch column, 00168's dependency, is in the transaction.
+func fvSwitchColumnExists(t *testing.T, ctx context.Context, q opQuerier) bool {
+	t.Helper()
+	return opInt(t, ctx, q, `SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.tenants'::regclass
+	                          AND attname = 'feed_corrections_from' AND NOT attisdropped`) == 1
 }
 
 // qrLiveSurface is what 00112 and 00113 change, read from the catalog: each set's text and VALID flag,
@@ -139,8 +172,14 @@ func TestQRLive00112_EverySetAdmitsTheLiveQR(t *testing.T) {
 		}
 	}
 	for _, f := range qrLiveBodies {
-		if !strings.Contains(surface, f.fn+" "+f.after) {
-			t.Errorf("%s is not 00112's body:\n%s", f.fn, surface)
+		want := f.after
+		if f.fn == "punch_feed()" {
+			// M17-46: HEAD's punch_feed is 00168's, which keeps 00112's two arms and adds the void's
+			// (TestFeedVoids00168_TheWriterAndItsReach pins it).
+			want = fvBodyMD5
+		}
+		if !strings.Contains(surface, f.fn+" "+want) {
+			t.Errorf("%s is not HEAD's body:\n%s", f.fn, surface)
 		}
 	}
 
@@ -263,8 +302,11 @@ func TestQRLive00112And00113_DownsRefuseALiveQRRowAndOtherwiseGiveBack(t *testin
 	ctx, tx := opTx(t)
 	up12, down12 := opMigrationSections(t, op00112File)
 	up13, down13 := opMigrationSections(t, op00113File)
-	tables := qrLiveDownTables
+	// M17-46: 00168's Down runs before 00112's in the clean case below (it gives 00112's punch_feed back), so its
+	// tables are locked too; the refusing cases stop at 00112's row check first.
+	tables := qlWalkTables
 	lockForDowns(t, ctx, tx, tables)
+	opRunSection(t, ctx, tx, fvSetAsideSQL, "set the feed's corrections aside")
 	// Since M16-21 other packages' tests COMMIT live QR rows; they are set aside for this test's
 	// transaction (rolled back with it), so each case below holds exactly the one row it seeds.
 	opRunSection(t, ctx, tx, qrLiveRowsSetAsideSQL, "set the committed live QR rows aside")
@@ -323,7 +365,10 @@ ALTER TABLE transactions ENABLE TRIGGER transactions_no_mutation;`, "relabel the
 		})
 	}
 
+	_, down168 := opMigrationSections(t, fvFile)
+	up168, _ := opMigrationSections(t, fvFile)
 	dsSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		opRunSection(t, ctx, sp, down168, "00168 Down")
 		opRunSection(t, ctx, sp, down13, "00113 Down")
 		for _, c := range qrLiveSets {
 			if n := opInt(t, ctx, sp, `SELECT count(*) FROM pg_constraint WHERE conrelid = ('public.' || $1)::regclass AND conname = $2 AND NOT convalidated`,
@@ -348,10 +393,11 @@ ALTER TABLE transactions ENABLE TRIGGER transactions_no_mutation;`, "relabel the
 			}
 		}
 		if extra := strongTableLocksOutside(t, ctx, sp, tables); len(extra) > 0 {
-			t.Errorf("the Downs took a strong lock on %v, outside the three they name", extra)
+			t.Errorf("the Downs took a strong lock on %v, outside the tables they name", extra)
 		}
 		opRunSection(t, ctx, sp, up12, "00112 Up again")
 		opRunSection(t, ctx, sp, up13, "00113 Up again")
+		opRunSection(t, ctx, sp, up168, "00168 Up again")
 		if again := qrLiveSurface(t, ctx, sp); again != head {
 			t.Errorf("after the Ups:\n%s\nwant HEAD's\n%s", again, head)
 		}

@@ -885,6 +885,12 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// The walk sets them aside first, inside the same rolled-back transaction.
 			down = liveQRSetAsideSQL + "\n" + down
 		}
+		if n == staffPasswordsMigration {
+			// M16-51: 00182's Down refuses while a password, a link, a password sign-in's invitation or a
+			// revoked app sign-in exists (other packages' tests may commit them). The walk sets them aside
+			// first, inside the same rolled-back transaction.
+			down = staffPasswordsSetAsideSQL + "\n" + down
+		}
 		if n == activationRequestsMigration {
 			// M16-23: 00115's Down refuses while a request exists, and the collection race test commits
 			// one. The walk sets them aside first, inside the same rolled-back transaction.
@@ -895,10 +901,125 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// them. The walk sets them aside first, inside the same rolled-back transaction.
 			down = qrLiveRowsSetAsideSQL + "\n" + down
 		}
+		if n == aNewManagerMigration {
+			// M17-04: 00136's Down refuses while a membership is 'locations' -- every manager written without a
+			// mode since 00136. The walk sets them aside first, inside the same rolled-back transaction.
+			down = adminScopeSetAsideSQL + "\n" + down
+		}
+		if n == adminScopeMigration {
+			// M17-03: 00122's Down refuses while a membership is 'locations' or a scope row exists, and
+			// a revival another package's test commits (an invitation's acceptance of a refused manager)
+			// leaves a 'locations' row. The walk sets them aside first, inside the same rolled-back
+			// transaction.
+			down = adminScopeSetAsideSQL + "\n" + down
+		}
+		if n == employeeCardColumnsMigration {
+			// M17-05: 00124's Down refuses while an employee carries a filled card field, and the card's
+			// domain tests commit them. The walk sets them aside first, inside the same rolled-back
+			// transaction.
+			down = employeeCardColumnsSetAsideSQL + "\n" + down
+		}
+		if n == employeeCardTablesMigration {
+			// M17-05: 00123's Down refuses while one of the card's tables holds a row (the card's domain
+			// tests commit them) -- set aside the same way.
+			down = employeeCardTablesSetAsideSQL + "\n" + down
+		}
+		if n == unitMigration {
+			// M17-08: 00127's Down refuses while a panel row exists, and the staff domain's tests commit
+			// them (every Add, every unit-changing Move) -- set aside the same way.
+			down = unitSetAsideSQL + "\n" + down
+		}
+		if n == shiftPlanMigration {
+			// M17-12: 00142's Down refuses while the shift plan holds a row, and the venue domain's tests
+			// commit them (the delete refusal) -- set aside the same way.
+			down = shiftPlanSetAsideSQL + "\n" + down
+		}
+		if n == leaveMigration {
+			// M17-20: 00144's Down refuses while a leave table holds a row; the later phases' domain tests commit
+			// them -- set aside the same way.
+			down = leaveSetAsideSQL + "\n" + down
+		}
+		if n == voidMigration {
+			// M17-29: 00147's Down refuses while a void exists; the void domain's tests commit them -- set aside the
+			// same way.
+			down = voidSetAsideSQL + "\n" + down
+		}
+		if n == weekLockMigration || n == weekLockFiguresMigration || n == weekLockPlannedMigration {
+			// M17-31: 00161's Down refuses while a lock event exists, and the worklock domain's tests commit them -- set
+			// aside the same way. M17-38/M17-39: 00163's and 00164's refuse while a snapshot row carries Phase E figures,
+			// which the grid's lock tests commit -- the same set-aside lifts them.
+			down = weekLockSetAsideSQL + "\n" + down
+		}
+		if n == employmentMigration {
+			// M17-43: 00167's Down refuses while a unit row is 'api' or an OAuth row carries one of its three scopes, and
+			// the /v1 employment tests commit both -- set aside the same way.
+			down = employmentSetAsideSQL + "\n" + down
+		}
+		if n == shiftsReadMigration {
+			// M17-44: 00173's Down refuses while an OAuth row carries shifts:read, and the /v1 shifts tests commit such
+			// rows -- set aside the same way.
+			down = shiftsReadSetAsideSQL + "\n" + down
+		}
+		if n == leaveReadMigration {
+			// M17-45: 00175's Down refuses while an OAuth row carries leave:read, and the /v1 leave tests commit such
+			// rows -- set aside the same way.
+			down = leaveReadSetAsideSQL + "\n" + down
+		}
+		if n == weekLockAPIMigration {
+			// M17-47: 00176's Down refuses while an OAuth row carries weeks:write or a week lock came from the connected
+			// system, and the /v1 week lock tests commit both -- set aside the same way.
+			down = weekLockAPISetAsideSQL + "\n" + down
+		}
+		if n == shiftsWriteScopeMigration {
+			// M17-44b: 00177's Down refuses while an OAuth row carries shifts:write, and the /v1 plan write's tests commit
+			// such rows -- set aside the same way.
+			down = shiftsWriteScopeSetAsideSQL + "\n" + down
+		}
+		if n == shiftsWriteMigration {
+			// M17-44b: 00178's Down refuses while a plan or log row is 'api', and the /v1 plan write's tests commit such
+			// rows -- set aside the same way.
+			down = shiftsWriteSetAsideSQL + "\n" + down
+		}
+		if n == leaveRequestMigration {
+			// M17-56: 00180's Down refuses while an employee's request exists, and the leave domain's request tests
+			// commit them -- set aside the same way.
+			down = leaveRequestSetAsideSQL + "\n" + down
+		}
+		if n == businessDayMigration {
+			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
+			// tests commit them -- set aside the same way.
+			down = businessDaySetAsideSQL + "\n" + down
+		}
+		if n == managerLinkMigration || n == managerLinkBeltMigration || n == managerLinkDecisionsMigration {
+			// M17-49: 00129's, 00132's and 00133's Downs refuse while an employee row is linked, and the card's
+			// domain tests commit links -- set aside the same way (unlinked in the walk's transaction).
+			down = managerLinkSetAsideSQL + ";\n" + down
+		}
 		if n == clientMigration {
 			// M16-04: 00109's Down refuses while a row carries a client, and the tap page writes one on
 			// every row other packages' tests commit -- set aside the same way (clSetAside's statements).
 			down = clSetAsideSQL + "\n" + down
+		}
+		if n == fvMigration {
+			// M17-46: 00168's Down refuses while a void's event or a dismissal of its key exists; a test that opens a
+			// business's switch and commits a void would commit one -- set aside the same way.
+			down = fvSetAsideSQL + "\n" + down
+		}
+		if n == opRMSMarkMigration {
+			// M17-42: 00166's Down refuses while a business carries a mark, and the operator E2E tests commit
+			// marks they clear in their cleanup -- set aside the same way (cleared in the walk's transaction).
+			down = opRMSMarkSetAsideSQL + "\n" + down
+		}
+		if n == returnedMarkMigration {
+			// M17-07: 00139's Down refuses while a person carries the returned mark, and the billing and unarchive
+			// tests commit marked rows -- set aside the same way (returnedMarkSetAsideSQL; 00141's Down, which ran
+			// before it, refuses nothing over rows).
+			down = returnedMarkSetAsideSQL + "\n" + down
+		}
+		if n == anonymisedMigration {
+			// Q13 S6: 00181's Down refuses while a person carries the anonymisation marker, and the anonymisation's
+			// domain tests commit marked rows -- set aside the same way (anonymisedSetAsideSQL).
+			down = anonymisedSetAsideSQL + "\n" + down
 		}
 		out = append(out, aiLaterMigration{e.Name(), up, down})
 	}
@@ -922,6 +1043,14 @@ func aiLiftLaterDownRefusals(t *testing.T, ctx context.Context, tx pgx.Tx, later
 	for _, f := range later {
 		if strings.HasPrefix(f.name, opMigrationPrefix(ecFirstMigration)) {
 			ecLiftDownRefusals(t, ctx, tx) // T173: 00101-00103's Downs refuse over a live undo link or an address event
+		}
+		if strings.HasPrefix(f.name, opMigrationPrefix(opBusinessDeletionMigration)) {
+			// M16-55: 00185's Down refuses over an open or completed business deletion request -- rows other
+			// packages' tests commit. Set aside here (the walk locked the table first: 00185's Down LOCKs it);
+			// back with the rollback.
+			if _, err := tx.Exec(ctx, `DELETE FROM public.business_deletion_requests`); err != nil {
+				t.Fatalf("set the business deletion requests 00185's Down refuses over aside: %v", err)
+			}
 		}
 	}
 	walks := false
@@ -962,6 +1091,11 @@ var aiLaterSkips = map[int]string{
 	91: "transactions_tenant_employee_directed_idx (T157), CONCURRENTLY on transactions",
 	92: "transactions_tenant_employee_practice_idx (T157), CONCURRENTLY on transactions",
 	94: "transactions_tenant_employee_checkin_idx (T157), CONCURRENTLY on transactions",
+	// M17-49: the link's partial index on employees. No identity test reads employees' indexes (aiCatalogue reads
+	// admin_users', admin_sessions' and admin_identities'; ipCatalogue none): a walk that leaves it out ends with
+	// employees.admin_user_id back (00129's Up) and its index absent, which none of them sees.
+	131: "employees_tenant_admin_user_idx (M17-49), CONCURRENTLY on employees",
+	184: "employees_email_idx (M16-51), CONCURRENTLY on employees",
 }
 
 // TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables reads each file aiLaterSkips names: it is
@@ -975,6 +1109,7 @@ func TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables(t *testing.T) {
 	}
 	stmt := regexp.MustCompile(`(?is)^(?:DROP INDEX CONCURRENTLY IF EXISTS public\.[a-z_0-9]+|CREATE INDEX CONCURRENTLY [a-z_0-9]+\s+ON public\.([a-z_0-9]+) .*)$`)
 	identity := regexp.MustCompile(`(?i)\badmin_[a-z_]+|\bidentity_[a-z_]+|\btappa_identitydefiner\b`)
+	employeesAdminLink := regexp.MustCompile(`(?i)\badmin_user_id\b`)
 	seen := map[int]bool{}
 	for _, e := range entries {
 		head, _, ok := strings.Cut(e.Name(), "_")
@@ -1000,7 +1135,9 @@ func TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables(t *testing.T) {
 		}
 		up, down := opMigrationSections(t, e.Name())
 		body := opStatementsOnly(strings.Replace(up, "-- +goose Up", "", 1) + strings.Replace(down, "-- +goose Down", "", 1))
-		if m := identity.FindString(body); m != "" {
+		// employees.admin_user_id (00129, M17-49) is a column of employees -- the link to a panel login -- and names
+		// no identity table or function; it is read out before the match (the one named exception).
+		if m := identity.FindString(employeesAdminLink.ReplaceAllString(body, "")); m != "" {
 			t.Errorf("%s is skipped by the identity walks but its statements name %q", e.Name(), m)
 		}
 		for _, s := range strings.Split(body, ";") {
@@ -1009,7 +1146,7 @@ func TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables(t *testing.T) {
 			}
 			if m := stmt.FindStringSubmatch(s); m == nil {
 				t.Errorf("%s: %q is not a CONCURRENTLY index statement", e.Name(), s)
-			} else if m[1] != "" && m[1] != "transactions" {
+			} else if m[1] != "" && m[1] != "transactions" && m[1] != "employees" {
 				t.Errorf("%s: an index on %s -- check that no identity test pins its catalogue, then widen this", e.Name(), m[1])
 			}
 		}

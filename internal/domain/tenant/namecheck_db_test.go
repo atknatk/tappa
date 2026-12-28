@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // TestNameBreaksIsolation_IsTheSchemasCheck (T216): tenants_name_keeps_its_isolate (migration
@@ -19,7 +21,7 @@ import (
 func TestNameBreaksIsolation_IsTheSchemasCheck(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required)")
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)

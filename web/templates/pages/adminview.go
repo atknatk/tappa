@@ -225,6 +225,20 @@ const (
 	// TabGroup is the holding this business is a live member of (GRP-1, ADR 0027's GRP-1 note): the
 	// group, its members and the partner staff's recent records, read only. Drawn only for a member.
 	TabGroup PanelTab = "group"
+	// TabShifts is one unit's weekly plan (M17-16, ADR 0052): the grid, its week and its log. Drawn only while the
+	// panel has the plan's reader (ShiftsOnly).
+	TabShifts PanelTab = "shifts"
+	// TabWorkHours is one unit's ISO week of worked hours (M17-34, ADR 0052/0053): the grid the server computes, read
+	// only, and head office's week lock. It is NOT a row of PanelSections: it exists only for a business the parity
+	// release switch is on for (FD-1), so it lives in SwitchSections (below) and its route answers 404 while the
+	// switch is off.
+	TabWorkHours PanelTab = "work-hours"
+	// TabOvertime is a payroll month's weekly overtime balances and net per person (M17-40, ADR 0052): the overtime
+	// reader's figures, drawn and never computed. A switch section like Work Hours (SwitchSections, OvertimeOnly).
+	TabOvertime PanelTab = "overtime"
+	// TabHR is head office's HR settings (M17-24, ADR 0052 Ç7): the public holidays, the six leave types' numbers and
+	// the HR parameters. Drawn only for head office while the panel has the HR settings service (HROnly).
+	TabHR PanelTab = "hr"
 	// (M7-06's legal-texts section -- Tappa's own documents, drawn for an env
 	// allow-list of customer admins -- was removed in M10 OP-10 phase B: publishing
 	// moved to the platform operator's own surface, /operator/legal, ADR 0020 §7. The
@@ -293,6 +307,35 @@ type PanelSection struct {
 	// business has left. The chrome reads the membership once per panel request (PanelChrome.InGroup) --
 	// on the Group section itself not at all: the section's own read answers it (chromeInGroup).
 	GroupOnly bool
+
+	// HeadOfficeOnly hides this section's TAB from a branch manager (M17-04, ADR 0052 Ç1): its route is class 1 --
+	// the owner's and head office's -- and a branch manager is answered 403 before the handler runs, so a tab would
+	// be "clickable but forbidden" (the OwnerOnly shape: what is drawn, not what is routed).
+	HeadOfficeOnly bool
+
+	// ShiftsOnly hides this section's TAB while the panel has no shift plan reader (M17-16) -- GroupOnly's shape:
+	// what is drawn, not what is routed. The route stays and answers "not available" without the reader. A chrome
+	// with the bit unset (PanelChrome.Shifts false) is byte for byte the chrome before M17-16, so every golden that
+	// holds a panel page rendered without the plan stays as it was -- the shell golden (panelbrand_golden_test.go)
+	// has no Shifts entry; the tab's own bytes are held by TestPanelChrome_TheShiftsTabIsTheOnlyDifference.
+	ShiftsOnly bool
+
+	// HROnly hides this section's TAB while the panel has no HR settings service (M17-24) -- ShiftsOnly's shape: what is
+	// drawn, not what is routed. A chrome with the bit unset (PanelChrome.HR false) is byte for byte the chrome before
+	// M17-24, so every golden stays as it was; the tab's own bytes are held by
+	// TestPanelChrome_TheHRTabIsTheOnlyDifference.
+	HROnly bool
+
+	// WorkHoursOnly hides this section's TAB unless the panel has the Work Hours reader AND the parity release switch
+	// is on for the business (M17-34, FD-1) -- ShiftsOnly's shape. A chrome with the bit unset (PanelChrome.WorkHours
+	// false) is byte for byte the chrome before M17-34.
+	WorkHoursOnly bool
+
+	// OvertimeOnly hides this section's TAB unless the panel has the Overtime page's readers AND the parity release
+	// switch is on for the business (M17-40) -- WorkHoursOnly's shape, with its own bit so that no tab is drawn for a
+	// panel whose overtime reader is not wired. A chrome with the bit unset (PanelChrome.Overtime false) is byte for
+	// byte the chrome before M17-40.
+	OvertimeOnly bool
 }
 
 // PanelSections is the panel's sections, in the order CLAUDE.md §9 and
@@ -349,7 +392,18 @@ var PanelSections = []PanelSection{
 	{
 		Tab: TabPolicies, Label: "Rules", Href: "/admin/policies", Task: "M6-09",
 		Short: "Rules", Icon: components.IconRules,
-		Blurb: "The rules this business is allowed to change — shown beside the ones no business can.",
+		Blurb:          "The rules this business is allowed to change — shown beside the ones no business can.",
+		HeadOfficeOnly: true,
+	},
+	{
+		// 🔴 THE LAST ROW OF THE OPERATIONAL RUN (M17-16), AND THAT IS AN ARGUMENT: the plan is read during a shift,
+		// so it belongs to the run above -- and at the run's end it renumbers no row before it, so a chrome that draws
+		// it differs from one that does not by this row alone. It sits after Rules, which a branch manager is not
+		// drawn; the planning row is theirs too (ActShiftRead within the scope). In the More sheet on a phone.
+		Tab: TabShifts, Label: "Shifts", Href: "/admin/shifts", Task: "M17-16",
+		Short: "Shifts", Icon: components.IconShifts,
+		Blurb:      "A unit's week of planned shifts: who works which day, from when to when, and the hours it adds up to.",
+		ShiftsOnly: true,
 	},
 	{
 		// 🔴 IT COMES AFTER THE OPERATIONAL RUN, AND THE ORDER IS AN ARGUMENT RATHER THAN
@@ -394,6 +448,17 @@ var PanelSections = []PanelSection{
 		Blurb: "This business as Taptime has it on file: its name, its VAT number and what the register said about it, its timezone, and the send-off your staff read after a good tap.",
 	},
 	{
+		// 🔴 HEAD OFFICE'S SETTINGS ROW (M17-24): the public holidays, the six leave types' numbers and the HR parameters.
+		// It is a footer row beside Account -- read when something about the business changes, not during a shift -- and
+		// a footer row is unnumbered, so drawing it renumbers nothing. It is class 1 (head-office): a branch manager is
+		// not drawn it (HeadOfficeOnly) and the route answers them 403. Drawn only while the panel has the service.
+		Tab: TabHR, Label: "HR settings", Href: "/admin/hr", Task: "M17-24",
+		Short: "HR", Icon: components.IconHR, Footer: true,
+		Blurb:          "Public holidays, the leave types' numbers and the HR parameters every leave rule reads.",
+		HeadOfficeOnly: true,
+		HROnly:         true,
+	},
+	{
 		// 🔴 DRAWN ONLY FOR A LIVE HOLDING MEMBER (GRP-1, the user's decision of 2026-10-19), and for
 		// both roles: it is a read, and a manager already sees the partner staff's records in Reports.
 		// It sits after Account because it is the same kind of row -- a fact about the business, read
@@ -415,6 +480,61 @@ var PanelSections = []PanelSection{
 		Blurb:     "The keys your HR or payroll system uses to talk to Taptime: issue one, see it once, revoke it.",
 		OwnerOnly: true,
 	},
+}
+
+// SwitchSections are the sections that exist only for a business a release switch is on for: their route answers 404
+// while it is off, so they are NOT rows of PanelSections. Every test that ranges over PanelSections asks each row for
+// a 200 page with the chrome -- a row that is a 404 for most businesses would break that property rather than keep it.
+// The navigation draws each one right after the row it names (After), and internal/handler mounts each one by hand
+// (mountSections). SectionHref, SectionLabel and PanelChrome.Section read both tables.
+var SwitchSections = []PanelSection{
+	{
+		// 🔴 RIGHT AFTER SHIFTS (M17-34 choice 2): the grid is read during a shift, like the plan, so it closes the
+		// operational run; every row after Shifts is a footer row, so drawing it renumbers nothing.
+		Tab: TabWorkHours, Label: "Work Hours", Href: "/admin/work-hours", Task: "M17-34",
+		Short: "Hours", Icon: components.IconWorkHours,
+		Blurb:         "A unit's week of worked hours as the server counts them: who worked which day, and the week's total.",
+		WorkHoursOnly: true,
+	},
+	{
+		// Drawn after Work Hours (M17-40 choice 1): both follow Shifts, in this table's order.
+		Tab: TabOvertime, Label: "Overtime", Href: "/admin/overtime", Task: "M17-40",
+		Short: "Overtime", Icon: components.IconOvertime,
+		Blurb:        "A payroll month per person: each week's balance against the contract hours, and what the month comes to.",
+		OvertimeOnly: true,
+	},
+}
+
+// switchSectionAfter is the PanelSections row each switch section is drawn after.
+var switchSectionAfter = map[PanelTab]PanelTab{TabWorkHours: TabShifts, TabOvertime: TabShifts}
+
+// navSections is PanelSections with each switch section after the row it follows: the navigation's order.
+func navSections() []PanelSection {
+	out := make([]PanelSection, 0, len(PanelSections)+len(SwitchSections))
+	for _, s := range PanelSections {
+		out = append(out, s)
+		for _, w := range SwitchSections {
+			if switchSectionAfter[w.Tab] == s.Tab {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
+
+// SectionOf is a tab's section, from PanelSections or SwitchSections.
+func SectionOf(tab PanelTab) (PanelSection, bool) {
+	for _, s := range PanelSections {
+		if s.Tab == tab {
+			return s, true
+		}
+	}
+	for _, s := range SwitchSections {
+		if s.Tab == tab {
+			return s, true
+		}
+	}
+	return PanelSection{}, false
 }
 
 // PanelChrome is everything the panel draws AROUND a section: who is signed in,
@@ -460,6 +580,26 @@ type PanelChrome struct {
 	// chrome exactly as it was before GRP-1.
 	InGroup bool
 
+	// BranchManager hides the HeadOfficeOnly tabs (M17-04): true for a manager whose mode is 'locations'. The zero
+	// value -- the owner, head office, a page with no signed-in member -- draws every tab as before.
+	BranchManager bool
+
+	// Shifts draws the Shifts tab (M17-16): true when the panel has the plan's reader. The zero value draws the chrome
+	// exactly as it was before M17-16.
+	Shifts bool
+
+	// HR draws the HR settings tab (M17-24): true when the panel has the HR settings service. The zero value draws the
+	// chrome exactly as it was before M17-24; a branch manager is not drawn the tab either way (HeadOfficeOnly).
+	HR bool
+
+	// WorkHours draws the Work Hours tab (M17-34): true when the panel has the grid's reader and the parity release
+	// switch is on for the business (FD-1). The zero value draws the chrome exactly as it was before M17-34.
+	WorkHours bool
+
+	// Overtime draws the Overtime tab (M17-40): true when the panel has the Overtime page's readers and the parity
+	// release switch is on for the business. The zero value draws the chrome exactly as it was before M17-40.
+	Overtime bool
+
 	// THE SECTION'S OWN HEADING (M12-01). Every board of the redesign opens its page the same
 	// way -- a mono eyebrow line, a big title, sometimes a trail back to the parent page and a
 	// control to the right ("New person", "Freeze September 2026", "Review this change") -- and
@@ -494,11 +634,33 @@ type PanelChrome struct {
 	// manager's chrome never carries it.
 	BusinessDayCheck PanelBusinessDayCheck
 
+	// Branch is a branch manager's selector of the branch the panel reads (M17-04; M17-10's panel.branch): drawn
+	// only for a manager of more than one branch. The zero value draws nothing, so the owner's and head office's
+	// chrome is byte-for-byte what it was before M17-04.
+	Branch PanelBranch
+
 	// AddBusiness is the banner a linked sign-in sees on every section while another business uses
 	// its e-mail address and is on no sign-in (M14-22, linkbusinesses.templ). The zero value draws
 	// nothing, and the chrome is then byte-for-byte what it was before M14-22.
 	AddBusiness PanelAddBusiness
+
+	// OvertimeAnnouncement is the overtime release's one-time announcement (T21 (a), announcement.templ): every section of the
+	// owner's and head office's panel while the business's Work Hours switch is on and until this membership dismisses it. The
+	// zero value draws nothing, and the chrome is then byte-for-byte what it was before T21.
+	OvertimeAnnouncement PanelAnnouncement
 }
+
+// PanelAnnouncement is a one-time announcement's dismiss form: the press's address and the page it returns to. The words are
+// the template's own -- the user approved them as written (2026-12-24) -- so no string of the announcement passes through here.
+type PanelAnnouncement struct {
+	// Action is the dismiss POST's path; "" draws nothing.
+	Action string
+	// Back is the page the press returns to (the handler checks it again against the route inventory).
+	Back string
+}
+
+// Shown reports whether the announcement is drawn.
+func (a PanelAnnouncement) Shown() bool { return a.Action != "" }
 
 // Crumb is one step of a section's breadcrumb trail.
 type Crumb struct {
@@ -679,14 +841,7 @@ func (p PendingBadge) Describe() string {
 // current page, which looks like a working control and is not. The template
 // renders nothing at all instead, and the handler cannot reach that branch because
 // it only ever passes a tab it read from PanelSections.
-func (c PanelChrome) Section() (PanelSection, bool) {
-	for _, s := range PanelSections {
-		if s.Tab == c.Tab {
-			return s, true
-		}
-	}
-	return PanelSection{}, false
-}
+func (c PanelChrome) Section() (PanelSection, bool) { return SectionOf(c.Tab) }
 
 // SectionHref is one section's URL, READ FROM THE SECTION TABLE.
 //
@@ -698,24 +853,16 @@ func (c PanelChrome) Section() (PanelSection, bool) {
 // AN UNKNOWN TAB YIELDS "", NOT A GUESS, and callers are expected to render no link
 // at all in that case (M7-01's rule: a dead href is worse than a missing button).
 func SectionHref(tab PanelTab) string {
-	for _, s := range PanelSections {
-		if s.Tab == tab {
-			return s.Href
-		}
-	}
-	return ""
+	s, _ := SectionOf(tab)
+	return s.Href
 }
 
 // SectionLabel is one section's tab label, read from the same table SectionHref
 // reads. A sentence that names another section must name it the way the navigation
 // does, or the reader is sent looking for a tab that is not there.
 func SectionLabel(tab PanelTab) string {
-	for _, s := range PanelSections {
-		if s.Tab == tab {
-			return s.Label
-		}
-	}
-	return ""
+	s, _ := SectionOf(tab)
+	return s.Label
 }
 
 // CurrentHref is the href SideNav and BarNav compare against. An unknown tab yields "",
@@ -752,3 +899,22 @@ func initialOf(name string) string {
 	}
 	return ""
 }
+
+// PanelBranch is the header's branch selector (M17-04). Options are the manager's branches, in scope only;
+// Chosen is false when no branch is selected and every scoped list of the page is empty.
+type PanelBranch struct {
+	Action  string
+	Back    string
+	Chosen  bool
+	Options []PanelBranchOption
+}
+
+// PanelBranchOption is one branch of the selector.
+type PanelBranchOption struct {
+	ID       string
+	Name     string
+	Selected bool
+}
+
+// Shown reports whether the selector is drawn: a choice exists only between two branches or more.
+func (b PanelBranch) Shown() bool { return b.Action != "" && len(b.Options) > 1 }

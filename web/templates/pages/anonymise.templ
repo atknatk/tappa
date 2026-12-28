@@ -1,0 +1,59 @@
+package pages
+
+import "github.com/atknatk/tappa/web/templates/components"
+
+// Q13 step S6: the owner's "anonymise this person" -- the confirmation page and the card's two heading actions. The
+// step's words are anonymise.go's constants; this file writes none of its own.
+//
+// BRAND (skill tappa-brand): the palette only; the destructive press is the panel's danger button, the marker is the
+// card's archived pill, the word carrying the state. No script, one h1 (the shell's title). THE COMMENTS IN THIS FILE
+// NAME NO CLASS: Tailwind reads them as source.
+
+// AdminEmployeeAnonymise is the confirmation page: the shell, the explanation, the two conditional costs, and the
+// typed-name form.
+templ AdminEmployeeAnonymise(v AnonymiseView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="panel-measure flex flex-col gap-5">
+			if v.Mismatch {
+				@components.PanelNotice(components.ToneAlert, AnonymiseNothingChanged) {
+					<p>{ AnonymiseNameMismatch }</p>
+				}
+			}
+			<p><a class="btn btn--line" href={ templ.URL(v.BackHref) }>{ AnonymiseBack }</a></p>
+			<section class="panel-card min-w-0 flex flex-col gap-4" aria-labelledby="anonymise-person">
+				<h2 id="anonymise-person" class="font-display text-lg font-bold tracking-tight text-ink">{ v.Name }</h2>
+				for _, p := range AnonymiseExplanation {
+					<p class="text-sm leading-normal text-ink/85">{ p }</p>
+				}
+				if v.GroupNote {
+					<p class="text-sm leading-normal text-ink/85">{ AnonymiseGroupNote }</p>
+				}
+				if v.ConnectedNote {
+					<p class="text-sm leading-normal text-ink/85">{ AnonymiseConnectedNote }</p>
+				}
+				<form method="post" action={ templ.URL(components.Bound(ctx, v.Action)) } class="flex flex-col gap-3">
+					<input type="hidden" name="id" value={ v.ID }/>
+					<div class="field-stack">
+						<label class="lbl" for="anonymise-confirm">{ AnonymiseConfirmLabel }</label>
+						if v.Mismatch {
+							<input class="field-input" id="anonymise-confirm" type="text" name="confirm_name" required autocomplete="off" spellcheck="false" aria-invalid="true"/>
+						} else {
+							<input class="field-input" id="anonymise-confirm" type="text" name="confirm_name" required autocomplete="off" spellcheck="false"/>
+						}
+					</div>
+					<button type="submit" class="btn btn--danger self-start">{ AnonymiseSubmit }</button>
+				</form>
+			</section>
+		</div>
+	}
+}
+
+// anonymisedMarker is the card's heading pill for an anonymised person.
+templ anonymisedMarker() {
+	<span class="inline-flex items-center rounded-full border border-ink/50 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wide text-ink/70">{ AnonymisedMarker }</span>
+}
+
+// anonymiseButton is the owner's way to the confirmation page, on an archived person's card.
+templ anonymiseButton(href string) {
+	<a class="btn btn--danger" href={ templ.URL(href) }>{ AnonymiseButton }</a>
+}

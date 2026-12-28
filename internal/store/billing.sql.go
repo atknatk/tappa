@@ -43,7 +43,9 @@ WITH scope AS (
                AS billable,
            (SELECT count(*) FROM employees e
              WHERE e.tenant_id = $3
-               AND tappa_employee_lifecycle_status(e.activated_at, e.deactivated_at) <> e.status)::integer
+               AND (tappa_employee_lifecycle_status(e.activated_at, e.deactivated_at) <> e.status
+                    -- M17-07 (00139): ever brought back from the archive -- for good.
+                    OR e.returned_at IS NOT NULL))::integer
                AS unstamped
     FROM governed b
     -- THE BELT AND THE TWO GUARDS SIT TOGETHER, in the CTE that produces the row
@@ -378,7 +380,9 @@ WITH scope AS (
                AS billable,
            (SELECT count(*) FROM employees e
              WHERE e.tenant_id = $2
-               AND tappa_employee_lifecycle_status(e.activated_at, e.deactivated_at) <> e.status)::integer
+               AND (tappa_employee_lifecycle_status(e.activated_at, e.deactivated_at) <> e.status
+                    -- M17-07 (00139): ever brought back from the archive -- for good.
+                    OR e.returned_at IS NOT NULL))::integer
                AS unstamped
     FROM governed b
     -- The belt REPEATED on the row that carries the figures out. It is redundant
@@ -513,9 +517,23 @@ type PreviewBillingPeriodRow struct {
 //	SELECT count(*) FILTER (WHERE tappa_employee_lifecycle_status(activated_at, deactivated_at) <> status)
 //	FROM employees WHERE tenant_id = '...';
 //
-// ⚠️ IN PRODUCTION THAT COUNT IS EXPECTED TO BE ZERO, and the conjunct is a
+// M17-07 (00138, 00139, 00140; user decisions 2026-12-17 and 2026-12-19): A PERSON
+// BROUGHT BACK FROM THE ARCHIVE keeps both stamps, and tappa_employee_is_billable bills
+// that row (deactivated_at set; status 'invited', or 'active' with activated_at) over its
+// FIRST period. The unarchive also writes a PERMANENT mark, employees.returned_at, and the
+// unstamped count is "status disagrees with the stamps OR returned_at IS NOT NULL" -- in
+// the preview, in the close, and in op_read_tenant_billing (00140). The mark matters
+// after a SECOND archive: both stamps are COALESCE'd, so the row agrees again and the
+// disagreement alone would let it go. That count is how the operator sees THE LEVER: an
+// owner can stop billing for staff by archive -> unarchive (the new working period is
+// never billed); the operator sees every returned person in unstamped_employees, for
+// good, until docs/backlog.md T328 (a lifecycle events table) bills every period.
+//
+// ⚠️ IN PRODUCTION THAT COUNT IS EXPECTED TO BE ZERO BUT FOR RETURNED PEOPLE (above),
+// and the conjunct is a
 // DEFENCE rather than a repair: the two lifecycle writes both COALESCE their stamp,
-// so no product path can create such a row. In a development database it is not
+// so no product path but the unarchive (billed, and counted here on purpose) can
+// create such a row. In a development database it is not
 // zero and it GROWS PER TEST RUN, because a handful of test fixtures insert
 // employees directly. 0016's tappa_employee_is_billable names the fixtures and the
 // two statements. Those rows are excluded from the count AND counted into

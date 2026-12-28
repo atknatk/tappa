@@ -32,7 +32,9 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -60,14 +62,14 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	cfg := &config.Config{
 		Env: config.EnvDev, BaseURL: "http://localhost:8080", DatabaseURL: config.NewDSN(appDSN),
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")), InviteHMACKey: config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII")),
-		TagKEK: config.NewKey(make([]byte, 32)), RetentionYears: 2, GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
+		TagKEK: config.NewKey(make([]byte, 32)), GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second,
 		BusinessDayFrom: fixtures.BusinessDaySwitchOn(),
 	}
 	data, err := db.New(ctx, cfg)
@@ -704,7 +706,7 @@ func TestDecideDB_TheThirdEyesCasePaysMondayEightHours(t *testing.T) {
 	thuOrphan := w.tapAt("out", w.at(3, 17, 0), w.home)
 	week := func() ledger.PersonHours {
 		t.Helper()
-		r, err := reader.Hours(w.ctx, w.tenant, ledger.ReportFilter{Day: ledger.Date{Year: w.monday.Year(), Month: w.monday.Month(), Day: w.monday.Day()}})
+		r, err := reader.Hours(w.ctx, w.tenant, ledger.ReportFilter{View: permission.ViewAll(), Day: ledger.Date{Year: w.monday.Year(), Month: w.monday.Month(), Day: w.monday.Day()}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -758,7 +760,7 @@ func TestDecideDB_TheThirdEyesCasePaysMondayEightHours(t *testing.T) {
 func TestDecideDB_TheLockHoldsATapUntilTheApprovalCommits(t *testing.T) {
 	w := newWorld(t)
 	if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, w.tenant, w.who, time.Now())
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, w.owner, w.tenant, w.who, time.Now())
 		return e
 	}); err != nil {
 		t.Fatal(err)
@@ -866,7 +868,7 @@ func TestPunchClaimQueries_TheNewStatementsCarryTheirOwnTenantPredicate(t *testi
 			errs = append(errs, fmt.Errorf("GetPunchClaimAnchor: %w", e))
 		}
 		if rows, e := q.ListPunchClaimChain(ctx, store.ListPunchClaimChainParams{TenantID: tenant, EmployeeID: b.who,
-			FromAt: b.at(0, 0, 0), ToAt: b.at(1, 0, 0), RowLimit: 10}); e != nil || len(rows) == 0 {
+			FromAt: b.at(0, 0, 0), ToAt: b.at(1, 0, 0), RowLimit: 10, ScopeAll: true}); e != nil || len(rows) == 0 {
 			errs = append(errs, fmt.Errorf("ListPunchClaimChain: %d rows, %v", len(rows), e))
 		}
 		if rows, e := q.ListPunchClaimedAnchors(ctx, store.ListPunchClaimedAnchorsParams{TenantID: tenant, EmployeeID: b.who,
@@ -895,14 +897,14 @@ func TestPunchClaimQueries_TheNewStatementsCarryTheirOwnTenantPredicate(t *testi
 		}
 		// M15-18: the panel's two reads (internal/domain/ledger calls them) -- the queue and the
 		// pending mark.
-		if rows, e := q.ListPendingPunchClaims(ctx, store.ListPendingPunchClaimsParams{TenantID: tenant, RowLimit: 10}); e != nil || len(rows) == 0 {
+		if rows, e := q.ListPendingPunchClaims(ctx, store.ListPendingPunchClaimsParams{ScopeAll: true, TenantID: tenant, RowLimit: 10}); e != nil || len(rows) == 0 {
 			errs = append(errs, fmt.Errorf("ListPendingPunchClaims: %d rows, %v", len(rows), e))
 		}
 		if rows, e := q.ListPendingPunchClaimAnchors(ctx, store.ListPendingPunchClaimAnchorsParams{TenantID: tenant,
 			AnchorIds: []uuid.UUID{in}}); e != nil || len(rows) == 0 {
 			errs = append(errs, fmt.Errorf("ListPendingPunchClaimAnchors: %d rows, %v", len(rows), e))
 		}
-		if n, e := q.CountPendingPunchClaims(ctx, store.CountPendingPunchClaimsParams{TenantID: tenant, Cap: 10}); e != nil || n == 0 {
+		if n, e := q.CountPendingPunchClaims(ctx, store.CountPendingPunchClaimsParams{ScopeAll: true, TenantID: tenant, Cap: 10}); e != nil || n == 0 {
 			errs = append(errs, fmt.Errorf("CountPendingPunchClaims: 0 rows (counted %d), %v", n, e))
 		}
 		return errs
@@ -930,7 +932,9 @@ func TestDecideDB_TheSelfDecisionCheckFiresOnlyOnAForgedIdentity(t *testing.T) {
 	w := newWorld(t)
 	in := w.tapAt("in", w.at(0, 9, 0), w.home)
 	c := w.mustSubmit(in, KindOut, w.at(0, 17, 0))
-	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'Forged', $3, $4, 'manager')`,
+	// Head office ('all'): a branch manager with no scope would be refused by the scope first (M17-04 audit D2: the
+	// scope is asked before anything the claim's row could reveal), and this test is about the line after it.
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, scope_mode) VALUES ($1, $2, 'Forged', $3, $4, 'manager', 'all')`,
 		w.who, w.tenant, "f-"+w.who.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53))
 	for _, o := range []Outcome{Approved, Rejected} {
 		if _, err := w.svc.Decide(w.ctx, Decision{TenantID: w.tenant, ClaimID: c.ID, DecidedBy: w.who, Outcome: o}); !errors.Is(err, ErrSelfDecision) {
@@ -1081,7 +1085,12 @@ func TestClaimDB_ACutoffThatEndsTheAnchorsDayEarlierAdmitsNoClaim(t *testing.T) 
 	before := w.mustSubmit(early, KindOut, w.at(0, 12, 0)) // sent while the cutoff was 05:00
 	other := w.tapAt("in", w.at(2, 5, 30), w.home)
 	t1 := w.tapAt("in", w.at(3, 9, 0), w.home)
-	w.exec(`UPDATE employees SET day_cutoff = '06:00' WHERE id = $1`, w.who)
+	// The claim reads the person's DATED value since M17-28 (claim.readPerson), so the move is dated: from
+	// fixtures.FixtureDayFrom, i.e. for every day -- what the column write used to mean (and the mirror is written too).
+	six := 6 * time.Hour
+	if err := fixtures.DatePersonCutoff(w.ctx, w.owner, w.tenant, w.who, &six); err != nil {
+		t.Fatal(err)
+	}
 	if card, err := w.svc.Offer(w.ctx, w.tenant, w.who, t1); err != nil || card != nil {
 		t.Errorf("Offer after the change = %+v, %v; want no card", card, err)
 	}

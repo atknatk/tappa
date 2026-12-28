@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/atknatk/tappa/internal/config"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -29,7 +30,7 @@ func testDB(t *testing.T) *DB {
 	t.Helper()
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping tenant DB tests (real Postgres required — CLAUDE.md §8, Q04)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping tenant DB tests (real Postgres required — CLAUDE.md §8, Q04)")
 	}
 	db, err := New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(pinToOneConn(t, raw))})
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -69,6 +70,10 @@ const businessDayParam = "day"
 
 var businessDayWords = []string{
 	"saved", "same", "bad-time", "required", "confirm-required", "confirm-stale", "unavailable", "too-large",
+	// M17-06: a linked manager's own business day (ADR 0037; 00132's belt, named tenant.ErrOwnCardField).
+	"own-card",
+	// M17-28: a dated press whose day is not a day, or a history that starts after today.
+	"bad-day", "future",
 	// "cuts" is a venue's or department's SAVE whose shift the business day cuts: the save
 	// went through and lands on the form, where the block below says what is cut (§A.7:
 	// the first shift entered is warned about in that form). The section's own "saved"
@@ -91,6 +96,9 @@ type panelBusinessDays interface {
 	Switch(now time.Time) tenant.BusinessDaySwitch
 	// Check is the business day check (M15-08): every level at its value on file.
 	Check(ctx context.Context, tenantID uuid.UUID, now time.Time) (tenant.BusinessDayCheck, error)
+	// SetPersonFrom and SetException are the dated presses (M17-28, daycutoffdated.go).
+	SetPersonFrom(ctx context.Context, c tenant.PersonCutoffCommand) (tenant.DatedCutoffChange, error)
+	SetException(ctx context.Context, c tenant.ExceptionCutoffCommand) (tenant.DatedCutoffChange, error)
 }
 
 // BusinessDays gives the panel the business-day service. cmd/tappa always passes it; a panel
@@ -101,13 +109,15 @@ func BusinessDays(d panelBusinessDays) AdminAuthOption {
 }
 
 // mayChangeBusinessDay is the role gate: the business level is the owner's (it is the
-// Account form's fact, mayEditAccount); a branch, a department and a person are changed by
-// whoever may save that venue, department or person today — every signed-in admin.
+// Account form's fact, mayEditAccount); a branch, a department and a person are head office's
+// (M17-04, ADR 0052 Ç1: every level of the business-day cascade is closed to a branch manager --
+// the matrix's ActBusinessDayWrite). The routes are class 1 of the scope inventory as well, so a
+// branch manager's request never reaches here; this is the second lock, not the first.
 func mayChangeBusinessDay(id httpx.AdminIdentity, level tenant.CutoffLevel) bool {
 	if level == tenant.CutoffBusiness {
 		return mayEditAccount(id)
 	}
-	return id.Live()
+	return id.Live() && permission.Decide(reviewActor(id.Admin), permission.ActBusinessDayWrite, permission.Target{}).Allow
 }
 
 // problemBusinessDayUnavailable answers the routes on a panel built without the service.
@@ -355,6 +365,9 @@ func (a *AdminAuth) businessDayApply(w http.ResponseWriter, r *http.Request) {
 	a.short.clear(w, adminConfirmCookieName)
 	change, err := a.businessDays.Set(r.Context(), tenant.SetCutoffCommand{
 		TenantID: id.TenantID(), ActorID: id.Admin.AdminUserID, Level: f.level, SubjectID: f.subject, Value: f.value,
+		// M17-49: the verified session itself (only Verify makes an adminauth.Actor) -- a person's
+		// cutoff is a protected card field and its write is marked with it.
+		Actor: id.Admin.Actor(),
 		// Re-checked inside the write's own transaction, under the row lock: the check above
 		// is the early answer, this one is the guarantee.
 		ExpectedVersion: version,
@@ -398,10 +411,21 @@ func (a *AdminAuth) businessDayRefusal(w http.ResponseWriter, r *http.Request, f
 		a.redirect(w, businessDayReturn(f, "required"))
 	case errors.Is(err, tenant.ErrDayCutoff):
 		a.redirect(w, businessDayReturn(f, "bad-time"))
+	case errors.Is(err, tenant.ErrOwnCardField):
+		// M17-06: 00132's belt refused a linked manager's own cutoff (ADR 0037) -- a refusal, not a failure.
+		a.log.Warn("panel business day refused: a manager's own protected field", "actor_id", httpx.AdminOf(r).Admin.AdminUserID)
+		a.redirect(w, businessDayReturn(f, "own-card"))
 	case errors.Is(err, tenant.ErrDayCutoffTooLarge):
 		a.log.Error("panel business day: the business is past the review's design ceiling")
 		a.redirect(w, businessDayReturn(f, "too-large"))
 	default:
+		// M17-31: the week lock's refusals (a locked unit-week in the change's reach, a locker holding the key, a unit
+		// that moved under the write) are answers, not failures -- no error line.
+		if status, v, class, ok := weekLockProblem(httpx.AdminOf(r).Admin, err, a.lockedUnitName(r.Context(), httpx.AdminOf(r), err)); ok {
+			a.log.Warn("panel business day refused: the week lock", "class", class, "level", string(f.level))
+			a.renderProblem(w, r, status, v)
+			return true
+		}
 		a.log.Error("panel: could not review or save the business day", "err", err, "level", string(f.level))
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
 	}
@@ -598,7 +622,13 @@ func businessDayHint(level tenant.CutoffLevel, business time.Duration) string {
 }
 
 func businessDayOutcome(r *http.Request) *components.DayCutoffOutcome {
-	switch oneOfWords(strings.TrimSpace(r.URL.Query().Get(businessDayParam)), businessDayWords...) {
+	return businessDayOutcomeOf(oneOfWords(strings.TrimSpace(r.URL.Query().Get(businessDayParam)), businessDayWords...))
+}
+
+// businessDayOutcomeOf is one closed word's notice -- the block's sentences, which the day modal's "Day starts at"
+// presses say too (M17-35): one copy of each sentence.
+func businessDayOutcomeOf(word string) *components.DayCutoffOutcome {
+	switch word {
 	case "saved":
 		return &components.DayCutoffOutcome{Tone: components.ToneOK, Heading: "Saved",
 			Text: "The business day setting below is what is now on file."}
@@ -623,6 +653,15 @@ func businessDayOutcome(r *http.Request) *components.DayCutoffOutcome {
 	case "unavailable":
 		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
 			Text: "The change could not be prepared. Nothing was changed; try again in a minute."}
+	case "bad-day":
+		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
+			Text: "The change needs a day, like 2026-06-08. Nothing was changed."}
+	case "future":
+		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
+			Text: "A change from a day on starts today or on a past day. For one night ahead, set an exception for that day. Nothing was changed."}
+	case "own-card":
+		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
+			Text: "Your sign-in is linked to this person, so their business day is the owner's to change. Nothing was changed."}
 	case "too-large":
 		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
 			Text: "This business has more venues, departments or people than this screen can check at once, " +

@@ -382,6 +382,19 @@ orada literal yazılı). Kabuk yuvaları `PanelChrome.Kicker` / `.Title` / `.Cru
 `components.Notice`, `components.Card`, `pages.Problem` ve `layout.*` **değişmez** (tap/aktivasyon
 golden'ı); panel yalnız kendi `Panel*` bileşenlerini kullanır.
 
+**Şube seçici (M17-04, ADR 0052 Ç1).** İki ya da daha çok şubeli **şube yöneticisinin** kabuğunda, işletme
+satırının (`.side-biz`) yerinde `pages.panelBranch`: etiket *"Branch"*, palet `<select>` (`min-h-11`, ink
+çerçeve, paper zemin, display yazı), *"Show"* düğmesi `.side-switch` — betik yok, accent yok, tek POST
+(`panelBranchHref`) seçimi saklar ve aynı sayfaya döner. Seçim yoksa ilk seçenek *"Choose a branch"* ve
+sayfaların listeleri boştur. Sahip, merkez yönetici ve tek şubeli yönetici seçici **görmez**. Şube yöneticisine
+sunucunun reddedeceği merkez kontrolleri çizilmez — *"Group"* sekmesi (kabuk şube yöneticisi için grup üyeliğini hiç
+sormaz: `chrome()` `InGroup`'u okumaz), *"Rules"* sekmesi (`PanelSection.HeadOfficeOnly` + `PanelChrome.BranchManager`),
+lokasyon/departman/plaket/canlı QR ekleme ve düzenleme — mekân ve departman formlarının dördü de (adresle açılsa bile; yerine
+tek cümle *"Venues and departments are head office's"*), kişinin yerleşimi ve pasifleştirmesi; kartta yerine kimin
+yapabildiğini söyleyen tek cümle durur (`TestBranchControls_ABranchManagerIsDrawnNoHeadOfficeControl`,
+`TestBranchView_TheHeadOfficeTabsAreHeadOffices`).
+Kabuğun golden'ı: `TestScopeChrome_TheBranchManagersChromeIsTheGolden`.
+
 **Dersler — her biri en az bir kez kırmızı oldu:**
 
 - **İşaretlemede iki ondalıklı keyfi değer yazma** (ör. 1,45'lik satır aralığını köşeli parantezle):

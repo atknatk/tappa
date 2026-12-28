@@ -13,6 +13,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -476,8 +477,13 @@ func TestEmployeeDeactivate_TheConfirmationStepIsENFORCED(t *testing.T) {
 		b := panelBrowserWithActions(t, &fakeStaff{}, &fakeInviter{})
 		body := htmlOf(t, b.do(http.MethodGet,
 			managedRosterHref(employeeID)+"&confirm=deactivate", nil))
-		if !strings.Contains(body, "Taptime has no way to undo it") {
-			t.Error("the confirmation screen no longer says the action cannot be undone")
+		// M17-07: an archive can be undone now (ADR 0052 K3), so the warning says what it stops and what
+		// coming back costs, instead of "cannot be undone".
+		for _, want := range []string{"stops their taps from being accepted", "Their old records",
+			"Bringing them back later needs a new activation link", `name="termination_date"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the confirmation screen no longer says %q", want)
+			}
 		}
 	})
 }
@@ -1072,6 +1078,15 @@ func TestEmployeeActions_EveryRefusalIsASentence(t *testing.T) {
 			expect: "already where they work",
 		},
 		{
+			// ADR 0037's self-decision rule (M17 Phase A audit): a linked manager's move of their own row is a
+			// sentence, not a 500, and the sentence names the move, not the deactivation.
+			name:   "own linked row move",
+			target: employeeMoveHref,
+			staff:  &fakeStaff{moveErr: tenant.ErrOwnLinkedRow},
+			want:   "problem=own-linked-row-move",
+			expect: "so the business owner moves them",
+		},
+		{
 			name:   "not invitable",
 			target: employeeInviteHref,
 			staff: &fakeStaff{person: &tenant.Person{
@@ -1383,4 +1398,16 @@ func detailJSON(t *testing.T, detail any) string {
 		t.Fatalf("marshal audit detail: %v", err)
 	}
 	return string(b)
+}
+
+// TestEmployeeMove_TheDomainsHeadOfficeRefusalIsTheRoutes (M17-37 gate 11): if the domain's own head-office check
+// answers (the route's gate lost), the move is the route's 403 -- the same page a branch manager gets at the route --
+// never a redirect that reads as a sentence about the person, never a 500.
+func TestEmployeeMove_TheDomainsHeadOfficeRefusalIsTheRoutes(t *testing.T) {
+	b := panelBrowserWithActions(t, &fakeStaff{moveErr: tenant.ErrHeadOfficeOnly}, &fakeInviter{})
+	form := url.Values{"id": {uuid.New().String()}, "to_location": {panelTestLocation.String()}}
+	rec := b.do(http.MethodPost, employeeMoveHref, form)
+	if rec.Code != http.StatusForbidden || !strings.Contains(html.UnescapeString(rec.Body.String()), problemHeadOfficeOnly.Title) {
+		t.Errorf("answered %d, want 403 with %q", rec.Code, problemHeadOfficeOnly.Title)
+	}
 }

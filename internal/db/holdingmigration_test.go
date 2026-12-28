@@ -31,7 +31,11 @@ var opKindsAt42 = append(append([]string{}, opKindsAt34...), "holdings")
 
 // opKindsAtHead is the closed set of read kinds at HEAD: 00042's eight and, since 00107 (issue #37,
 // ADR 0047 §10.2), 'oauth_clients' -- the registry's read.
-var opKindsAtHead = append(append([]string{}, opKindsAt42...), "oauth_clients")
+var opKindsAtHead = append(append([]string{}, opKindsAt107...), "deletion_requests")
+
+// opKindsAt107 is the closed set at 00107 through 00184 (what 00185's Down, M16-55, gives back): 00042's
+// eight and 'oauth_clients'. HEAD adds 00185's 'deletion_requests' (ADR 0051 §2.9.6).
+var opKindsAt107 = append(append([]string{}, opKindsAt42...), "oauth_clients")
 
 // opHoldingWriteShapeDef is operator_audit_log_holding_write_shape's text (pg_get_constraintdef,
 // 00042): a holding row names its holding in its detail and nothing else -- its tenant for the two
@@ -300,11 +304,20 @@ func TestHoldingSchema_AppRoleHasNoVerbOnHoldingTables(t *testing.T) {
 // sequence in public (a column grant cannot narrow it). The cluster at 00040 passes.
 func TestHolding00041_PreconditionRefusesAWrongCluster(t *testing.T) {
 	ctx, tx := opTx(t)
+	// 🔴 THE DOWN TABLES BEFORE THE SNAPSHOT, FOR THE WHOLE TEST (CI 51467897566 on m17-39-code: 00112's Down re-added
+	// transactions_channel_check over a qr_live row -- 23514). opTx is REPEATABLE READ; the HEAD case's precondition was
+	// the first query and fixed the snapshot, and each case's lock was let go at its savepoint's rollback. A live QR tap
+	// another package committed in a gap (the tap-path tests commit them: liveqrtap, applive, headoffice, worklock's wait
+	// test, checkin's feed test) was invisible to qrLiveRowsSetAsideSQL's UPDATE and to the Down's own EXISTS, and
+	// visible to the CHECK's validation, which reads every live row. Taken here, before any query, and held to the
+	// end, the snapshot is fixed after the lock and no row can commit under it (CLAUDE.md §6; opAtVersionLocking's
+	// precedent). Every case below is a holdingLockedSavepoint, which takes the same tables again (granted at once).
+	holdingLockForDowns(t, ctx, tx)
 	pre := holdingPrecondition(t, op00041File)
 	run := func(sp pgx.Tx) (string, string) {
 		return opCode(holdingNestedRun(t, ctx, sp, pre))
 	}
-	holdingInSavepoint(t, tx, func(sp pgx.Tx) {
+	holdingLockedSavepoint(t, tx, func(sp pgx.Tx) {
 		if code, msg := run(sp); code != sqlstatePrerequisiteState || !strings.Contains(msg, "already there") || !strings.Contains(msg, "00041") {
 			t.Errorf("at HEAD: %q %q, want 55000: the objects are already there", code, msg)
 		}

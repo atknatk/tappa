@@ -238,7 +238,10 @@ func identityAddressCorpus() []string {
 
 // TestIdentityAddressRule_SQLAgreesWithValidRecipient: 6b's predicate, read out of the LIVE body,
 // answers every input of identityAddressCorpus exactly as mail.ValidRecipient does -- the rule the
-// database applies is the rule Send applies, with no drift either way. The pattern in the body is
+// database applies is the rule Send applies, with no drift either way -- but for ONE named refusal the
+// database does not carry: ValidRecipient refuses a recipient at the reserved .invalid name (ADR 0051
+// §2.9.9), whose placeholder 00186's erasure writes through this predicate; the corpus holds no such
+// name (its generated labels cannot spell one). The pattern in the body is
 // identityAddressPattern byte for byte. A value PostgreSQL cannot hold as text (a NUL byte, invalid
 // UTF-8) is ValidRecipient's refusal on the Go side alone. Anti-vacuity: both answers occur, and
 // accepted IPv4 literals, IPv6 literals (with and without an IPv4 tail) and dot-atom addresses are
@@ -513,7 +516,11 @@ var identityAddressRuleWriters = []string{"identity_create_for_signup(uuid,uuid)
 	// new address, from its link) and the undo (the old one, from its link) -- each refuse with
 	// `IF (...) IS NOT TRUE THEN RETURN` before anything is written (TestEmailChange00102_TheConfirmationsRefusalsAndTheirGuards
 	// and TestEmailChange00102_TheUndoGivesTheOldAddressBack hold the refusal to the address written).
-	"identity_change_email(text,text,text)", "identity_revert_email_change(text)"}
+	"identity_change_email(text,text,text)", "identity_revert_email_change(text)",
+	// Q13-S3 (00186, ADR 0051 §2.9.8): the erasure UPDATEs admin_identities SET email to the placeholder
+	// 'deleted-<identity id>@deleted.invalid' and holds it to the rule first (`IF (...) IS NOT TRUE THEN RAISE EXCEPTION`,
+	// before anything is written); TestIdentityErase00186_AnIdentityWithNoOtherLinkIsAnonymised holds the address written.
+	"identity_erase_member(uuid,uuid)"}
 
 // iaStripComments removes SQL / PL/pgSQL comments (-- to the end of the line, /* ... */, nested)
 // outside single-quoted literals, double-quoted identifiers and dollar-quoted strings, so a pattern
@@ -623,9 +630,15 @@ func iaStrip(s string, body, blank bool) string {
 
 var (
 	// iaRefusalBlock is a refusal in the shape 6b is written in: IF (<predicate>) IS NOT TRUE THEN
-	// RETURN | CONTINUE -- the predicate without a statement end inside it, so the match cannot run
-	// from one block into the next.
-	iaRefusalBlock = regexp.MustCompile(`(?is)\bIF\s*\(([^;]*?)\)\s*IS\s+NOT\s+TRUE\s+THEN\s+(RETURN|CONTINUE)\b`)
+	// RETURN | CONTINUE | RAISE EXCEPTION -- the predicate without a statement end inside it, so the match
+	// cannot run from one block into the next. RAISE EXCEPTION (Q13-S3, 00186): the erasure refuses LOUDLY -- a
+	// silent return would let its caller complete over an un-erased row; the exception writes nothing either.
+	// The level is spelled out: a RAISE NOTICE (or WARNING, INFO ...) refuses nothing and is no match. And a
+	// RAISE EXCEPTION counts only in a body with no exception handler (iaExceptionHandler): a handler could
+	// swallow the refusal and let the write after it run.
+	iaRefusalBlock = regexp.MustCompile(`(?is)\bIF\s*\(([^;]*?)\)\s*IS\s+NOT\s+TRUE\s+THEN\s+(RETURN|CONTINUE|RAISE\s+EXCEPTION)\b`)
+	// iaExceptionHandler is a PL/pgSQL block's handler clause.
+	iaExceptionHandler = regexp.MustCompile(`(?i)\bEXCEPTION\s+WHEN\b`)
 	// iaIdentityWrite is an INSERT, a MERGE or (the third test-infra card) a COPY whose TARGET is
 	// admin_identities, bare or quoted, behind any chain of qualifiers -- public., tappa.public. (comments
 	// are stripped before it runs; a U&-escaped name is iaEscapedName).
@@ -642,6 +655,9 @@ var (
 func iaCarriesTheRule(body string) bool {
 	literal := `~ '` + strings.ReplaceAll(identityAddressPattern(), "'", "''") + `'`
 	for _, m := range iaRefusalBlock.FindAllStringSubmatch(body, -1) {
+		if strings.HasPrefix(strings.ToUpper(m[2]), "RAISE") && iaExceptionHandler.MatchString(body) {
+			continue
+		}
 		p := m[1]
 		if strings.Contains(p, literal) && strings.Contains(p, "octet_length(") && strings.Contains(p, "<= 254") &&
 			strings.Contains(p, "strpos(") && strings.Contains(p, "'=?') = 0") {
@@ -727,7 +743,8 @@ func iaIdentityWriterFindings(t *testing.T, ctx context.Context, q pgx.Tx) (find
 // that forgot the rule would birth squattable identities silently -- this is where that turns red.
 // The guard (iaIdentityWriterFindings) FAILS CLOSED: a function whose owner may insert there and
 // whose body names the table or runs dynamic SQL is a finding unless it carries the rule as an
-// `IF (...) IS NOT TRUE THEN RETURN | CONTINUE` refusal (comments stripped first) or is a listed
+// `IF (...) IS NOT TRUE THEN RETURN | CONTINUE | RAISE EXCEPTION` refusal (comments stripped first; a RAISE only
+// in a body with no exception handler) or is a listed
 // non-writer that indeed writes nothing there. It is a STRUCTURAL guard: that the refusal is on the
 // value inserted is each writer's behaviour test (this file's for identity_create_for_signup;
 // M14-06b's for identity_reconcile). The writers are identityAddressRuleWriters -- identity_reconcile
@@ -887,6 +904,34 @@ func TestIdentityAddressRule_EveryIdentityInsertDecidesIt(t *testing.T) {
 				name, _, _ := strings.Cut(fn, "(")
 				if f, _ := iaIdentityWriterFindings(t, ctx, sp); !slices.ContainsFunc(f, func(s string) bool { return strings.HasPrefix(s, name+"(") }) {
 					t.Fatalf("CONTROL: %s without its refusal is not named (%v)", fn, f)
+				}
+			})
+		})
+	}
+	// Q13-S3 (00186): the erasure with its address refusal cut is named, and so is the same refusal turned into a
+	// RAISE NOTICE -- a notice refuses nothing -- or wrapped in a block whose handler swallows it.
+	for _, c := range []struct{ name, put string }{{"without its address refusal", ""}, {"with its refusal a notice", "notice"},
+		{"with its refusal swallowed by a handler", "handler"}} {
+		t.Run("control/identity_erase_member "+c.name, func(t *testing.T) {
+			aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+				var def string
+				if err := sp.QueryRow(ctx, `SELECT pg_get_functiondef('public.identity_erase_member(uuid,uuid)'::regprocedure)`).Scan(&def); err != nil {
+					t.Fatal(err)
+				}
+				refusal := regexp.MustCompile(`(?s)\n\s*IF \(pg_catalog\.octet_length\(v_address\) <= 254.*?\) IS NOT TRUE THEN\s*RAISE EXCEPTION [^;]*;\s*END IF;`)
+				if n := len(refusal.FindAllStringIndex(def, -1)); n != 1 {
+					t.Fatalf("PREMISE: identity_erase_member holds %d address refusals, want 1", n)
+				}
+				mutated := refusal.ReplaceAllString(def, "")
+				switch c.put {
+				case "notice":
+					mutated = refusal.ReplaceAllStringFunc(def, func(m string) string { return strings.Replace(m, "RAISE EXCEPTION", "RAISE NOTICE", 1) })
+				case "handler":
+					mutated = refusal.ReplaceAllStringFunc(def, func(m string) string { return "\nBEGIN" + m + "\nEXCEPTION WHEN OTHERS THEN NULL; END;" })
+				}
+				aiExec(t, ctx, sp, mutated)
+				if f, _ := iaIdentityWriterFindings(t, ctx, sp); !slices.ContainsFunc(f, func(s string) bool { return strings.HasPrefix(s, "identity_erase_member(") }) {
+					t.Fatalf("CONTROL: identity_erase_member %s is not named (%v)", c.name, f)
 				}
 			})
 		})

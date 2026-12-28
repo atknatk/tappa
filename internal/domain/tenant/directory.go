@@ -141,9 +141,9 @@ type TapPageFacts struct {
 //     onto this employee's screen. That is a disclosure choice, not the
 //     isolation defence — see ErrForeignLocation.
 //
-// The reads run in ONE transaction, so the venue named on the page belongs to
-// the same snapshot as the employee row. Every query carries an explicit
-// tenant_id predicate on top of RLS (§4.5, belt and braces).
+// The reads run in ONE transaction, one tenant context -- not one snapshot: it is READ COMMITTED (db.WithTenant's plain
+// Begin), so each statement takes its own snapshot (T35): a venue renamed between the two reads is named as it is
+// after the rename. Every query carries an explicit tenant_id predicate on top of RLS (§4.5, belt and braces).
 //
 // THE BRAND IS THE THIRD READ AND THE LAST STATEMENT (M10 WL-9; ADR 0024's WL-6
 // hand-off: hasLogo is read in this transaction). It is skipped when the plaque is

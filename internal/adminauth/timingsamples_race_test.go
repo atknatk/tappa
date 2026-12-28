@@ -6,15 +6,40 @@ import "runtime/debug"
 
 // timingSamples and timingSpreadGate UNDER -race — i.e. what `make test` runs.
 
-// timingSamples is 3 under the race detector. One cost-12 comparison is ~11 s
-// there against ~0.6 s without, so 20 rounds per arm would cost ~680 s and exceed
-// Go's per-package test timeout. The test is NOT skipped (a skipped test does not
-// count as passed in this repo); it runs with a smaller sample and logs it.
+// timingSamples is 7 under the race detector -- fewer than the plain build's 20, because the
+// wall-clock fixtures are cheap here only by timingFixtureCost(), and the test is NOT skipped (a
+// skipped test does not count as passed in this repo); it runs with a smaller sample and logs it.
 //
-// `make test` compiles blowfish without the detector (the Makefile's RACE_OPT_OUT, T190), and
-// keeps this number: what holds the spread under the noise anchor there is the sample's LENGTH
-// (timingFixtureCostLong, with the measurement), and more samples of the old length did not.
-const timingSamples = 3
+// 🔴 IT WAS 3, AND AT 3 THE MEDIAN MEASURED THE CI MACHINE, NOT THE ARMS (T324). Two reds, read from
+// the logs (the fixture cost is not in them; a login's floor in both is ~305-330 ms):
+//
+//	run 44336485716 (2026-11-18)  median spread 2.66x   arms' min 733 676 386 331 837 ms
+//	run 51014658116 (2026-12-22)  median spread 2.65x   arms' min 510 479 366 306 305 ms
+//
+// Every arm makes MaxCandidates comparisons at one cost (Manager.pad; the dummy and the digests are
+// both timingFixtureCost()), so no arm owes more work than another, and the logs agree: the slowest
+// arm differs between the two runs, and in the second the arm with the highest median (974 ms) also
+// gave the fastest sample of all (305 ms) -- one arm's own max/min there is 3.9x. A burst that slows
+// two of an arm's three samples moves its median; at 7 it must slow four of seven.
+//
+// WHY THE SAMPLE AND NOT THE STATISTIC OR THE GATE. The statistic stays the median. A leak that slows
+// every request (a constant shift) or most of them moves the median at 7 as it did at 3; only the noise
+// needs a majority of a larger sample. A MINORITY leak -- one that slows fewer than half of an arm's
+// requests -- is caught LESS often at 7 than at 3, because two of three samples are a majority and two
+// of seven are not; that is the price of this change, stated rather than implied. The per-arm minimum
+// would have passed the second run (1.67x) but not the first (837/331 = 2.52x), and it misses a leak
+// that slows only some requests. A wider gate gives up a signal (timingSpreadGate's limit).
+//
+// THE NOISE CEILING AT 7 IS AN UNMEASURED ASSUMPTION (worstObservedNoise, T331). CI has produced 2.65x
+// and 2.66x of noise alone at n=3 -- above the 1.59x anchor; at 7 no ratio has been collected yet. That
+// a median of more interleaved samples spreads no wider than one of fewer is reasoning, not a
+// measurement. Cost: 35 logins, ~11 s at the ~0.32 s floor (arithmetic) and ~25-29 s under CI's load
+// (the two reds' 10.9 and 12.4 s for 15, scaled to 35).
+//
+// `make test` compiles blowfish without the detector (the Makefile's RACE_OPT_OUT, T190): what holds
+// the spread there was first the sample's LENGTH (timingFixtureCostLong, with the measurement -- more
+// samples of the old cost-4 length did not help). The sample count is the second half of that answer.
+const timingSamples = 7
 
 // raceBuild is whether this test binary was built with -race.
 const raceBuild = true
@@ -70,8 +95,11 @@ func timingFixtureCost() int {
 // The !race build keeps a 1.50x gate and does catch the 1.91x case.
 const timingSpreadGate = 2.5
 
-// worstObservedNoise is the highest median spread NOISE ALONE has produced in THIS
-// build. Under -race with 14 packages running concurrently: 1.59x, seen by an
-// independent audit on a loaded machine (10 local full-suite runs peaked at 1.07x).
+// worstObservedNoise is the noise anchor of THIS build: 1.59x, the median spread an
+// independent review measured under -race with 14 packages running concurrently on a
+// loaded machine, before T324 (10 local full-suite runs peaked at 1.07x). It is NOT the
+// worst noise ever seen: CI has since produced 2.65x and 2.66x of noise alone at n=3
+// (timingSamples). Whether 1.59x holds as the ceiling at n=7 is an unmeasured assumption
+// until T331 collects CI's logged ratios at 7 and this row is updated from them.
 // TestTimingThresholds_AreBetweenTheNoiseAndTheSignal keeps the gate above it.
 const worstObservedNoise = 1.59

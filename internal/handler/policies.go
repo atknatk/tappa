@@ -335,21 +335,10 @@ func fillPoliciesView(v *pages.PoliciesView, s tenant.PolicyScreen) {
 
 	v.Radius = s.Radius
 	if s.Queried {
-		// A PLANNED GUARANTEE IS NOT COUNTED AS ONE (ADR 0037 §11): the line above the page and the
-		// page's introduction must not contradict each other about what is a promise.
-		inForce, planned := 0, 0
-		for _, g := range s.Guardrails {
-			if g.Stage == "" {
-				inForce++
-			} else {
-				planned++
-			}
-		}
-		v.Summary = plural(inForce, "guardrail", "guardrails") + " · "
-		if planned > 0 {
-			v.Summary += strconv.Itoa(planned) + " planned · "
-		}
-		v.Summary += plural(len(s.Baseline), "baseline rule", "baseline rules") + " · "
+		// Every guardrail is in force since ADR 0037 closed (M17-51, 2026-12-14): T148-0's "planned" count
+		// is gone with the planned stage.
+		v.Summary = plural(len(s.Guardrails), "guardrail", "guardrails") + " · " +
+			plural(len(s.Baseline), "baseline rule", "baseline rules") + " · "
 		if len(s.Tenant) == 0 {
 			v.Summary += "none of your own"
 		} else {
@@ -367,7 +356,6 @@ func fillPoliciesView(v *pages.PoliciesView, s tenant.PolicyScreen) {
 			When:    g.When,
 			Reason:  g.Reason,
 			Rule:    g.Rule,
-			Stage:   g.Stage,
 		}
 		// A GROUP STARTS WHERE WHAT A GUARANTEE GUARDS CHANGES -- the engine's answer
 		// (tenant.Guardrail.Guards), so the sub-heading follows the guarantees rather

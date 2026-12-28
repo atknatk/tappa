@@ -318,7 +318,7 @@ const NameBreaksIsolationSentence = "That name has a tab, a line break, a direct
 //
 // 🔴 THE VAT FORMAT CHECK IS HERE AND IT IS MANDATORY (the M7-02 card: "VAT
 // zorunlu"; "sunucu tarafı doğrulama tam"). The browser may do the same check for
-// convenience; nothing on this path trusts it, and TestSignupHandler_* drives every
+// convenience; nothing on this path trusts it, and TestSignup_ServerRefusesWhatTheBrowserWouldHave drives every
 // field with a browser that validates nothing.
 func ValidateBusiness(b Business) (Business, Errors) {
 	errs := Errors{}
@@ -738,6 +738,16 @@ func (p *Provisioner) Provision(ctx context.Context, c Claim) (Result, error) {
 			VatCheckedAt: checkedAt(d.Business.VAT),
 		}); e != nil {
 			return e
+		}
+		// A NEW BUSINESS IS SWITCHED ON (Q56 (b), ADR 0051 §2.8): its staff may sign in to the app with a
+		// password once TAPPA_STAFF_PASSWORD_TENANTS names it too; every business that existed before
+		// 00182 starts off. An UPDATE in this transaction, not a column of CreateTenant: tappa_app holds no
+		// INSERT on it (00182 grants UPDATE alone). The row is this transaction's own, so the claim below
+		// still sees a business born here (the new row version carries this transaction's id too).
+		if n, e := q.SetTenantStaffPasswordSignin(ctx, store.SetTenantStaffPasswordSigninParams{StaffPasswordSignin: true, TenantID: tenantID}); e != nil {
+			return e
+		} else if n != 1 {
+			return fmt.Errorf("switch the staff app sign-in on: %d rows, want 1", n)
 		}
 
 		for _, v := range d.Venues {

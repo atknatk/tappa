@@ -790,16 +790,24 @@ func Guardrails(p Params) []Guardrail {
 			},
 		},
 
-		// 15. sys:no-self-review — an actor may not approve/review their own
-		// transaction (ADR 0004 Y-C). Fires whenever both ids are present and
-		// equal, which scopes it to review actions.
+		// 15. sys:no-self-review — a manager may not decide their own record (ADR 0004
+		// Y-C, narrowed by ADR 0037 §2 and §4 — T148-2). Fires when the deciding login
+		// IS the login the record's employee row is linked to and that login is not the
+		// owner; an absent role is not an owner (fail-closed, sys:policy-edit-owner-only's
+		// reading). Both ids present and equal scopes it to decisions on a linked record:
+		// a different person, or an unlinked row (SubjectAdminID nil), is no self-decision.
+		// The linked OWNER passes (ADR 0037 §2: the business's last decider; the
+		// self_decided stamp is the domain's trail row, M17-50).
 		{
 			Sid:    "sys:no-self-review",
 			Effect: EffectDeny,
 			Reason: "you cannot review your own record",
 			Match: func(c Context) bool {
-				return c.ReviewerID != nil && c.SubjectEmployeeID != nil &&
-					*c.ReviewerID == *c.SubjectEmployeeID
+				if c.ReviewerID == nil || c.SubjectAdminID == nil || *c.ReviewerID != *c.SubjectAdminID {
+					return false
+				}
+				role, ok := c.Keys[CtxActorRole].(string)
+				return !(ok && role == roleOwner)
 			},
 		},
 	}

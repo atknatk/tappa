@@ -39,6 +39,12 @@ var queueOnlyDifferences = map[string]string{
 	"ReviewNote": "same: a pending record has no review row, so it has no note either",
 }
 
+// setAfterMapping is the closed set of Record fields that are no column of either row: the reader sets them after both
+// mappers ran, so both mappers must leave them zero -- a mapper filling one would be a second writer of it.
+var setAfterMapping = map[string]string{
+	"WeekLocked": "M17-47q's badge: Reader.Queue reads it from the page's ids after mapping (weekLocked), not from the row",
+}
+
 // fillStruct sets every field of a struct to a distinguishable non-zero value.
 //
 // IT IS REFLECTION RATHER THAN A LITERAL because a literal is a list: sqlc adds a
@@ -133,7 +139,7 @@ func TestQueueRecord_CarriesEverythingTheDayRecordDoes(t *testing.T) {
 			filled++
 		}
 	}
-	if filled < rt.NumField()-len(queueOnlyDifferences) {
+	if filled < rt.NumField()-len(queueOnlyDifferences)-len(setAfterMapping) {
 		t.Fatalf("the DAY mapper left %d of %d Record fields zero from a fully-populated "+
 			"row; the comparison below would pass over unmapped columns",
 			rt.NumField()-filled, rt.NumField())
@@ -144,6 +150,13 @@ func TestQueueRecord_CarriesEverythingTheDayRecordDoes(t *testing.T) {
 		name := rt.Field(i).Name
 		bothMapped := !dv.Field(i).IsZero() && !qv.Field(i).IsZero()
 		reason, exempt := queueOnlyDifferences[name]
+		if why, after := setAfterMapping[name]; after {
+			if !dv.Field(i).IsZero() || !qv.Field(i).IsZero() {
+				t.Errorf("Record.%s is set after mapping (%q), yet a mapper filled it (day: %v, queue: %v)", name, why,
+					!dv.Field(i).IsZero(), !qv.Field(i).IsZero())
+			}
+			continue
+		}
 
 		if exempt {
 			if !qv.Field(i).IsZero() {
@@ -192,9 +205,17 @@ func TestQueueRecord_TheExemptionListIsNotAWildcard(t *testing.T) {
 				"stale exemption excuses nothing and hides that fact.", name)
 		}
 	}
-	if len(queueOnlyDifferences) >= rt.NumField() {
-		t.Fatalf("every field of Record is exempt (%d of %d); the comparison checks nothing",
-			len(queueOnlyDifferences), rt.NumField())
+	for name := range setAfterMapping {
+		if !known[name] {
+			t.Errorf("setAfterMapping names %q, which is not a field of Record. A stale exemption excuses nothing.", name)
+		}
+		if _, both := queueOnlyDifferences[name]; both {
+			t.Errorf("%q is in both exemption lists; a field is either queue-only or set after mapping", name)
+		}
+	}
+	if len(queueOnlyDifferences)+len(setAfterMapping) >= rt.NumField() {
+		t.Fatalf("every field of Record is exempt (%d queue-only + %d set after mapping, of %d); the comparison checks nothing",
+			len(queueOnlyDifferences), len(setAfterMapping), rt.NumField())
 	}
 }
 

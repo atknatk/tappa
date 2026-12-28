@@ -46,6 +46,7 @@ import (
 	"time"
 
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -540,7 +541,7 @@ func TestTags00022_InsertUnassignedRefusesADuplicateUIDRatherThanOverwriting(t *
 	// runbook does. Skips loudly rather than falling back, for role_test.go's reason.
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; this assertion reads aes_key_ref, which 00022 " +
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; this assertion reads aes_key_ref, which 00022 "+
 			"revoked from tappa_app")
 	}
 	oc, err := pgx.Connect(context.Background(), ownerDSN)

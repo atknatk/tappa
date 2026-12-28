@@ -285,8 +285,9 @@ func TestPunchDirectionSource00067_DownRefusesAChoiceAndOtherwiseGivesBack(t *te
 		t.Fatalf("PREMISE: 00067's Down names %v, want punch_events alone", tables)
 	}
 	// Since M16-19 the walk starts with 00113's and 00112's Downs (qlDown: 00112 replaced both bodies
-	// again) and ends with their Ups -- goose's own order -- so their three tables are locked too.
-	walked := append(slices.Clone(tables), qrLiveDownTables...)
+	// again) and ends with their Ups -- goose's own order -- so their three tables are locked too; since M17-46
+	// 00168's Down comes first (qlWalkTables).
+	walked := append(slices.Clone(tables), qlWalkTables...)
 	lockForDowns(t, ctx, tx, walked)
 	head := pdsRead(t, ctx, tx)
 	const known = "punch_events_direction_source_is_known validated=false CHECK ((direction_source = ANY (ARRAY['auto'::text, 'employee'::text]))) NOT VALID"

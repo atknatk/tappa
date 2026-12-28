@@ -23,10 +23,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // withPoolSize sets pool_max_conns on a DSN.
@@ -133,7 +136,7 @@ func TestDeactivationBudget_ComesFromTheDatabase(t *testing.T) {
 		}
 	}
 	// An administrator's deactivation in the panel: not the key's.
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := f.del(f.staff, f.tenantID, key, refs[budget], budget)
@@ -191,7 +194,7 @@ func ownerExec(t *testing.T, sql string, args ...any) {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required to date a trail row")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required to date a trail row")
 	}
 	conn, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {
@@ -211,7 +214,7 @@ func ownerTenantTx(t *testing.T, tenantID uuid.UUID, fn func(ctx context.Context
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required to write a record with its own created_at (00088)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required to write a record with its own created_at (00088)")
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
@@ -231,6 +234,41 @@ func ownerTenantTx(t *testing.T, tenantID uuid.UUID, fn func(ctx context.Context
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// fixtureOwnerPools caches fixtureOwner's pool per test: a fixture that dates a value for every person it adds
+// would otherwise open a pool per call.
+var fixtureOwnerPools = struct {
+	sync.Mutex
+	m map[*testing.T]*pgxpool.Pool
+}{m: map[*testing.T]*pgxpool.Pool{}}
+
+// fixtureOwner is the owner connection test/fixtures dates a business day value on (fixtures.Owner; a fixture
+// opens none -- internal/db's connect wire): one small pool on DATABASE_MIGRATE_URL per test, closed when the
+// test ends.
+func fixtureOwner(t *testing.T) fixtures.Owner {
+	t.Helper()
+	fixtureOwnerPools.Lock()
+	defer fixtureOwnerPools.Unlock()
+	if pool, ok := fixtureOwnerPools.m[t]; ok {
+		return pool
+	}
+	dsn := os.Getenv("DATABASE_MIGRATE_URL")
+	if dsn == "" {
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required: a fixture dates a business day value as the owner (M17-28)")
+	}
+	pool, err := pgxpool.New(context.Background(), withPoolSize(t, dsn, 2))
+	if err != nil {
+		t.Fatalf("owner pool: %v", err)
+	}
+	fixtureOwnerPools.m[t] = pool
+	t.Cleanup(func() {
+		fixtureOwnerPools.Lock()
+		delete(fixtureOwnerPools.m, t)
+		fixtureOwnerPools.Unlock()
+		pool.Close()
+	})
+	return pool
 }
 
 func (f *staffFixture) liveRef(t *testing.T, tenantID uuid.UUID, ref string) int {
@@ -580,7 +618,7 @@ func TestEmployeesPutDomain_ConcurrentNewRefOpensOneRow(t *testing.T) {
 func TestStaffAdd_TheNameRuleIsTheVenueRule(t *testing.T) {
 	f := newStaffFixture(t)
 	add := func(name string) (Person, error) {
-		return f.staff.Add(context.Background(), AddCommand{TenantID: f.tenantID, ActorID: f.actorID, FullName: name, LocationID: f.locationID})
+		return f.staff.Add(context.Background(), AddCommand{TenantID: f.tenantID, ActorID: f.actorID, Actor: f.actor(), FullName: name, LocationID: f.locationID})
 	}
 	for _, name := range []string{
 		"Ma\u0007ria", "Ma\u001bria", "Maria\tBorg", "Maria\u2028Borg", "Ma\u202eria", "Ma\u200bria", "Ma\u2060ria", "\u200dMaria",

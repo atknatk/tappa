@@ -14,6 +14,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/qrcode"
 	"github.com/atknatk/tappa/internal/sun"
 	"github.com/atknatk/tappa/web/templates/components"
@@ -138,8 +139,8 @@ const maxPlaqueBody = 4 << 10
 //
 // IT IS A SEPARATE READ FROM THE VENUES because they are separate domains objects
 // with separate failure modes, and §4.6 wants the manager told WHICH read failed.
-func (a *AdminAuth) locationsPlaques(r *http.Request) (tenant.PlaqueScreen, error) {
-	return a.plaques.Screen(r.Context(), httpx.AdminOf(r).TenantID())
+func (a *AdminAuth) locationsPlaques(r *http.Request, view permission.View) (tenant.PlaqueScreen, error) {
+	return a.plaques.Screen(r.Context(), httpx.AdminOf(r).TenantID(), view)
 }
 
 // fillPlaques puts the plaque lists that belong to no venue on the page, the counts
@@ -529,6 +530,11 @@ func (a *AdminAuth) plaqueByUID(r *http.Request, uid string, screen tenant.Plaqu
 		if p.UID == uid {
 			return p, true, nil
 		}
+	}
+	// A BRANCH MANAGER'S PAGE LISTS EVERY ROW OF ITS VIEW (M17-04): a row the list did not hold is another branch's
+	// and is answered as one that does not exist -- the by-id read below is head office's (a row past the cap).
+	if !a.headOffice(r) {
+		return tenant.Plaque{}, false, nil
 	}
 	p, err := a.plaques.Plaque(r.Context(), httpx.AdminOf(r).TenantID(), uid)
 	switch {

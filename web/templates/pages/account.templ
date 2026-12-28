@@ -80,6 +80,9 @@ templ AdminAccount(v AccountView) {
 			if v.StaffHours != nil {
 				@accountStaffHours(*v.StaffHours)
 			}
+			if v.StaffPassword != nil {
+				@accountStaffPassword(*v.StaffPassword)
+			}
 			@accountBrand(v.Brand, v.PanelChrome)
 			@accountPasswordForm(v)
 			if v.Identity != nil {
@@ -813,6 +816,25 @@ templ accountStaffShift(c AccountStaffShift) {
 		<p class="text-[13px] leading-normal text-ink/70">
 			Staff see their usual shift in the Taptime app, and its reminder and lock-screen timer use the shift's end.
 			Turning this on does not change late minutes or time claims: those already use any shift you set.
+		</p>
+		<div>
+			<button type="submit" class="btn btn--line">Save</button>
+		</div>
+	</form>
+}
+
+// accountStaffPassword is the owner's "staff may sign in to the app with a password" switch (M16-51, ADR
+// 0051 §2.8). The sentence says what it changes and what it does not: a phone is still set up at the
+// plaque.
+templ accountStaffPassword(c AccountStaffPassword) {
+	<form method="post" action={ templ.URL(components.Bound(ctx, c.PostHref)) } class="panel-card min-w-0" aria-labelledby="account-staffpassword-heading">
+		@accountCardHeading("account-staffpassword-heading", "App sign-in for staff")
+		<label class="flex items-center gap-2.5 text-[14px] leading-normal text-ink">
+			<input type="checkbox" name="staff_password_signin" value="on" class="min-h-11 w-11 accent-tappa-green" checked?={ c.On }/>
+			<span>My staff can sign in to the Taptime app with their email and a password.</span>
+		</label>
+		<p class="text-[13px] leading-normal text-ink/70">
+			Each person sets their password from a link sent to the email you registered for them. Signing in sets up no phone by itself: the phone is still set up at your workplace, as with an invitation.
 		</p>
 		<div>
 			<button type="submit" class="btn btn--line">Save</button>

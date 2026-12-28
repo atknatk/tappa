@@ -229,7 +229,7 @@ func TestSurface_AHalfClosedRefusalIsTheSameAnswer(t *testing.T) {
 	}
 	operatorauth.HoldComparisons(a, wait)
 	s, err := operator.New(a, surfLegal{}, surfTenants{}, surfTenants{}, surfTenants{}, surfTenants{}, surfTenants{}, surfTenants{}, surfTenants{},
-		surfApps{}, surfSecrets, surfVIES{}, surfLegal{}, surfHost, "https://taptime.mt", log)
+		surfApps{}, surfDeletions{}, surfSecrets, surfVIES{}, surfLegal{}, nil, surfHost, "https://taptime.mt", log)
 	if err != nil {
 		t.Fatal(err)
 	}

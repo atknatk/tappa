@@ -687,10 +687,27 @@ func statusViolation(s productFactSources) string {
 	if !strings.Contains(s.Mig03, "CHECK (status IN ('invited', 'active', 'deactivated'))") {
 		return "the employees table's status is no longer the three"
 	}
-	if why := laterAlterProblem(s.Migs, "00003_create_employees_sessions.sql", "employees", statusColumnRE, "employees_status_check"); why != "" {
+	if why := laterAlterProblem(withoutAnonymisedCheck(s.Migs), "00003_create_employees_sessions.sql", "employees", statusColumnRE, "employees_status_check"); why != "" {
 		return why
 	}
 	return ""
+}
+
+// anonymisedCheck is 00181's one statement that names employees.status (Q13 S6): it keeps an anonymised row
+// 'deactivated' and adds no status, so the three still hold. Only this exact text is set aside -- any other statement
+// of 00181 that touches the status, or an edit of this one, is still read by laterAlterProblem.
+const anonymisedCheck = "ALTER TABLE public.employees ADD CONSTRAINT employees_anonymised_stays_archived\n" +
+	"    CHECK (anonymised_at IS NULL OR status = 'deactivated');"
+
+func withoutAnonymisedCheck(migs map[string]string) map[string]string {
+	const file = "00181_mark_an_anonymised_person.sql"
+	body, ok := migs[file]
+	if !ok || strings.Count(body, anonymisedCheck) != 1 {
+		return migs
+	}
+	out := maps.Clone(migs)
+	out[file] = strings.Replace(body, anonymisedCheck, "", 1)
+	return out
 }
 
 var inviteEmailModeRE = regexp.MustCompile(`InviteDeliveryEmail\s*=\s*"email"`)
@@ -1501,7 +1518,7 @@ var guaranteeRE = regexp.MustCompile(`(?i)guarant`)
 // productRefusedPhrasings are the board's sentences this card withdrew, each with its
 // reason (productview.go). None may come back, on this page or any other public page.
 var productRefusedPhrasings = map[string]string{
-	"Nobody can decide":               "the self-review guard never meets a real review today (U10, backlog T148)",
+	"Nobody can decide":               "the self-review guard binds only a linked sign-in; an unlinked one and the owner may decide their own (U10, ADR 0037 §5, §8)",
 	"Taptime keeps no copy":           "an invitation is kept as a keyed hash, and with e-mail delivery it is mailed, not shown (U5)",
 	"moments later":                   "the window is a deployment setting with a default the page names",
 	"Pick any earlier day":            "the records list steps one day at a time (U2)",

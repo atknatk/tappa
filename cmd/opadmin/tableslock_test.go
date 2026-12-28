@@ -21,7 +21,7 @@ import (
 
 // tablesLockDirs are the test packages that take the operator-tables lock, relative to
 // this directory: internal/db EXCLUSIVE (opTx) and SHARED (TestOperatorDB_RunsAsTappaOperator
-// and opLiveFixture, OP-10), the others SHARED (internal/adminauth since M14-07; internal/domain/signup
+// and opLiveFixture, OP-10; the rollback rehearsal, M17-11), the others SHARED (internal/adminauth since M14-07; internal/domain/signup
 // and internal/handler since M14-08, whose registrations and panel identity tests commit identities).
 var tablesLockDirs = []string{".", "../../internal/db", "../../internal/handler/operator", "../../internal/operatorauth", "../../internal/adminauth", "../../internal/domain/signup", "../../internal/handler"}
 
@@ -31,7 +31,10 @@ var tablesLockStatements = map[string][]string{
 	".": {"sharedTablesLock"},
 	// M16-23: arHoldTablesLock takes it EXCLUSIVE, as opTx does, for the one internal/db test that
 	// COMMITS an admin row (TestActivationRequests_ConcurrentCollectionExactlyOnce's decider).
-	"../../internal/db":               {"TestOperatorDB_RunsAsTappaOperator", "arHoldTablesLock", "bfTxOpen", "opLiveFixture", "opTx"},
+	// M17-11's rollback rehearsal takes it SHARED, once, for its whole run: the README's ops block locks
+	// admin_users, and a Down walk beside it would outlast the block's lock_timeout and its retries.
+	"../../internal/db": {"TestOperatorDB_RunsAsTappaOperator", "TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing",
+		"arHoldTablesLock", "bfTxOpen", "opLiveFixture", "opTx"},
 	"../../internal/handler/operator": {"newE2E"},
 	"../../internal/operatorauth":     {"sharedTablesLock"},
 	// M14-07: the identity worlds commit identities; M14-09's audit: every committed admin row too
@@ -119,16 +122,44 @@ var tablesLockRowOutside = map[string]rowOutsideKind{
 	"../../internal/domain/checkin": rowOutsidePlain,
 	// main's M15-16 (brought into M14 before Deploy 1, 2026-10-27): claim_db_test.go's world commits
 	// its owner, and the forged-reviewer test a manager, each one plain INSERT INTO admin_users.
-	"../../internal/domain/claim":  rowOutsidePlain,
+	"../../internal/domain/claim": rowOutsidePlain,
+	// M17-28: the dated read's move-week world (dayread_db_test.go) commits its business's owner, one plain INSERT INTO
+	// admin_users through the owner connection, no lock.
+	"../../internal/domain/dayread": rowOutsidePlain,
+	// M17-31: the week lock's world (worklock_db_test.go) commits its business's owner and managers, each one plain
+	// INSERT INTO admin_users through the owner connection, no lock.
+	"../../internal/domain/worklock": rowOutsidePlain,
+	// M17-34: the Work Hours grid's world (grid_db_test.go) commits its business's head-office manager, one plain INSERT
+	// INTO admin_users through the owner connection, no lock.
+	"../../internal/domain/workhours/grid": rowOutsidePlain,
+	// M17-31: the unit-week row set's world (internal/domain/workhours/rows_db_test.go) commits its business's
+	// managers, each one plain INSERT INTO admin_users through the owner connection, no lock.
+	"../../internal/domain/workhours": rowOutsidePlain,
+	// M17-22: leave's world (fixture_db_test.go) commits its business's owner and managers, each one plain INSERT INTO
+	// admin_users through the owner connection, no lock.
+	"../../internal/domain/leave":  rowOutsidePlain,
 	"../../internal/domain/ledger": rowOutsidePlain,
 	"../../internal/domain/legal":  rowOutsidePlain,
 	"../../internal/domain/manual": rowOutsidePlain,
+	// M17-50: review_db_test.go's world commits its business's owner and managers, each one plain INSERT INTO
+	// admin_users through the owner connection, no lock (the promotion scenario, which UPDATEs a row, is
+	// internal/db's, under its exclusive rule).
+	"../../internal/domain/review": rowOutsidePlain,
+	// M16-63: the retention count's world (count_db_test.go) commits each business's owner, one plain INSERT INTO
+	// admin_users through the owner connection, no lock.
+	"../../internal/domain/retention": rowOutsidePlain,
+	// M17-14: the shift plan's world (fixture_db_test.go) commits its business's owner and managers, each one plain
+	// INSERT INTO admin_users through the owner connection, no lock.
+	"../../internal/domain/shifts": rowOutsidePlain,
 	"../../internal/domain/tenant": rowOutsidePlain,
-	"../../internal/apikey":        rowOutsidePlain,
-	"../../internal/egress":        rowOutsidePlain,
-	"../../internal/encode":        rowOutsidePlain,
-	"../../internal/invite":        rowOutsidePlain,
-	"../../internal/sandbox":       rowOutsidePlain,
+	// M17-29: the void's world (void_db_test.go) commits its business's owner and managers, each one plain INSERT INTO
+	// admin_users through the owner connection, no lock.
+	"../../internal/domain/void": rowOutsidePlain,
+	"../../internal/apikey":      rowOutsidePlain,
+	"../../internal/egress":      rowOutsidePlain,
+	"../../internal/encode":      rowOutsidePlain,
+	"../../internal/invite":      rowOutsidePlain,
+	"../../internal/sandbox":     rowOutsidePlain,
 	// Issue #37 (ADR 0047): the authorization server's tests -- internal/oauth's world
 	// (server_db_test.go) and the token endpoint's rig (internal/handler/oauthapi's
 	// surface_db_test.go) -- each commit their business's owner as one plain INSERT INTO admin_users

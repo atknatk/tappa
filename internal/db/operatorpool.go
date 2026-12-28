@@ -586,6 +586,18 @@ func (o *OperatorDB) DisableTenantAPI(ctx context.Context, sessionHash string, t
 	return DisableTenantAPI(ctx, o.pool, sessionHash, tenantID)
 }
 
+// SetRMSConnected is op_set_rms_connected (operator.go) -- M17-42: the overview's "Mark connected" /
+// "Clear the mark" forms. One statement.
+func (o *OperatorDB) SetRMSConnected(ctx context.Context, sessionHash string, tenantID uuid.UUID, on bool) error {
+	return SetRMSConnected(ctx, o.pool, sessionHash, tenantID, on)
+}
+
+// SetFeedCorrections is op_set_feed_corrections (operator.go) -- M17-42: the overview's "Open the
+// correction feed" / "Close it" forms. One statement.
+func (o *OperatorDB) SetFeedCorrections(ctx context.Context, sessionHash string, tenantID uuid.UUID, on bool) error {
+	return SetFeedCorrections(ctx, o.pool, sessionHash, tenantID, on)
+}
+
 // The method below is internal/handler/operator's PlaqueStore (M10 OP-13, phase B): the
 // /operator/tenants/{id}/plaques screen's one read. Same shape as the eleven above; on the
 // POOL its two statements are two implicit transactions -- the method itself is driven on

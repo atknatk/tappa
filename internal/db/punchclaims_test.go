@@ -88,6 +88,8 @@ func pcBuildWorld(t *testing.T, d *DB) pcWorld {
 	}); err != nil {
 		t.Fatalf("pcBuildWorld: %v", err)
 	}
+	// The two managers write 'ok' manual records: head office (M17-04: 00136 bears them 'locations').
+	asHeadOfficeForTest(t, w.admin, w.admin2)
 	return w
 }
 
@@ -260,14 +262,45 @@ func TestRLS_PunchClaims_TenantIsolation(t *testing.T) {
 	})
 }
 
+// pcDeciderKeyTry is a rejection of claim naming decider, as the migration role, in a transaction that is
+// always rolled back and in which the decision trigger's function is re-made to RETURN NEW (CREATE OR REPLACE
+// takes no table lock; the replacement is never committed): the one way to reach the decider's key since 00134's
+// trigger reads the decider first.
+func pcDeciderKeyTry(t *testing.T, owner *DB, tenant, claim, decider uuid.UUID) error {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := owner.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if rb := tx.Rollback(ctx); rb != nil && !errors.Is(rb, pgx.ErrTxClosed) {
+			t.Errorf("rollback: %v", rb)
+		}
+	}()
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `CREATE OR REPLACE FUNCTION public.tappa_check_punch_claim_decision() RETURNS trigger
+	                           LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp
+	                           AS $$ BEGIN RETURN NEW; END; $$`); err != nil {
+		t.Fatalf("stand the trigger aside: %v", err)
+	}
+	_, err = tx.Exec(ctx, pcInsertDecision, tenant, claim, "rejected", decider, nil, nil)
+	return err
+}
+
 // TestRLS_PunchClaims_AForeignRowIsRefusedByTheKey: a claim on another tenant's anchor, a decision
 // on another tenant's claim and an approval naming another tenant's record. In the claimant's OWN
 // context tappa_app's trigger cannot see the foreign row, which is stamped with the context's own
 // tenant, and refuses it (23514 -- 00068's header: such a row is never deferred). The composite keys
 // are proven where the trigger does defer: the migration role with no context, which RLS does not
 // bind and whose context matches no stamp -- there each is refused by its key (23503), which a key
-// on the id alone would let through. The decider's key is reached from tappa_app too (no trigger
-// reads admin_users).
+// on the id alone would let through. The decider's key is proven the same way: since 00134 (M17-50) the
+// trigger reads the decider's membership and refuses another tenant's admin before the key
+// (claim_decision_needs_active_decider) in ANY context, no context included -- so the key is reached only with the
+// trigger stood aside in a rolled-back transaction (pcDeciderKeyTry), where it answers (23503) -- CONTROL: the same
+// row naming the claim's own admin is written there.
 func TestRLS_PunchClaims_AForeignRowIsRefusedByTheKey(t *testing.T) {
 	app := appDB(t)
 	assertAppRole(t, app)
@@ -298,9 +331,16 @@ func TestRLS_PunchClaims_AForeignRowIsRefusedByTheKey(t *testing.T) {
 		pcWant(t, c.name+" (tappa_app, own context)", pcTry(t, app, a.tenant, c.sql, c.args...), "23514", c.appMsg)
 		pcWant(t, c.name+" (migration role, no context)", pcOwnerTry(t, owner, c.sql, c.args...), "23503", c.key)
 	}
+	// 00134 (M17-50): the BEFORE trigger's active-decider arm answers before the key is checked; the key
+	// (punch_claim_decisions_decided_by_fk) stays beneath it.
 	pcWant(t, "a decision by another tenant's admin",
 		pcTry(t, app, a.tenant, pcInsertDecision, a.tenant, claimA, "rejected", b.admin, nil, nil),
-		"23503", "punch_claim_decisions_decided_by_fk")
+		"23514", "claim_decision_needs_active_decider")
+	pcWant(t, "a decision by another tenant's admin (the trigger stood aside)",
+		pcDeciderKeyTry(t, owner, a.tenant, claimA, b.admin), "23503", "punch_claim_decisions_decided_by_fk")
+	if e := pcDeciderKeyTry(t, owner, a.tenant, claimA, a.admin); e != nil {
+		t.Fatalf("CONTROL: the claim's own admin's decision (the trigger stood aside) was refused: %v", e)
+	}
 	// Positive controls: the same approval with A's own record and admin is written, in both roles.
 	if e := pcTry(t, app, a.tenant, pcInsertDecision, a.tenant, claimA, "approved", a.admin, a.inAt.Add(8*time.Hour), manualA); e != nil {
 		t.Fatalf("positive control: A's own approval was refused: %v", e)
@@ -595,6 +635,7 @@ func TestPunchClaimDecisions_TheApprovalIsTheClaimedHalf(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("an admin row with the claimant's id: %v", err)
 	}
+	asHeadOfficeForTest(t, w.employee)
 	twin := pcManual(t, app, w, w.employee, "out", at, w.employee)
 
 	for _, c := range []struct {
@@ -622,7 +663,8 @@ func TestPunchClaimDecisions_TheApprovalIsTheClaimedHalf(t *testing.T) {
 		{"an approval at another moment than its record", "approved", w.admin, at, elsewhen, "23514", "not at the approved moment"},
 		{"an approval whose record another admin entered", "approved", w.admin, at, byAdmin2, "23514", "entered by somebody else"},
 		{"the claimant deciding", "approved", w.employee, at, twin, "23514", "the decider is the claimant"},
-		{"a decider who is no admin", "rejected", uuid.New(), nil, nil, "23503", "punch_claim_decisions_decided_by_fk"},
+		// 00134 (M17-50): the active-decider arm answers before the key (punch_claim_decisions_decided_by_fk).
+		{"a decider who is no admin", "rejected", uuid.New(), nil, nil, "23514", "claim_decision_needs_active_decider"},
 	} {
 		pcWant(t, c.name, pcTry(t, app, w.tenant, pcInsertDecision, w.tenant, claim, c.outcome, c.by, c.approved, c.record), c.code, c.msg)
 	}
@@ -877,7 +919,8 @@ func TestPunchClaims00068_OpensWithASecondsLockTimeoutAndLocksBeforeItLooks(t *t
 // file. The behavioural tests above prove what each one DOES; this pins that each is THERE, for the
 // objects no behaviour can see go missing (punch_claims_tenant_created_idx, the queue's read, has no
 // semantics a test could observe) and as the second net under the rest: a key turned tenant-less, a
-// policy without its NULLIF, a trigger disabled or rebound.
+// policy without its NULLIF, a trigger disabled or rebound. One line is not 00068's: 00161 (M17-31) binds the week
+// lock's belt on the decisions (punch_claim_decisions_hr_week_is_open), and the pin reads HEAD.
 const pc00068Catalogue = `
 con punch_claim_decisions punch_claim_decisions_claim_fk FOREIGN KEY (claim_id, tenant_id) REFERENCES punch_claims(id, tenant_id) ON DELETE RESTRICT
 con punch_claim_decisions punch_claim_decisions_decided_by_fk FOREIGN KEY (decided_by, tenant_id) REFERENCES admin_users(id, tenant_id) ON DELETE RESTRICT
@@ -904,6 +947,7 @@ idx punch_claims CREATE UNIQUE INDEX punch_claims_one_per_anchor ON public.punch
 idx punch_claims CREATE UNIQUE INDEX punch_claims_pkey ON public.punch_claims USING btree (id)
 pol punch_claim_decisions punch_claim_decisions_tenant_isolation * true (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) | (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 pol punch_claims punch_claims_tenant_isolation * true (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) | (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+trg punch_claim_decisions O CREATE TRIGGER punch_claim_decisions_hr_week_is_open BEFORE INSERT ON public.punch_claim_decisions FOR EACH ROW EXECUTE FUNCTION tappa_hr_punch_week_is_open()
 trg punch_claim_decisions O CREATE TRIGGER punch_claim_decisions_no_mutation BEFORE DELETE OR UPDATE ON public.punch_claim_decisions FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()
 trg punch_claim_decisions O CREATE TRIGGER punch_claim_decisions_no_truncate BEFORE TRUNCATE ON public.punch_claim_decisions FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()
 trg punch_claim_decisions O CREATE TRIGGER punch_claim_decisions_validate BEFORE INSERT ON public.punch_claim_decisions FOR EACH ROW EXECUTE FUNCTION tappa_check_punch_claim_decision()

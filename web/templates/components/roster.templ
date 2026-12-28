@@ -155,6 +155,9 @@ templ RosterActions(v RosterActionsView) {
 				<span class="font-mono text-xs text-ink/70">{ v.SinceLine }</span>
 			}
 		</div>
+		if v.CardHref != "" {
+			<a class="btn btn--line self-start" href={ templ.URL(v.CardHref) }>Open card<span class="sr-only">{ " — " + v.Name }</span></a>
+		}
 		if v.SummaryFailed {
 			// §4.6: the summary was asked and did not answer, so the card says it does
 			// not know rather than reading as "never signed in".
@@ -290,6 +293,10 @@ templ RosterActions(v RosterActionsView) {
 				} else if ownerOnlyAlone(v.CanChangeEmail, v.ExternalRefAction, v.CanChangeExternalRef) {
 					<p class="text-xs text-ink/85">Only the business owner can change an address.</p>
 				}
+				if v.ManagerInviteHref != "" {
+					// M17-51: the owner's shortcut to the Managers page, the form filled with this person.
+					<a class="btn btn--line self-start" href={ templ.SafeURL(v.ManagerInviteHref) }>Invite as manager<span class="sr-only">{ " — " + v.Name }</span></a>
+				}
 			</div>
 			// THE INTEGRATION IDENTITY (M11 API-1, K-18). The customer's HR/ERP system
 			// addresses this person by it once the API is on, so binding the people who
@@ -336,34 +343,36 @@ templ RosterActions(v RosterActionsView) {
 					}
 				</div>
 			}
-			<form
-				method="post"
-				action={ templ.URL(Bound(ctx, v.MoveAction)) }
-				class="flex min-w-0 flex-col gap-3 border-t border-dashed border-line pt-4"
-				aria-label="Where"
-			>
-				<h3 class="font-display text-base font-bold tracking-tight text-ink">Where</h3>
-				@hiddenFields(v.Hidden)
-				// THE FIELDS ARE NAMED to_location AND to_department, not location and
-				// department: those two names belong to the FILTERS this form is also
-				// carrying back, and one name for two meanings would make saving a move
-				// silently narrow the list the manager returns to.
-				//
-				// 🔴 THE VENUE HAS NO EMPTY OPTION AND THE DEPARTMENT DOES. A move places
-				// somebody (MoveEmployee writes a venue, never NULL; a NULL home venue
-				// exists only for a row the integration manages, K-14), so "no venue" is
-				// not a destination, and offering it would offer a submission the server
-				// can only refuse. department_id IS nullable — a bar does not model
-				// departments — so "No department" is a real choice.
-				<div class="grid grid-cols-1 gap-3.5 md:grid-cols-[repeat(auto-fit,minmax(160px,1fr))]">
-					@placementSelect("move-location", "to_location", "Venue", "", v.LocationID, v.Locations)
-					@placementSelect("move-department", "to_department", "Department", "No department", v.DepartmentID, v.Departments)
-				</div>
-				<div class="flex flex-wrap items-center gap-3">
-					<button type="submit" class="btn btn--line">Save placement</button>
-					<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.CloseHref) }>Close</a>
-				</div>
-			</form>
+			if !v.HeadOfficeOnly {
+				<form
+					method="post"
+					action={ templ.URL(Bound(ctx, v.MoveAction)) }
+					class="flex min-w-0 flex-col gap-3 border-t border-dashed border-line pt-4"
+					aria-label="Where"
+				>
+					<h3 class="font-display text-base font-bold tracking-tight text-ink">Where</h3>
+					@hiddenFields(v.Hidden)
+					// THE FIELDS ARE NAMED to_location AND to_department, not location and
+					// department: those two names belong to the FILTERS this form is also
+					// carrying back, and one name for two meanings would make saving a move
+					// silently narrow the list the manager returns to.
+					//
+					// 🔴 THE VENUE HAS NO EMPTY OPTION AND THE DEPARTMENT DOES. A move places
+					// somebody (MoveEmployee writes a venue, never NULL; a NULL home venue
+					// exists only for a row the integration manages, K-14), so "no venue" is
+					// not a destination, and offering it would offer a submission the server
+					// can only refuse. department_id IS nullable — a bar does not model
+					// departments — so "No department" is a real choice.
+					<div class="grid grid-cols-1 gap-3.5 md:grid-cols-[repeat(auto-fit,minmax(160px,1fr))]">
+						@placementSelect("move-location", "to_location", "Venue", "", v.LocationID, v.Locations)
+						@placementSelect("move-department", "to_department", "Department", "No department", v.DepartmentID, v.Departments)
+					</div>
+					<div class="flex flex-wrap items-center gap-3">
+						<button type="submit" class="btn btn--line">Save placement</button>
+						<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.CloseHref) }>Close</a>
+					</div>
+				</form>
+			}
 			if v.BusinessDay != nil {
 				// M15-07: where this person's business day starts and where that comes from.
 				@DayCutoffBlock(*v.BusinessDay)
@@ -381,45 +390,94 @@ templ RosterActions(v RosterActionsView) {
 				</p>
 				<a class="btn btn--line self-start" href={ templ.URL(v.RecordHref) }>Enter a record by hand</a>
 			</section>
-			<section class="flex flex-col gap-2.5 rounded-xl border border-tomato p-3.5" aria-label="Deactivate">
-				<h3 class="font-display text-base font-bold tracking-tight text-ink">Deactivate</h3>
-				if v.CanDeactivate {
-					if v.Confirming {
-						<p class="text-sm text-ink">
-							Deactivating { v.Name } stops their taps from being accepted. Taptime has no
-							way to undo it: bringing them back means adding them again as a new person,
-							and their old records stay where they are.
-						</p>
-						<div class="flex flex-wrap items-center gap-3">
-							<form method="post" action={ templ.URL(Bound(ctx, v.DeactivateAction)) }>
-								@hiddenFields(v.Hidden)
-								// THE ONE-SHOT CONFIRMATION. Its twin is an HttpOnly cookie bound
-								// to this person, so this field alone proves nothing and its
-								// absence refuses the write (user decision, 2026-08-08).
-								<input type="hidden" name={ v.ConfirmField } value={ v.ConfirmToken }/>
-								<button type="submit" class="btn btn--danger">Yes, deactivate</button>
-							</form>
-							<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.CloseHref) }>Cancel</a>
-						</div>
+			if v.HeadOfficeOnly {
+				<p class="border-t border-dashed border-line pt-4 text-xs text-ink/85">Only the owner or head office can move, deactivate or bring somebody back.</p>
+			} else {
+				<section class="flex flex-col gap-2.5 rounded-xl border border-tomato p-3.5" aria-label="Deactivate">
+					<h3 class="font-display text-base font-bold tracking-tight text-ink">Deactivate</h3>
+					if v.CanDeactivate {
+						if v.Confirming {
+							<p class="text-sm text-ink">
+								Deactivating { v.Name } stops their taps from being accepted. Their old records
+								stay where they are. Bringing them back later needs a new activation link.
+							</p>
+							<div class="flex flex-wrap items-center gap-3">
+								<form method="post" action={ templ.URL(Bound(ctx, v.DeactivateAction)) } class="flex flex-col gap-2.5">
+									@hiddenFields(v.Hidden)
+									// THE ONE-SHOT CONFIRMATION. Its twin is an HttpOnly cookie bound
+									// to this person, so this field alone proves nothing and its
+									// absence refuses the write (user decision, 2026-08-08).
+									<input type="hidden" name={ v.ConfirmField } value={ v.ConfirmToken }/>
+									// M17-07: the last working day -- today in the business's zone unless changed.
+									<div class="field-stack">
+										<label class="lbl" for="termination-date">Last working day</label>
+										<input
+											class="field-input field-input--mono"
+											id="termination-date"
+											type="date"
+											name={ v.TerminationField }
+											value={ v.Today }
+											max={ v.Today }
+											aria-describedby="termination-date-help"
+										/>
+										<p id="termination-date-help" class="field-help">
+											Today, unless they stopped working earlier.
+										</p>
+									</div>
+									<button type="submit" class="btn btn--danger self-start">Yes, deactivate</button>
+								</form>
+								<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.CloseHref) }>Cancel</a>
+							</div>
+						} else {
+							// §5 row 4: their taps are refused AND recorded, and nothing they
+							// recorded is removed -- never "they can no longer tap".
+							<p class="text-sm text-ink">
+								Their own taps are refused from now on. Every record they made stays, and
+								still counts.
+							</p>
+							<a class="btn btn--danger self-start" href={ templ.URL(v.ConfirmHref) }>Deactivate</a>
+							<p class="text-xs text-ink/70">Asks first, and asks for their last working day.</p>
+						}
 					} else {
-						// §5 row 4: their taps are refused AND recorded, and nothing they
-						// recorded is removed -- never "they can no longer tap".
 						<p class="text-sm text-ink">
-							Their own taps are refused from now on. Every record they made stays, and
-							still counts.
+							Their taps are refused, and every refusal is still recorded.
 						</p>
-						<a class="btn btn--danger self-start" href={ templ.URL(v.ConfirmHref) }>Deactivate</a>
-						<p class="text-xs text-ink/70">Asks first. It cannot be undone afterwards.</p>
+						<p class="text-xs text-ink/85">
+							Their taps are already being refused. Deactivating again would change nothing.
+						</p>
+						// M17-07 (ADR 0052 K3): the way back -- two steps, like deactivation's.
+						if v.Anonymised {
+							if v.AnonymisedMarker != "" {
+								<span class="inline-flex items-center self-start rounded-full border border-ink/50 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wide text-ink/70">{ v.AnonymisedMarker }</span>
+							}
+						} else if v.CanUnarchive {
+							if v.Unarchiving {
+								<p class="text-sm text-ink">
+									Bringing { v.Name } back signs their phones out and cancels every activation
+									link they were sent. To record time again they need a new activation link.
+									Their old records stay where they are.
+								</p>
+								<div class="flex flex-wrap items-center gap-3">
+									<form method="post" action={ templ.URL(Bound(ctx, v.UnarchiveAction)) }>
+										@hiddenFields(v.Hidden)
+										<input type="hidden" name={ v.ConfirmField } value={ v.UnarchiveToken }/>
+										<button type="submit" class="btn btn--line">Yes, bring them back</button>
+									</form>
+									<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.CloseHref) }>Cancel</a>
+								</div>
+							} else {
+								<a class="btn btn--line self-start" href={ templ.URL(v.UnarchiveHref) }>Bring them back</a>
+								<p class="text-xs text-ink/70">Asks first. They come back through a new activation link.</p>
+							}
+						} else if v.ExternalRef != "" {
+							// #3b: an integration-managed row comes back through the integration (a new row, K-25).
+							<p class="text-xs text-ink/85">
+								Your connected system manages this person. To bring them back, add them again there.
+							</p>
+						}
 					}
-				} else {
-					<p class="text-sm text-ink">
-						Their taps are refused, and every refusal is still recorded.
-					</p>
-					<p class="text-xs text-ink/85">
-						Their taps are already being refused. Deactivating again would change nothing.
-					</p>
-				}
-			</section>
+				</section>
+			}
 		</div>
 	</section>
 }
@@ -626,7 +684,7 @@ templ RosterFilterBar(v RosterFilterView) {
 					type="text"
 					name="name"
 					value={ v.Name }
-					placeholder="Part of a name"
+					placeholder={ nameFilterHint(v.Card != nil) }
 					autocomplete="off"
 					spellcheck="false"
 				/>
@@ -634,6 +692,10 @@ templ RosterFilterBar(v RosterFilterView) {
 			@rosterSelect("filter-location", "location", "Home venue", "All venues", v.LocationID, v.Locations)
 			if len(v.Departments) > 0 {
 				@rosterSelect("filter-department", "department", "Department", "All departments", v.DepartmentID, v.Departments)
+			}
+			if v.Card != nil {
+				@rosterSelect("filter-employment", "employment", "Employment", "Any employment", v.Card.Employment, v.Card.Employments)
+				@rosterSelect("filter-pay", "pay", "Pay type", "Any pay type", v.Card.Pay, v.Card.Pays)
 			}
 			<div class="flex flex-wrap items-center gap-3">
 				<button type="submit" class="btn btn--line">Apply</button>

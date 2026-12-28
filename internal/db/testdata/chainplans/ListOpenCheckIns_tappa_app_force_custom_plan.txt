@@ -1,0 +1,46 @@
+Limit
+  ->  Result
+        ->  Incremental Sort
+              Sort Key: t.occurred_at, t.id
+              Presorted Key: t.occurred_at
+              ->  Result
+                    One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = '00000000-0000-4000-8000-00000000f157'::uuid)
+                    ->  Nested Loop Left Join
+                          Join Filter: (l.id = t.location_id)
+                          ->  Nested Loop Anti Join
+                                ->  Nested Loop Left Join
+                                      Join Filter: (e.id = t.employee_id)
+                                      ->  Nested Loop Left Join
+                                            Filter: ((n.type IS DISTINCT FROM 'out'::text) OR (tappa_checkout_class(t.occurred_at, false, false, false, n.occurred_at, n.business_day_start) IS DISTINCT FROM 'closes'::text))
+                                            ->  Index Scan Backward using t157_chain_copy_tenant_id_occurred_at_idx on t157_chain_copy t
+                                                  Index Cond: ((tenant_id = '00000000-0000-4000-8000-00000000f157'::uuid) AND (occurred_at >= '2026-12-15 00:00:00+00'::timestamp with time zone) AND (occurred_at < '2026-12-22 07:21:32.134157+00'::timestamp with time zone))
+                                                  Filter: ((NOT practice) AND (type = 'in'::text))
+                                            ->  Limit
+                                                  ->  Result
+                                                        One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = '00000000-0000-4000-8000-00000000f157'::uuid)
+                                                        ->  Nested Loop Anti Join
+                                                              ->  Index Scan using t157_chain_copy_tenant_id_employee_id_occurred_at_id_idx on t157_chain_copy n
+                                                                    Index Cond: ((tenant_id = '00000000-0000-4000-8000-00000000f157'::uuid) AND (employee_id = t.employee_id) AND (ROW(occurred_at, id) > ROW(t.occurred_at, t.id)))
+                                                              ->  Result
+                                                                    One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = '00000000-0000-4000-8000-00000000f157'::uuid)
+                                                                    ->  Index Only Scan using transaction_voids_one_per_record on transaction_voids v_1
+                                                                          Index Cond: ((tenant_id = '00000000-0000-4000-8000-00000000f157'::uuid) AND (transaction_id = n.id))
+                                      ->  Materialize
+                                            ->  Result
+                                                  One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = '00000000-0000-4000-8000-00000000f157'::uuid)
+                                                  ->  Index Scan using employees_tenant_updated_idx on employees e
+                                                        Index Cond: (tenant_id = '00000000-0000-4000-8000-00000000f157'::uuid)
+                                ->  Result
+                                      One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = '00000000-0000-4000-8000-00000000f157'::uuid)
+                                      ->  Index Only Scan using transaction_voids_one_per_record on transaction_voids v
+                                            Index Cond: ((tenant_id = '00000000-0000-4000-8000-00000000f157'::uuid) AND (transaction_id = t.id))
+                          ->  Materialize
+                                ->  Result
+                                      One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = '00000000-0000-4000-8000-00000000f157'::uuid)
+                                      ->  Index Scan using locations_tenant_external_ref_key on locations l
+                                            Index Cond: (tenant_id = '00000000-0000-4000-8000-00000000f157'::uuid)
+        SubPlan 1
+          ->  Result
+                One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = '00000000-0000-4000-8000-00000000f157'::uuid)
+                ->  Index Only Scan using t157_chain_copy_tenant_id_employee_id_occurred_at_idx1 on t157_chain_copy p
+                      Index Cond: ((tenant_id = '00000000-0000-4000-8000-00000000f157'::uuid) AND (employee_id = t.employee_id) AND (occurred_at > t.occurred_at))

@@ -88,6 +88,12 @@ var confirmGates = map[string]confirmGate{
 	"confirmActionSignOutPhones": {replayWritesAfterAnUndo,
 		"RevokeSessionsForEmployee and RevokeAppDevicesForEmployee carry `revoked_at IS NULL` (db/queries/sessions.sql, appdevices.sql) and SignOutPhones writes its trail row only when a session or an app device was revoked: a second spend is ErrNoLiveSessions (problem=no-phones) with no audit row; a session issued since (a re-activation) re-arms it",
 		[]string{"TestStaffDB_ASecondSignOutWritesNothing", "TestPanelSignOutDB_TheConfirmedPostRevokesEverySessionAndTrailsTheCount", "TestStaffDB_ConcurrentSignOutsRevokeEachSessionOnce"}},
+	// M17-07: UnarchiveEmployee matches only `status = 'deactivated'`; a second spend is ErrNotArchived
+	// (problem=not-archived) with nothing written and no trail row -- unless the person was archived
+	// again inside the TTL, which re-arms it (the same head-office act on the same person, its own trail row).
+	"confirmActionUnarchive": {replayWritesAfterAnUndo,
+		"UnarchiveEmployee carries `status = 'deactivated'` (db/queries/employees.sql) and Unarchive refuses a person who is not archived before anything is written: a second spend is ErrNotArchived (problem=not-archived) with no audit row; an archive since re-arms it",
+		[]string{"TestUnarchiveDB_ASecondUnarchiveWritesNothing", "TestPanelUnarchiveDB_TheGateIsEnforcedOnTheServer"}},
 	"confirmActionApproveClaim": {replayWritesNothing,
 		"a decided claim is ErrAlreadyDecided before the manual write (internal/domain/claim decide.go), and punch_claim_decisions carries UNIQUE (tenant_id, claim_id) (00068)",
 		[]string{"TestDecideDB_AnApprovalIsOneRecordOneDecisionAndTwoTrailRows"}},

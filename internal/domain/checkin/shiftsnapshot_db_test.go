@@ -199,7 +199,7 @@ func TestRecordDB_OnlyADirectedTapRecordsAShift(t *testing.T) {
 		t.Errorf("a reject recorded a shift: %s %+v", str(s.source), s)
 	}
 
-	author := uuid.New()
+	author := w.manualWriter(w.kf) // 00133 (M17-49): an active login of the business
 	manual := w.nfc(w.kf, w.employeeOnTheHierarchy(w.kf, &w.kfVenue), w.kfTag, w.kf, 0, w.kfOnNet)
 	manual.Channel, manual.EnteredBy, manual.CMACVerified = tap.ChannelManual, &author, false
 	m := recordAt(t, w.svc, w.ctx, tuesday0900, manual)

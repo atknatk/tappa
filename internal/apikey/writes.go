@@ -109,6 +109,10 @@ type Outcome struct {
 // the claim included -- so a failed write leaves no ledger row and a retry runs it again.
 type WorkFunc func(ctx context.Context, tx pgx.Tx) (Outcome, error)
 
+// markAPISourceSQL is the source marker's one statement (R5d's allowed form): transaction-local, the
+// third argument the literal true.
+const markAPISourceSQL = `SELECT set_config('tappa.admin_actor_source', 'api', true)`
+
 // Writes is the runner. Its one dependency is WithTenant (§7).
 type Writes struct {
 	data Database
@@ -155,6 +159,14 @@ func (w *Writes) Run(ctx context.Context, req WriteRequest, work WorkFunc) (out 
 		return Outcome{}, false, fmt.Errorf("api key: the lazy delete: %w", err)
 	}
 	err = w.data.WithTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// THE SOURCE MARKER (M17-05): a /v1 write is made for no panel admin, so it names its source
+		// instead -- the explicit, transaction-local mark the actor-reading triggers accept in place of
+		// an actor (M17-49's belts; 00126's scope arms accept no source and the API writes no scope).
+		// This runner and the migrations are the only writers of it (redline-check.sh R5d). It takes no
+		// lock, so the key's own row below is still the first statement that does.
+		if _, err := tx.Exec(ctx, markAPISourceSQL); err != nil {
+			return fmt.Errorf("api key: mark the write's source: %w", err)
+		}
 		q := store.New(tx)
 		if w.beforeKey != nil {
 			w.beforeKey(ctx)

@@ -187,12 +187,16 @@ var panelMeasuredTemplates = map[string]int{
 	"pages/manualentry.templ":    1, // a record typed by hand
 	"pages/billing.templ":        2, // Billing and freezing a month
 	"pages/apikeys.templ":        1, // Developers
-	"pages/admininvites.templ":   1, // Managers
+	"pages/admininvites.templ":   2, // Managers and its link screen (M17-51)
 	"pages/linkbusinesses.templ": 1, // Your other businesses
 	"pages/policychange.templ":   2, // a rule change and a rule version
 	"pages/employees.templ":      2, // the invitation, shown and e-mailed
+	"pages/employeecard.templ":   3, // the person card, its edit page and the dictionary screens (M17-06)
+	"pages/anonymise.templ":      1, // anonymising an archived person (Q13 S6)
+	"pages/retention.templ":      1, // anonymising the people past retention (Q13 S7)
 	"pages/daycutoff.templ":      1, // reviewing a business day change
 	"pages/liveqrcode.templ":     1, // a live QR screen's pairing code (M16-20)
+	"pages/hrsettings.templ":     2, // head office's HR settings and its "not available" state (M17-24)
 }
 
 // readPanelMeasureMarkers counts the marker in every template against the list above.

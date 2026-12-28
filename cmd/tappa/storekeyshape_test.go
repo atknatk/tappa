@@ -217,10 +217,11 @@ var storeSurface = map[string]string{
 	// M11 API-6: the API's employee (employees.sql), K-25's budget and the owner's alert (audit.sql)
 	// and the invitation queue (invitequeue.sql). No address is returned (has_email / same_email are
 	// booleans computed in SQL), no code and no hash; ids, names, instants and counts.
-	"CountPanelEmployeesByStatus":    "(context.Context, CountPanelEmployeesByStatusParams{LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName *string; TenantID uuid.UUID}) ([]CountPanelEmployeesByStatusRow{Status string; Everyone int64; Matching int64}, error)",
+	"CountPanelEmployeesByStatus":    "(context.Context, CountPanelEmployeesByStatusParams{TenantID uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName *string; EmploymentType *string; RegistrationStatus *string; PayType *string; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]CountPanelEmployeesByStatusRow{Status string; Everyone int64; Matching int64}, error)",
 	"GetPanelPersonSummary":          "(context.Context, GetPanelPersonSummaryParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetPanelPersonSummaryRow{ID uuid.UUID; Status string; Role *string; InvitedAt *time.Time; ActivatedAt *time.Time; DeactivatedAt *time.Time; LiveSessions int64; FirstSessionAt *time.Time; SessionLastUsedAt *time.Time; LiveAppDevices int64}, error)",
-	"ListLastTapsForEmployees":       "(context.Context, ListLastTapsForEmployeesParams{EmployeeIds []uuid.UUID; TenantID uuid.UUID}) ([]ListLastTapsForEmployeesRow{EmployeeID uuid.UUID; OccurredAt time.Time; Verdict string; Channel string}, error)",
-	"ListRecentTapsForEmployee":      "(context.Context, ListRecentTapsForEmployeeParams{TenantID uuid.UUID; EmployeeID *uuid.UUID}) ([]ListRecentTapsForEmployeeRow{OccurredAt time.Time; Type *string; Verdict string; Channel string; ReviewOutcome *string}, error)",
+	"ListLastTapsForEmployees":       "(context.Context, ListLastTapsForEmployeesParams{EmployeeIds []uuid.UUID; TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListLastTapsForEmployeesRow{EmployeeID uuid.UUID; OccurredAt time.Time; Verdict string; Channel string}, error)",
+	"ListPersonUnitAssignmentsUpTo":  "(context.Context, ListPersonUnitAssignmentsUpToParams{TenantID uuid.UUID; EmployeeID uuid.UUID; AsOf pgtype.Date}) ([]ListPersonUnitAssignmentsUpToRow{ID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	"ListRecentTapsForEmployee":      "(context.Context, ListRecentTapsForEmployeeParams{TenantID uuid.UUID; EmployeeID *uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListRecentTapsForEmployeeRow{OccurredAt time.Time; Type *string; Verdict string; Channel string; ReviewOutcome *string}, error)",
 	"RetireUndeliveredInvites":       "(context.Context, RetireUndeliveredInvitesParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int64, error)",
 	"CountRecentSentInvites":         "(context.Context, CountRecentSentInvitesParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int32, error)",
 	"FailInviteRequest":              "(context.Context, FailInviteRequestParams{Due *time.Time; TenantID uuid.UUID; EmployeeID uuid.UUID; LeaseUntil *time.Time}) (int32, error)",
@@ -230,7 +231,7 @@ var storeSurface = map[string]string{
 	"CountAPIDeactivations":          "(context.Context, CountAPIDeactivationsParams{TenantID uuid.UUID; KeyID uuid.UUID}) (CountAPIDeactivationsRow{Deactivations int32; Oldest time.Time}, error)",
 	"CreateEmployeeFromAPI":          "(context.Context, CreateEmployeeFromAPIParams{ExternalRef *string; EmployeeCode *string; FirstName *string; LastName *string; FullName string; Email *string; TenantID uuid.UUID}) (CreateEmployeeFromAPIRow{ID uuid.UUID; ExternalRef *string; EmployeeCode *string; FirstName *string; LastName *string; FullName string; Status string; HasEmail bool}, error)",
 	"DeferInviteRequest":             "(context.Context, DeferInviteRequestParams{Due *time.Time; TenantID uuid.UUID; EmployeeID uuid.UUID; LeaseUntil *time.Time}) (*time.Time, error)",
-	"DeleteInviteRequest":            "(context.Context, DeleteInviteRequestParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (error)",
+	"DeleteInviteRequest":            "(context.Context, DeleteInviteRequestParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int64, error)",
 	"EnqueueInviteRequest":           "(context.Context, EnqueueInviteRequestParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (uuid.UUID, error)",
 	"FindLinkableEmployeeByEmail":    "(context.Context, FindLinkableEmployeeByEmailParams{Email string; TenantID uuid.UUID}) (FindLinkableEmployeeByEmailRow{ID uuid.UUID; SameEmail bool}, error)",
 	"FinishInviteRequest":            "(context.Context, FinishInviteRequestParams{TenantID uuid.UUID; EmployeeID uuid.UUID; LeaseUntil *time.Time}) (uuid.UUID, error)",
@@ -268,17 +269,17 @@ var storeSurface = map[string]string{
 	"ConfirmRecentRemoval":                      "(context.Context, ConfirmRecentRemovalParams{TenantID uuid.UUID; ActorID uuid.UUID; Action string; Target string; WindowSeconds int32}) (string, error)",
 	"ConsumeInviteAndActivate":                  "(context.Context, ConsumeInviteAndActivateParams{TenantID uuid.UUID; CodeHash string; ConsentBindingHash string}) (ConsumeInviteAndActivateRow{ID uuid.UUID; TenantID uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName string; Status string; InvitedAt *time.Time; ActivatedAt *time.Time; InviteID uuid.UUID}, error)",
 	"ConsumePasswordResetAndSetPassword":        "(context.Context, ConsumePasswordResetAndSetPasswordParams{PasswordHash string; TenantID uuid.UUID; TokenHash string}) (ConsumePasswordResetAndSetPasswordRow{AdminUserID uuid.UUID; TenantID uuid.UUID; ResetID uuid.UUID; RetiredCount int64}, error)",
-	"CountAnomalySignals":                       "(context.Context, CountAnomalySignalsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time}) (CountAnomalySignalsRow{Records int64; Judged int64; Unanswerable int64; DistanceOnly int64; OutsideVenue int64; OutsideVenueOnNetwork int64; CounterGaps int64; OtherVenue int64; Training int64; ManagerTyped int64; PartnerRecords int64; PartnerAnswerable int64}, error)",
+	"CountAnomalySignals":                       "(context.Context, CountAnomalySignalsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID}) (CountAnomalySignalsRow{Records int64; Judged int64; Unanswerable int64; DistanceOnly int64; OutsideVenue int64; OutsideVenueOnNetwork int64; CounterGaps int64; OtherVenue int64; Training int64; ManagerTyped int64; PartnerRecords int64; PartnerAnswerable int64}, error)",
 	"CountDepartmentReferences":                 "(context.Context, CountDepartmentReferencesParams{TenantID uuid.UUID; ID uuid.UUID}) (CountDepartmentReferencesRow{EmployeeCount int64; TransactionCount int64}, error)",
 	"CountLocationReferences":                   "(context.Context, CountLocationReferencesParams{TenantID uuid.UUID; ID uuid.UUID}) (CountLocationReferencesRow{DepartmentCount int64; EmployeeCount int64; TagCount int64; TransactionCount int64; HoldingCount int64}, error)",
-	"CountMaskedOpenCheckIns":                   "(context.Context, CountMaskedOpenCheckInsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time}) (CountMaskedOpenCheckInsRow{StillOpen int64; ClosedByItsCheckout int64}, error)",
-	"CountOnTheFloorByVenue":                    "(context.Context, CountOnTheFloorByVenueParams{TenantID uuid.UUID; Since time.Time}) ([]CountOnTheFloorByVenueRow{LocationID *uuid.UUID; SiteLocationID *uuid.UUID; LocationName *string; People int64}, error)",
-	"CountPanelTransactionsByVerdict":           "(context.Context, CountPanelTransactionsByVerdictParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EmployeeName *string; Channel *string}) (CountPanelTransactionsByVerdictRow{Records int64; Approved int64; Flagged int64; Rejected int64; Ignored int64; Manual int64}, error)",
-	"CountPendingFlagged":                       "(context.Context, CountPendingFlaggedParams{TenantID uuid.UUID; Cap int32}) (int32, error)",
-	"CountPracticeTaps":                         "(context.Context, CountPracticeTapsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time}) (int64, error)",
+	"CountMaskedOpenCheckIns":                   "(context.Context, CountMaskedOpenCheckInsParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; FromAt time.Time; ToAt time.Time}) (CountMaskedOpenCheckInsRow{StillOpen int64; ClosedByItsCheckout int64}, error)",
+	"CountOnTheFloorByVenue":                    "(context.Context, CountOnTheFloorByVenueParams{TenantID uuid.UUID; Since time.Time; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]CountOnTheFloorByVenueRow{LocationID *uuid.UUID; SiteLocationID *uuid.UUID; LocationName *string; People int64}, error)",
+	"CountPanelTransactionsByVerdict":           "(context.Context, CountPanelTransactionsByVerdictParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EmployeeName *string; Channel *string; ScopeAll bool; ScopeLocations []uuid.UUID}) (CountPanelTransactionsByVerdictRow{Records int64; Approved int64; Flagged int64; Rejected int64; Ignored int64; Manual int64}, error)",
+	"CountPendingFlagged":                       "(context.Context, CountPendingFlaggedParams{TenantID uuid.UUID; ChannelClass string; ScopeAll bool; ScopeLocations []uuid.UUID; Cap int32}) (int32, error)",
+	"CountPracticeTaps":                         "(context.Context, CountPracticeTapsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID}) (int64, error)",
 	"CountRecordsAtPartnerVenues":               "(context.Context, CountRecordsAtPartnerVenuesParams{TenantID uuid.UUID; FromAt time.Time; UntilAt time.Time}) (int64, error)",
 	"CountRecentInvites":                        "(context.Context, CountRecentInvitesParams{EmployeeID uuid.UUID; TenantID uuid.UUID}) (CountRecentInvitesRow{TenantLastHour int32; TenantLastDay int32; EmployeeLastHour int32}, error)",
-	"CountReviewsSince":                         "(context.Context, CountReviewsSinceParams{TenantID uuid.UUID; Since time.Time}) (int32, error)",
+	"CountReviewsSince":                         "(context.Context, CountReviewsSinceParams{TenantID uuid.UUID; Since time.Time; ScopeAll bool; ScopeLocations []uuid.UUID}) (int32, error)",
 	"CountTenantPlaques":                        "(context.Context, uuid.UUID) (CountTenantPlaquesRow{InService int64; InStock int64; ReadyToMount int64; Loaded int64}, error)",
 	// M14-07 (ADR 0031 §5.2): VerifiedDigest is the bcrypt digest the password was compared with,
 	// handed IN so the INSERT ... SELECT takes the row only while it still carries it (a refused
@@ -286,14 +287,14 @@ var storeSurface = map[string]string{
 	// unchanged and carries no digest.
 	"CreateAdminUser":             "(context.Context, CreateAdminUserParams{FullName string; Email *string; PasswordHash string; Role string; TenantID uuid.UUID}) (CreateAdminUserRow{ID uuid.UUID; TenantID uuid.UUID; FullName string; Role string; Status string; CreatedAt time.Time}, error)",
 	"CreateDepartment":            "(context.Context, CreateDepartmentParams{TenantID uuid.UUID; Name string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; LocationID uuid.UUID}) (Department{ID uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID; Name string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; CreatedAt time.Time; DayCutoff pgtype.Time}, error)",
-	"CreateEmployee":              "(context.Context, CreateEmployeeParams{TenantID uuid.UUID; FullName string; Role *string; Email *string; DepartmentID *uuid.UUID; LocationID uuid.UUID}) (CreateEmployeeRow{ID uuid.UUID; TenantID uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName string; Role *string; Status string; CreatedAt time.Time}, error)",
+	"CreateEmployee":              "(context.Context, CreateEmployeeParams{TenantID uuid.UUID; FullName string; Role *string; Email *string; EmploymentType *string; DepartmentID *uuid.UUID; LocationID uuid.UUID}) (CreateEmployeeRow{ID uuid.UUID; TenantID uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName string; Role *string; Status string; CreatedAt time.Time; AdminUserID *uuid.UUID}, error)",
 	"CreateInvite":                "(context.Context, CreateInviteParams{TenantID uuid.UUID; EmployeeID uuid.UUID; CodeHash string; ExpiresAt time.Time}) (CreateInviteRow{ID uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID; CreatedAt time.Time; ExpiresAt time.Time; UsedAt *time.Time}, error)",
 	"CreateLocation":              "(context.Context, CreateLocationParams{Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; WifiSsid *string; TenantID uuid.UUID}) (CreateLocationRow{ID uuid.UUID; TenantID uuid.UUID; Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; WifiSsid *string; CreatedAt time.Time}, error)",
 	"CreatePasswordReset":         "(context.Context, CreatePasswordResetParams{TokenHash string; ExpiresAt time.Time; AdminUserID uuid.UUID; TenantID uuid.UUID}) (CreatePasswordResetRow{ID uuid.UUID; TenantID uuid.UUID; AdminUserID uuid.UUID; CreatedAt time.Time; ExpiresAt time.Time; RetiredCount int64}, error)",
 	"CreateSession":               "(context.Context, CreateSessionParams{TenantID uuid.UUID; EmployeeID uuid.UUID; TokenHash string; DeviceInfo *string}) (CreateSessionRow{ID uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID; DeviceInfo *string; CreatedAt time.Time; LastUsedAt *time.Time; RevokedAt *time.Time}, error)",
 	"CreateTenant":                "(context.Context, CreateTenantParams{ID uuid.UUID; Name string; VatNumber string; BusinessType string; Structure string; Timezone string; VatVerified *bool; VatCheckedAt *time.Time}) (CreateTenantRow{ID uuid.UUID; Name string; VatNumber string; BusinessType string; Structure string; Plan string; Timezone string; PricePerEmployeeMonth pgtype.Numeric; VatVerified *bool; VatCheckedAt *time.Time; CreatedAt time.Time}, error)",
 	"CreateTenantPolicy":          "(context.Context, CreateTenantPolicyParams{TenantID uuid.UUID; Name string; Enabled bool; CreatedBy *uuid.UUID}) (CreateTenantPolicyRow{ID uuid.UUID; Name string; Layer string; Enabled bool}, error)",
-	"DeactivateEmployee":          "(context.Context, DeactivateEmployeeParams{TenantID uuid.UUID; ID uuid.UUID}) (DeactivateEmployeeRow{ID uuid.UUID; FullName string; Status string; DeactivatedAt *time.Time}, error)",
+	"DeactivateEmployee":          "(context.Context, DeactivateEmployeeParams{TerminationDate pgtype.Date; TenantID uuid.UUID; ID uuid.UUID}) (DeactivateEmployeeRow{ID uuid.UUID; FullName string; Status string; DeactivatedAt *time.Time; TerminationDate pgtype.Date}, error)",
 	"DeleteDepartment":            "(context.Context, DeleteDepartmentParams{TenantID uuid.UUID; ID uuid.UUID}) (DeleteDepartmentRow{ID uuid.UUID; LocationID uuid.UUID; Name string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; CreatedAt time.Time}, error)",
 	"DeleteLocation":              "(context.Context, DeleteLocationParams{TenantID uuid.UUID; ID uuid.UUID}) (DeleteLocationRow{ID uuid.UUID; Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; WifiSsid *string; CreatedAt time.Time}, error)",
 	"DetachPolicyResource":        "(context.Context, DetachPolicyResourceParams{TenantID uuid.UUID; PolicyID uuid.UUID; Resource string}) (DetachPolicyResourceRow{ID uuid.UUID; Resource string}, error)",
@@ -323,7 +324,7 @@ var storeSurface = map[string]string{
 	"GetLocationForTap":             "(context.Context, GetLocationForTapParams{TenantID uuid.UUID; ID uuid.UUID}) (GetLocationForTapRow{ID uuid.UUID; TenantID uuid.UUID; Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool}, error)",
 	"GetLocationWiFi":               "(context.Context, GetLocationWiFiParams{TenantID uuid.UUID; ID uuid.UUID}) (GetLocationWiFiRow{ID uuid.UUID; TenantID uuid.UUID; Name string; WifiSsid *string}, error)",
 	"GetPanelDepartment":            "(context.Context, GetPanelDepartmentParams{TenantID uuid.UUID; ID uuid.UUID}) (GetPanelDepartmentRow{ID uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID; Name string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; CreatedAt time.Time; LocationName string}, error)",
-	"GetPanelEmployeeForAction":     "(context.Context, GetPanelEmployeeForActionParams{TenantID uuid.UUID; ID uuid.UUID}) (GetPanelEmployeeForActionRow{ID uuid.UUID; FullName string; Status string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; ExternalRef *string; LocationName *string; DepartmentName *string}, error)",
+	"GetPanelEmployeeForAction":     "(context.Context, GetPanelEmployeeForActionParams{TenantID uuid.UUID; ID uuid.UUID}) (GetPanelEmployeeForActionRow{ID uuid.UUID; FullName string; Status string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; ExternalRef *string; LocationName *string; DepartmentName *string; Anonymised bool}, error)",
 	"GetPanelLocation":              "(context.Context, GetPanelLocationParams{TenantID uuid.UUID; ID uuid.UUID}) (GetPanelLocationRow{ID uuid.UUID; TenantID uuid.UUID; Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; WifiSsid *string; CreatedAt time.Time; ExternalRef *string}, error)",
 	"GetPolicyForUpdate":            "(context.Context, GetPolicyForUpdateParams{TenantID uuid.UUID; ID uuid.UUID}) (GetPolicyForUpdateRow{ID uuid.UUID; Name string; Layer string; Enabled bool}, error)",
 	"GetPolicyVersionDocument":      "(context.Context, GetPolicyVersionDocumentParams{TenantID uuid.UUID; PolicyID uuid.UUID; VersionNo int32}) (GetPolicyVersionDocumentRow{ID uuid.UUID; VersionNo int32; CreatedAt time.Time; CreatedBy *uuid.UUID; Document []byte; PolicyName string; Layer string; Enabled bool; AuthorName *string; DocumentBytes int32}, error)",
@@ -336,9 +337,9 @@ var storeSurface = map[string]string{
 	"ListDirectoryEmployees":   "(context.Context, ListDirectoryEmployeesParams{TenantID uuid.UUID; AfterAt time.Time; AfterID uuid.UUID; PageSize int32}) ([]ListDirectoryEmployeesRow{ID uuid.UUID; ExternalRef *string; EmployeeCode *string; FirstName *string; LastName *string; FullName string; Active bool; UpdatedAt time.Time}, error)",
 	"GetPunchFeedHead":         "(context.Context, GetPunchFeedHeadParams{TenantID uuid.UUID; AfterSeq int64}) (GetPunchFeedHeadRow{LastSeq int64; NextSeq int64}, error)",
 	"GetPunchHistoryWindow":    "(context.Context, GetPunchHistoryWindowParams{AfterTime time.Time; AfterSeq int64; TenantID uuid.UUID; FromTime time.Time; ToTime time.Time; ScanSize int32; WindowSize int32}) (GetPunchHistoryWindowRow{Scanned int64; EndTime time.Time; EndSeq int64}, error)",
-	"GetRosterCursorAnchor":    "(context.Context, GetRosterCursorAnchorParams{TenantID uuid.UUID; ID uuid.UUID}) (string, error)",
+	"GetRosterCursorAnchor":    "(context.Context, GetRosterCursorAnchorParams{TenantID uuid.UUID; ID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) (string, error)",
 	"GetTagForTenant":          "(context.Context, GetTagForTenantParams{TenantID uuid.UUID; Uid string}) (GetTagForTenantRow{Uid string; TenantID uuid.UUID; LocationID *uuid.UUID; LastCtr int32; Status string; RetiredAt *time.Time; ReplacedBy *string; CreatedAt time.Time; EncodedAt *time.Time}, error)",
-	"GetTenantAccount":         "(context.Context, uuid.UUID) (GetTenantAccountRow{ID uuid.UUID; Name string; VatNumber string; BusinessType string; Timezone string; VatVerified *bool; VatCheckedAt *time.Time; CreatedAt time.Time; StaffShiftVisible bool; StaffHoursWeeks *int16}, error)",
+	"GetTenantAccount":         "(context.Context, uuid.UUID) (GetTenantAccountRow{ID uuid.UUID; Name string; VatNumber string; BusinessType string; Timezone string; VatVerified *bool; VatCheckedAt *time.Time; CreatedAt time.Time; StaffShiftVisible bool; StaffHoursWeeks *int16; StaffPasswordSignin bool}, error)",
 	"GetTenantActivationBrand": "(context.Context, uuid.UUID) (GetTenantActivationBrandRow{Name string; VatVerified bool; Accent *string; LogoSha256 *string; LogoMime *string; LogoWidth *int32; LogoHeight *int32}, error)",
 	"GetTenantActivationLogo":  "(context.Context, GetTenantActivationLogoParams{TenantID uuid.UUID; LogoSha256 string}) (GetTenantActivationLogoRow{Logo []byte; LogoMime *string}, error)",
 	"GetTenantBrand":           "(context.Context, uuid.UUID) (GetTenantBrandRow{Accent *string; LogoSha256 *string; LogoMime *string; LogoWidth *int32; LogoHeight *int32; UpdatedAt time.Time; UpdatedBy uuid.UUID}, error)",
@@ -347,8 +348,23 @@ var storeSurface = map[string]string{
 	"GetTenantLogo":            "(context.Context, GetTenantLogoParams{TenantID uuid.UUID; LogoSha256 string}) (GetTenantLogoRow{Logo []byte; LogoMime *string}, error)",
 	"GetTenantPanelBrand":      "(context.Context, uuid.UUID) (GetTenantPanelBrandRow{Name string; Accent *string; LogoSha256 *string; LogoMime *string; LogoWidth *int32; LogoHeight *int32}, error)",
 	// M11 API-4b: /v1's suspension checkpoint -- one boolean, read in the write's own transaction.
-	"GetTenantSuspended":   "(context.Context, uuid.UUID) (bool, error)",
-	"GetTransactionReview": "(context.Context, GetTransactionReviewParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (GetTransactionReviewRow{ReviewerID uuid.UUID; Outcome string}, error)",
+	"GetTenantSuspended": "(context.Context, uuid.UUID) (bool, error)",
+	// M17-43: /v1's employment sub-resource -- the person's employment read, the home venue by ref, the venue move and
+	// the unit row with no writer; and its gate, the business's RMS mark (00166), one boolean.
+	"GetEmployeeEmploymentAPI":        "(context.Context, GetEmployeeEmploymentAPIParams{TenantID uuid.UUID; ID uuid.UUID}) (GetEmployeeEmploymentAPIRow{ID uuid.UUID; Status string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; LocationRef *string; HireDate pgtype.Date; TerminationDate pgtype.Date; EmploymentType *string; RegistrationStatus *string; FixedHours string; StandardHoursPerDay string}, error)",
+	"InsertEmployeeUnitAssignmentAPI": "(context.Context, InsertEmployeeUnitAssignmentAPIParams{EffectiveFrom pgtype.Date; TenantID uuid.UUID; EmployeeID uuid.UUID}) (InsertEmployeeUnitAssignmentAPIRow{ID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	"SetEmployeeLocationFromAPI":      "(context.Context, SetEmployeeLocationFromAPIParams{TenantID uuid.UUID; ID uuid.UUID; LocationID uuid.UUID}) (SetEmployeeLocationFromAPIRow{ID uuid.UUID; LocationID *uuid.UUID}, error)",
+	"GetLocationIDByExternalRef":      "(context.Context, GetLocationIDByExternalRefParams{TenantID uuid.UUID; ExternalRef *string}) (uuid.UUID, error)",
+	"GetTenantRMSConnected":           "(context.Context, uuid.UUID) (bool, error)",
+	// M17-53: GET /v1/manual-records' switch -- the business's corrections opening (00166's feed_corrections_from), one
+	// nullable instant over its own tenants row; it calls no definer.
+	"GetTenantFeedCorrectionsFrom": "(context.Context, uuid.UUID) (*time.Time, error)",
+	// M17-47: the /v1 week lock's range -- the business's zone and created_at, its own row.
+	"GetTenantWeekLockRange": "(context.Context, uuid.UUID) (GetTenantWeekLockRangeRow{Timezone string; CreatedAt time.Time}, error)",
+	"GetTransactionReview":   "(context.Context, GetTransactionReviewParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (GetTransactionReviewRow{ReviewerID uuid.UUID; Outcome string}, error)",
+	// M17-04 (audit D2): the decision banner's read in the request's view -- the outcome word alone, and nothing
+	// when the record is not in the view.
+	"GetTransactionReviewInView": "(context.Context, GetTransactionReviewInViewParams{TenantID uuid.UUID; TransactionID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) (string, error)",
 	// M11 API-11: the sandbox simulation's read of the tap it recorded -- the decision's columns, no
 	// source address, no coordinate, no policy context.
 	"GetTapOutcome": "(context.Context, GetTapOutcomeParams{TenantID uuid.UUID; ID uuid.UUID}) (GetTapOutcomeRow{ID uuid.UUID; EmployeeID *uuid.UUID; Verdict string; Type *string; Trust *int16; Channel string; OccurredAt time.Time; MatchedSid *string; Practice bool; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; TagUid *string; SiteTagUid *string}, error)",
@@ -357,7 +373,7 @@ var storeSurface = map[string]string{
 	// a punch claim's approval wrote it (2026-11-10: the panel says what the minute holds). No key, no
 	// coordinate; the note goes to the manager's own screen, never to a log or an error.
 	"ExistingManualRecord":    "(context.Context, ExistingManualRecordParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Type string; OccurredAt time.Time; EnteredBy uuid.UUID}) (ExistingManualRecordRow{ID uuid.UUID; OccurredAt time.Time; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; Note *string; LocationName *string; AnswersAClaim bool}, error)",
-	"InsertManualTransaction": "(context.Context, InsertManualTransactionParams{TenantID uuid.UUID; Type string; OccurredAt time.Time; Trust int16; Note *string; EnteredBy uuid.UUID; LocationID *uuid.UUID; EmployeeID uuid.UUID}) (InsertManualTransactionRow{ID uuid.UUID; OccurredAt time.Time; CreatedAt time.Time; Type *string; Verdict string; Channel string; Trust *int16; Practice bool; Queued bool}, error)",
+	"InsertManualTransaction": "(context.Context, InsertManualTransactionParams{TenantID uuid.UUID; Type string; OccurredAt time.Time; Trust int16; Pending bool; Note *string; EnteredBy uuid.UUID; LocationID *uuid.UUID; EmployeeID uuid.UUID}) (InsertManualTransactionRow{ID uuid.UUID; OccurredAt time.Time; CreatedAt time.Time; Type *string; Verdict string; Channel string; Trust *int16; Practice bool; Queued bool}, error)",
 	// M15-15 (00068): the claim's INSERT, built from the anchor row -- ids, a kind and two moments
 	// in; the new row's id and the database's created_at out. No evidence, no e-mail.
 	// M15-16: the claim domain's reads and the decision's INSERT (internal/domain/claim) -- the
@@ -372,36 +388,39 @@ var storeSurface = map[string]string{
 	// round, the capped count of undecided claims (an integer). Nothing of the evidence, no note, no
 	// e-mail.
 	"GetPunchClaimAnchor":             "(context.Context, GetPunchClaimAnchorParams{TenantID uuid.UUID; ID uuid.UUID; EmployeeID uuid.UUID}) (GetPunchClaimAnchorRow{ID uuid.UUID; Type *string; Channel string; DirectionSource *string; OccurredAt time.Time; CreatedAt time.Time; BusinessDayStart *time.Time; Practice bool; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight bool}, error)",
-	"ListPunchClaimChain":             "(context.Context, ListPunchClaimChainParams{TenantID uuid.UUID; EmployeeID uuid.UUID; FromAt time.Time; ToAt time.Time; RowLimit int32}) ([]ListPunchClaimChainRow{ID uuid.UUID; Type *string; OccurredAt time.Time; CreatedAt time.Time; BusinessDayStart *time.Time; Channel string; BeforeRange bool}, error)",
+	"ListPunchClaimChain":             "(context.Context, ListPunchClaimChainParams{TenantID uuid.UUID; EmployeeID uuid.UUID; FromAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID; ToAt time.Time; RowLimit int32}) ([]ListPunchClaimChainRow{ID uuid.UUID; Type *string; OccurredAt time.Time; CreatedAt time.Time; BusinessDayStart *time.Time; Channel string; BeforeRange bool}, error)",
 	"ListPunchClaimedAnchors":         "(context.Context, ListPunchClaimedAnchorsParams{TenantID uuid.UUID; EmployeeID uuid.UUID; AnchorIds []uuid.UUID}) ([]uuid.UUID, error)",
-	"ListPendingPunchClaims":          "(context.Context, ListPendingPunchClaimsParams{TenantID uuid.UUID; RowLimit int32}) ([]ListPendingPunchClaimsRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeName *string; Kind string; ClaimedAt time.Time; CreatedAt time.Time; AnchorAt time.Time}, error)",
+	"ListPendingPunchClaims":          "(context.Context, ListPendingPunchClaimsParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListPendingPunchClaimsRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeName *string; Kind string; ClaimedAt time.Time; CreatedAt time.Time; AnchorAt time.Time; AnchorTransactionID uuid.UUID}, error)",
 	"ListPendingPunchClaimAnchors":    "(context.Context, ListPendingPunchClaimAnchorsParams{TenantID uuid.UUID; AnchorIds []uuid.UUID}) ([]ListPendingPunchClaimAnchorsRow{AnchorTransactionID uuid.UUID; ID uuid.UUID}, error)",
-	"CountPendingPunchClaims":         "(context.Context, CountPendingPunchClaimsParams{TenantID uuid.UUID; Cap int32}) (int64, error)",
+	"CountPendingPunchClaims":         "(context.Context, CountPendingPunchClaimsParams{ScopeAll bool; TenantID uuid.UUID; Cap int32; ScopeLocations []uuid.UUID}) (int64, error)",
 	"GetPunchClaimForDecision":        "(context.Context, GetPunchClaimForDecisionParams{TenantID uuid.UUID; ID uuid.UUID}) (GetPunchClaimForDecisionRow{ID uuid.UUID; EmployeeID uuid.UUID; AnchorTransactionID uuid.UUID; Kind string; ClaimedAt time.Time; PrefilledAt *time.Time; CreatedAt time.Time; DecidedOutcome *string}, error)",
 	"InsertPunchClaimDecision":        "(context.Context, InsertPunchClaimDecisionParams{Outcome string; DecidedBy uuid.UUID; ApprovedAt *time.Time; TransactionID *uuid.UUID; Note *string; ClaimID uuid.UUID; TenantID uuid.UUID}) (InsertPunchClaimDecisionRow{ID uuid.UUID; CreatedAt time.Time}, error)",
-	"InsertManualTransactionAtAnchor": "(context.Context, InsertManualTransactionAtAnchorParams{TenantID uuid.UUID; Type string; OccurredAt time.Time; Trust int16; Note *string; EnteredBy uuid.UUID; AnchorID uuid.UUID; EmployeeID uuid.UUID}) (InsertManualTransactionAtAnchorRow{ID uuid.UUID; OccurredAt time.Time; CreatedAt time.Time; Type *string; Verdict string; Channel string; Trust *int16; Practice bool; Queued bool}, error)",
+	"InsertManualTransactionAtAnchor": "(context.Context, InsertManualTransactionAtAnchorParams{TenantID uuid.UUID; Type string; OccurredAt time.Time; Trust int16; Pending bool; Note *string; EnteredBy uuid.UUID; AnchorID uuid.UUID; EmployeeID uuid.UUID}) (InsertManualTransactionAtAnchorRow{ID uuid.UUID; OccurredAt time.Time; CreatedAt time.Time; Type *string; Verdict string; Channel string; Trust *int16; Practice bool; Queued bool}, error)",
+	"InsertManualTransactionAtVenue":  "(context.Context, InsertManualTransactionAtVenueParams{TenantID uuid.UUID; Type string; OccurredAt time.Time; Trust int16; Pending bool; Note *string; EnteredBy uuid.UUID; LocationID uuid.UUID; EmployeeID uuid.UUID}) (InsertManualTransactionAtVenueRow{ID uuid.UUID; OccurredAt time.Time; CreatedAt time.Time; Type *string; Verdict string; Channel string; Trust *int16; Practice bool; Queued bool}, error)",
+	"ListActiveVenuesAmong":           "(context.Context, ListActiveVenuesAmongParams{TenantID uuid.UUID; Ids []uuid.UUID}) ([]uuid.UUID, error)",
 	"InsertPunchClaim":                "(context.Context, InsertPunchClaimParams{Kind string; ClaimedAt time.Time; PrefilledAt *time.Time; AnchorTransactionID uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID}) (InsertPunchClaimRow{ID uuid.UUID; CreatedAt time.Time}, error)",
 	"InsertTransaction":               "(context.Context, InsertTransactionParams{TenantID uuid.UUID; EmployeeID *uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; TagUid *string; Ctr *int32; Type *string; OccurredAt time.Time; SourceIp *netip.Addr; IpMatch *bool; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; GpsMatch *bool; SunValid *bool; Trust *int16; Verdict string; Note *string; Channel string; EnteredBy *uuid.UUID; Practice bool; Queued bool; PolicyVersionID *uuid.UUID; MatchedSid *string; PolicyLayer *string; PolicyContext []byte; SiteTenantID *uuid.UUID; SiteLocationID *uuid.UUID; SiteTagUid *string; BusinessDayStart *time.Time; DirectionSource *string; ShiftSource *string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight *bool; ShiftTimezone *string; Client *string}) (Transaction{ID uuid.UUID; TenantID uuid.UUID; EmployeeID *uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; TagUid *string; Ctr *int32; Type *string; OccurredAt time.Time; SourceIp *netip.Addr; IpMatch *bool; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; GpsMatch *bool; SunValid *bool; Trust *int16; Verdict string; Note *string; Channel string; EnteredBy *uuid.UUID; Practice bool; Queued bool; CreatedAt time.Time; PolicyVersionID *uuid.UUID; MatchedSid *string; PolicyLayer *string; PolicyContext []byte; SiteTenantID *uuid.UUID; SiteLocationID *uuid.UUID; SiteTagUid *string; BusinessDayStart *time.Time; DirectionSource *string; ShiftSource *string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight *bool; ShiftTimezone *string; Client *string}, error)",
-	"InsertTransactionReview":         "(context.Context, InsertTransactionReviewParams{TenantID uuid.UUID; ReviewerID uuid.UUID; Outcome string; Note *string; TransactionID uuid.UUID}) (InsertTransactionReviewRow{ID uuid.UUID; ReviewedAt time.Time}, error)",
+	"InsertTransactionReview":         "(context.Context, InsertTransactionReviewParams{TenantID uuid.UUID; ReviewerID uuid.UUID; Outcome string; Note *string; TransactionID uuid.UUID; MayDecideManual bool}) (InsertTransactionReviewRow{ID uuid.UUID; ReviewedAt time.Time}, error)",
 	"InsertUnassigned":                "(context.Context, InsertUnassignedParams{Uid string; TenantID uuid.UUID; AesKeyRef []byte; AppKeyRef []byte}) (InsertUnassignedRow{Uid string; CreatedAt time.Time}, error)",
 	"InviteConsentMatches":            "(context.Context, InviteConsentMatchesParams{ConsentBindingHash string; CodeHash string; TenantID uuid.UUID}) (bool, error)",
 	"ListAdminSessionsForAdmin":       "(context.Context, ListAdminSessionsForAdminParams{TenantID uuid.UUID; AdminUserID uuid.UUID}) ([]ListAdminSessionsForAdminRow{ID uuid.UUID; TenantID uuid.UUID; AdminUserID uuid.UUID; CreatedAt time.Time; LastUsedAt *time.Time; RevokedAt *time.Time}, error)",
-	"ListAnomalyPeople":               "(context.Context, ListAnomalyPeopleParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; RowLimit int32}) ([]ListAnomalyPeopleRow{EmployeeID *uuid.UUID; EmployeeName *string; Records int64; DistanceOnly int64; OutsideVenue int64; CounterGaps int64; OtherVenue int64}, error)",
-	"ListAnomalyPlaques":              "(context.Context, ListAnomalyPlaquesParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; RowLimit int32}) ([]ListAnomalyPlaquesRow{TagUid *string; LocationName *string; Records int64; CounterGaps int64; LargestGap int32}, error)",
-	"ListAnomalyPlaqueJumps":          "(context.Context, ListAnomalyPlaqueJumpsParams{TenantID uuid.UUID; LookbackFrom time.Time; FromAt time.Time; ToAt time.Time; TagUids []string}) ([]ListAnomalyPlaqueJumpsRow{TagUid string; LocationName *string; RevealedCtr *int32; RevealedAt time.Time; Gap int32; PreviousCtr *int32; PreviousAt *time.Time}, error)",
-	"ListAnomalyPolicySids":           "(context.Context, ListAnomalyPolicySidsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; RowLimit int32}) ([]ListAnomalyPolicySidsRow{MatchedSid *string; PolicyLayer *string; Records int64}, error)",
-	"ListAnomalyVenues":               "(context.Context, ListAnomalyVenuesParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; RowLimit int32}) ([]ListAnomalyVenuesRow{LocationID uuid.UUID; LocationName *string; Records int64; Judged int64; Answerable int64; DistanceOnly int64; OutsideVenue int64; BothMatched int64; NetworkOnly int64; NeitherMatched int64}, error)",
+	"ListAnomalyPeople":               "(context.Context, ListAnomalyPeopleParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListAnomalyPeopleRow{EmployeeID *uuid.UUID; EmployeeName *string; Records int64; DistanceOnly int64; OutsideVenue int64; CounterGaps int64; OtherVenue int64}, error)",
+	"ListAnomalyPlaques":              "(context.Context, ListAnomalyPlaquesParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListAnomalyPlaquesRow{TagUid *string; LocationName *string; Records int64; CounterGaps int64; LargestGap int32}, error)",
+	"ListAnomalyPlaqueJumps":          "(context.Context, ListAnomalyPlaqueJumpsParams{TenantID uuid.UUID; LookbackFrom time.Time; FromAt time.Time; ToAt time.Time; TagUids []string; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListAnomalyPlaqueJumpsRow{TagUid string; LocationName *string; RevealedCtr *int32; RevealedAt time.Time; Gap int32; PreviousCtr *int32; PreviousAt *time.Time}, error)",
+	"ListAnomalyPlaquesInView":        "(context.Context, ListAnomalyPlaquesInViewParams{TenantID uuid.UUID; LookbackFrom time.Time; RowLimit int32; FromAt time.Time; ToAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListAnomalyPlaquesInViewRow{TagUid *string; LocationName *string; Records int64; CounterGaps int64; LargestGap int32; RevealedCtr *int32; RevealedAt time.Time; PreviousCtr *int32; PreviousAt *time.Time}, error)",
+	"ListAnomalyPolicySids":           "(context.Context, ListAnomalyPolicySidsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListAnomalyPolicySidsRow{MatchedSid *string; PolicyLayer *string; Records int64}, error)",
+	"ListAnomalyVenues":               "(context.Context, ListAnomalyVenuesParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListAnomalyVenuesRow{LocationID uuid.UUID; LocationName *string; Records int64; Judged int64; Answerable int64; DistanceOnly int64; OutsideVenue int64; BothMatched int64; NetworkOnly int64; NeitherMatched int64}, error)",
 	"ListBillingPeriods":              "(context.Context, ListBillingPeriodsParams{TenantID uuid.UUID; RowLimit int32}) ([]ListBillingPeriodsRow{ID uuid.UUID; TenantID uuid.UUID; TenantName string; PeriodMonth pgtype.Date; PeriodFrom time.Time; PeriodTo time.Time; Timezone string; Plan string; FreePeriod bool; EmployeeCount int32; UnstampedEmployees int32; UnitPrice pgtype.Numeric; Currency string; AmountDue pgtype.Numeric; ClosedBy uuid.UUID; ClosedAt time.Time}, error)",
-	"ListCheckoutsWithoutCheckIn":     "(context.Context, ListCheckoutsWithoutCheckInParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; RowLimit int32}) ([]ListCheckoutsWithoutCheckInRow{ID uuid.UUID; EmployeeID *uuid.UUID; EmployeeName *string; LocationName *string; SiteLocationID *uuid.UUID; OccurredAt time.Time; AfterEarlierDay bool}, error)",
+	"ListCheckoutsWithoutCheckIn":     "(context.Context, ListCheckoutsWithoutCheckInParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; FromAt time.Time; ToAt time.Time; RowLimit int32}) ([]ListCheckoutsWithoutCheckInRow{ID uuid.UUID; EmployeeID *uuid.UUID; EmployeeName *string; LocationName *string; SiteLocationID *uuid.UUID; OccurredAt time.Time; AfterEarlierDay bool}, error)",
 	"ListDepartmentsForTenant":        "(context.Context, uuid.UUID) ([]ListDepartmentsForTenantRow{ID uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID; Name string; LocationName string}, error)",
-	"ListFlaggedForReview":            "(context.Context, ListFlaggedForReviewParams{TenantID uuid.UUID; CursorAt *time.Time; CursorID *uuid.UUID; PageSize int32}) ([]ListFlaggedForReviewRow{ID uuid.UUID; OccurredAt time.Time; Type *string; Trust *int16; Verdict string; Channel string; Practice bool; Queued bool; TagUid *string; Ctr *int32; IpMatch *bool; GpsMatch *bool; Note *string; PolicyLayer *string; LocationName *string; DepartmentName *string; EmployeeName *string; SiteLocationID *uuid.UUID; SiteTagUid *string; MatchedSid *string}, error)",
+	"ListFlaggedForReview":            "(context.Context, ListFlaggedForReviewParams{TenantID uuid.UUID; ChannelClass string; ScopeAll bool; ScopeLocations []uuid.UUID; CursorAt *time.Time; CursorID *uuid.UUID; PageSize int32}) ([]ListFlaggedForReviewRow{ID uuid.UUID; OccurredAt time.Time; Type *string; Trust *int16; Verdict string; Channel string; Practice bool; Queued bool; TagUid *string; Ctr *int32; IpMatch *bool; GpsMatch *bool; Note *string; PolicyLayer *string; LocationName *string; DepartmentName *string; EmployeeName *string; SiteLocationID *uuid.UUID; SiteTagUid *string; MatchedSid *string}, error)",
 	"ListLivePasswordResetsForAdmin":  "(context.Context, ListLivePasswordResetsForAdminParams{TenantID uuid.UUID; AdminUserID uuid.UUID}) ([]ListLivePasswordResetsForAdminRow{ID uuid.UUID; TenantID uuid.UUID; AdminUserID uuid.UUID; CreatedAt time.Time; ExpiresAt time.Time}, error)",
 	"ListLocationsForTenant":          "(context.Context, uuid.UUID) ([]Location{ID uuid.UUID; TenantID uuid.UUID; Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; CreatedAt time.Time; WifiSsid *string; ExternalRef *string; Active bool; DayCutoff pgtype.Time}, error)",
-	"ListOpenCheckIns":                "(context.Context, ListOpenCheckInsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; RowLimit int32}) ([]ListOpenCheckInsRow{ID uuid.UUID; EmployeeID *uuid.UUID; EmployeeName *string; LocationName *string; SiteLocationID *uuid.UUID; OccurredAt time.Time; ManagerTyped bool; WasMaskable bool}, error)",
-	"ListPanelDepartments":            "(context.Context, ListPanelDepartmentsParams{TenantID uuid.UUID; RowLimit int32}) ([]ListPanelDepartmentsRow{ID uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID; Name string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; CreatedAt time.Time; LocationName string}, error)",
-	"ListPanelEmployees":              "(context.Context, ListPanelEmployeesParams{TenantID uuid.UUID; Status *string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName *string; CursorName *string; CursorID *uuid.UUID; PageSize int32}) ([]ListPanelEmployeesRow{ID uuid.UUID; FullName string; Status string; InvitedAt *time.Time; ActivatedAt *time.Time; DeactivatedAt *time.Time; LocationID *uuid.UUID; Role *string; LocationName *string; DepartmentName *string; LiveSessions int64; SessionLastUsedAt *time.Time}, error)",
-	"ListPanelLocations":              "(context.Context, ListPanelLocationsParams{TenantID uuid.UUID; RowLimit int32}) ([]ListPanelLocationsRow{ID uuid.UUID; Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; WifiSsid *string; CreatedAt time.Time; ExternalRef *string; DepartmentCount int64}, error)",
-	"ListPanelTransactions":           "(context.Context, ListPanelTransactionsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EmployeeName *string; Verdict *string; Channel *string; CursorAt *time.Time; CursorID *uuid.UUID; PageSize int32}) ([]ListPanelTransactionsRow{ID uuid.UUID; OccurredAt time.Time; Type *string; Trust *int16; Verdict string; Channel string; Practice bool; Queued bool; TagUid *string; Ctr *int32; IpMatch *bool; GpsMatch *bool; Note *string; PolicyLayer *string; LocationName *string; DepartmentName *string; EmployeeName *string; ReviewOutcome *string; ReviewNote *string; SiteLocationID *uuid.UUID; SiteTagUid *string; MatchedSid *string}, error)",
+	"ListOpenCheckIns":                "(context.Context, ListOpenCheckInsParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; FromAt time.Time; ToAt time.Time; RowLimit int32}) ([]ListOpenCheckInsRow{ID uuid.UUID; EmployeeID *uuid.UUID; EmployeeName *string; LocationName *string; SiteLocationID *uuid.UUID; OccurredAt time.Time; ManagerTyped bool; WasMaskable bool}, error)",
+	"ListPanelDepartments":            "(context.Context, ListPanelDepartmentsParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListPanelDepartmentsRow{ID uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID; Name string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; CreatedAt time.Time; LocationName string}, error)",
+	"ListPanelEmployees":              "(context.Context, ListPanelEmployeesParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; Status *string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName *string; EmploymentType *string; RegistrationStatus *string; PayType *string; CursorName *string; CursorID *uuid.UUID; PageSize int32}) ([]ListPanelEmployeesRow{ID uuid.UUID; FullName string; Status string; InvitedAt *time.Time; ActivatedAt *time.Time; DeactivatedAt *time.Time; LocationID *uuid.UUID; Role *string; LocationName *string; DepartmentName *string; LiveSessions int64; SessionLastUsedAt *time.Time}, error)",
+	"ListPanelLocations":              "(context.Context, ListPanelLocationsParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListPanelLocationsRow{ID uuid.UUID; Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; WifiSsid *string; CreatedAt time.Time; ExternalRef *string; DepartmentCount int64}, error)",
+	"ListPanelTransactions":           "(context.Context, ListPanelTransactionsParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EmployeeName *string; Verdict *string; Channel *string; ScopeAll bool; ScopeLocations []uuid.UUID; CursorAt *time.Time; CursorID *uuid.UUID; PageSize int32}) ([]ListPanelTransactionsRow{ID uuid.UUID; OccurredAt time.Time; Type *string; Trust *int16; Verdict string; Channel string; Practice bool; Queued bool; TagUid *string; Ctr *int32; IpMatch *bool; GpsMatch *bool; Note *string; PolicyLayer *string; LocationName *string; DepartmentName *string; EmployeeName *string; ReviewOutcome *string; ReviewNote *string; SiteLocationID *uuid.UUID; SiteTagUid *string; MatchedSid *string}, error)",
 	"ListPendingInvitesForEmployee":   "(context.Context, ListPendingInvitesForEmployeeParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListPendingInvitesForEmployeeRow{ID uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID; CreatedAt time.Time; ExpiresAt time.Time}, error)",
 	"ListPlaqueHistory":               "(context.Context, ListPlaqueHistoryParams{TenantID uuid.UUID; Target string; RowLimit int32}) ([]ListPlaqueHistoryRow{Action string; At time.Time; ActorName string; BySystem bool}, error)",
 	"ListPolicyAttachments":           "(context.Context, ListPolicyAttachmentsParams{TenantID uuid.UUID; RowLimit int32}) ([]ListPolicyAttachmentsRow{PolicyID uuid.UUID; Resource string}, error)",
@@ -415,16 +434,17 @@ var storeSurface = map[string]string{
 	"ListRollEmployees":               "(context.Context, ListRollEmployeesParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListRollEmployeesRow{ID uuid.UUID; Role *string; HomeLocationID *uuid.UUID; HomeVenue *string}, error)",
 	"ListSessionsForEmployee":         "(context.Context, ListSessionsForEmployeeParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListSessionsForEmployeeRow{ID uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID; DeviceInfo *string; CreatedAt time.Time; LastUsedAt *time.Time; RevokedAt *time.Time}, error)",
 	"ListTagLastSeen":                 "(context.Context, uuid.UUID) ([]ListTagLastSeenRow{TagUid *string; LastSeen time.Time}, error)",
-	"ListTagsForTenant":               "(context.Context, uuid.UUID) ([]ListTagsForTenantRow{Uid string; TenantID uuid.UUID; LocationID *uuid.UUID; LastCtr int32; Status string; RetiredAt *time.Time; ReplacedBy *string; CreatedAt time.Time; EncodedAt *time.Time}, error)",
-	"ListTapsTakenTogether":           "(context.Context, ListTapsTakenTogetherParams{TenantID uuid.UUID; MinDays int32; RowLimit int32; FromAt time.Time; ToAt time.Time; Zone string; WithinSeconds float64}) ([]ListTapsTakenTogetherRow{FirstEmployeeName *string; SecondEmployeeName *string; LocationName *string; LocationID uuid.UUID; Together int64; Days int64; ClosestSeconds int32; TogetherDays []pgtype.Date}, error)",
-	"ListWorkedShiftEvents":           "(context.Context, ListWorkedShiftEventsParams{TenantID uuid.UUID; FromAt time.Time; UntilAt time.Time; RowLimit int32}) ([]ListWorkedShiftEventsRow{EmployeeID *uuid.UUID; OccurredAt time.Time; Type *string; Verdict string; Channel string; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; CreatedAt time.Time; BusinessDayStart *time.Time; ShiftSource *string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight *bool; ShiftTimezone *string; ReviewOutcome *string; EmployeeName *string; LocationName *string; LocationShiftStart pgtype.Time; LocationShiftEnd pgtype.Time; LocationOvernight *bool; DepartmentShiftStart pgtype.Time; DepartmentShiftEnd pgtype.Time; DepartmentOvernight *bool}, error)",
+	"ListTagViewCounters":             "(context.Context, ListTagViewCountersParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListTagViewCountersRow{TagUid *string; LastSeen time.Time; ViewCtr int32}, error)",
+	"ListTagsForTenant":               "(context.Context, ListTagsForTenantParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListTagsForTenantRow{Uid string; TenantID uuid.UUID; LocationID *uuid.UUID; LastCtr int32; Status string; RetiredAt *time.Time; ReplacedBy *string; CreatedAt time.Time; EncodedAt *time.Time}, error)",
+	"ListTapsTakenTogether":           "(context.Context, ListTapsTakenTogetherParams{TenantID uuid.UUID; MinDays int32; RowLimit int32; FromAt time.Time; ToAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID; Zone string; WithinSeconds float64}) ([]ListTapsTakenTogetherRow{FirstEmployeeName *string; SecondEmployeeName *string; LocationName *string; LocationID uuid.UUID; Together int64; Days int64; ClosestSeconds int32; TogetherDays []pgtype.Date}, error)",
+	"ListWorkedShiftEvents":           "(context.Context, ListWorkedShiftEventsParams{TenantID uuid.UUID; FromAt time.Time; UntilAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListWorkedShiftEventsRow{EmployeeID *uuid.UUID; OccurredAt time.Time; Type *string; Verdict string; Channel string; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; CreatedAt time.Time; BusinessDayStart *time.Time; ShiftSource *string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight *bool; ShiftTimezone *string; ReviewOutcome *string; EmployeeName *string; LocationName *string; LocationShiftStart pgtype.Time; LocationShiftEnd pgtype.Time; LocationOvernight *bool; DepartmentShiftStart pgtype.Time; DepartmentShiftEnd pgtype.Time; DepartmentOvernight *bool}, error)",
 	// M11 API-14 (ADR 0046): GET /v1/timesheets' read -- ListWorkedShiftEvents' row for a page of employees
 	// (the ledger converts it to that type, so the two stay field for field the same), and who the
 	// page's employees are on the API's identifiers. No key material, no address, no evidence column.
 	"ListTimesheetShiftEvents":         "(context.Context, ListTimesheetShiftEventsParams{TenantID uuid.UUID; FromAt time.Time; UntilAt time.Time; RowLimit int32; ToAt time.Time; AfterEmployee *uuid.UUID; PageSize int32}) ([]ListTimesheetShiftEventsRow{EmployeeID *uuid.UUID; OccurredAt time.Time; Type *string; Verdict string; Channel string; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; CreatedAt time.Time; BusinessDayStart *time.Time; ShiftSource *string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight *bool; ShiftTimezone *string; ReviewOutcome *string; EmployeeName *string; LocationName *string; LocationShiftStart pgtype.Time; LocationShiftEnd pgtype.Time; LocationOvernight *bool; DepartmentShiftStart pgtype.Time; DepartmentShiftEnd pgtype.Time; DepartmentOvernight *bool}, error)",
 	"ListTimesheetEmployees":           "(context.Context, ListTimesheetEmployeesParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListTimesheetEmployeesRow{ID uuid.UUID; ExternalRef *string; EmployeeCode *string; FirstName *string; LastName *string; FullName string}, error)",
 	"LockAdminForResetIssue":           "(context.Context, LockAdminForResetIssueParams{AdminUserID uuid.UUID; TenantID uuid.UUID}) (error)",
-	"LockEmployeeForEmailChange":       "(context.Context, LockEmployeeForEmailChangeParams{TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeForEmailChangeRow{ID uuid.UUID; Email *string}, error)",
+	"LockEmployeeForEmailChange":       "(context.Context, LockEmployeeForEmailChangeParams{TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeForEmailChangeRow{ID uuid.UUID; Email *string; Anonymised bool}, error)",
 	"LockEmployeeForTap":               "(context.Context, LockEmployeeForTapParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (error)",
 	"LockTenantForInviteLimits":        "(context.Context, uuid.UUID) (error)",
 	"MarkAdminLoggedIn":                "(context.Context, MarkAdminLoggedInParams{ID uuid.UUID; TenantID uuid.UUID}) (MarkAdminLoggedInRow{ID uuid.UUID; LastLoginAt *time.Time}, error)",
@@ -449,7 +469,7 @@ var storeSurface = map[string]string{
 	"SetPolicyEnabled":                 "(context.Context, SetPolicyEnabledParams{Enabled bool; TenantID uuid.UUID; ID uuid.UUID}) (SetPolicyEnabledRow{ID uuid.UUID; Name string; Layer string; Enabled bool}, error)",
 	"SetTenantAccent":                  "(context.Context, SetTenantAccentParams{Accent string; UpdatedBy uuid.UUID; TenantID uuid.UUID}) (int64, error)",
 	"SetTenantLogo":                    "(context.Context, SetTenantLogoParams{Logo []byte; LogoSha256 string; LogoMime string; LogoWidth int32; LogoHeight int32; UpdatedBy uuid.UUID; TenantID uuid.UUID}) (int64, error)",
-	"TenantHasAnyTransaction":          "(context.Context, uuid.UUID) (bool, error)",
+	"TenantHasAnyTransaction":          "(context.Context, TenantHasAnyTransactionParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) (bool, error)",
 	// M14-04 (ADR 0031 §5.3): the business's name (a string the shell prints) and the membership's
 	// identity_id (a uuid, the switch's rate bucket) -- neither is key material: no []byte, no row dump.
 	"TouchAdminSession":     "(context.Context, TouchAdminSessionParams{ID uuid.UUID; TenantID uuid.UUID}) (TouchAdminSessionRow{ID uuid.UUID; LastUsedAt *time.Time; AdminUserID uuid.UUID; Role string; FullName string; SuspendedAt *time.Time; SuspensionReason *string; TenantName string; IdentityID *uuid.UUID}, error)",
@@ -504,7 +524,7 @@ var storeSurface = map[string]string{
 	"ListDayCutoffVenues":        "(context.Context, ListDayCutoffVenuesParams{TenantID uuid.UUID; RowLimit int32}) ([]ListDayCutoffVenuesRow{ID uuid.UUID; Name string; DayCutoff pgtype.Time; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool}, error)",
 	// M11 API-1 (migrations 00037-00039): the external-ref writes of the panel (K-18). Each
 	// returns an id and the ref -- no key, no model type.
-	"LockEmployeeForExternalRefChange": "(context.Context, LockEmployeeForExternalRefChangeParams{TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeForExternalRefChangeRow{ID uuid.UUID; ExternalRef *string; LocationID *uuid.UUID}, error)",
+	"LockEmployeeForExternalRefChange": "(context.Context, LockEmployeeForExternalRefChangeParams{TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeForExternalRefChangeRow{ID uuid.UUID; ExternalRef *string; LocationID *uuid.UUID; Anonymised bool}, error)",
 	"LockLocationForExternalRefChange": "(context.Context, LockLocationForExternalRefChangeParams{TenantID uuid.UUID; ID uuid.UUID}) (LockLocationForExternalRefChangeRow{ID uuid.UUID; ExternalRef *string}, error)",
 	"SetEmployeeExternalRef":           "(context.Context, SetEmployeeExternalRefParams{ExternalRef *string; TenantID uuid.UUID; ID uuid.UUID}) (SetEmployeeExternalRefRow{ID uuid.UUID; ExternalRef *string}, error)",
 	"SetLocationExternalRef":           "(context.Context, SetLocationExternalRefParams{ExternalRef *string; TenantID uuid.UUID; ID uuid.UUID}) (SetLocationExternalRefRow{ID uuid.UUID; ExternalRef *string}, error)",
@@ -648,6 +668,34 @@ var storeSurface = map[string]string{
 	// clocks, a venue name and booleans; no key, no token.
 	// M16-43: the person's own claims for the app -- kinds, instants, an outcome; no note, no decider.
 	"ListOwnPunchClaims": "(context.Context, ListOwnPunchClaimsParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Since time.Time}) ([]ListOwnPunchClaimsRow{Kind string; ClaimedAt time.Time; CreatedAt time.Time; AnchorAt time.Time; Outcome *string; ApprovedAt *time.Time}, error)",
+	// M16-51 (migration 00182, ADR 0051 §2.2, §2.3): the staff app password and its link
+	// (staffpasswords.sql), the password sign-in's invitations' cancellation (invites.sql) and the owner's
+	// switch (tenants.sql). The token's HMAC and the bcrypt hash go IN as strings and never come back --
+	// tappa_app cannot read the stored hash; ids, the person's address in the business's own spelling
+	// (the link and the notice go to it), names, a VIES verdict, booleans, counts and instants.
+	"LockTenantForStaffPasswordLimits":         "(context.Context, uuid.UUID) (error)",
+	"GetStaffPasswordTarget":                   "(context.Context, GetStaffPasswordTargetParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Email string}) (GetStaffPasswordTargetRow{ID uuid.UUID; Email string; FullName string; BusinessName string; VatVerified *bool}, error)",
+	"HasLiveStaffPasswordLink":                 "(context.Context, HasLiveStaffPasswordLinkParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (bool, error)",
+	"CountStaffPasswordLinksForTenant":         "(context.Context, uuid.UUID) (CountStaffPasswordLinksForTenantRow{LastHour int32; LastDay int32}, error)",
+	"CountStaffPasswordLinksForEmployee":       "(context.Context, CountStaffPasswordLinksForEmployeeParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (CountStaffPasswordLinksForEmployeeRow{LastHour int32; LastDay int32}, error)",
+	"RevokeExpiredStaffPasswordLinks":          "(context.Context, RevokeExpiredStaffPasswordLinksParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int64, error)",
+	"CreateStaffPasswordLink":                  "(context.Context, CreateStaffPasswordLinkParams{TokenHash string; TtlSeconds int32; TenantID uuid.UUID; EmployeeID uuid.UUID}) (CreateStaffPasswordLinkRow{ID uuid.UUID; LinkEmail string; ExpiresAt time.Time}, error)",
+	"WithdrawStaffPasswordLink":                "(context.Context, WithdrawStaffPasswordLinkParams{TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	"GetStaffPasswordLinkForUse":               "(context.Context, GetStaffPasswordLinkForUseParams{TenantID uuid.UUID; TokenHash string}) (GetStaffPasswordLinkForUseRow{ID uuid.UUID; EmployeeID uuid.UUID; Live bool; AddressHolds bool; PersonAllowed bool}, error)",
+	"UseStaffPasswordLink":                     "(context.Context, UseStaffPasswordLinkParams{TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"RevokeOtherStaffPasswordLinks":            "(context.Context, RevokeOtherStaffPasswordLinksParams{TenantID uuid.UUID; EmployeeID uuid.UUID; KeepID uuid.UUID}) (int64, error)",
+	"DeleteEmployeePasswordForUnarchive":       "(context.Context, DeleteEmployeePasswordForUnarchiveParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int64, error)",
+	"RevokeLiveStaffPasswordLinksForUnarchive": "(context.Context, RevokeLiveStaffPasswordLinksForUnarchiveParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int64, error)",
+	"UpdateEmployeePassword":                   "(context.Context, UpdateEmployeePasswordParams{Digest string; TenantID uuid.UUID; EmployeeID uuid.UUID; LinkID uuid.UUID}) (int64, error)",
+	"InsertEmployeePassword":                   "(context.Context, InsertEmployeePasswordParams{Digest string; TenantID uuid.UUID; EmployeeID uuid.UUID; LinkID uuid.UUID}) (int64, error)",
+	"GetStaffNoticeRecipient":                  "(context.Context, GetStaffNoticeRecipientParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetStaffNoticeRecipientRow{Email string; FullName string; BusinessName string; VatVerified *bool}, error)",
+	// M16-55 (migration 00185, ADR 0051 §2.9): businessdeletion.sql's three.
+	"GetBusinessDeletionOwner":                "(context.Context, GetBusinessDeletionOwnerParams{AdminUserID uuid.UUID; TenantID uuid.UUID}) (GetBusinessDeletionOwnerRow{Role string; Status string; Email *string; TenantName string; VatVerified *bool; Timezone string}, error)",
+	"InsertBusinessDeletionRequest":           "(context.Context, InsertBusinessDeletionRequestParams{TenantID uuid.UUID; RequestedBy uuid.UUID; ConfirmTo *string}) (InsertBusinessDeletionRequestRow{ID uuid.UUID; RequestedAt time.Time}, error)",
+	"GetAdminNoticeRecipient":                 "(context.Context, GetAdminNoticeRecipientParams{AdminUserID uuid.UUID; TenantID uuid.UUID}) (GetAdminNoticeRecipientRow{Email *string; BusinessName string; VatVerified *bool; Timezone string}, error)",
+	"CancelPendingPasswordInvitesForEmployee": "(context.Context, CancelPendingPasswordInvitesForEmployeeParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]uuid.UUID, error)",
+	"GetTenantStaffPasswordSigninForUpdate":   "(context.Context, uuid.UUID) (bool, error)",
+	"SetTenantStaffPasswordSignin":            "(context.Context, SetTenantStaffPasswordSigninParams{StaffPasswordSignin bool; TenantID uuid.UUID}) (int64, error)",
 	// M16-30/31: the owner's My hours window (read, locked read, write) and the person's own week --
 	// ListWorkedShiftEvents' columns for one person, the records as state words, the waiting count; no
 	// coordinate, address, trust or note.
@@ -665,7 +713,7 @@ var storeSurface = map[string]string{
 	"RecentDeletionRequestExists":    "(context.Context, RecentDeletionRequestExistsParams{TenantID uuid.UUID; EmployeeTarget string; WindowSeconds int32}) (bool, error)",
 	// M16-37: Odd shapes' list of the last 90 days' deletion requests -- the trail row's id and
 	// instant, the person's id and name; no detail.
-	"ListRecentDeletionRequests":          "(context.Context, ListRecentDeletionRequestsParams{TenantID uuid.UUID; WindowDays int32; RowLimit int32}) ([]ListRecentDeletionRequestsRow{ID uuid.UUID; At time.Time; EmployeeID *uuid.UUID; EmployeeName *string}, error)",
+	"ListRecentDeletionRequests":          "(context.Context, ListRecentDeletionRequestsParams{TenantID uuid.UUID; WindowDays int32; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListRecentDeletionRequestsRow{ID uuid.UUID; At time.Time; EmployeeID *uuid.UUID; EmployeeName *string}, error)",
 	"GetEmployeeUsualShift":               "(context.Context, GetEmployeeUsualShiftParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetEmployeeUsualShiftRow{StaffShiftVisible bool; StaffHoursWeeks *int16; DepartmentShiftStart pgtype.Time; DepartmentShiftEnd pgtype.Time; DepartmentOvernight *bool; LocationShiftStart pgtype.Time; LocationShiftEnd pgtype.Time; LocationOvernight *bool; LocationName *string}, error)",
 	"GetTenantStaffShiftVisibleForUpdate": "(context.Context, uuid.UUID) (bool, error)",
 	"SetTenantStaffShiftVisible":          "(context.Context, SetTenantStaffShiftVisibleParams{StaffShiftVisible bool; TenantID uuid.UUID}) (int64, error)",
@@ -674,13 +722,352 @@ var storeSurface = map[string]string{
 	"CreateActivationRequest":             "(context.Context, CreateActivationRequestParams{Client string; BindingHash string; PairingCode string; TtlSeconds int32; TenantID uuid.UUID; InviteID uuid.UUID}) (CreateActivationRequestRow{ID uuid.UUID; PairingCode string; CreatedAt time.Time; ExpiresAt time.Time}, error)",
 	"GetActivationRequestForBinding":      "(context.Context, GetActivationRequestForBindingParams{TenantID uuid.UUID; InviteID uuid.UUID; BindingHash string}) (GetActivationRequestForBindingRow{ID uuid.UUID; PairingCode string; CreatedAt time.Time; ExpiresAt time.Time; Decision *string; DecidedBy *uuid.UUID; WithdrawnAt *time.Time; CollectedAt *time.Time; Expired bool}, error)",
 	"CollectActivationApproval":           "(context.Context, CollectActivationApprovalParams{TenantID uuid.UUID; InviteID uuid.UUID; BindingHash string}) (CollectActivationApprovalRow{ID uuid.UUID; DecidedBy *uuid.UUID}, error)",
-	"ListOpenActivationRequests":          "(context.Context, uuid.UUID) ([]ListOpenActivationRequestsRow{ID uuid.UUID; EmployeeID uuid.UUID; FullName string; LocationName *string; Client string; PairingCode string; CreatedAt time.Time; ExpiresAt time.Time; ReplacesPhone bool}, error)",
-	"LockActivationRequestForDecision":    "(context.Context, LockActivationRequestForDecisionParams{AdminUserID uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (LockActivationRequestForDecisionRow{ID uuid.UUID; EmployeeID uuid.UUID; Client string; Decision *string; WithdrawnAt *time.Time; Expired bool; EmployeeDeactivated bool; InviteUsable bool; Self bool}, error)",
+	"ListOpenActivationRequests":          "(context.Context, ListOpenActivationRequestsParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListOpenActivationRequestsRow{ID uuid.UUID; EmployeeID uuid.UUID; FullName string; LocationName *string; Client string; PairingCode string; CreatedAt time.Time; ExpiresAt time.Time; ReplacesPhone bool}, error)",
+	"LockActivationRequestForDecision":    "(context.Context, LockActivationRequestForDecisionParams{AdminUserID uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (LockActivationRequestForDecisionRow{ID uuid.UUID; EmployeeID uuid.UUID; Client string; Decision *string; WithdrawnAt *time.Time; Expired bool; EmployeeDeactivated bool; InviteUsable bool; Self bool; EmployeeLocationID *uuid.UUID}, error)",
 	"DecideActivationRequest":             "(context.Context, DecideActivationRequestParams{Decision string; DecidedBy *uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (DecideActivationRequestRow{ID uuid.UUID; EmployeeID uuid.UUID; Decision *string; DecidedAt *time.Time}, error)",
+	// M17-03 (migration 00122): the one reader of a manager's location scope.
+	"ReadAdminScope": "(context.Context, ReadAdminScopeParams{TenantID uuid.UUID; AdminUserID uuid.UUID}) (ReadAdminScopeRow{Role string; ScopeMode string; Locations []uuid.UUID}, error)",
+	// M17-05 (migrations 00123-00124): the employee card. The hours come back as decimal text (never a
+	// float); the personal details' three statements are the only ones naming their table (internal/
+	// domain/tenant's allow-list) and hand back the person's own fields to the card alone; no result carries
+	// bytes or a digest.
+	"GetEmployeeEmployment":         "(context.Context, GetEmployeeEmploymentParams{TenantID uuid.UUID; ID uuid.UUID}) (GetEmployeeEmploymentRow{ID uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date; EmploymentType *string; RegistrationStatus *string; FixedHours string; StandardHoursPerDay string; PositionID *uuid.UUID; CompanyLabelID *uuid.UUID; DefaultPayType string; Anonymised bool}, error)",
+	"LockEmployeeEmployment":        "(context.Context, LockEmployeeEmploymentParams{TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeEmploymentRow{ID uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date; EmploymentType *string; RegistrationStatus *string; FixedHours string; StandardHoursPerDay string; PositionID *uuid.UUID; CompanyLabelID *uuid.UUID; DefaultPayType string; Anonymised bool}, error)",
+	"SetEmployeeEmployment":         "(context.Context, SetEmployeeEmploymentParams{HireDate pgtype.Date; EmploymentType *string; RegistrationStatus *string; FixedHours string; StandardHoursPerDay string; PositionID *uuid.UUID; CompanyLabelID *uuid.UUID; DefaultPayType string; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"ListPositions":                 "(context.Context, uuid.UUID) ([]ListPositionsRow{ID uuid.UUID; Name string; IsActive bool}, error)",
+	"CreatePosition":                "(context.Context, CreatePositionParams{Name string; TenantID uuid.UUID}) (uuid.UUID, error)",
+	"SetPositionActive":             "(context.Context, SetPositionActiveParams{IsActive bool; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"DeletePosition":                "(context.Context, DeletePositionParams{TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"ListCompanyLabels":             "(context.Context, uuid.UUID) ([]ListCompanyLabelsRow{ID uuid.UUID; Code string; Name string; IsActive bool}, error)",
+	"CreateCompanyLabel":            "(context.Context, CreateCompanyLabelParams{Code string; Name string; TenantID uuid.UUID}) (uuid.UUID, error)",
+	"SetCompanyLabelActive":         "(context.Context, SetCompanyLabelActiveParams{IsActive bool; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"DeleteCompanyLabel":            "(context.Context, DeleteCompanyLabelParams{TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"ListEmploymentTypeLabels":      "(context.Context, uuid.UUID) ([]ListEmploymentTypeLabelsRow{EmploymentType string; Label string}, error)",
+	"GetEmploymentTypeLabel":        "(context.Context, GetEmploymentTypeLabelParams{TenantID uuid.UUID; EmploymentType string}) (string, error)",
+	"InsertEmploymentTypeLabel":     "(context.Context, InsertEmploymentTypeLabelParams{EmploymentType string; Label string; TenantID uuid.UUID}) (string, error)",
+	"UpdateEmploymentTypeLabel":     "(context.Context, UpdateEmploymentTypeLabelParams{Label string; TenantID uuid.UUID; EmploymentType string}) (string, error)",
+	"LockEmployeePayPeriods":        "(context.Context, LockEmployeePayPeriodsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockEmployeePayPeriodsRow{ID uuid.UUID; DefaultPayType string; Unlocked bool; Anonymised bool}, error)",
+	"ListEmployeePayPeriods":        "(context.Context, ListEmployeePayPeriodsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListEmployeePayPeriodsRow{ID uuid.UUID; PayType string; StartDate pgtype.Date; EndDate pgtype.Date}, error)",
+	"InsertEmployeePayPeriod":       "(context.Context, InsertEmployeePayPeriodParams{PayType string; StartDate pgtype.Date; EndDate pgtype.Date; TenantID uuid.UUID; EmployeeID uuid.UUID}) (uuid.UUID, error)",
+	"SetEmployeePayPeriodType":      "(context.Context, SetEmployeePayPeriodTypeParams{PayType string; TenantID uuid.UUID; EmployeeID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"CloseEmployeePayPeriod":        "(context.Context, CloseEmployeePayPeriodParams{EndDate pgtype.Date; TenantID uuid.UUID; EmployeeID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"LockEmployeePersonalDetails":   "(context.Context, LockEmployeePersonalDetailsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockEmployeePersonalDetailsRow{ID uuid.UUID; Unlocked bool; Anonymised bool}, error)",
+	"GetEmployeePersonalDetails":    "(context.Context, GetEmployeePersonalDetailsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetEmployeePersonalDetailsRow{EmployeeID uuid.UUID; Nickname *string; Gender *string; BirthDate pgtype.Date; Nationality *string; IDCardNumber *string; PassportNumber *string; Address *string; PhonePrimary *string; PhoneSecondary *string; GreetingLanguage *string; GreetingsEnabled bool}, error)",
+	"InsertEmployeePersonalDetails": "(context.Context, InsertEmployeePersonalDetailsParams{Nickname *string; Gender *string; BirthDate pgtype.Date; Nationality *string; IDCardNumber *string; PassportNumber *string; Address *string; PhonePrimary *string; PhoneSecondary *string; GreetingLanguage *string; GreetingsEnabled bool; TenantID uuid.UUID; EmployeeID uuid.UUID}) (uuid.UUID, error)",
+	"UpdateEmployeePersonalDetails": "(context.Context, UpdateEmployeePersonalDetailsParams{Nickname *string; Gender *string; BirthDate pgtype.Date; Nationality *string; IDCardNumber *string; PassportNumber *string; Address *string; PhonePrimary *string; PhoneSecondary *string; GreetingLanguage *string; GreetingsEnabled bool; TenantID uuid.UUID; EmployeeID uuid.UUID}) (uuid.UUID, error)",
+	// M17-06: the person card's screens. The card is read in a view (its row: the person's own card fields and the
+	// names of the units and lists it points at -- no personal field, no bytes); the unit history, the card's trail
+	// rows (action, instant, the writer's value-free detail); the rename and the add's hire fields; the
+	// directory's counts (numbers only -- the birthday count is a count, never a value); the own-card rule's link.
+	"GetEmployeeCardInView":    "(context.Context, GetEmployeeCardInViewParams{TenantID uuid.UUID; ID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) (GetEmployeeCardInViewRow{ID uuid.UUID; FullName string; Status string; EmployeeCode *string; ExternalRef *string; Role *string; AdminUserID *uuid.UUID; LocationID *uuid.UUID; LocationName *string; DepartmentID *uuid.UUID; DepartmentName *string; HireDate pgtype.Date; TerminationDate pgtype.Date; EmploymentType *string; RegistrationStatus *string; FixedHours string; StandardHoursPerDay string; PositionID *uuid.UUID; PositionName *string; CompanyLabelID *uuid.UUID; CompanyCode *string; CompanyName *string; DefaultPayType string; AnonymisedAt *time.Time}, error)",
+	"ListEmployeeUnitHistory":  "(context.Context, ListEmployeeUnitHistoryParams{ScopeAll bool; ScopeLocations []uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListEmployeeUnitHistoryRow{EffectiveFrom pgtype.Date; CreatedAt time.Time; InView bool; LocationName string; DepartmentName string}, error)",
+	"ListEmployeeCardActivity": "(context.Context, ListEmployeeCardActivityParams{TenantID uuid.UUID; Target string; Actions []string; EmployeeID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListEmployeeCardActivityRow{Action string; At time.Time; Detail string}, error)",
+	"SetEmployeeFullName":      "(context.Context, SetEmployeeFullNameParams{FullName string; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"SetNewEmployeeHire":       "(context.Context, SetNewEmployeeHireParams{HireDate pgtype.Date; PositionID *uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"CountDirectory":           "(context.Context, CountDirectoryParams{HiredSince pgtype.Date; Today pgtype.Date; TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; Status *string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName *string; EmploymentType *string; RegistrationStatus *string; PayType *string}) (CountDirectoryRow{Total int64; OnBooks int64; Units int64; NewHires int64}, error)",
+	"CountUpcomingBirthdays":   "(context.Context, CountUpcomingBirthdaysParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; MonthDays []string; Status *string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName *string; EmploymentType *string; RegistrationStatus *string; PayType *string}) (int64, error)",
+	"GetEmployeeCardLink":      "(context.Context, GetEmployeeCardLinkParams{TenantID uuid.UUID; ID uuid.UUID}) (*uuid.UUID, error)",
+	"LockEmployeeName":         "(context.Context, LockEmployeeNameParams{TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeNameRow{FullName string; Anonymised bool}, error)",
+	// M17-08 (migration 00127): the dated home unit. The writer copies the unit from the employees row and
+	// hands back the row's own ids, its Monday and the database's created_at; the resolver's read hands back
+	// the rows in force -- ids, a Monday and a timestamp, no name, no bytes, no digest.
+	"InsertEmployeeUnitAssignment":    "(context.Context, InsertEmployeeUnitAssignmentParams{EffectiveFrom pgtype.Date; CreatedBy uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID}) (InsertEmployeeUnitAssignmentRow{ID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	"ListEmployeeUnitAssignmentsUpTo": "(context.Context, ListEmployeeUnitAssignmentsUpToParams{TenantID uuid.UUID; AsOf pgtype.Date}) ([]ListEmployeeUnitAssignmentsUpToRow{ID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	// M17-10 (migration 00128): a panel member's own preferences. The read hands back the member's own value
+	// as bytes -- a jsonb unit (ids) or column map (short names), never a key, a digest or another member's;
+	// the upsert hands back the database's updated_at; the unit list hands back the business's venue and
+	// department ids and names in the panel's order. None calls a definer.
+	"ReadAdminPreference":  "(context.Context, ReadAdminPreferenceParams{TenantID uuid.UUID; AdminUserID uuid.UUID; Key string}) ([]byte, error)",
+	"WriteAdminPreference": "(context.Context, WriteAdminPreferenceParams{TenantID uuid.UUID; AdminUserID uuid.UUID; Key string; Value []byte}) (time.Time, error)",
+	"ListPanelUnits":       "(context.Context, uuid.UUID) ([]ListPanelUnitsRow{LocationID uuid.UUID; DepartmentID *uuid.UUID; LocationName string; DepartmentName *string}, error)",
+	// M17-50 (migration 00134): who decides. The review's target read hands back the record's person, channel,
+	// writer, verdict, direction and instant -- no evidence, no plaque, no key; the membership read hands back a
+	// role, a status and one boolean; the other managers' read hands back ids alone (their mode is read through
+	// ReadAdminScope). The changed signatures above add a boolean or a closed class word as a parameter.
+	"ReadReviewTarget":        "(context.Context, ReadReviewTargetParams{TenantID uuid.UUID; ID uuid.UUID}) (ReadReviewTargetRow{EmployeeID *uuid.UUID; Channel string; EnteredBy *uuid.UUID; Verdict string; Type *string; OccurredAt time.Time; LocationID *uuid.UUID; PeerVenue bool; BusinessDayStart *time.Time; Voided bool}, error)",
+	"ReadMembershipOnPerson":  "(context.Context, ReadMembershipOnPersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID; AdminUserID uuid.UUID}) (ReadMembershipOnPersonRow{Role string; Status string; OwnRecord bool}, error)",
+	"ListOtherActiveManagers": "(context.Context, ListOtherActiveManagersParams{TenantID uuid.UUID; AdminUserID uuid.UUID; EmployeeID uuid.UUID}) ([]uuid.UUID, error)", // M17-50 fix round 1: the record's person, whose linked manager is no approver of it
+	// M17-51 (migration 00135): the owner's link screen. The row's lock and the row read hand back the person's id,
+	// name, address, status and link; the writer hands back the row's id; the member read a login's name, address,
+	// role and status; the two lists ids, names, addresses, statuses, links and one boolean; the two counts
+	// integers. No evidence, no plaque, no key, no digest. CreateEmployee's row adds the carried link (ADR 0037 §6).
+	"LockEmployeeForLink":         "(context.Context, LockEmployeeForLinkParams{TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeForLinkRow{ID uuid.UUID; FullName string; Email *string; Status string; AdminUserID *uuid.UUID}, error)",
+	"SetEmployeeManagerLink":      "(context.Context, SetEmployeeManagerLinkParams{AdminUserID *uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"GetLinkMember":               "(context.Context, GetLinkMemberParams{TenantID uuid.UUID; ID uuid.UUID}) (GetLinkMemberRow{ID uuid.UUID; FullName string; Email *string; Role string; Status string}, error)",
+	"ListLinkedEmployees":         "(context.Context, uuid.UUID) ([]ListLinkedEmployeesRow{AdminUserID *uuid.UUID; ID uuid.UUID; FullName string; Status string}, error)",
+	"ListLinkCandidates":          "(context.Context, ListLinkCandidatesParams{MemberEmail *string; TenantID uuid.UUID}) ([]ListLinkCandidatesRow{ID uuid.UUID; FullName string; Email *string; AdminUserID *uuid.UUID; SameAddress bool}, error)",
+	"CountSelfDecisions":          "(context.Context, CountSelfDecisionsParams{TenantID uuid.UUID; AdminUserID uuid.UUID; EmployeeID uuid.UUID}) (int32, error)",
+	"CountAwaitingAnotherDecider": "(context.Context, CountAwaitingAnotherDeciderParams{TenantID uuid.UUID; ReaderID uuid.UUID}) (CountAwaitingAnotherDeciderRow{Records int32; Claims int32}, error)",
+	"GetLinkRow":                  "(context.Context, GetLinkRowParams{TenantID uuid.UUID; ID uuid.UUID}) (GetLinkRowRow{ID uuid.UUID; FullName string; Email *string; Status string; AdminUserID *uuid.UUID}, error)",
+	// M17-07 (2026-12-15): the unarchive's one statement -- an id and a status back, nothing else. DeactivateEmployee
+	// takes and returns the last working day (a date); DeleteInviteRequest returns its row count (the unarchive's
+	// trail counts it). Harmless by this inventory's test: no []byte, no key, no model type, no definer.
+	"UnarchiveEmployee": "(context.Context, UnarchiveEmployeeParams{TenantID uuid.UUID; ID uuid.UUID}) (UnarchiveEmployeeRow{ID uuid.UUID; Status string}, error)",
+	// M17-14 (2026-12-20, migrations 00142-00143): the shift plan's write path and its live reads (db/queries/shifts.sql)
+	// -- the person's namespaced lock with the facts the write checks, the unit pair, the person x day and unit x
+	// week live rows (names, dates, times, writer, stamp), the parent and child log entries and the planned row.
+	// Harmless by this inventory's test: uuids, strings, dates, times and a bool -- no []byte, no key, no model type --
+	// and none calls a definer.
+	"LockPlanPerson":             "(context.Context, LockPlanPersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockPlanPersonRow{Status string; LocationID *uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date; Unlocked bool}, error)",
+	"GetShiftUnit":               "(context.Context, GetShiftUnitParams{DepartmentID *uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID}) (GetShiftUnitRow{LocationID uuid.UUID; DepartmentLocationID *uuid.UUID}, error)",
+	"ListLivePersonShiftsOnDays": "(context.Context, ListLivePersonShiftsOnDaysParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Days []pgtype.Date}) ([]ListLivePersonShiftsOnDaysRow{ID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time; LocationName string; DepartmentName *string; LocationExternalRef *string}, error)",
+	"ListLiveUnitShiftsInWeek":   "(context.Context, ListLiveUnitShiftsInWeekParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; Monday pgtype.Date; Sunday pgtype.Date}) ([]ListLiveUnitShiftsInWeekRow{ID uuid.UUID; EmployeeID uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time; CreatedBy *uuid.UUID; CreatedAt time.Time}, error)",
+	"InsertReplaceDaysEntry":     "(context.Context, InsertReplaceDaysEntryParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"InsertShiftLogChild":        "(context.Context, InsertShiftLogChildParams{TenantID uuid.UUID; ParentID *uuid.UUID; Kind string; LocationID uuid.UUID; DepartmentID *uuid.UUID; ShiftID *uuid.UUID; CreatedBy uuid.UUID}) (error)",
+	// M17-16: the Shifts page's six reads -- the picker's units in the view, the grid's people, their week at every
+	// unit, and the log's entries, children and writers.
+	"ListShiftUnitsInView":       "(context.Context, ListShiftUnitsInViewParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListShiftUnitsInViewRow{LocationID uuid.UUID; DepartmentID *uuid.UUID; LocationName string; DepartmentName *string}, error)",
+	"ListShiftGridPeople":        "(context.Context, ListShiftGridPeopleParams{TenantID uuid.UUID; Ids []uuid.UUID}) ([]ListShiftGridPeopleRow{ID uuid.UUID; FullName string; EmployeeCode *string; LocationID *uuid.UUID; PositionName *string; FixedHours string; StandardHoursPerDay string; HireDate pgtype.Date; TerminationDate pgtype.Date}, error)",
+	"ListLivePeopleShiftsInWeek": "(context.Context, ListLivePeopleShiftsInWeekParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID; Monday pgtype.Date; Sunday pgtype.Date}) ([]ListLivePeopleShiftsInWeekRow{EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time}, error)",
+	"ListShiftLogEntries":        "(context.Context, ListShiftLogEntriesParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; FromAt time.Time; UntilAt time.Time; CreatedBy *uuid.UUID; Kind *string; MaxEntries int32}) ([]ListShiftLogEntriesRow{ID uuid.UUID; Kind string; LocationID uuid.UUID; DepartmentID *uuid.UUID; LocationName string; DepartmentName *string; CreatedBy *uuid.UUID; CreatedByName *string; Source string; CreatedAt time.Time; CreatedCount int32; RemovedCount int32}, error)",
+	"ListShiftLogChildren":       "(context.Context, ListShiftLogChildrenParams{TenantID uuid.UUID; ParentIds []uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListShiftLogChildrenRow{ParentID *uuid.UUID; Kind string; EmployeeID uuid.UUID; EmployeeName string; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time}, error)",
+	"ListShiftLogWriters":        "(context.Context, ListShiftLogWritersParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListShiftLogWritersRow{ID uuid.UUID; FullName string}, error)",
+	"InsertPlannedShift":         "(context.Context, InsertPlannedShiftParams{TenantID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	// M17-15: copying a week and the unit's templates -- the two parent entries, the target week's held days, the live
+	// template (read and FOR SHARE), its slots, the unit's list, the template and slot inserts and the soft deletion.
+	// Harmless by this inventory's test: uuids, strings, dates, times and small integers -- no []byte, no key, no model
+	// type -- and none calls a definer.
+	"InsertCopyWeekEntry":      "(context.Context, InsertCopyWeekEntryParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; SourceMonday pgtype.Date; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"InsertApplyTemplateEntry": "(context.Context, InsertApplyTemplateEntryParams{CreatedBy uuid.UUID; TenantID uuid.UUID; TemplateID uuid.UUID}) (uuid.UUID, error)",
+	"ListLiveUnitShiftsOnDays": "(context.Context, ListLiveUnitShiftsOnDaysParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EmployeeIds []uuid.UUID; Days []pgtype.Date}) ([]ListLiveUnitShiftsOnDaysRow{EmployeeID uuid.UUID; WorkDate pgtype.Date}, error)",
+	"GetLiveShiftTemplate":     "(context.Context, GetLiveShiftTemplateParams{TenantID uuid.UUID; ID uuid.UUID}) (GetLiveShiftTemplateRow{ID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; SourceMonday pgtype.Date}, error)",
+	"LockLiveShiftTemplate":    "(context.Context, LockLiveShiftTemplateParams{TenantID uuid.UUID; ID uuid.UUID}) (LockLiveShiftTemplateRow{ID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; SourceMonday pgtype.Date}, error)",
+	"ListShiftTemplateSlots":   "(context.Context, ListShiftTemplateSlotsParams{TenantID uuid.UUID; TemplateID uuid.UUID}) ([]ListShiftTemplateSlotsRow{EmployeeID uuid.UUID; DayOffset int16; StartTime pgtype.Time; EndTime pgtype.Time; OffCode *string}, error)",
+	"ListLiveShiftTemplates":   "(context.Context, ListLiveShiftTemplatesParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID}) ([]ListLiveShiftTemplatesRow{ID uuid.UUID; Name string; SourceMonday pgtype.Date; WorkedSlots int32; LabelSlots int32}, error)",
+	"InsertShiftTemplate":      "(context.Context, InsertShiftTemplateParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; Name string; SourceMonday pgtype.Date; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"InsertShiftTemplateSlot":  "(context.Context, InsertShiftTemplateSlotParams{TenantID uuid.UUID; TemplateID uuid.UUID; EmployeeID uuid.UUID; DayOffset int16; StartTime pgtype.Time; EndTime pgtype.Time; OffCode *string}) (error)",
+	"DeleteShiftTemplate":      "(context.Context, DeleteShiftTemplateParams{DeletedBy *uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	// M17-22 (2026-12-21, migration 00144): leave's write path and its live reads (db/queries/leave.sql) -- the
+	// person's 'leave:' lock with the facts the write checks, the record by id with its derived state, the person's and
+	// the people's live records, the punches a leave day reads, the annual entitlements, the business's type rows and
+	// HR settings with the materialiser's two inserts, the record and the step -- and the view's two unfiltered unit
+	// reads (employees.sql). Harmless by this inventory's test: uuids, strings, dates, times, small integers and bools --
+	// no []byte, no key, no model type -- and none calls a definer.
+	"LockLeavePerson":             "(context.Context, LockLeavePersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockLeavePersonRow{Status string; LocationID *uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date; EmploymentType *string; AdminUserID *uuid.UUID; Unlocked bool}, error)",
+	"GetLeaveRecord":              "(context.Context, GetLeaveRecordParams{TenantID uuid.UUID; ID uuid.UUID}) (GetLeaveRecordRow{ID uuid.UUID; EmployeeID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; BornStatus string; Origin string; CreatedBy *uuid.UUID; RequesterLink *uuid.UUID; Submitted bool; Approved bool; Rejected bool; Cancelled bool; SubmittedBy *uuid.UUID}, error)",
+	"ListLivePersonLeave":         "(context.Context, ListLivePersonLeaveParams{TenantID uuid.UUID; EmployeeID uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListLivePersonLeaveRow{ID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; BornStatus string; Origin string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; Submitted bool; Approved bool}, error)",
+	"ListLivePeopleLeave":         "(context.Context, ListLivePeopleLeaveParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListLivePeopleLeaveRow{ID uuid.UUID; EmployeeID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; BornStatus string; Origin string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; Submitted bool; Approved bool}, error)",
+	"ListLeavePunches":            "(context.Context, ListLeavePunchesParams{TenantID uuid.UUID; EmployeeID *uuid.UUID; FromAt time.Time; UntilAt time.Time}) ([]ListLeavePunchesRow{OccurredAt time.Time; BusinessDayStart *time.Time; Countable bool}, error)",
+	"ListLiveAnnualEntitlements":  "(context.Context, ListLiveAnnualEntitlementsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListLiveAnnualEntitlementsRow{ID uuid.UUID; Days int16; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	"ListLeaveTypes":              "(context.Context, uuid.UUID) ([]ListLeaveTypesRow{Code string; RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16}, error)",
+	"GetHRSettings":               "(context.Context, uuid.UUID) (GetHRSettingsRow{LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool}, error)",
+	"InsertLeaveTypePreset":       "(context.Context, InsertLeaveTypePresetParams{TenantID uuid.UUID; Code string; RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16}) (error)",
+	"InsertHRSettingsPreset":      "(context.Context, InsertHRSettingsPresetParams{TenantID uuid.UUID; LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool}) (error)",
+	"InsertLeaveRecord":           "(context.Context, InsertLeaveRecordParams{TenantID uuid.UUID; EmployeeID uuid.UUID; TypeCode string; StartDay pgtype.Date; EndDay pgtype.Date; BornStatus string; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"InsertLeaveStep":             "(context.Context, InsertLeaveStepParams{TenantID uuid.UUID; RecordID uuid.UUID; Step string; Reason *string; CreatedBy uuid.UUID}) (error)",
+	"ListPersonUnitAssignments":   "(context.Context, ListPersonUnitAssignmentsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListPersonUnitAssignmentsRow{ID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	"ListUnitAssignmentsOfPeople": "(context.Context, ListUnitAssignmentsOfPeopleParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListUnitAssignmentsOfPeopleRow{ID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	// M17-23 (2026-12-21): the roster label's leave half (db/queries/leave.sql) -- the label's insert and its end under
+	// the plan's parent entry, the other unit's names for the 409, and the plan log's two history reads. Harmless by
+	// this inventory's test: uuids, strings and dates -- no []byte, no key, no model type -- and none calls a definer.
+	"InsertPlanLeave":              "(context.Context, InsertPlanLeaveParams{TenantID uuid.UUID; EmployeeID uuid.UUID; TypeCode string; Day pgtype.Date; LocationID uuid.UUID; DepartmentID *uuid.UUID; PlanEntryID uuid.UUID; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"InsertPlanLeaveCancel":        "(context.Context, InsertPlanLeaveCancelParams{TenantID uuid.UUID; RecordID uuid.UUID; PlanEntryID uuid.UUID; CreatedBy uuid.UUID}) (error)",
+	"GetLeaveUnitName":             "(context.Context, GetLeaveUnitNameParams{DepartmentID *uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID}) (GetLeaveUnitNameRow{LocationName string; DepartmentName *string}, error)",
+	"ListPlanLeaveMarkedInEntries": "(context.Context, ListPlanLeaveMarkedInEntriesParams{TenantID uuid.UUID; EntryIds []uuid.UUID}) ([]ListPlanLeaveMarkedInEntriesRow{PlanEntryID *uuid.UUID; EmployeeID uuid.UUID; EmployeeName string; TypeCode string; StartDate pgtype.Date}, error)",
+	"ListPlanLeaveEndedInEntries":  "(context.Context, ListPlanLeaveEndedInEntriesParams{TenantID uuid.UUID; EntryIds []uuid.UUID}) ([]ListPlanLeaveEndedInEntriesRow{PlanEntryID *uuid.UUID; EmployeeID uuid.UUID; EmployeeName string; TypeCode string; StartDate pgtype.Date}, error)",
+	// M17-17 (2026-12-21): the shift editor's two reads -- the person's employment facts without the leave lock (the
+	// day types' gate and badges) and the cover search's three limited fields. Harmless by this inventory's test:
+	// uuids and strings -- no []byte, no key, no model type -- and none calls a definer.
+	"GetLeavePerson":    "(context.Context, GetLeavePersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetLeavePersonRow{Status string; EmploymentType *string}, error)",
+	"SearchCoverPeople": "(context.Context, SearchCoverPeopleParams{TenantID uuid.UUID; Exclude []uuid.UUID; Pattern string}) ([]SearchCoverPeopleRow{ID uuid.UUID; FullName string; EmployeeCode *string; DepartmentName *string}, error)",
+	// M17-28 (2026-12-22, migration 00160): the dated business day (db/queries/businessday.sql) -- the tap path's one
+	// narrowed read, the person's history and day's exceptions, a tier's history, the three appends and the writers'
+	// person lock. Harmless by this inventory's test: uuids, strings, dates, times and timestamps -- no []byte, no key,
+	// no model type -- and none calls a definer.
+	"ListBusinessDayRows":               "(context.Context, ListBusinessDayRowsParams{TenantID uuid.UUID; EmployeeID uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListBusinessDayRowsRow{Kind string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; CreatedAt time.Time; ID uuid.UUID}, error)",
+	"ListBusinessDayRowsOfPeople":       "(context.Context, ListBusinessDayRowsOfPeopleParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListBusinessDayRowsOfPeopleRow{Kind string; EmployeeID *uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; CreatedAt time.Time; ID uuid.UUID}, error)",
+	"ListDayCutoffWorldRows":            "(context.Context, ListDayCutoffWorldRowsParams{TenantID uuid.UUID; AsOf pgtype.Date; EmployeeID *uuid.UUID}) ([]ListDayCutoffWorldRowsRow{Kind string; EmployeeID *uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; CreatedAt time.Time; ID uuid.UUID}, error)",
+	"ListEmployeeDayCutoffHistory":      "(context.Context, ListEmployeeDayCutoffHistoryParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListEmployeeDayCutoffHistoryRow{ID uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; Source string; CreatedBy *uuid.UUID; CreatedAt time.Time}, error)",
+	"ListEmployeeDayCutoffExceptionsOn": "(context.Context, ListEmployeeDayCutoffExceptionsOnParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Day pgtype.Date}) ([]ListEmployeeDayCutoffExceptionsOnRow{ID uuid.UUID; Day pgtype.Date; DayCutoff pgtype.Time; CreatedBy uuid.UUID; CreatedAt time.Time}, error)",
+	"ListDayCutoffTierHistory":          "(context.Context, ListDayCutoffTierHistoryParams{TenantID uuid.UUID; Level string; LocationID *uuid.UUID; DepartmentID *uuid.UUID}) ([]ListDayCutoffTierHistoryRow{ID uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; Source string; CreatedBy *uuid.UUID; CreatedAt time.Time}, error)",
+	"InsertEmployeeDayCutoffHistory":    "(context.Context, InsertEmployeeDayCutoffHistoryParams{TenantID uuid.UUID; EmployeeID uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; CreatedBy *uuid.UUID}) (InsertEmployeeDayCutoffHistoryRow{ID uuid.UUID; CreatedAt time.Time}, error)",
+	"InsertEmployeeDayCutoffException":  "(context.Context, InsertEmployeeDayCutoffExceptionParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Day pgtype.Date; DayCutoff pgtype.Time; CreatedBy uuid.UUID}) (InsertEmployeeDayCutoffExceptionRow{ID uuid.UUID; CreatedAt time.Time}, error)",
+	"InsertDayCutoffTierHistory":        "(context.Context, InsertDayCutoffTierHistoryParams{TenantID uuid.UUID; Level string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; CreatedBy *uuid.UUID}) (InsertDayCutoffTierHistoryRow{ID uuid.UUID; CreatedAt time.Time}, error)",
+	"LockEmployeeForDayCutoff":          "(context.Context, LockEmployeeForDayCutoffParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockEmployeeForDayCutoffRow{ID uuid.UUID; Status string}, error)",
+	// M17-25 (2026-12-21): the leave screens (db/queries/leave.sql) -- the card's person facts (no lock) and annual
+	// list, head office's pending block, an allowance row's insert and its soft deletion (deleted_by alone). Harmless
+	// by this inventory's test: uuids, strings, dates, times, small integers and bools -- no []byte, no key, no model
+	// type -- and none calls a definer.
+	"GetLeaveCardPerson":      "(context.Context, GetLeaveCardPersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetLeaveCardPersonRow{Status string; LocationID *uuid.UUID; EmploymentType *string}, error)",
+	"ListPersonAnnualHistory": "(context.Context, ListPersonAnnualHistoryParams{TenantID uuid.UUID; EmployeeID uuid.UUID; FromDay pgtype.Date; ThroughDay pgtype.Date}) ([]ListPersonAnnualHistoryRow{ID uuid.UUID; StartDate pgtype.Date; EndDate pgtype.Date; BornStatus string; Origin string; Submitted bool; Approved bool; Rejected bool; Cancelled bool}, error)",
+	"ListPendingLeave":        "(context.Context, uuid.UUID) ([]ListPendingLeaveRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeName string; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; Origin string; WriterName *string; WaitingSince time.Time}, error)",
+	"InsertAnnualEntitlement": "(context.Context, InsertAnnualEntitlementParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Days int16; EffectiveFrom pgtype.Date; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"DeleteAnnualEntitlement": "(context.Context, DeleteAnnualEntitlementParams{DeletedBy *uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	// M17-24 (2026-12-21): head office's HR settings screen (db/queries/hrsettings.sql) -- the public holidays' list,
+	// insert, seed, lock, edit and soft removal, the type row's and the settings row's lock and update, and the pending
+	// count by type. Harmless by this inventory's test: uuids, strings, dates, small integers and bools -- no []byte, no
+	// key, no model type -- and none calls a definer.
+	"CountPendingLeaveByType": "(context.Context, uuid.UUID) ([]CountPendingLeaveByTypeRow{TypeCode string; Pending int32}, error)",
+	"InsertPublicHoliday":     "(context.Context, InsertPublicHolidayParams{TenantID uuid.UUID; HolidayDate pgtype.Date; Name string; Kind string; Paid bool; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"ListPublicHolidays":      "(context.Context, ListPublicHolidaysParams{TenantID uuid.UUID; FromDay pgtype.Date; ThroughDay pgtype.Date}) ([]ListPublicHolidaysRow{ID uuid.UUID; HolidayDate pgtype.Date; Name string; Kind string; Paid bool}, error)",
+	"LockHRSettings":          "(context.Context, uuid.UUID) (LockHRSettingsRow{LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool}, error)",
+	"LockLeaveType":           "(context.Context, LockLeaveTypeParams{TenantID uuid.UUID; Code string}) (LockLeaveTypeRow{RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16}, error)",
+	"LockPublicHoliday":       "(context.Context, LockPublicHolidayParams{TenantID uuid.UUID; ID uuid.UUID}) (LockPublicHolidayRow{HolidayDate pgtype.Date; Name string; Kind string; Paid bool}, error)",
+	"RemovePublicHoliday":     "(context.Context, RemovePublicHolidayParams{DeletedBy *uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	"SeedPublicHoliday":       "(context.Context, SeedPublicHolidayParams{TenantID uuid.UUID; HolidayDate pgtype.Date; Name string; Kind string; Paid bool; CreatedBy uuid.UUID}) (int64, error)",
+	"UpdateHRSettings":        "(context.Context, UpdateHRSettingsParams{LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool; TenantID uuid.UUID}) (int64, error)",
+	"UpdateLeaveType":         "(context.Context, UpdateLeaveTypeParams{RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16; TenantID uuid.UUID; Code string}) (int64, error)",
+	"UpdatePublicHoliday":     "(context.Context, UpdatePublicHolidayParams{Name string; Kind string; Paid bool; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	// M17-29 (2026-12-22, migration 00147): a record's void (db/queries/voids.sql) -- the record's 'punch-decision:'
+	// key, the void's target read, its insert, the anchor's void read and the docket's void lines. Harmless by this
+	// inventory's test: uuids, strings, times and bools -- no []byte, no key, no model type -- and none calls a
+	// definer. (ReadReviewTarget gained Voided, a bool, the same day.)
+	"LockPunchDecision":     "(context.Context, LockPunchDecisionParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (error)",
+	"ReadVoidTarget":        "(context.Context, ReadVoidTargetParams{TenantID uuid.UUID; ID uuid.UUID}) (ReadVoidTargetRow{EmployeeID *uuid.UUID; LocationID *uuid.UUID; BusinessDayStart *time.Time; OccurredAt time.Time; Type *string; Channel string; Verdict string; Practice bool; EnteredBy *uuid.UUID; PeerVenue bool; Voided bool; Reviewed bool}, error)",
+	"InsertTransactionVoid": "(context.Context, InsertTransactionVoidParams{TenantID uuid.UUID; TransactionID uuid.UUID; Reason string; VoidedBy uuid.UUID}) (InsertTransactionVoidRow{ID uuid.UUID; CreatedAt time.Time}, error)",
+	"IsTransactionVoided":   "(context.Context, IsTransactionVoidedParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (bool, error)",
+	"ListTransactionVoids":  "(context.Context, ListTransactionVoidsParams{TenantID uuid.UUID; TransactionIds []uuid.UUID}) ([]ListTransactionVoidsRow{TransactionID uuid.UUID; Reason string; CreatedAt time.Time; VoidedBy uuid.UUID; VoidedByName string}, error)",
+	// M17-31 (2026-12-22, migrations 00161 and 00162): the week lock (db/queries/worklock.sql) -- Hold's bound, its one
+	// statement (the shared unit keys and the declaration) and its restore, the locker's exclusive key, the unit-weeks'
+	// states, the event and its two snapshot appends, the snapshot's people, the unit week's raw rows and employment
+	// windows, the pre-lock list's claims and the business-day check's locked weeks. Harmless by this inventory's
+	// test: uuids, strings, dates, times, ints and bools -- no []byte, no key, no model type -- and none calls a definer.
+	// M17-38/M17-39 (2026-12-24, migrations 00163 and 00164): the snapshot person's Phase E figures on its append and
+	// its read (ints and a bool, NULL-able), and the overtime reader's locked weeks (ListLockedHomeWeeks) -- the same
+	// harmless kinds, no definer.
+	// M17-47q (2026-12-25): the queues' "Week locked" badge -- the page's records' candidate locked unit-weeks
+	// (ListLockedRecordsOfPage: uuids, a time and dates), and the claim queue's rows now name their anchor's id
+	// (ListPendingPunchClaims' AnchorTransactionID, a uuid) so the badge reads the anchor's week. The same harmless
+	// kinds, no definer.
+	"BoundLockTimeout":            "(context.Context) (BoundLockTimeoutRow{Previous string; Bounded string}, error)",
+	"CountPendingClaimsOnRecords": "(context.Context, CountPendingClaimsOnRecordsParams{TenantID uuid.UUID; Ids []uuid.UUID}) (int64, error)",
+	"HoldUnitWeeks":               "(context.Context, HoldUnitWeeksParams{Declaration string; TenantID uuid.UUID; Units []string}) (HoldUnitWeeksRow{Held int64; Declared string}, error)",
+	"InsertWorkWeekLock":          "(context.Context, InsertWorkWeekLockParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WeekStart pgtype.Date; Action string; ActorID *uuid.UUID}) (InsertWorkWeekLockRow{ID uuid.UUID; CreatedAt time.Time}, error)",
+	"InsertWorkWeekLockDay":       "(context.Context, InsertWorkWeekLockDayParams{TenantID uuid.UUID; LockID uuid.UUID; EmployeeID uuid.UUID; WorkDate pgtype.Date; UnitMinutes int64; ElsewhereMinutes int64}) (error)",
+	"InsertWorkWeekLockPerson":    "(context.Context, InsertWorkWeekLockPersonParams{TenantID uuid.UUID; LockID uuid.UUID; EmployeeID uuid.UUID; TotalMinutes int64; RowsSeen int32; Home bool; FiguresVersion *int16; WorkedMinutes *int64; Unbucketed *int32; CreditDays *int16; OwedMinutes *int64; OvertimeApplies *bool; PlannedMinutes *int64}) (error)",
+	"ListLockedHomeWeeks":         "(context.Context, ListLockedHomeWeeksParams{TenantID uuid.UUID; FromWeek pgtype.Date; ThroughWeek pgtype.Date; EmployeeIds []uuid.UUID}) ([]ListLockedHomeWeeksRow{EmployeeID uuid.UUID; WeekStart pgtype.Date; FiguresVersion *int16; WorkedMinutes *int64; Unbucketed *int32; CreditDays *int16; OwedMinutes *int64; OvertimeApplies *bool}, error)",
+	"ListLockedRecordsOfPage":     "(context.Context, ListLockedRecordsOfPageParams{TenantID uuid.UUID; TransactionIds []uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListLockedRecordsOfPageRow{TransactionID uuid.UUID; EmployeeID *uuid.UUID; OccurredAt time.Time; WeekStart pgtype.Date}, error)",
+	"ListLockedUnitWeeksFrom":     "(context.Context, ListLockedUnitWeeksFromParams{TenantID uuid.UUID; FromWeek pgtype.Date}) ([]ListLockedUnitWeeksFromRow{LocationID uuid.UUID; DepartmentID *uuid.UUID; WeekStart pgtype.Date; Action string}, error)",
+	"ListPeopleEmployment":        "(context.Context, ListPeopleEmploymentParams{TenantID uuid.UUID; Ids []uuid.UUID}) ([]ListPeopleEmploymentRow{ID uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date}, error)",
+	"ListUnitWeekRawPunches":      "(context.Context, ListUnitWeekRawPunchesParams{TenantID uuid.UUID; FromAt time.Time; ThroughAt time.Time; HomeIds []uuid.UUID; LocationID *uuid.UUID}) ([]ListUnitWeekRawPunchesRow{ID uuid.UUID; EmployeeID *uuid.UUID; VenueID *uuid.UUID; OccurredAt time.Time; Type *string; Verdict string; Reviewed bool}, error)",
+	"ListUnitWeekStates":          "(context.Context, ListUnitWeekStatesParams{Units []string; Weeks []pgtype.Date; Onward []bool; TenantID uuid.UUID}) ([]ListUnitWeekStatesRow{LocationID uuid.UUID; DepartmentID *uuid.UUID; WeekStart pgtype.Date; Action string}, error)",
+	"ListWeekLockPeople":          "(context.Context, ListWeekLockPeopleParams{TenantID uuid.UUID; LockID uuid.UUID}) ([]ListWeekLockPeopleRow{EmployeeID uuid.UUID; TotalMinutes int64; RowsSeen int32; Home bool; FiguresVersion *int16; WorkedMinutes *int64; Unbucketed *int32; CreditDays *int16; OwedMinutes *int64; OvertimeApplies *bool; PlannedMinutes *int64}, error)",
+	"LockUnitForLocking":          "(context.Context, LockUnitForLockingParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID}) (error)",
+	"ReadPersonWeekLockedForTap":  "(context.Context, ReadPersonWeekLockedForTapParams{TenantID uuid.UUID; At time.Time; EmployeeID uuid.UUID}) ([]ReadPersonWeekLockedForTapRow{WeekStart pgtype.Date; Homed bool; Locked bool}, error)",
+	"ReadUnitPair":                "(context.Context, ReadUnitPairParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID}) (bool, error)",
+	"ReadUnitWeekEvent":           "(context.Context, ReadUnitWeekEventParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WeekStart pgtype.Date}) (ReadUnitWeekEventRow{ID uuid.UUID; Action string; ActorID *uuid.UUID; CreatedAt time.Time; Source string}, error)",
+	"RestoreLockTimeout":          "(context.Context, string) (error)",
+	// M17-32 (2026-12-22): the parity path's reads (db/queries/parity.sql) -- the countable set (ListWorkedShiftEvents'
+	// columns plus the record id and direction source) and the /v1 page's people (M17-34 B2 removed the day cutoff read). Harmless by
+	// this inventory's test: uuids, strings, times, bools and wall-clock times; none calls a definer.
+	"ListCountablePunches": "(context.Context, ListCountablePunchesParams{TenantID uuid.UUID; FromAt time.Time; UntilAt time.Time; EmployeeIds []uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListCountablePunchesRow{EmployeeID *uuid.UUID; OccurredAt time.Time; Type *string; Verdict string; Channel string; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; CreatedAt time.Time; BusinessDayStart *time.Time; ShiftSource *string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight *bool; ShiftTimezone *string; ReviewOutcome *string; EmployeeName *string; LocationName *string; LocationShiftStart pgtype.Time; LocationShiftEnd pgtype.Time; LocationOvernight *bool; DepartmentShiftStart pgtype.Time; DepartmentShiftEnd pgtype.Time; DepartmentOvernight *bool; ID uuid.UUID; DirectionSource *string}, error)",
+	"ListCountablePeople":  "(context.Context, ListCountablePeopleParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; AfterEmployee *uuid.UUID; PageSize int32}) ([]uuid.UUID, error)",
+	// M17-34 (2026-12-22): the Work Hours grid's two reads (db/queries/workhours.sql) -- a lock's snapshot of days and the
+	// name of the login that locked the week. Harmless by this inventory's test: uuids, dates, ints and a string; none
+	// calls a definer.
+	"ListWeekLockDays":       "(context.Context, ListWeekLockDaysParams{TenantID uuid.UUID; LockID uuid.UUID}) ([]ListWeekLockDaysRow{EmployeeID uuid.UUID; WorkDate pgtype.Date; UnitMinutes int64; ElsewhereMinutes int64}, error)",
+	"ReadWorkHoursLockActor": "(context.Context, ReadWorkHoursLockActorParams{TenantID uuid.UUID; ID uuid.UUID}) (string, error)",
+	// M17-35 (2026-12-22): the day modal's rejected leave lines (db/queries/leave.sql) -- a person's rejected records
+	// over a range of days with the rejection's reason, writer and moment, over the caller's own business's rows (the
+	// record view filters in Go, leave.RejectedLeave). Harmless: uuids, dates, strings and a time; no definer.
+	"ListPersonRejectedLeave": "(context.Context, ListPersonRejectedLeaveParams{TenantID uuid.UUID; EmployeeID uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListPersonRejectedLeaveRow{ID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; CreatedBy *uuid.UUID; SubmittedBy *uuid.UUID; RejectionReason *string; RejectedBy uuid.UUID; RejectedAt time.Time}, error)",
+	// M17-38 (2026-12-23): the overtime reader's two reads (db/queries/overtime.sql) -- the people's contract and
+	// employment fields, and their dated pay periods, over the caller's own business's rows. Harmless by this
+	// inventory's test: uuids, strings, dates and a time; none calls a definer.
+	"ListOvertimePayPeriods": "(context.Context, ListOvertimePayPeriodsParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListOvertimePayPeriodsRow{ID uuid.UUID; EmployeeID uuid.UUID; PayType string; StartDate pgtype.Date; EndDate pgtype.Date; CreatedAt time.Time}, error)",
+	"ListOvertimePeople":     "(context.Context, ListOvertimePeopleParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListOvertimePeopleRow{ID uuid.UUID; EmploymentType *string; FixedHours string; StandardHoursPerDay string; HireDate pgtype.Date; TerminationDate pgtype.Date}, error)",
+	// M17-40 (2026-12-23): the Overtime page's rows (db/queries/overtimepage.sql) -- the people of a view in the month's
+	// payroll (the person cell, the employment window and the profile venue the card link asks) and their unit rows in force
+	// by the month's last day, and the venues of the rows' worked records in the month's span (choice 10). Harmless by this
+	// inventory's test: uuids, strings, dates, times and a bool; none calls a definer.
+	"ListOvertimeRowPeople": "(context.Context, ListOvertimeRowPeopleParams{TenantID uuid.UUID; AsOf pgtype.Date; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListOvertimeRowPeopleRow{ID uuid.UUID; FullName string; EmployeeCode *string; Status string; HireDate pgtype.Date; TerminationDate pgtype.Date; LocationID *uuid.UUID}, error)",
+	"ListOvertimeRowVenues": "(context.Context, ListOvertimeRowVenuesParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID; FromAt time.Time; UntilAt time.Time; WithPartners bool}) ([]ListOvertimeRowVenuesRow{EmployeeID uuid.UUID; LocationID *uuid.UUID; SiteLocationID *uuid.UUID}, error)",
+	"ListOvertimeRowUnits":  "(context.Context, ListOvertimeRowUnitsParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID; AsOf pgtype.Date}) ([]ListOvertimeRowUnitsRow{ID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	// M16-63 (2026-12-24, Q13's preparation): the retention dry run (db/queries/retention.sql) -- the transaction's
+	// read-only mark and one business's five counts. Harmless by this inventory's test: counts alone; none calls a
+	// definer.
+	"CountRetentionReach":   "(context.Context, CountRetentionReachParams{TenantID uuid.UUID; Now time.Time; AfterDays int32}) (CountRetentionReachRow{LeftPeople int64; UndatedArchived int64; PersonalRows int64; LeaveRecords int64; LeaveSteps int64}, error)",
+	"MarkRetentionReadOnly": "(context.Context) (error)",
+	// M17-53 (2026-12-24, the manual records' read): db/queries/manualrecords.sql -- one page of the caller's own
+	// business's manual records with their review outcome, void and claim facts. Harmless by this inventory's test:
+	// uuids, strings, times and bools; it calls no definer.
+	"ListManualRecordsPage": "(context.Context, ListManualRecordsPageParams{TenantID uuid.UUID; FromTime time.Time; ToTime time.Time; AfterTime time.Time; AfterID uuid.UUID; OpenedFrom time.Time; OwnOnly bool; PageSize int32}) ([]ListManualRecordsPageRow{ID uuid.UUID; EmployeeID *uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; LocationID *uuid.UUID; LocationExternalRef *string; LocationName *string; SiteTenantID *uuid.UUID; SiteLocationID *uuid.UUID; Type *string; OccurredAt time.Time; CreatedAt time.Time; Verdict string; ReviewOutcome *string; Voided bool; FromClaim bool}, error)",
+	// M17-44 (2026-12-25, the shift plan's read): db/queries/apishifts.sql -- one page of the caller's own business's
+	// live planned slices, the whole business's (location NULL) or one venue's -- one statement, the venue its only
+	// optional predicate (Kabul 14). Harmless by this inventory's test: uuids, strings, dates and times; it calls no
+	// definer.
+	"ListAPIShiftsPage": "(context.Context, ListAPIShiftsPageParams{TenantID uuid.UUID; LocationID *uuid.UUID; FromDate pgtype.Date; ToDate pgtype.Date; AfterDate pgtype.Date; AfterStart pgtype.Time; AfterID uuid.UUID; PageSize int32}) ([]ListAPIShiftsPageRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; LocationID uuid.UUID; LocationExternalRef *string; LocationName string; DepartmentID *uuid.UUID; DepartmentName *string; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time}, error)",
+	// M17-44b (2026-12-26, the connected system's plan write): db/queries/apishifts.sql -- the panel's replace-day
+	// statements with no writer (00178: the /v1 runner's marker makes the rows 'api'), and tenants.sql's FOR SHARE read of
+	// the business's own RMS mark. Harmless by this inventory's test: uuids, strings, dates, times and a bool; none calls
+	// a definer.
+	"InsertAPIReplaceDaysEntry": "(context.Context, InsertAPIReplaceDaysEntryParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID}) (uuid.UUID, error)",
+	"InsertAPIShiftLogChild":    "(context.Context, InsertAPIShiftLogChildParams{TenantID uuid.UUID; ParentID *uuid.UUID; Kind string; LocationID uuid.UUID; DepartmentID *uuid.UUID; ShiftID *uuid.UUID}) (error)",
+	"InsertAPIPlannedShift":     "(context.Context, InsertAPIPlannedShiftParams{TenantID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time}) (uuid.UUID, error)",
+	"LockTenantRMSConnected":    "(context.Context, uuid.UUID) (bool, error)",
+	// M17-44b (2026-12-26, the plan write's answer and its replay): db/queries/apishifts.sql -- the 'created' children of
+	// one of the caller's own business's API plan entries, in ListAPIShiftsPage's columns and order (a write's history,
+	// replaced rows included). Harmless by this inventory's test: uuids, strings, dates and times; it calls no definer.
+	"ListAPIShiftsOfEntry": "(context.Context, ListAPIShiftsOfEntryParams{TenantID uuid.UUID; EntryID uuid.UUID}) ([]ListAPIShiftsOfEntryRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; LocationID uuid.UUID; LocationExternalRef *string; LocationName string; DepartmentID *uuid.UUID; DepartmentName *string; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time}, error)",
+	// M17-45 (2026-12-25, /v1's approved leave): db/queries/leave.sql -- one page of the caller's own business's leave
+	// records that reached approval, with the class the statement's CASE computes (never type_code) and the
+	// cancellation's instant. Harmless by this inventory's test: uuids, strings, dates and a time; Class is the
+	// CASE's text cast to text, '' for a code outside the mapping (internal/domain/leave's apiClassOf refuses anything
+	// but the three). It calls no definer.
+	"ListApprovedLeaveForAPI": "(context.Context, ListApprovedLeaveForAPIParams{TenantID uuid.UUID; FloorDay pgtype.Date; ToDay pgtype.Date; FromDay pgtype.Date; AfterDay pgtype.Date; AfterID uuid.UUID; PageSize int32}) ([]ListApprovedLeaveForAPIRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; StartDate pgtype.Date; EndDate pgtype.Date; Class string; CancelledAt *time.Time}, error)",
+	// M17-56 (2026-12-26, migration 00180): the employee's own leave request (db/queries/leave.sql) -- the person's
+	// 'leave:' row under FOR SHARE with the facts the request checks and the link it freezes, the request's INSERT
+	// (origin 'employee', born pending, no writer) and the person's own requests with their step flags. 00180 also
+	// loosened three rows above: GetLeaveRecord's and ListPersonRejectedLeave's CreatedBy are *uuid.UUID (a request
+	// names no writer) and GetLeaveRecord adds RequesterLink; ListPendingLeave's WriterName is *string (the LEFT JOIN).
+	// Harmless by this inventory's test: uuids, strings, dates, a time and bools; none calls a definer.
+	"LockLeaveRequester":   "(context.Context, LockLeaveRequesterParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockLeaveRequesterRow{Status string; LocationID *uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date; EmploymentType *string; AdminUserID *uuid.UUID; Unlocked bool}, error)",
+	"InsertLeaveRequest":   "(context.Context, InsertLeaveRequestParams{TenantID uuid.UUID; EmployeeID uuid.UUID; TypeCode string; StartDay pgtype.Date; EndDay pgtype.Date; RequesterLink *uuid.UUID}) (uuid.UUID, error)",
+	"ListOwnLeaveRequests": "(context.Context, ListOwnLeaveRequestsParams{TenantID uuid.UUID; EmployeeID uuid.UUID; FromDay pgtype.Date}) ([]ListOwnLeaveRequestsRow{ID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; CreatedAt time.Time; Approved bool; Rejected bool; Cancelled bool}, error)",
+	// Q13 S6 (2026-12-26, migration 00181): the owner's anonymisation of one archived person (db/queries/anonymise.sql)
+	// -- the person's row under FOR NO KEY UPDATE with the typed name compared in the statement, the employee row's
+	// identifiers replaced, and the personal row cleared; GetEmployeeCardInView above gains the marker. No statement
+	// hands a personal value back: the rows are a status and booleans. Harmless by this inventory's test; none calls a
+	// definer.
+	"LockEmployeeForAnonymise":         "(context.Context, LockEmployeeForAnonymiseParams{ConfirmName string; TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeForAnonymiseRow{Status string; Anonymised bool; NameMatches bool}, error)",
+	"AnonymiseEmployee":                "(context.Context, AnonymiseEmployeeParams{Placeholder string; TenantID uuid.UUID; ID uuid.UUID}) (AnonymiseEmployeeRow{FullNameChanged bool; FirstNameChanged bool; LastNameChanged bool; EmailChanged bool; EmployeeCodeChanged bool; RoleChanged bool; ExternalRefChanged bool; AdminUserIDChanged bool}, error)",
+	"AnonymiseEmployeePersonalDetails": "(context.Context, AnonymiseEmployeePersonalDetailsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (AnonymiseEmployeePersonalDetailsRow{NicknameChanged bool; GenderChanged bool; BirthDateChanged bool; NationalityChanged bool; IDCardNumberChanged bool; PassportNumberChanged bool; AddressChanged bool; PhonePrimaryChanged bool; PhoneSecondaryChanged bool; GreetingLanguageChanged bool; GreetingsEnabledChanged bool}, error)",
+	// Q13 S6, security and lens round (2026-12-26): whether the business ever had a connected system -- api_keys,
+	// oauth_grants, webhook_endpoints (any row, revoked or not) and tenants.rms_connected_at, by the caller's own
+	// tenant; a bool. The card writers' locks above (and GetPanelEmployeeForAction, the email and reference locks)
+	// gain the marker as a bool. Harmless by this inventory's test; none calls a definer.
+	"GetTenantEverConnected": "(context.Context, uuid.UUID) (bool, error)",
+	// Q13 S6, the security delta (MEDIUM-1, MEDIUM-2): the person's own two facts behind the page's conditional
+	// sentences -- a record at a partner's site, a feed event carrying their reference or code; two bools, the
+	// caller's own tenant. Harmless by this inventory's test; it calls no definer.
+	"GetPersonAnonymiseCosts": "(context.Context, GetPersonAnonymiseCostsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetPersonAnonymiseCostsRow{AtPartnerSites bool; InFeed bool}, error)",
+	// Q13 S6b (batch 24's third eye): every app password link of the person is deleted in the anonymisation's own
+	// transaction -- each row keeps the address it went to. The caller's own tenant; it calls no definer.
+	"DeleteStaffPasswordLinksForAnonymise": "(context.Context, DeleteStaffPasswordLinksForAnonymiseParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int64, error)",
+	// Q13 S7 (2026-12-27): the owner's retention action -- the page's counts and two cost facts over the people past
+	// the cutoff (numbers and bools, never a person), and one batch of their ids locked in id order. The caller's own
+	// tenant; none calls a definer.
+	"CountRetentionEligible": "(context.Context, CountRetentionEligibleParams{TenantID uuid.UUID; Cutoff pgtype.Date}) (CountRetentionEligibleRow{Eligible int64; Undated int64; Linked int64; AtPartnerSites bool; InFeed bool}, error)",
+	"LockRetentionBatch":     "(context.Context, LockRetentionBatchParams{TenantID uuid.UUID; Cutoff pgtype.Date; IncludeLinked bool; BatchSize int32}) ([]uuid.UUID, error)",
+	// Q13-S5 (M16-61, the business eraser): businesserase.sql's eleven -- the requester's id, the membership rows still
+	// to erase (by id, at most the cap + 1), the membership name (exact: only the row identity_erase_member erased), the
+	// employee list (id and status), the employee row's identifiers, the live panel reset links, every open approval
+	// request withdrawn, the live grants' ids, the webhook switch, the readback (counts only) and completed_at. Each over the caller's own business's rows, none hands back a personal value; none calls a
+	// definer (the two identity functions are the eraser's own Go, businesserase.go).
+	"GetErasureRequester":                  "(context.Context, GetErasureRequesterParams{TenantID uuid.UUID; RequestID uuid.UUID}) (uuid.UUID, error)",
+	"ListAdminUsersToErase":                "(context.Context, ListAdminUsersToEraseParams{TenantID uuid.UUID; Placeholder string; RowLimit int32}) ([]uuid.UUID, error)",
+	"RenameErasedAdminUser":                "(context.Context, RenameErasedAdminUserParams{Placeholder string; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	"ListEmployeesToErase":                 "(context.Context, uuid.UUID) ([]ListEmployeesToEraseRow{ID uuid.UUID; Status string}, error)",
+	"EraseEmployeeIdentifiers":             "(context.Context, EraseEmployeeIdentifiersParams{Placeholder string; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	"CancelLivePasswordResetsForErasure":   "(context.Context, uuid.UUID) (int64, error)",
+	"WithdrawActivationRequestsForErasure": "(context.Context, uuid.UUID) (int64, error)",
+	"ListLiveOAuthGrantsForErasure":        "(context.Context, uuid.UUID) ([]uuid.UUID, error)",
+	"CloseWebhookEndpointsForErasure":      "(context.Context, uuid.UUID) (int64, error)",
+	"ReadErasureLeftovers":                 "(context.Context, ReadErasureLeftoversParams{TenantID uuid.UUID; Placeholder string}) (ReadErasureLeftoversRow{AdminUsers int64; AdminSessions int64; PasswordResets int64; Employees int64; PersonalDetails int64; StaffPasswords int64; StaffPasswordLinks int64; StaffSessions int64; AppDevices int64; StaffInvites int64; ActivationRequests int64; InviteRequests int64; ApiKeys int64; OauthGrants int64; WebhookEndpoints int64; StaffPasswordSignin int64}, error)",
+	"CompleteBusinessDeletionRequest":      "(context.Context, CompleteBusinessDeletionRequestParams{TenantID uuid.UUID; RequestID uuid.UUID}) (int64, error)",
+	// Q13-S5: the eraser's readback of the panel invitations (admininvites.sql): a count.
+	"CountAdminInvitesNotErased": "(context.Context, CountAdminInvitesNotErasedParams{TenantID uuid.UUID; Placeholder string}) (int64, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
 //
+// M17-04 (2026-12-14, ADR 0052's M17-04 note) changed 33 signatures and added one method. 29 panel reads take two
+// parameters, ScopeAll (bool) and ScopeLocations ([]uuid.UUID) -- the view's own bit and list, read inside the
+// statement; CreateEmployee takes an EmploymentType (*string, the add's born type); ReadAdminScope returns the role
+// beside the mode; ReadReviewTarget returns the record's venue, whether it is a partner venue and its business-day
+// start, and LockActivationRequestForDecision the person's home (the in-write scope checks); and
+// ListPersonUnitAssignmentsUpTo is the in-write check's read of a person's dated home units. Harmless by this
+// inventory's test: bools, uuids, strings and times -- no []byte, no key, no model type -- and none calls a definer.
 // Both arms are load-bearing and both are mutation-checked: SURPLUS catches an added
 // or changed method, MISSING catches a deleted one. The floor is EXACT rather than a
 // minimum -- a floor with slack cannot notice the thing it exists for, which this
@@ -1220,11 +1607,70 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// internal/db/resolve.go).
 	// 33 -> 34 on 2026-11-20 (M16-23, migration 00115): db/queries/activationrequests.sql, eight named
 	// queries over activation_requests (and the live QR screens' count); none calls a definer.
-	if files != 34 {
-		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-FOUR were there when this was "+
-			"pinned (2026-11-20; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 34 -> 35 on 2026-12-10 (M17-03, migration 00122): db/queries/adminscopes.sql, the one reader of a
+	// manager's location scope (ReadAdminScope); it calls no definer -- the three scope writes carry
+	// resolve_admin_owners_by_tenant in their own predicate and so are raw SQL in internal/db/adminscope.go.
+	// 35 -> 36 on 2026-12-10 (M17-05, migrations 00123-00124): db/queries/employeecard.sql, the employee
+	// card's employment fields, dictionaries, pay periods and personal details; none calls a definer.
+	// 36 -> 37 on 2026-12-12 (M17-10, migration 00128): db/queries/adminpreferences.sql, a panel member's own
+	// preferences (the read, the one-statement upsert) and the business's units in the panel's order; none
+	// calls a definer.
+	// 37 -> 38 on 2026-12-14 (M17-51, migration 00135): db/queries/managerlinks.sql, the owner's link screen
+	// (the row's lock, the one link writer, the screen's reads, the band's count); none calls a definer.
+	// 38 -> 39 on 2026-12-20 (M17-14, migrations 00142-00143): db/queries/shifts.sql, the shift plan's write path
+	// and its live reads over planned_shifts, shift_log, employees, locations and departments; none calls a definer.
+	// 39 -> 40 on 2026-12-21 (M17-22, migration 00144): db/queries/leave.sql, leave's write path and its live reads
+	// over leave_records, leave_steps, leave_types, hr_settings, annual_leave_entitlements, employees and
+	// transactions; none calls a definer.
+	// 40 -> 41 on 2026-12-21 (M17-24): db/queries/hrsettings.sql, head office's HR settings screen over
+	// public_holidays, leave_types, hr_settings and the pending count's leave_records and leave_steps; none calls a
+	// definer.
+	// 41 -> 42 on 2026-12-22 (M17-29, migration 00147): db/queries/voids.sql, a record's void over
+	// transaction_voids, transactions, employees and admin_users; none calls a definer.
+	// 42 -> 43 on 2026-12-22 (M17-28, migration 00160, stacked with M17-29 by M17-31's merge): db/queries/businessday.sql,
+	// the dated business day over employee_day_cutoff_history, employee_day_cutoff_exceptions, day_cutoff_tier_history,
+	// employee_unit_assignments and employees; none calls a definer.
+	// 43 -> 44 on 2026-12-22 (M17-31, migrations 00161 and 00162): db/queries/worklock.sql, the week lock over
+	// work_week_locks, its two snapshot tables, employee_unit_assignments, employees, transactions and punch_claims;
+	// none calls a definer.
+	// 44 -> 45 on 2026-12-22 (M17-32, stacked on M17-31 by M17-34): db/queries/parity.sql, the parity path's countable
+	// set, the /v1 page's people and each person's day cutoff, over transactions, transaction_reviews,
+	// transaction_voids, employees, tenants, departments and locations; none calls a definer.
+	// 45 -> 46 on 2026-12-22 (M17-34): db/queries/workhours.sql, the Work Hours grid's snapshot days and lock actor, over
+	// work_week_lock_days and admin_users; none calls a definer.
+	// 46 -> 47 on 2026-12-23 (M17-38, the overtime reader): db/queries/overtime.sql, the reader's people and their
+	// dated pay periods, over employees and employee_pay_periods; none calls a definer. (M17-40's overtimepage.sql
+	// is counted on its own branch.)
+	// 47 -> 48 on 2026-12-23 (M17-40, the Overtime page): db/queries/overtimepage.sql, the page's rows -- the view's
+	// people in the month's payroll and their unit rows by the month's last day, over employees and
+	// employee_unit_assignments; none calls a definer.
+	// 48 -> 49 on 2026-12-24 (M16-63, Q13's preparation): db/queries/retention.sql, the retention dry run's read-only
+	// mark and one business's five counts, over tenants, employees, employee_personal_details, leave_records and
+	// leave_steps; none calls a definer.
+	// 49 -> 50 on 2026-12-25 (M17-53, the manual records' read): db/queries/manualrecords.sql, one page of the
+	// business's manual records with their review, void and claim facts, over transactions, employees, locations,
+	// transaction_reviews, transaction_voids and punch_claim_decisions; none calls a definer.
+	// 50 -> 51 on 2026-12-25 (M17-44, the shift plan's read): db/queries/apishifts.sql, one page of the business's live
+	// planned slices, the whole business's or one venue's (one statement), over planned_shifts, shift_log, employees,
+	// locations and departments; it calls no definer.
+	// 51 -> 52 on 2026-12-26 (M16-51, Q13-S2, migration 00182; written 2026-11-28 as 00118): db/queries/staffpasswords.sql, fourteen named (sixteen since Q13-S2's two unarchive writes)
+	// queries over employee_passwords, employee_password_links, employees and tenants; none calls a
+	// definer (the two staff resolvers are called by hand from internal/db/staffpassword.go).
+	// 52 -> 53 on 2026-12-26 (M16-55, Q13-S2, migration 00185; written 2026-11-30 as 00121): db/queries/businessdeletion.sql, three named
+	// queries over business_deletion_requests, admin_users and tenants; none calls a definer (the operator's
+	// half is op_*, called from internal/db/operatordeletion.go).
+	// 53 -> 54 on 2026-12-26 (Q13 S6, the panel's anonymisation): db/queries/anonymise.sql, the person's lock and the
+	// two clearing writes over employees and employee_personal_details; none calls a definer.
+	// 54 -> 55 on 2026-12-27 (Q13-S5, the business eraser): db/queries/businesserase.sql, eleven named queries over the
+	// business's admin_users, employees, password_resets, oauth_grants, webhook_endpoints, business_deletion_requests and
+	// the readback's tables; none calls a definer (the two identity functions are called by hand from
+	// internal/domain/tenant/businesserase.go).
+	if files != 55 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FIFTY-FIVE were there when this was "+
+			"pinned (2026-12-27; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
-			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql and activationrequests.sql)", files)
+			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql, workhours.sql, overtime.sql, overtimepage.sql, retention.sql, manualrecords.sql, apishifts.sql, staffpasswords.sql, businessdeletion.sql, anonymise.sql and businesserase.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1397,14 +1843,162 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// RecentDeletionRequestExists, over the caller's own business's rows; neither calls a definer.
 	// 325 -> 326 on 2026-11-24 (M16-37's anomaly list): anomalies.sql's ListRecentDeletionRequests, over
 	// the caller's own business's rows; it calls no definer.
-	if named != 326 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; THREE HUNDRED AND TWENTY-SIX were "+
+	// 326 -> 327 on 2026-12-10 (M17-03, migration 00122): adminscopes.sql's ReadAdminScope, over the
+	// caller's own business's rows; it calls no definer.
+	// 327 -> 351 on 2026-12-10 (M17-05, migrations 00123-00124): employeecard.sql's twenty-four (the
+	// employment fields' read, lock and write; the three dictionaries' eleven; the pay periods' five, the
+	// per-person key among them; the personal details' four), each over the caller's own business's rows;
+	// none calls a definer.
+	// 351 -> 353 on 2026-12-11 (M17-08, migration 00127): employees.sql's InsertEmployeeUnitAssignment and
+	// ListEmployeeUnitAssignmentsUpTo -- the dated home unit's writer and the resolver's read, each over the
+	// caller's own business's rows; neither calls a definer.
+	// 353 -> 356 on 2026-12-12 (M17-10, migration 00128): adminpreferences.sql's ReadAdminPreference,
+	// WriteAdminPreference and ListPanelUnits -- a member's own preference read and upsert and the business's
+	// units in the panel's order, each over the caller's own business's rows; none calls a definer.
+	// 356 -> 359 on 2026-12-13 (M17-50, migration 00134): reviews.sql's ReadReviewTarget and adminmembers.sql's
+	// ReadMembershipOnPerson and ListOtherActiveManagers -- the review's target, a member's role and link to a
+	// person, and the other active managers' ids, each over the caller's own business's rows; none calls a definer.
+	// 359 -> 367 on 2026-12-14 (M17-51, migration 00135): managerlinks.sql's eight -- the row's lock, the owner's
+	// link writer, the member and row reads, the two lists and the two counts of the link screen and the band, each
+	// over the caller's own business's rows; none calls a definer.
+	// 367 -> 368 on 2026-12-14 (M17-04, migration 00136): employees.sql's ListPersonUnitAssignmentsUpTo -- a person's
+	// dated home units for the in-write scope check, over the caller's own business's rows; it calls no definer.
+	// 368 -> 369 on 2026-12-14 (M17-04 audit D2): reviews.sql's GetTransactionReviewInView -- the decision banner's
+	// outcome in the request's view, over the caller's own business's rows; it calls no definer.
+	// 369 -> 370 on 2026-12-15 (M17-04 audit round 6): anomalies.sql's ListAnomalyPlaquesInView -- a branch view's
+	// plaque rows from its own consecutive counters, over the caller's own business's rows; it calls no definer.
+	// 370 -> 371 on 2026-12-15 (M17-04 audit rounds 7 and 8): tags.sql's ListTagViewCounters -- a branch view's last
+	// seen and largest verified counter per plaque, over the caller's own business's rows; it calls no definer.
+	// 371 -> 372 on 2026-12-15 (M17-07): employees.sql's UnarchiveEmployee -- the unarchive's write, over the caller's
+	// own business's row; it calls no definer.
+	// 372 -> 381 on 2026-12-19 (M17-06): employeecard.sql's nine card and directory statements -- the card in the
+	// request's view, its unit history and activity, the rename's lock and write, the new person's hire and position,
+	// the directory's two counts and the own-card link read -- over the caller's own business's rows; none calls a
+	// definer.
+	// 381 -> 388 on 2026-12-20 (M17-14, migrations 00142-00143): shifts.sql's seven -- the person's shift-plan lock,
+	// the unit pair read, the person x day and unit x week live reads, the parent and child log entries and the
+	// planned row's insert -- each over the caller's own business's rows; none calls a definer.
+	// 388 -> 394 on 2026-12-21 (M17-16): shifts.sql's six Shifts page reads -- the picker's units in the view, the
+	// grid's people, their live week at every unit, the log's entries, children and writers -- each over the caller's
+	// own business's rows; none calls a definer.
+	// 394 -> 408 on 2026-12-21 (M17-22, migration 00144): leave.sql's twelve -- the person's leave lock, the record by
+	// id, the person's and the people's live records, the leave day's punches, the annual entitlements, the type rows
+	// and HR settings with the materialiser's two inserts, the record and the step -- and employees.sql's two
+	// unfiltered unit reads of the record's view; each over the caller's own business's rows; none calls a definer.
+	// 408 -> 413 on 2026-12-21 (M17-23): leave.sql's five roster label queries -- the label's insert and its end, the
+	// other unit's names, the plan log's two history reads; each over the caller's own business's rows; none calls a
+	// definer.
+	// 413 -> 423 on 2026-12-21 (M17-15): shifts.sql's ten copy and template queries -- the two parent entries, the
+	// target's held days, the live template (read and FOR SHARE), its slots, the unit's list, the template and slot
+	// inserts and the soft deletion; each over the caller's own business's rows; none calls a definer.
+	// 423 -> 425 on 2026-12-21 (M17-17): the shift editor's two reads -- leave.sql's person facts without the lock and
+	// shifts.sql's cover search (three limited fields); each over the caller's own business's rows; none calls a definer.
+	// 425 -> 430 on 2026-12-21 (M17-25): leave.sql's five leave screen queries -- the card's person facts and annual
+	// list, the pending block, the allowance insert and its soft deletion; each over the caller's own business's rows;
+	// none calls a definer.
+	// 430 -> 441 on 2026-12-21 (M17-24): hrsettings.sql's eleven -- the public holidays' list, insert, seed, lock, edit
+	// and soft removal, the type row's and the settings row's lock and update, and the pending count by type; each over
+	// the caller's own business's rows; none calls a definer.
+	// 441 -> 446 on 2026-12-22 (M17-29, migration 00147): voids.sql's five -- the record's decision key, the void's
+	// target, its insert, the anchor's void and the docket's void lines; each over the caller's own business's rows;
+	// none calls a definer.
+	// 446 -> 454 on 2026-12-22 (M17-28, migration 00160, stacked with M17-29 by M17-31's merge -- 441 + 5 + 8):
+	// businessday.sql's eight -- the tap path's narrowed read, the person's history and day's exceptions, a tier's
+	// history, the three appends and the writers' person lock; each over the caller's own business's rows; none calls
+	// a definer.
+	// 454 -> 469 on 2026-12-22 (M17-31, migrations 00161 and 00162): worklock.sql's fifteen -- Hold's three, the
+	// locker's key, the states, the event and its two snapshot appends, the snapshot's people, the raw rows, the
+	// employment windows, the unit pair, the newest event, the pre-lock claims and the locked weeks; each over the
+	// caller's own business's rows; none calls a definer.
+	// 469 -> 470 on 2026-12-22 (M17-28's review, B2/B4, merged into the stack): businessday.sql's world read -- the
+	// business's dated rows on one day, over its own business's rows; it calls no definer.
+	// 470 -> 473 on 2026-12-22 (M17-32, stacked on M17-31 by M17-34): parity.sql's three -- the countable set, the
+	// /v1 page's people and the people's day cutoffs; each over the caller's own business's rows; none calls a definer.
+	// 473 -> 475 on 2026-12-22 (M17-34): workhours.sql's two -- the snapshot's days and the lock's actor name; each
+	// over the caller's own business's rows; none calls a definer.
+	// 475 -> 474 on 2026-12-22 (M17-34 B2): parity.sql's ListPeopleDayCutoffs removed -- the profile coalesce is no
+	// reader's cutoff now; the single path reads M17-28's dated rows (ledger.ParityCutoffs over dayread).
+	// 474 -> 475 on 2026-12-22 (M17-35): leave.sql's ListPersonRejectedLeave -- the day modal's rejected lines, over
+	// the caller's own business's rows; it calls no definer.
+	// 475 -> 476 on 2026-12-22 (M17-30 choice 3, stacked on M17-35): transactions.sql's InsertManualTransactionAtVenue,
+	// the day modal's manual record at a chosen venue, built from the caller's own employee and location rows; it calls
+	// no definer.
+	// 476 -> 477 on 2026-12-22 (M17-30 UI): transactions.sql's ListActiveVenuesAmong -- which of the dialog's listed
+	// venues are the caller's own business's active ones (ids only), so no option always refuses; it calls no definer.
+	// 477 -> 479 on 2026-12-23 (M17-38, the overtime reader): overtime.sql's ListOvertimePeople and
+	// ListOvertimePayPeriods -- the reader's people (contract and employment fields) and their dated pay periods, over
+	// the caller's own business's rows; neither calls a definer.
+	// 479 -> 481 on 2026-12-23 (M17-40, the Overtime page): overtimepage.sql's ListOvertimeRowPeople and
+	// ListOvertimeRowUnits -- the page's people of a view and their unit rows, the latter filtered by the candidates'
+	// ids, over the caller's own business's rows; neither calls a definer.
+	// 481 -> 482 on 2026-12-24 (M17-40 slice 3b, choice 10): overtimepage.sql's ListOvertimeRowVenues -- the venues of
+	// the rows' worked records in the month's span (ids only), the partner arm only in head office's view; it calls no
+	// definer (the partner names are db.HoldingOn's holding_site_locations, read apart).
+	// 482 -> 483 on 2026-12-24 (m17-batch-bdrows): businessday.sql's ListBusinessDayRowsOfPeople -- ListBusinessDayRows
+	// for a set of people in one statement, over the caller's own business's rows; it calls no definer.
+	// 483 -> 484 on 2026-12-24 (M17-38 choice 11, T7 (a)): worklock.sql's ListLockedHomeWeeks -- the overtime reader's
+	// locked weeks: each asked person's home row of a unit-week whose newest event is a lock, over the caller's own
+	// business's rows; it calls no definer.
+	// 484 -> 486 on 2026-12-24 (M16-63, Q13's preparation): retention.sql's MarkRetentionReadOnly and
+	// CountRetentionReach -- the transaction's read-only mark and one business's five counts, over the caller's own
+	// business's rows; neither calls a definer.
+	// 486 -> 491 on 2026-12-25 (M17-43): /v1's employment sub-resource -- employeecard.sql's GetEmployeeEmploymentAPI and
+	// SetEmployeeLocationFromAPI, employees.sql's InsertEmployeeUnitAssignmentAPI, locations.sql's
+	// GetLocationIDByExternalRef and tenants.sql's GetTenantRMSConnected (the gate), each over the caller's own
+	// business's rows; none calls a definer.
+	// 491 -> 492 on 2026-12-25 (M17-53, the manual records' read): manualrecords.sql's ListManualRecordsPage -- one
+	// page of the caller's own business's manual records; it calls no definer.
+	// 492 -> 493 on 2026-12-25 (M17-53, the switch): tenants.sql's GetTenantFeedCorrectionsFrom -- the business's own
+	// corrections opening, over its own tenants row; it calls no definer.
+	// 493 -> 494 on 2026-12-25 (M17-47q): worklock.sql's ListLockedRecordsOfPage -- the queues' badge: of the page's
+	// records, the candidate unit-weeks that are locked, over the caller's own business's rows; it calls no definer.
+	// 494 -> 495 on 2026-12-25 (M17-44): apishifts.sql's ListAPIShiftsPage -- one page of the caller's own business's
+	// live planned slices, the whole business's or one venue's (one statement, Kabul 14); it calls no definer.
+	// 495 -> 496 on 2026-12-25 (M17-45, /v1's approved leave): leave.sql's ListApprovedLeaveForAPI -- one page of the
+	// caller's own business's leave records that reached approval; it calls no definer.
+	// 496 -> 497 on 2026-12-26 (M17-47): tenants.sql's GetTenantWeekLockRange -- the /v1 week lock's range, the business's
+	// zone and created_at over its own tenants row; it calls no definer.
+	// 497 -> 498 on 2026-12-26 (M17-47, the tap engine's step after the verdict): worklock.sql's ReadPersonWeekLockedForTap
+	// -- the tap's candidate weeks on the person's home unit, over the caller's own business; it calls no definer.
+	// 498 -> 502 on 2026-12-26 (M17-44b, the connected system's plan write): apishifts.sql's InsertAPIReplaceDaysEntry,
+	// InsertAPIShiftLogChild and InsertAPIPlannedShift -- the replace-day with no writer, over the caller's own
+	// business's plan -- and tenants.sql's LockTenantRMSConnected, its own tenants row FOR SHARE; none calls a definer.
+	// 502 -> 503 on 2026-12-26 (M17-44b, step 4): apishifts.sql's ListAPIShiftsOfEntry -- the 'created' children of one
+	// of the caller's own business's API plan entries, the write's answer and its replay's; it calls no definer.
+	// 503 -> 506 on 2026-12-26 (M17-56, the employee's own request): leave.sql's LockLeaveRequester, InsertLeaveRequest
+	// and ListOwnLeaveRequests -- over the caller's own business's rows; none calls a definer.
+	// 506 -> 523 on 2026-12-26 (M16-51, Q13-S2, migration 00182; written 2026-11-28 as 00118): staffpasswords.sql's fourteen, invites.sql's
+	// CancelPendingPasswordInvitesForEmployee and tenants.sql's GetTenantStaffPasswordSigninForUpdate and
+	// SetTenantStaffPasswordSignin, each over the caller's own business's rows; none calls a definer.
+	// 523 -> 526 on 2026-12-26 (M16-55, Q13-S2, migration 00185; written 2026-11-30 as 00121): businessdeletion.sql's three, each over the caller's
+	// own business's rows; none calls a definer.
+	// 526 -> 528 on 2026-12-26 (Q13-S2, the security lens's MEDIUM): staffpasswords.sql's DeleteEmployeePasswordForUnarchive and
+	// RevokeLiveStaffPasswordLinksForUnarchive -- M17-07's unarchive cuts the person's password and live links; over the
+	// caller's own business's rows, no definer.
+	// 528 -> 531 on 2026-12-26 (Q13 S6, the owner's anonymisation): anonymise.sql's LockEmployeeForAnonymise,
+	// AnonymiseEmployee and AnonymiseEmployeePersonalDetails -- over the caller's own business's rows; none calls a
+	// definer.
+	// 531 -> 532 on 2026-12-26 (Q13 S6, the security and lens round): anonymise.sql's GetTenantEverConnected -- the
+	// caller's own business's connection facts; it calls no definer.
+	// 532 -> 533 on 2026-12-26 (Q13 S6, the security delta): anonymise.sql's GetPersonAnonymiseCosts -- the caller's
+	// own business's records and feed events of one person, as two bools; it calls no definer.
+	// 533 -> 534 on 2026-12-27 (Q13 S6b, batch 24's third eye): anonymise.sql's DeleteStaffPasswordLinksForAnonymise --
+	// the person's own link rows, the caller's own business; it calls no definer.
+	// 534 -> 536 on 2026-12-27 (Q13 S7, the retention action and job): anonymise.sql's CountRetentionEligible and
+	// LockRetentionBatch -- the caller's own business's people past the cutoff, as counts and ids; neither calls a
+	// definer.
+	// 536 -> 548 on 2026-12-27 (Q13-S5, the business eraser): businesserase.sql's eleven and admininvites.sql's
+	// CountAdminInvitesNotErased (the one file that names the panel invitations) -- over the caller's own business's
+	// rows; none calls a definer.
+	if named != 548 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FIVE HUNDRED AND FORTY-EIGHT were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
-			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list). "+
+			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
+			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries, + M17-32's three parity reads (less M17-34's removed day cutoff read), + M17-34's two Work Hours reads, + M17-35's rejected leave read, + M17-30's located manual record and its active venues read, + M17-38's two overtime reader reads, + M17-40's three Overtime page reads, + m17-batch-bdrows' set read of the business day, + M17-38's locked-weeks read, + M16-63's two retention statements, + M17-43's five employment queries, + M17-53's manual records page and its switch, + M17-47q's queue badge read, + M17-44's shifts read, + M17-45's approved leave page, + M17-47's week lock range, + M17-47's tap week read, + M17-44b's three plan writes and its mark lock, + M17-44b's entry read, + M17-56's three request queries, + M16-51's seventeen staff password queries, + M16-55's three business deletion queries, + Q13-S2's two unarchive staff password writes, + Q13 S6's five anonymisation queries, + Q13 S6b's link deletion, + Q13 S7's two retention action queries, + Q13-S5's twelve business eraser queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -1622,9 +2216,62 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// activationrequests.sql.go -- the manager-approved activation (eight methods, in storeSurface). No
 	// result carries bytes or a digest (the consent binding's digest goes IN as a string and is never
 	// returned); none reads tags.
-	if len(out) != 35 {
-		t.Fatalf("parsed %d file(s) under %s; THIRTY-FIVE were generated when this floor was last set "+
-			"(2026-11-20). If sqlc genuinely emits a different number now, change this number "+
+	// 35 -> 36 (2026-12-10, M17-03, migration 00122): db/queries/adminscopes.sql adds adminscopes.sql.go --
+	// a manager's location scope (one method, ReadAdminScope, in storeSurface). Its result carries a mode
+	// and a list of venue ids -- no bytes, no digest; it reads no tags.
+	// 36 -> 37 (2026-12-10, M17-05, migrations 00123-00124): db/queries/employeecard.sql adds
+	// employeecard.sql.go -- the employee card (twenty-four methods, in storeSurface). No result carries
+	// bytes or a digest; none reads tags.
+	// 37 -> 38 (2026-12-12, M17-10, migration 00128): db/queries/adminpreferences.sql adds
+	// adminpreferences.sql.go -- a panel member's own preferences (three methods, in storeSurface). One
+	// result carries bytes: ReadAdminPreference's value, the member's own jsonb preference (a unit's ids or
+	// a column map) -- no key, no digest; none reads tags.
+	// 38 -> 39 (2026-12-14, M17-51, migration 00135): db/queries/managerlinks.sql adds managerlinks.sql.go -- the
+	// owner's link screen (eight methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 39 -> 40 (2026-12-20, M17-14, migrations 00142-00143): db/queries/shifts.sql adds shifts.sql.go -- the shift
+	// plan's write path and its live reads (seven methods, in storeSurface). No result carries bytes or a digest;
+	// none reads tags.
+	// 40 -> 41 (2026-12-21, M17-22, migration 00144): db/queries/leave.sql adds leave.sql.go -- leave's write path
+	// and its live reads (twelve methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 41 -> 42 (2026-12-21, M17-24): db/queries/hrsettings.sql adds hrsettings.sql.go -- head office's HR settings
+	// screen (eleven methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 42 -> 43 (2026-12-22, M17-29, migration 00147): db/queries/voids.sql adds voids.sql.go -- a record's void (five
+	// methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 43 -> 44 (2026-12-22, M17-28, migration 00160, stacked with M17-29 by M17-31's merge): db/queries/businessday.sql
+	// adds businessday.sql.go -- the dated business day's narrowed read, histories, appends and person lock (eight
+	// methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 44 -> 45 (2026-12-22, M17-31, migrations 00161 and 00162): db/queries/worklock.sql adds worklock.sql.go -- the
+	// week lock (fifteen methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 45 -> 46 (2026-12-22, M17-32, stacked on M17-31 by M17-34): db/queries/parity.sql adds parity.sql.go -- the parity
+	// path's three reads (in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 46 -> 47 (2026-12-22, M17-34): db/queries/workhours.sql adds workhours.sql.go -- the grid's two reads (in
+	// storeSurface). No result carries bytes or a digest; none reads tags.
+	// 47 -> 48 (2026-12-23, M17-38, the overtime reader): db/queries/overtime.sql adds overtime.sql.go -- the reader's
+	// two reads (in storeSurface). No result carries bytes or a digest; none reads tags. (M17-40's overtimepage.sql
+	// is counted on its own branch.)
+	// 48 -> 49 (2026-12-23, M17-40, the Overtime page): db/queries/overtimepage.sql adds overtimepage.sql.go -- the
+	// page's two row reads (in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 49 -> 50 (2026-12-24, M16-63, Q13's preparation): db/queries/retention.sql adds retention.sql.go -- the retention
+	// dry run's read-only mark and count (in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 50 -> 51 (2026-12-25, M17-53, the manual records' read): db/queries/manualrecords.sql adds manualrecords.sql.go --
+	// the page read (in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 51 -> 52 (2026-12-25, M17-44, the shift plan's read): db/queries/apishifts.sql adds apishifts.sql.go -- the
+	// page read (in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 52 -> 53 (2026-12-26, M16-51, Q13-S2, migration 00182; written 2026-11-28 as 00118): db/queries/staffpasswords.sql adds
+	// staffpasswords.sql.go -- the staff app password and its link (fourteen methods, in storeSurface). No
+	// result carries bytes or a secret's hash (the token's HMAC and the bcrypt hash go IN as strings and are
+	// never returned -- tappa_app cannot read the stored hash); none reads tags.
+	// 53 -> 54 (2026-12-26, M16-55, Q13-S2, migration 00185; written 2026-11-30 as 00121): db/queries/businessdeletion.sql adds
+	// businessdeletion.sql.go -- the owner's request to delete the business (three methods, in storeSurface).
+	// No result carries bytes or a digest (confirm_to goes IN as text and is never returned); none reads tags.
+	// 54 -> 55 (2026-12-26, Q13 S6, the panel's anonymisation): db/queries/anonymise.sql adds anonymise.sql.go -- the
+	// lock and the two clearing writes (in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 55 -> 56 (2026-12-27, Q13-S5, the business eraser): db/queries/businesserase.sql adds businesserase.sql.go -- the
+	// eraser's eleven statements (in storeSurface). No result carries bytes or a digest (ids, a status, counts); none
+	// reads tags.
+	if len(out) != 56 {
+		t.Fatalf("parsed %d file(s) under %s; FIFTY-SIX were generated when this floor was last set "+
+			"(2026-12-27). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
 	return out, fset

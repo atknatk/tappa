@@ -566,7 +566,9 @@ func TestEmployees_OutsiderKeyCannotTouchAnotherTenant(t *testing.T) {
 // (also of an employee already deactivated) are 403 tenant_suspended and write nothing (guide §10,
 // §5.5: "200, nothing spent" is not what a suspended business is answered).
 func TestEmployees_SuspensionClassesAreSection10(t *testing.T) {
-	r := newDBRig(t)
+	// M17-43: the employment rig (the sub-resource's gate open) -- its PUT is WriteEmployeeChange, refused below; its
+	// GET reads.
+	r := newEmploymentRig(t)
 	biz, owner := r.business(true)
 	raw, _ := r.key(biz, owner)
 	ref, email := newRef("SUS"), uniqueEmail("sus")
@@ -603,6 +605,7 @@ func TestEmployees_SuspensionClassesAreSection10(t *testing.T) {
 		{http.MethodPut, "/v1/employees/" + newRef("SUSBIND"), empBody("Joe", "Camilleri", &panelAddr, true)},
 		{http.MethodPut, "/v1/employees/" + gone, empBody("Gone", "Away", nil, false)},
 		{http.MethodDelete, "/v1/employees/" + gone, ""},
+		{http.MethodPut, employmentPathOf(ref), `{"employmentType":"full_time"}`},
 	} {
 		if w := r.do(x.method, x.path, raw, x.body); w.Code != 403 || problemOf(t, w).Code != CodeTenantSuspended {
 			t.Fatalf("suspended %s %s: %d %s, want 403", x.method, x.body, w.Code, w.Body.String())
@@ -637,6 +640,9 @@ func TestEmployees_SuspensionClassesAreSection10(t *testing.T) {
 	}
 	if w := r.do(http.MethodGet, "/v1/employees/"+ref, raw, ""); w.Code != 200 {
 		t.Fatalf("GET while suspended: %d", w.Code)
+	}
+	if w := r.do(http.MethodGet, employmentPathOf(ref), raw, ""); w.Code != 200 {
+		t.Fatalf("GET employment while suspended: %d %s", w.Code, w.Body.String())
 	}
 }
 

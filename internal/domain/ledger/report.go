@@ -38,6 +38,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -295,6 +297,10 @@ type PersonHours struct {
 	// them to close -- ADR 0032 §A.6's classes (b) and (c), this person's share of
 	// Totals.OutWithoutIn (M15-06). Like Open, it carries no hours.
 	OutWithoutIn int
+	// Unbucketed is the parity path's punches of this person whose business day did not resolve (M17-27's
+	// Result.Unbucketed, M17-32 choice 7): they are in no day and the person's total is incomplete -- said, never
+	// dropped (§4.6). Always 0 on the chain path.
+	Unbucketed int
 }
 
 // DayMarks is what one cell of the Roll says besides its hours (M12-21). Each mark is a
@@ -466,6 +472,12 @@ type Report struct {
 	// today and stays as §4.6's guard: 00014's Down reopens the shape, no chain can hold
 	// such a row, and it would be counted rather than dropped.
 	Unattributable int
+	// Unbucketed is the parity path's punches whose business day did not resolve, summed over People (M17-32
+	// choice 7): the report says the total is incomplete with this number. Always 0 on the chain path.
+	Unbucketed int
+	// Parity is true when the report was read through the parity path (M17-32): a screen says hours count on the
+	// business day. false on the chain path.
+	Parity bool
 }
 
 // ReportScreen is a Report plus what only the full document needs.
@@ -485,6 +497,10 @@ type ReportScreen struct {
 // week. The zero Date means the week the tenant is in now.
 type ReportFilter struct {
 	Day Date
+	// View is the request's scope (M17-04, ADR 0052 Ç1): every statement of The Roll, its CSV and Odd shapes
+	// filters by it, inside the statement and before its LIMIT; a holding peer's reads are head office's alone. Its
+	// zero value shows NOTHING.
+	View permission.View
 }
 
 // Hours loads one week of worked hours.
@@ -511,28 +527,38 @@ func (r *Reader) Hours(ctx context.Context, tenantID uuid.UUID, f ReportFilter) 
 			now := time.Now().In(zone)
 			day = Date{Year: now.Year(), Month: now.Month(), Day: now.Day()}
 		}
+		// THE PATH, ASKED ONCE (M17-32 choice 1): parity's week is workweek's (choice 8); the chain's stays
+		// WeekOf, byte for byte.
+		usesParity := r.UsesParity(tenantID)
 		period := WeekOf(day, zone)
+		rng := workweek.WeekOf(day).Range()
+		if usesParity {
+			period = parityPeriod(rng, zone)
+		}
 		out.Period = period
 
-		rows, err := q.ListWorkedShiftEvents(ctx, store.ListWorkedShiftEventsParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			// THE READ RUNS PAST THE PERIOD so an overnight shift that starts inside
-			// it can be closed. See closingTail.
-			UntilAt: period.To.Add(closingTail),
-			// ONE ROW MORE THAN CAN BE USED, which is how "was this complete" is
-			// answered without a COUNT over the week -- the same trick the two paged
-			// sections use, applied to a total rather than to a page.
-			RowLimit: readLimit(ReportEventCap),
-		})
-		if err != nil {
-			return fmt.Errorf("list worked shift events: %w", err)
+		var rows []store.ListWorkedShiftEventsRow
+		var extra []countableExtra
+		var truncated bool
+		if usesParity {
+			rows, extra, err = readCountable(ctx, q, tenantID, rng, zone, f.View, nil, ReportEventCap)
+			// A cut read is a floor (ADR 0046 §3): the rows past the cap are not computed.
+			if truncated = truncatedBy(len(rows)); truncated {
+				rows, extra = rows[:ReportEventCap], extra[:ReportEventCap]
+			}
+		} else {
+			rows, err = r.chainWeek(ctx, q, tenantID, period, f)
+			truncated = truncatedBy(len(rows))
 		}
-
+		if err != nil {
+			return err
+		}
 		practice, err := q.CountPracticeTaps(ctx, store.CountPracticeTapsParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("count practice taps: %w", err)
@@ -549,9 +575,18 @@ func (r *Reader) Hours(ctx context.Context, tenantID uuid.UUID, f ReportFilter) 
 		if err != nil {
 			return err
 		}
-		evs, unattributable := events(rows, clock.Timezone, sites)
-		if out.Partners, err = partnerTaps(ctx, q, tenantID, period, false); err != nil {
-			return err
+		var evs []reportEvent
+		var unattributable int
+		if usesParity {
+			evs, unattributable = countableEvents(rows, extra, clock.Timezone, sites)
+		} else {
+			evs, unattributable = events(rows, clock.Timezone, sites)
+		}
+		// The holding's partner section is head office's (M17-04): a branch manager's view reads no peer's punch.
+		if f.View.All() {
+			if out.Partners, err = partnerTaps(ctx, q, tenantID, period, false); err != nil {
+				return err
+			}
 		}
 		homes, homesRead := r.rollHomes(ctx, tx, tenantID, evs)
 		for i := range evs {
@@ -559,7 +594,14 @@ func (r *Reader) Hours(ctx context.Context, tenantID uuid.UUID, f ReportFilter) 
 				evs[i].Home = h.HomeLocationID
 			}
 		}
-		body := accumulate(evs, period, zone, time.Now())
+		var body Report
+		if usesParity {
+			if body, _, err = parityReport(ctx, q, tenantID, evs, rng, zone, time.Now()); err != nil {
+				return err
+			}
+		} else {
+			body = accumulate(evs, period, zone, time.Now())
+		}
 		body.Homes = homesRead
 		for i := range body.People {
 			if h, ok := homes[body.People[i].EmployeeID]; ok {
@@ -569,7 +611,7 @@ func (r *Reader) Hours(ctx context.Context, tenantID uuid.UUID, f ReportFilter) 
 			}
 		}
 		body.Unattributable = unattributable
-		body.Truncated = truncatedBy(len(rows))
+		body.Truncated = truncated
 		body.PracticeTaps = int(practice)
 		body.Queried = true
 		body.Period = period
@@ -581,6 +623,28 @@ func (r *Reader) Hours(ctx context.Context, tenantID uuid.UUID, f ReportFilter) 
 		return ReportScreen{}, fmt.Errorf("ledger: hours: %w", err)
 	}
 	return out, nil
+}
+
+// chainWeek is the chain path's read of a week (ListWorkedShiftEvents), the statement as it was before M17-32.
+func (r *Reader) chainWeek(ctx context.Context, q *store.Queries, tenantID uuid.UUID, period Period, f ReportFilter) ([]store.ListWorkedShiftEventsRow, error) {
+	rows, err := q.ListWorkedShiftEvents(ctx, store.ListWorkedShiftEventsParams{
+		TenantID: tenantID,
+		FromAt:   period.From,
+		// THE READ RUNS PAST THE PERIOD so an overnight shift that starts inside
+		// it can be closed. See closingTail.
+		UntilAt: period.To.Add(closingTail),
+		// ONE ROW MORE THAN CAN BE USED, which is how "was this complete" is
+		// answered without a COUNT over the week -- the same trick the two paged
+		// sections use, applied to a total rather than to a page.
+		RowLimit: readLimit(ReportEventCap),
+		// The scope (M17-04): inside the statement, before its LIMIT.
+		ScopeAll:       f.View.All(),
+		ScopeLocations: f.View.Locations(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list worked shift events: %w", err)
+	}
+	return rows, nil
 }
 
 // rollHomes reads the job title and home venue of everybody the week's events name
@@ -687,6 +751,12 @@ func (p Period) DayLabels(zone *time.Location) []time.Time {
 // 🔴 THE FIELDS THAT ARE NOT HERE ARE THE POINT -- see the file comment. No Latitude,
 // no Longitude, no SourceIP, no PolicyContext, no EnteredBy.
 type reportEvent struct {
+	// ID and Source are the record's id and direction_source, set on the parity path only (countableEvents):
+	// the engine orders two punches at one instant by ID and the open lists name the record. The chain path
+	// leaves them zero; accumulate reads neither.
+	ID     uuid.UUID
+	Source string
+
 	EmployeeID   uuid.UUID
 	Name         string
 	At           time.Time
@@ -1282,4 +1352,13 @@ func dayIndex(at time.Time, p Period, zone *time.Location) int {
 	a := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	b := time.Date(p.FirstDay.Year, p.FirstDay.Month, p.FirstDay.Day, 0, 0, 0, 0, time.UTC)
 	return int(a.Sub(b) / (24 * time.Hour))
+}
+
+// holdingRows runs a read of the holding's site projection for head office's view alone (M17-04): a branch manager's
+// view answers no row without asking -- the projection names a peer's punches, and no branch scope contains a peer.
+func holdingRows[T any](view permission.View, read func() ([]T, error)) ([]T, error) {
+	if !view.All() {
+		return nil, nil
+	}
+	return read()
 }

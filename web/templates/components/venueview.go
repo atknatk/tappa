@@ -221,6 +221,10 @@ type VenueFormView struct {
 	CloseHref string
 	ID        string
 	Name      string
+	// NameFromRMS (M17-54): the business is connected to its RMS and this venue has a ref, so its name is the
+	// connected system's -- drawn read only (still sent, so the save keeps it) with RMSOwnedSentence beneath. The
+	// evidence, the shift, the Wi-Fi and the removal stay the panel's.
+	NameFromRMS bool
 
 	// Ranges is the static IP list as TEXT, one range per line.
 	//

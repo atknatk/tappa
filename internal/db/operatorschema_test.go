@@ -38,6 +38,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // SQLSTATEs this file and operatorfuncs_test.go name. 28000 is what every op_* raises
@@ -87,7 +89,7 @@ func opOwnerDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the operator tests impersonate NOLOGIN roles from the owner session (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the operator tests impersonate NOLOGIN roles from the owner session (real Postgres required -- CLAUDE.md §8)")
 	}
 	return dsn
 }
@@ -95,6 +97,23 @@ func opOwnerDSN(t *testing.T) string {
 // opLockWait bounds the wait for the operator-tables lock in opTx and bfTx (their own three minutes
 // start after it).
 const opLockWait = 15 * time.Minute
+
+// opAppName is the application_name opTx and bfTxOpen connect with: the test's name (printable ASCII,
+// at most 63 bytes, the server's limit), so a lock dump in another package -- internal/handler's reset lock
+// recorder -- names the test whose transaction holds or waits. A startup parameter of the connection, not a
+// statement: it takes no snapshot and is no set_config.
+func opAppName(t *testing.T) string {
+	b := []byte(t.Name())
+	for i, c := range b {
+		if c < 0x20 || c > 0x7e {
+			b[i] = '?'
+		}
+	}
+	if len(b) > 63 {
+		b = b[:63]
+	}
+	return string(b)
+}
 
 // opTx opens a dedicated owner connection and a REPEATABLE READ transaction that is
 // rolled back when the test ends. REPEATABLE READ so that every count this suite
@@ -118,6 +137,7 @@ func opTx(t *testing.T, onNotice ...pgconn.NoticeHandler) (context.Context, pgx.
 	if err != nil {
 		t.Fatalf("parse the owner connection string: %v", err)
 	}
+	cfg.RuntimeParams["application_name"] = opAppName(t)
 	switch len(onNotice) {
 	case 0:
 	case 1:
@@ -1032,16 +1052,23 @@ func TestOperator00026_PrivilegeMatrix(t *testing.T) {
 	// suspension columns -- SELECT and UPDATE on suspended_at and suspension_reason, nothing else
 	// of tenants (ADR 0025 §1; asserted by name above) -- and append to audit_log through 00034's
 	// INSERT, which 00063 does not widen. The two reads return the same two columns.
+	//
+	// 00166 (M17-42): op_set_rms_connected and op_set_feed_corrections write the business's two
+	// connected-business marks -- SELECT and UPDATE on rms_connected_at and feed_corrections_from,
+	// nothing else of tenants -- and append to audit_log through 00034's INSERT. The overview returns
+	// the same two columns.
 	opdefinerTenantGrants := map[string]string{
 		"legal_documents:SELECT": "id,slug,body,published_at,published_by",
 		"legal_documents:INSERT": "slug,body,published_by",
-		"tenants:SELECT":         "id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason",
-		"tenants:UPDATE":         "vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason",
+		"tenants:SELECT":         "id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason,rms_connected_at,feed_corrections_from",
+		"tenants:UPDATE":         "vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason,rms_connected_at,feed_corrections_from",
 		"audit_log:INSERT":       "tenant_id,actor_id,action,target,detail,at",
 		"locations:SELECT":       "id,tenant_id,name",
-		"employees:SELECT":       "tenant_id,status,activated_at,deactivated_at",
-		"tags:SELECT":            "uid,tenant_id,location_id,last_ctr,status,retired_at,replaced_by,created_at,encoded_at",
-		"admin_users:SELECT":     "tenant_id,email,status",
+		// 00140 (M17-07): op_read_tenant_billing counts a returned person as unstamped for good -- returned_at, one
+		// column, not a secret (ADR 0021's never list).
+		"employees:SELECT":   "tenant_id,status,activated_at,deactivated_at,returned_at",
+		"tags:SELECT":        "uid,tenant_id,location_id,last_ctr,status,retired_at,replaced_by,created_at,encoded_at",
+		"admin_users:SELECT": "tenant_id,email,status",
 		"billing_periods:SELECT": "tenant_id,period_month,period_from,period_to,timezone,plan,free_period,employee_count," +
 			"unstamped_employees,unit_price,currency,amount_due,closed_at",
 		// 00042 (M11 API-1a): the holding writers and their read -- op_create_holding inserts a
@@ -1063,10 +1090,16 @@ func TestOperator00026_PrivilegeMatrix(t *testing.T) {
 		// op_register_oauth_client inserts an app (id, created_at, secret_rotated_at and disabled_at
 		// are DEFAULTs or NULL at birth), the rotation writes the secret's hash, hint and time, the
 		// redirect edit the list, the disabling disabled_at; op_read_oauth_clients reads every column
-		// but secret_hash. No DELETE or TRUNCATE; name and allowed_scopes are never updated (v1).
+		// but secret_hash. No DELETE or TRUNCATE; name is never updated, and allowed_scopes only by 00167's
+		// op_set_oauth_client_scopes (M17-43 S4).
 		"oauth_clients:SELECT": "id,name,redirect_uris,allowed_scopes,secret_hint,secret_rotated_at,created_at,created_by,disabled_at",
 		"oauth_clients:INSERT": "name,redirect_uris,allowed_scopes,secret_hash,secret_hint,created_by",
-		"oauth_clients:UPDATE": "redirect_uris,secret_hash,secret_hint,secret_rotated_at,disabled_at",
+		"oauth_clients:UPDATE": "redirect_uris,allowed_scopes,secret_hash,secret_hint,secret_rotated_at,disabled_at",
+		// 00185 (M16-55, ADR 0051 §2.9.4, §2.9.6; ADR 0021 §1 "Tutar"): the business deletion requests --
+		// SELECT on the table (op_read_deletion_requests reads the row, never returning confirm_to -- only
+		// confirm_to IS NOT NULL) and the two operator stamps. No INSERT, DELETE or TRUNCATE.
+		"business_deletion_requests:SELECT": "id,tenant_id,requested_by,requested_at,approved_at,completed_at,cancelled_at,confirm_to,confirm_attempts",
+		"business_deletion_requests:UPDATE": "approved_at,cancelled_at",
 	}
 	neverSelect := [][2]string{
 		{"tags", "aes_key_ref"}, {"tags", "app_key_ref"}, {"admin_users", "password_hash"},

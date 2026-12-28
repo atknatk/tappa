@@ -15,6 +15,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // identity_db_test.go -- the identity sign-in against a real PostgreSQL (ADR 0031 §5.6, §5.7; M14-07):
@@ -126,7 +127,7 @@ func ownerConn(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the identity fixtures are written as the owner (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the identity fixtures are written as the owner (real Postgres required)")
 	}
 	holdTablesLock(t)
 	c, err := pgx.Connect(context.Background(), dsn)
@@ -169,6 +170,26 @@ func (w *idWorld) exec(sql string, args ...any) {
 	if _, err := w.owner.Exec(context.Background(), sql, args...); err != nil {
 		w.t.Fatalf("%s: %v", sql, err)
 	}
+}
+
+// execAside runs one statement with the session's ordinary triggers set aside for its transaction alone
+// (SET LOCAL session_replication_role = replica) -- the card's maintenance path for a test's own fixture
+// and cleanup writes (M17-05): 00126's arms refuse an unmarked widening, and these writes put rows back,
+// they do not widen through a product path. Never where a trigger is what the test is about.
+func (w *idWorld) execAside(sql string, args ...any) error {
+	ctx := context.Background()
+	tx, err := w.owner.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, sql, args...); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (w *idWorld) int(sql string, args ...any) int {

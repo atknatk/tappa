@@ -32,6 +32,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -40,7 +41,7 @@ func holdingOwner(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the holding memberships are written by the owner (ADR 0027 §1)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the holding memberships are written by the owner (ADR 0027 §1)")
 	}
 	c, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {
@@ -201,7 +202,7 @@ func newLogoPeerFixture(t *testing.T, vies any) *logoPeerFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the peer logo route over real Postgres")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the peer logo route over real Postgres")
 	}
 	owner := holdingOwner(t)
 	ctx := context.Background()

@@ -55,14 +55,29 @@ var evidenceReaders = map[string]evidenceReaderClass{
 		"a site row's tag_uid is NULL (K-30): the peer's plaque is never the employer's anomaly"},
 	"ListAnomalyPlaqueJumps": {"excluded", "tag_uid IS NOT NULL", 0,
 		"the counters around a listed plaque's largest gap (M12-24): a site row's tag_uid is NULL (K-30), and the previous-read lookup is keyed on the same own tag_uid"},
+	"ListAnomalyPlaquesInView": {"excluded", "tag_uid IS NOT NULL", 0,
+		"a branch view's plaque rows (M17-04 audit round 6): sun_valid picks the reads the chip's advance accepted; a site row's tag_uid is NULL (K-30)"},
+	"ListTagViewCounters": {"excluded", "tag_uid IS NOT NULL", 0,
+		"a branch view's last seen and chip reads (M17-04 audit rounds 6-8): sun_valid picks the reads the chip's advance accepted, and the screen prints a counter, never evidence; a site row's tag_uid is NULL (K-30)"},
 	"ListPanelTransactions": {"go-blank", "site_location_id", 0,
 		"ledger.nameSiteRecords blanks ip/gps/trust and replaces an evidence rule's note (matched_sid read for that)"},
 	"ListFlaggedForReview": {"go-blank", "site_location_id", 0, "the same mapping as the day list (review queue)"},
 	"ListWorkedShiftEvents": {"residue", "", 0,
 		"verdict decides the hours state only; it is not printed as evidence (§13 item 5: the verdict residue); the Pass's tape (M12-14) reads the chain and the venue, not the verdict"},
+	"ListUnitWeekRawPunches": {"not-rendered", "", 0,
+		"the week lock's raw rows (M17-31 choice 4, FD-10): the verdict says only whether a row is raw (reject and ignored " +
+			"are not) and reaches a screen as a count -- the late counter and the grid's corner badge -- never as evidence"},
 	"ListTimesheetShiftEvents": {"residue", "", 0,
 		"GET /v1/timesheets (M11 API-14, ADR 0046): ListWorkedShiftEvents' columns exactly, for a page of employees; the verdict decides " +
 			"the hours state only and reaches the answer as minutes, never as evidence (§13 item 5: the verdict residue)"},
+	"ListCountablePunches": {"residue", "", 0,
+		"the parity path's countable set (M17-32): ListWorkedShiftEvents' columns plus the record id and direction source; the verdict " +
+			"and the review decide the punch's class (counted, pending, listed) only and reach a screen as minutes, never as evidence " +
+			"(§13 item 5: the verdict residue)"},
+	"ListOvertimeRowVenues": {"residue", "", 0,
+		"the Overtime page's venues worked (M17-40 choice 10): the verdict and the review only leave a refused flag out; the " +
+			"statement returns a person and a venue id, never evidence, and a partner venue only in head office's view " +
+			"(@with_partners), named by holding_site_locations alone (§13 item 5: the verdict residue)"},
 	"ListWorkedShiftEventsForEmployee": {"residue", "", 0,
 		"the staff app's My hours (M16-31): ListWorkedShiftEvents' columns exactly, for the person themselves; the verdict decides " +
 			"the hours state only and reaches the answer as minutes (§13 item 5: the verdict residue)"},
@@ -71,13 +86,19 @@ var evidenceReaders = map[string]evidenceReaderClass{
 			"the verdict and the review; a partner row's venue is named by holding_site_locations, no evidence column is selected"},
 	"CountOwnWaiting":     {"residue", "", 0, "the staff app's waiting line (M16-31): a count of the person's own undecided flags -- the verdict residue (§13 item 5)"},
 	"CountPendingFlagged": {"residue", "", 0, "a count of flags to decide; a flag's existence is the verdict residue (§13 item 5)"},
+	"CountAwaitingAnotherDecider": {"residue", "", 0,
+		"M17-51: the panel's band -- a count of undecided flags whose person is linked to another manager's sign-in; a partner row's flag is counted, the verdict residue (§13 item 5), no evidence column is read"},
 	"CountPanelTransactionsByVerdict": {"residue", "", 0,
 		"the day's records by verdict under the list's own filters (M12-16); a partner-venue row's verdict is counted -- the verdict residue (§13 item 5); no evidence column is read"},
 	"ListRecentTapsForEmployee": {"residue", "", 0,
 		"M12-19: the People card's strip is day, direction, time, the verdict word and a review word; a partner row's verdict is the residue (§13 item 5), no evidence column is selected"},
 	"ListLastTapsForEmployees": {"residue", "", 0,
 		"M12-18: the roster row's last tap is an instant, the verdict word and the channel; a partner row's verdict is the residue (§13 item 5), no evidence column is selected"},
-	"GetLastOpenTransaction":        {"not-rendered", "", 0, "the tap decision's input (direction chain), never shown"},
+	"GetLastOpenTransaction": {"not-rendered", "", 0, "the tap decision's input (direction chain), never shown"},
+	"ReadReviewTarget": {"not-rendered", "", 0,
+		"M17-50: the review's domain gate reads the record's verdict (only a flag is reviewable), channel, writer and person -- a decision input, never shown; no evidence column is selected"},
+	"ReadVoidTarget": {"not-rendered", "", 0,
+		"M17-29: the void's gates read the record's verdict (the not-voidable classes, a pending flag), channel, writer, person, venue and whether it is a peer's row -- a decision input, never shown; no evidence column is selected"},
 	"GetLastTransactionForEmployee": {"not-rendered", "", 0, "the tap decision's input (debounce), never shown"},
 	"InsertTransaction":             {"not-rendered", "", 0, "the writer"},
 	"InsertManualTransaction":       {"not-rendered", "", 0, "the writer (manual)"},
@@ -85,7 +106,13 @@ var evidenceReaders = map[string]evidenceReaderClass{
 	"InsertManualTransactionAtAnchor": {"not-rendered", "", 0,
 		"the writer (manual, answering a punch claim at its anchor's local venue -- M15-16); it reads the anchor's location_id only, " +
 			"and a peer's-venue anchor is filed by InsertManualSiteTransaction instead"},
+	"InsertManualTransactionAtVenue": {"not-rendered", "", 0,
+		"the writer (manual, the day modal's record at the venue chosen -- M17-30); it reads the location's id and active flag only"},
 	"InsertTransactionReview": {"not-rendered", "", 0, "the review writer reads the decided row's verdict to refuse a non-flag"},
+	"ListManualRecordsPage": {"excluded", "t.channel = 'manual'", 1,
+		"M17-53 (2026-12-24): the manual records' period read for /v1. Its predicate keeps TAP rows out; a manual row " +
+			"carries no evidence (InsertManualTransaction and its three siblings name none). A row at a peer's venue is " +
+			"listed with its site ids only -- its name is holding_site_locations'; verdict is read for the status alone"},
 	"ExistingManualRecord": {"excluded", "t.channel = 'manual'", 1,
 		"T258 (2026-11-09/10): the manual row a press found for the same person, direction, minute and author. Its predicate " +
 			"keeps TAP rows out, not site rows: this author's manual rows at a peer's venue (InsertManualSiteTransaction) pass " +
@@ -94,6 +121,9 @@ var evidenceReaders = map[string]evidenceReaderClass{
 			"a row at a peer's venue is named by its site id from the person's partner list -- no address, no coordinate, no verdict"},
 	"GetTapOutcome": {"go-blank", "site_location_id", 0,
 		"the sandbox simulation's answer (M11 API-11): internal/sandbox's tapBodyOf blanks trust and the rule of a row at a partner venue; the verdict is the residue"},
+	"ListLeavePunches": {"not-rendered", "", 0,
+		"the leave write's gate input (M17-22): the verdict picks the punches that refuse a leave day and the ones that count (Q92 (a)); " +
+			"it returns the instant, the business day's start and one bool, and the 409 it feeds is the same bytes for a punch at a peer's venue"},
 }
 
 // evidenceNonReaders are statements filed as reading NO evidence or decision column although they

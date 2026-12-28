@@ -207,6 +207,24 @@ func TestPalette_TheGoCopyEqualsTailwindConfig(t *testing.T) {
 	for _, d := range paletteDiff(config) {
 		t.Errorf("palette copy drifted: %s", d)
 	}
+	// 🔴 M17-16 (CLAUDE.md §9, Q86): the file holds ONE other colour block, the HR labels' named exception, outside
+	// `colors` -- so it adds no token and no utility. Every quoted hex of the file is in one of the two blocks; a hex
+	// anywhere else (a third block, a colour slipped into `extend`) turns this red, and the HR block is pinned to its
+	// own Go copy by TestHRLabels_TheGoCopyEqualsTailwindConfig.
+	labels, err := hrLabelParseConfig(paletteReadConfig(t))
+	if err != nil {
+		t.Fatalf("parsing tailwind.config.js's hrLabel block: %v", err)
+	}
+	quoted := regexp.MustCompile(`'#[0-9A-Fa-f]{6}'`).FindAllString(paletteReadConfig(t), -1)
+	if len(quoted) != len(config)+len(labels) {
+		t.Errorf("tailwind.config.js quotes %d hex colours; the colors block holds %d and the hrLabel block %d",
+			len(quoted), len(config), len(labels))
+	}
+	for name := range labels {
+		if _, clash := config[name]; clash {
+			t.Errorf("%s is both a palette token and an HR label colour", name)
+		}
+	}
 }
 
 // TestPalette_TheComparisonSeesEveryKindOfDrift is the negative control for the

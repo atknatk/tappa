@@ -26,6 +26,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -43,7 +44,7 @@ func isPass(r *http.Request, f ledger.Filter) bool {
 }
 
 // fillPass puts The Pass's heading and widgets on the view.
-func (a *AdminAuth) fillPass(ctx context.Context, v *pages.TransactionsView, screen ledger.Screen, id httpx.AdminIdentity) {
+func (a *AdminAuth) fillPass(ctx context.Context, v *pages.TransactionsView, screen ledger.Screen, id httpx.AdminIdentity, view permission.View) {
 	zone := screen.Zone
 	if zone == nil {
 		zone = time.UTC
@@ -65,7 +66,7 @@ func (a *AdminAuth) fillPass(ctx context.Context, v *pages.TransactionsView, scr
 	}
 	v.LeftOpen = leftOpenView(screen.LeftOpen)
 	v.Tape = tapeView(screen.Tape, local)
-	v.PassPlaques = a.passPlaques(ctx, id, screen.Options.Locations)
+	v.PassPlaques = a.passPlaques(ctx, id, view, screen.Options.Locations)
 	v.WholeDayHref = transactionsHref + "?date=" + screen.Page.Day.String()
 }
 
@@ -365,12 +366,12 @@ func tapeBucket(n, most int) int {
 // passPlaques is The Pass's plaque card: the plaques on a wall, newest last-seen first and the
 // never-seen last, at most pages.PassPlaqueRows. It reuses the Venues section's own read
 // (tenant.Plaques.Screen) in its own transaction; a failure costs the card, never the page.
-func (a *AdminAuth) passPlaques(ctx context.Context, id httpx.AdminIdentity, venues []ledger.Option) pages.PassPlaquesView {
+func (a *AdminAuth) passPlaques(ctx context.Context, id httpx.AdminIdentity, view permission.View, venues []ledger.Option) pages.PassPlaquesView {
 	out := pages.PassPlaquesView{
 		Href:  pages.SectionHref(pages.TabLocations),
 		Label: pages.SectionLabel(pages.TabLocations),
 	}
-	screen, err := a.plaques.Screen(ctx, id.TenantID())
+	screen, err := a.plaques.Screen(ctx, id.TenantID(), view)
 	if err != nil {
 		a.log.Warn("panel: could not read the plaques for The Pass; the card says so", "err", err)
 		out.State = pages.WidgetFailed

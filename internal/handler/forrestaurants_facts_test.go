@@ -176,7 +176,9 @@ func businessDayProblem(s businessDaySources) string {
 			return "the panel no longer mounts " + route + ", so nobody can set the business day"
 		}
 	}
-	if !strings.Contains(s.Checkin, "tap.SwitchedDayCutoff(s.businessDayFrom") {
+	// Since M17-28 the gather's cutoff is the dated read, dayread.Cutoff, which asks the switch's one gate
+	// (tap.SwitchedDayCutoff) with the switch the gather hands it.
+	if !strings.Contains(s.Checkin, "s.businessDayFrom, now, at, dayread.Tap)") {
 		return "the gather no longer hands the engine the business day behind its switch"
 	}
 	sw := businessDaySwitchRE.FindStringSubmatch(s.Deploy)
@@ -795,7 +797,7 @@ func TestRestaurantsFacts_SayNoWhenTheFactIsAbsent(t *testing.T) {
 		{pages.FactDirectionPairsWithinTheBusinessDay, "the owner's form is not mounted", replace(func(s *restaurantsFactSources) *string { return &s.BusinessDay.Dashboard },
 			"r.Post(businessDayApplyHref, a.businessDayApply)", "_ = a.businessDayApply")},
 		{pages.FactDirectionPairsWithinTheBusinessDay, "the gather drops the switch", replace(func(s *restaurantsFactSources) *string { return &s.BusinessDay.Checkin },
-			"tap.SwitchedDayCutoff(s.businessDayFrom", "tap.SwitchedDayCutoff(nil")},
+			"s.businessDayFrom, now, at, dayread.Tap)", "nil, now, at, dayread.Tap)")},
 		{pages.FactDirectionPairsWithinTheBusinessDay, "production's switch is off", func(s *restaurantsFactSources) {
 			s.BusinessDay.Deploy = businessDaySwitchRE.ReplaceAllString(s.BusinessDay.Deploy, `  TAPPA_BUSINESS_DAY_FROM: ""`)
 		}},

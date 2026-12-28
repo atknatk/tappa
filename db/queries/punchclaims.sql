@@ -87,6 +87,13 @@ SELECT a.id,
 -- TestTransactions_NoStatementWritesCreatedAt). Nothing read here is evidence: direction, two
 -- instants, the frozen business day and the channel.
 --
+-- A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a)): both halves carry M17-29's anti-join, so a voided
+-- `in` is no anchor and offers no card, and a voided `out` closes nothing -- the set the parity path reads
+-- (ListCountablePunches) and the anomaly chain's (M17-32). A void is written only while the business's key
+-- is on (FD-1), so this matters after a roll-back; with no void the chain is today's. The anchor's own read
+-- (GetPunchClaimAnchor) keeps a voided anchor; an approval's refusal is its own void read (IsTransactionVoided,
+-- before the evaluation: ErrAnchorVoided).
+--
 -- BOUNDED BY TIME AND BY @row_limit: the caller asks for a window of hours (internal/domain/claim:
 -- the anchor's day and 18 hours on either side) and REFUSES when the limit is reached, rather than
 -- judging a truncated chain.
@@ -100,6 +107,10 @@ SELECT p.id, p.type, p.occurred_at, p.created_at, p.business_day_start, p.channe
             AND b.type IS NOT NULL
             AND NOT b.practice
             AND b.occurred_at < @from_at
+            AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = b.id)
+            -- THE VIEW'S CHAIN (M17-04 audit round 5): a branch's claim focus takes the anchor's neighbours from the
+            -- records the view shows (the person is the view's already; a peer venue's row has no local venue).
+            AND (sqlc.arg('scope_all')::boolean OR b.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
           ORDER BY b.occurred_at DESC, b.id DESC
           LIMIT 1)
         UNION ALL
@@ -112,6 +123,8 @@ SELECT p.id, p.type, p.occurred_at, p.created_at, p.business_day_start, p.channe
             AND NOT r.practice
             AND r.occurred_at >= @from_at
             AND r.occurred_at <= @to_at
+            AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = r.id)
+            AND (sqlc.arg('scope_all')::boolean OR r.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
           ORDER BY r.occurred_at, r.id
           LIMIT @row_limit)
        ) AS p
@@ -171,7 +184,7 @@ RETURNING id, created_at;
 -- way, or whose moment has aged past manual.MaxBackdate, is STILL here: it is undecided, and the
 -- focus says "already resolved" / "expired" and offers Reject (§C.5) -- this list does not judge.
 --
--- What crosses the boundary is ids, the person's name, the kind, three instants (the claimed moment,
+-- What crosses the boundary is ids (the anchor's too: the queue's "Week locked" badge reads its week, M17-47q), the person's name, the kind, three instants (the claimed moment,
 -- when it was sent, the anchor's moment) and nothing the anchor was judged on. Explicit tenant on
 -- every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 -- its cap to say "more").
@@ -181,7 +194,8 @@ SELECT c.id,
        c.kind,
        c.claimed_at,
        c.created_at,
-       a.occurred_at   AS anchor_at
+       a.occurred_at   AS anchor_at,
+       c.anchor_transaction_id
   FROM punch_claims AS c
   JOIN transactions AS a
     ON a.id = c.anchor_transaction_id
@@ -196,6 +210,10 @@ SELECT c.id,
         WHERE d.tenant_id = @tenant_id
           AND d.claim_id = c.id
    )
+   -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager's queue holds the claims whose anchor was taken at a
+   -- venue of the request's view by a person whose home venue is in it too (the punch writes' one rule) --
+   -- before the LIMIT, so another branch's backlog never crowds a branch's claims off the page.
+   AND (sqlc.arg('scope_all')::boolean OR (a.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = a.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
  ORDER BY c.created_at, c.id
  LIMIT @row_limit;
 
@@ -244,11 +262,37 @@ SELECT c.anchor_transaction_id,
 -- Hash Anti Join over two Parallel Seq Scans; the generic plan a Merge Anti Join over two Index Only
 -- Scans, 1 478), this form 158 (two Index Only Scans, Heap Fetches 0). The numbers before: 0.12-0.38 ms
 -- at 5 claims (M15-18 builder) and ~82 ms at 100 000 (M15-18 security lens) -- their figures, not ours.
-SELECT LEAST(
-           (SELECT count(*) FROM punch_claims AS c WHERE c.tenant_id = @tenant_id)
-         - (SELECT count(*) FROM punch_claim_decisions AS d WHERE d.tenant_id = @tenant_id),
-           sqlc.arg('cap')::int
-       )::bigint AS count;
+--
+-- 🔴 THE SCOPE (M17-04): the identity above counts the WHOLE business, so it answers only head office's view
+-- (scope_all). A branch manager's view takes the anti-join, capped, over the claims ListPendingPunchClaims would
+-- show it -- the same predicate, so the link's number and the list are one set; another branch's claims never
+-- move it. The CASE is the one place scope_all is read alone, and it reads the explicit bit, never the list.
+SELECT CASE WHEN sqlc.arg('scope_all')::boolean THEN
+           LEAST(
+               (SELECT count(*) FROM punch_claims AS c WHERE c.tenant_id = @tenant_id)
+             - (SELECT count(*) FROM punch_claim_decisions AS d WHERE d.tenant_id = @tenant_id),
+               sqlc.arg('cap')::int
+           )
+       ELSE (
+           SELECT count(*)
+             FROM (
+                 SELECT 1
+                   FROM punch_claims AS c
+                   JOIN transactions AS a
+                     ON a.id = c.anchor_transaction_id
+                    AND a.tenant_id = @tenant_id
+                  WHERE c.tenant_id = @tenant_id
+                    AND NOT EXISTS (
+                        SELECT 1
+                          FROM punch_claim_decisions AS d
+                         WHERE d.tenant_id = @tenant_id
+                           AND d.claim_id = c.id
+                    )
+                    AND (sqlc.arg('scope_all')::boolean OR (a.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = a.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
+                  LIMIT sqlc.arg('cap')::int
+             ) AS capped
+       )
+       END::bigint AS count;
 
 -- name: ListOwnPunchClaims :many
 -- The person's own recent claims for the staff app's "Missing times" screen (M16-43, Q50 (5) (b)):

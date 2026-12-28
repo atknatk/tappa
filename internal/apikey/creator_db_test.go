@@ -5,15 +5,17 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/atknatk/tappa/internal/adminauth"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
 	"github.com/atknatk/tappa/internal/apikey"
-	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/store"
 )
 
 // TestApiKeyAuth_ADisabledCreatorsKeyKeepsWorking pins T174's decision (user, 2026-11-01; ADR 0028's
 // note of that day): a key is the BUSINESS's, not its creator's. A second owner creates a key, an
-// owner disables that membership through the panel's own path (adminauth.Memberships, which also
-// revokes the membership's sessions), and the key still authenticates -- the integration does not
+// owner disables that membership, and the key still authenticates -- the integration does not
 // break silently. The list says who created it and that the membership is disabled; the remaining
 // owner revokes it as before, and from then on it is refused. CONTROL: the active owner's key reads
 // CreatorActive.
@@ -27,20 +29,10 @@ func TestApiKeyAuth_ADisabledCreatorsKeyKeepsWorking(t *testing.T) {
 	b := newBusiness(t, d)
 	setAPI(t, b.tenant, true)
 
-	trail, err := audit.New(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	members, err := adminauth.NewMemberships(d, trail)
-	if err != nil {
-		t.Fatal(err)
-	}
 	// The fixture's disabled owner ("API-3 Second Owner" -- every fixture admin has a name of its own)
 	// is enabled, creates a key, and is disabled again.
 	creator := b.disabledOwner
-	if _, err := members.Change(ctx, b.tenant, b.owner, creator, adminauth.MemberEnable); err != nil {
-		t.Fatalf("enable the creator: %v", err)
-	}
+	setMemberStatus(t, d, b.tenant, creator, "active")
 	theirs, err := s.keys.Create(ctx, apikey.CreateCommand{TenantID: b.tenant, ActorID: creator, Name: "Payroll"})
 	if err != nil {
 		t.Fatalf("create by the second owner: %v", err)
@@ -50,9 +42,7 @@ func TestApiKeyAuth_ADisabledCreatorsKeyKeepsWorking(t *testing.T) {
 		t.Fatalf("create by the owner: %v", err)
 	}
 	header := "Bearer " + theirs.Key.RevealToTheOwnerOnce()
-	if _, err := members.Change(ctx, b.tenant, b.owner, creator, adminauth.MemberDisable); err != nil {
-		t.Fatalf("disable the creator: %v", err)
-	}
+	setMemberStatus(t, d, b.tenant, creator, "disabled")
 
 	p, err := s.authenticate(ctx, header)
 	if err != nil {
@@ -82,5 +72,20 @@ func TestApiKeyAuth_ADisabledCreatorsKeyKeepsWorking(t *testing.T) {
 	}
 	if _, err := s.authenticate(ctx, header); !errors.Is(err, apikey.ErrRevoked) {
 		t.Fatalf("after the revocation: %v, want ErrRevoked", err)
+	}
+}
+
+// setMemberStatus changes one membership's status with the store statement the panel's membership path
+// runs (store.SetAdminMemberStatus -- adminauth.Memberships.Change's write; a status change takes no actor
+// marker: 00126 binds only the widening writes). The path itself takes a verified session's actor since
+// M17-05, which this fixture has no session to give; its owner check, its trail row and its session
+// revocation are internal/adminauth's tests'. What this test pins is the key.
+func setMemberStatus(t *testing.T, d *db.DB, tenant, member uuid.UUID, status string) {
+	t.Helper()
+	if err := d.WithTenant(context.Background(), tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.New(tx).SetAdminMemberStatus(ctx, store.SetAdminMemberStatusParams{Status: status, TenantID: tenant, ID: member})
+		return err
+	}); err != nil {
+		t.Fatalf("set the membership %s: %v", status, err)
 	}
 }

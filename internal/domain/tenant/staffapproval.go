@@ -31,8 +31,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/invite/pairing"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -76,15 +78,18 @@ type PendingApproval struct {
 	ReplacesPhone bool
 }
 
-// PendingApprovals lists the business's open requests, oldest first.
-func (s *Staff) PendingApprovals(ctx context.Context, tenantID uuid.UUID) ([]PendingApproval, error) {
+// PendingApprovals lists the business's open requests, oldest first -- of the people the view shows (M17-04: the
+// person's home venue, inside the statement). Its zero value shows nothing.
+func (s *Staff) PendingApprovals(ctx context.Context, tenantID uuid.UUID, view permission.View) ([]PendingApproval, error) {
 	if tenantID == uuid.Nil {
 		return nil, errors.New("tenant: pending approvals: tenant is required")
 	}
 	var rows []store.ListOpenActivationRequestsRow
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var e error
-		rows, e = store.New(tx).ListOpenActivationRequests(ctx, tenantID)
+		rows, e = store.New(tx).ListOpenActivationRequests(ctx, store.ListOpenActivationRequestsParams{
+			TenantID: tenantID, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+		})
 		return e
 	})
 	if err != nil {
@@ -160,6 +165,20 @@ func (s *Staff) DecideApproval(ctx context.Context, c DecideApprovalCommand) (De
 			return fmt.Errorf("lock request: %w", e)
 		}
 		out.EmployeeID = row.EmployeeID
+		// THE SCOPE, INSIDE THE DECISION (M17-04): a branch manager decides only the request of a person whose home
+		// venue is in its scope; any other request answers ErrUnknownApproval -- exactly a request that does not
+		// exist: no decision, no trail row (the self-approval row below included).
+		actor, e := adminauth.ReadActor(ctx, tx, c.TenantID, c.ActorID)
+		if e != nil {
+			return fmt.Errorf("read the deciding account: %w", adminauth.ScopeUnavailable(e))
+		}
+		var home []uuid.UUID
+		if row.EmployeeLocationID != nil {
+			home = []uuid.UUID{*row.EmployeeLocationID}
+		}
+		if !permission.Decide(actor, permission.ActEmployeeRead, permission.Target{Locations: home}).Allow {
+			return ErrUnknownApproval
+		}
 		if row.Self {
 			// Refused, and the refusal is the one decision outcome that is trailed without a
 			// change: an administrator trying to let their own phone in is worth a row (§4.6).

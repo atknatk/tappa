@@ -8,6 +8,7 @@ import (
 	"github.com/atknatk/tappa/internal/apikey"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/handler/api"
 	"github.com/atknatk/tappa/internal/httpx"
@@ -55,13 +56,20 @@ const (
 // no trail (TestAPIWiring_TheDirectoryRunsThroughTheShippedSurface).
 //
 // GET /v1/timesheets (API-14, ADR 0046) is handed timesheets -- run()'s *ledger.Reader, the PANEL's
-// report reader -- so the API's hours are the report's, computed by the same engine.
+// report reader -- so the API's hours are the report's, computed by the same engine. GET /v1/manual-records
+// (M17-53) reads through the same reader, so its switch is the one run() wires into it (UseCorrectionsSwitch); so does
+// GET /v1/shifts (M17-44). GET /v1/leave (M17-45) reads through leaves -- run()'s leave service, the panel's own --
+// behind the same employment gate (staff); nil leaves it the closed gate's 404 everywhere. PUT
+// /v1/locations/{ref}/weeks/{monday} (M17-47) locks through weeks -- run()'s worklock service, the panel's own, so the
+// switch, the freezer and the trail are the panel lock's -- behind the same gate; nil is the 404 everywhere too. PUT
+// /v1/employees/{ref}/shifts (M17-44b) writes through plan -- run()'s shift plan service, the panel's own, so the
+// leave half and the trail are the panel's -- and answers through records; behind the same gate, nil is the 404.
 //
 // OAuth access tokens (issue #37, ADR 0047 §8.1) are resolved by grants -- run()'s *oauth.Server, the
 // authorization server the panel's consent and the token endpoint share -- so a token the token
 // endpoint mints under TAPPA_OAUTH_HMAC_KEY is one this chain resolves under the same key. GET
 // /v1/business reads through a tenant.BusinessCard built here.
-func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venues api.Locations, staff api.Employees, extensions []api.Extension, timesheets api.Timesheets, log *slog.Logger, grants api.Grants) (httpx.Mounter, error) {
+func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venues api.Locations, staff *tenant.Staff, extensions []api.Extension, records *ledger.Reader, leaves api.Leave, weeks api.Weeks, plan api.ShiftPlan, log *slog.Logger, grants api.Grants) (httpx.Mounter, error) {
 	if cfg.APIHost == "" {
 		log.Info("the integration API is off: TAPPA_API_HOST is not set, so /v1 answers 404 on every host",
 			integrationAPIState, integrationAPIOff)
@@ -89,7 +97,7 @@ func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venue
 	}
 	surface, err := api.New(api.Config{
 		Host: cfg.APIHost, Keys: chain, Grants: grants, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: work, Locations: venues,
-		Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, Business: business, Extensions: extensions, Log: log,
+		Employees: staff, Employment: staff, Punches: punches, Directory: directory, Timesheets: records, ManualRecords: records, Shifts: records, Leave: leaves, Weeks: weeks, ShiftPlan: plan, PlanEntries: records, Business: business, Extensions: extensions, Log: log,
 	})
 	if err != nil {
 		return nil, err
@@ -98,6 +106,9 @@ func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venue
 		integrationAPIState, integrationAPIOn, "api_host", cfg.APIHost)
 	return surface, nil
 }
+
+// The manual records' switch run() wires into the ledger reader (M17-53).
+var _ ledger.CorrectionsSwitch = tenant.FeedCorrections{}
 
 // drainers runs several shutdown drains at once and returns when all are done: the reset outbox and
 // K-19's worker drain beside the HTTP server (shutdown's concurrency argument), inside one budget.

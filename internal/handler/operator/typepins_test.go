@@ -835,6 +835,13 @@ func TestFormValues_TheListedSitesAloneRevealOrReadTheForm(t *testing.T) {
 		tp.method(t, "Surface", "appsPage")
 	disableApp := tp.method(t, "Surface", "disableApp")
 	appReads, appQueries := map[string]int{}, map[string]int{}
+	// M16-55: the deletion requests' list reads its closed done word, once (deletions.go).
+	deletionsPage := tp.method(t, "Surface", "deletionsPage")
+	deletionQueries := map[string]int{}
+	approveDeletion := tp.method(t, "Surface", "approveDeletion")
+	approveReads := map[string]int{}
+	cancelDeletion := tp.method(t, "Surface", "cancelDeletion")
+	cancelReads := map[string]int{}
 	// indexKey is the constant key of `r.PostForm["k"]` (a multi-valued field read whole), or "".
 	indexKey := func(id *ast.Ident) string {
 		sel, ok := tp.parents[id].(*ast.SelectorExpr)
@@ -988,6 +995,14 @@ func TestFormValues_TheListedSitesAloneRevealOrReadTheForm(t *testing.T) {
 					continue
 				}
 			}
+			if tp.in(approveDeletion, id.Pos()) && tp.getKey(id) == "confirm" {
+				approveReads["confirm"]++
+				continue
+			}
+			if tp.in(cancelDeletion, id.Pos()) && tp.getKey(id) == "confirm" {
+				cancelReads["confirm"]++
+				continue
+			}
 			if tp.in(suspendTenant, id.Pos()) {
 				if k := tp.getKey(id); k == "confirm" || k == "reason" {
 					suspendReads[k]++
@@ -1042,6 +1057,10 @@ func TestFormValues_TheListedSitesAloneRevealOrReadTheForm(t *testing.T) {
 					continue
 				}
 			}
+			if tp.in(deletionsPage, id.Pos()) && tp.getKey(id) == "done" {
+				deletionQueries["done"]++
+				continue
+			}
 			bad = append(bad, "FV6 URL.Query at "+tp.where(id.Pos()))
 		case parseForm:
 			if tp.in(readForm, id.Pos()) {
@@ -1091,6 +1110,15 @@ func TestFormValues_TheListedSitesAloneRevealOrReadTheForm(t *testing.T) {
 	}
 	if len(appQueries) != 2 || appQueries["done"] != 1 || appQueries["app"] != 1 {
 		bad = append(bad, fmt.Sprintf("FV6 appsPage reads URL.Query %v, want done and app once each", appQueries))
+	}
+	if len(approveReads) != 1 || approveReads["confirm"] != 1 {
+		bad = append(bad, fmt.Sprintf("FV5 approveDeletion reads r.PostForm %v, want confirm once", approveReads))
+	}
+	if len(cancelReads) != 1 || cancelReads["confirm"] != 1 {
+		bad = append(bad, fmt.Sprintf("FV5 cancelDeletion reads r.PostForm %v, want confirm once", cancelReads))
+	}
+	if len(deletionQueries) != 1 || deletionQueries["done"] != 1 {
+		bad = append(bad, fmt.Sprintf("FV6 deletionsPage reads URL.Query %v, want done once", deletionQueries))
 	}
 	sort.Strings(bad)
 	for _, b := range bad {
@@ -1279,7 +1307,10 @@ var guardedHeaders = map[string]map[string]int{
 // TWO (OP-15 C): in (*Surface).suspendTenant and (*Surface).reinstateTenant, the accepted write's
 // POST -> 303 -> GET passes overviewPath of the path's own tenant id, which tenantID parsed
 // (TestOperatorHeaders_TheSuspensionClassesCarryThePolicy measures its value, C218-C220 and
-// C232-C234). CONTROL: the five names are found and at least ten redirect calls resolve.
+// C232-C234) -- and FOUR (M17-42): in (*Surface).markRMSConnected, clearRMSConnected,
+// openFeedCorrections and closeFeedCorrections, one each, a call of rmsResultPath with the path's own
+// tenant id and a constant rmsDone word (TestOperatorHeaders_TheRMSClassesCarryThePolicy measures
+// it, C253, C260, C264 and C268). CONTROL: the five names are found and at least ten redirect calls resolve.
 //
 // PART II -- red on: RH1 a guardedHeaders name (constant, case aside) outside its functions,
 // or a count other than allowed; RH2 a Header Set or Add whose name is not a constant;
@@ -1362,11 +1393,22 @@ func TestResponseHeaders_TheListedNamesAreWrittenOnlyInTheirFunctions(t *testing
 	apiResultPathFn := lookupFunc(t, tp.pkg, "apiResultPath")
 	apiWriters := []*types.Func{tp.method(t, "Surface", "enableTenantAPI"), tp.method(t, "Surface", "disableTenantAPI")}
 	toOverview := map[string]int{}
+	// M17-42: the four RMS writes' 303 passes rmsResultPath of the path's own tenant id (which
+	// tenantID parsed) with a constant rmsDone word.
+	rmsResultPathFn := lookupFunc(t, tp.pkg, "rmsResultPath")
+	rmsWriters := []*types.Func{tp.method(t, "Surface", "markRMSConnected"), tp.method(t, "Surface", "clearRMSConnected"),
+		tp.method(t, "Surface", "openFeedCorrections"), tp.method(t, "Surface", "closeFeedCorrections")}
+	toRMS := map[string]int{}
 	// Issue #37: the two registry writes' 303 passes appResultPath a constant appDone word and the
 	// path's own app id (which tenantID parsed, through appOf).
 	appResultPathFn := lookupFunc(t, tp.pkg, "appResultPath")
 	appWriters := []*types.Func{tp.method(t, "Surface", "setAppRedirects"), tp.method(t, "Surface", "disableApp")}
 	toApps := map[string]int{}
+	// M16-55: the three deletion writes share writeDeletion, whose one 303 passes deletionResultPath a
+	// closed deletionDone word (the type is the closed set).
+	deletionResultPathFn := lookupFunc(t, tp.pkg, "deletionResultPath")
+	writeDeletion := tp.method(t, "Surface", "writeDeletion")
+	toDeletions := 0
 	// The redirects whose target is built from the path's own tenant id: the target's function
 	// and the one handler it may be called in, and how many times it was.
 	perTenant := []struct {
@@ -1445,6 +1487,19 @@ func TestResponseHeaders_TheListedNamesAreWrittenOnlyInTheirFunctions(t *testing
 				continue
 			}
 		}
+		if tc, ok := ast.Unparen(target).(*ast.CallExpr); ok && tp.callee(tc) == rmsResultPathFn && len(tc.Args) == 2 &&
+			tp.info.Types[tc.Args[1]].Value != nil && pathTenant(tc.Args[0]) {
+			in := ""
+			for _, w := range rmsWriters {
+				if tp.in(w, c.Pos()) {
+					in = w.Name()
+				}
+			}
+			if in != "" {
+				toRMS[in]++
+				continue
+			}
+		}
 		if tc, ok := ast.Unparen(target).(*ast.CallExpr); ok && tp.callee(tc) == appResultPathFn && len(tc.Args) == 2 &&
 			tp.info.Types[tc.Args[0]].Value != nil {
 			in := ""
@@ -1457,6 +1512,11 @@ func TestResponseHeaders_TheListedNamesAreWrittenOnlyInTheirFunctions(t *testing
 				toApps[in]++
 				continue
 			}
+		}
+		if tc, ok := ast.Unparen(target).(*ast.CallExpr); ok && tp.callee(tc) == deletionResultPathFn && len(tc.Args) == 1 &&
+			tp.in(writeDeletion, c.Pos()) {
+			toDeletions++
+			continue
 		}
 		v := tp.info.Types[target].Value
 		if v == nil || v.Kind() != constant.String || !mounted[constant.StringVal(v)] {
@@ -1478,6 +1538,14 @@ func TestResponseHeaders_TheListedNamesAreWrittenOnlyInTheirFunctions(t *testing
 			bad = append(bad, fmt.Sprintf("RH4 %d redirects to apiResultPath in %s, want at most the one", n, name))
 		}
 	}
+	for name, n := range toRMS {
+		if n > 1 {
+			bad = append(bad, fmt.Sprintf("RH4 %d redirects to rmsResultPath in %s, want at most the one", n, name))
+		}
+	}
+	if toDeletions > 1 {
+		bad = append(bad, fmt.Sprintf("RH4 %d redirects to deletionResultPath in writeDeletion, want at most the one", toDeletions))
+	}
 	for name, n := range toApps {
 		if n > 1 {
 			bad = append(bad, fmt.Sprintf("RH4 %d redirects to appResultPath in %s, want at most the one", n, name))
@@ -1496,7 +1564,7 @@ func TestResponseHeaders_TheListedNamesAreWrittenOnlyInTheirFunctions(t *testing
 // name -- the list SN1/SN2 compare with operatorpages' exported API (OP-10 added Legal,
 // OP-11 Tenants and TenantOverview, OP-13 TenantPlaques, OP-14 AuditLog, OP-12
 // TenantBilling, OP-16 TenantVAT, M11 API-1a Holdings).
-var operatorScreens = []string{"Apps", "AuditLog", "Code", "Enroll", "Holdings", "Home", "Legal", "Problem", "SignIn", "TenantBilling",
+var operatorScreens = []string{"Apps", "AuditLog", "Code", "DeletionRequests", "Enroll", "Holdings", "Home", "Legal", "Problem", "SignIn", "TenantBilling",
 	"TenantOverview", "TenantPlaques", "TenantScreen", "TenantVAT", "Tenants"}
 
 // TestOperatorPages_TheExportedScreensAreTheOnesScreensRenders (3rd round).

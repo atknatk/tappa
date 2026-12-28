@@ -141,6 +141,30 @@
 -- them. Whether this entry is still in the tap's business day is the engine's question
 -- (M15-03), and ADR 0032 §A.6 says why this query does not need the classification
 -- while the cutoff stays fixed.
+--
+-- A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a), user decision 2026-12-22). M17-29's
+-- void filter (two shapes, below) on the three record sets: the latest `in` (l) skips a
+-- voided entry, so the entry before it is the one asked about; the two "closed by a later `out`"
+-- probes (o, p) skip a voided `out`, so a voided checkout closes nothing. With no void the three
+-- void predicates hold for every row and the answer is today's (TestVoidedRecord_
+-- GetLastOpenTransactionSkipsIt, its void=false arms). The read is the same statement -- no new round, no row lock
+-- (transaction_voids is read plainly; the tap's lock inventory is unchanged) -- and a failure is
+-- this query's failure, on the path it already had. The engine (tap.PredictDirection, tap.Decide)
+-- is unchanged: only its input is.
+-- TWO SHAPES, MEASURED (M17-52 third-eye round, a person of 20 003 rows, as tappa_app): l stops at
+-- its first row that is not voided, so it probes transaction_voids' UNIQUE (tenant_id,
+-- transaction_id) per row. o and p may walk the person's whole out history under a generic plan
+-- (693 pages before M17-52), and a per-row probe there read 10 697; so they ask NOT IN over the
+-- business's voids, read once into a hashed SubPlan -- 695 pages (custom plan 11 -> 13).
+-- transaction_id is NOT NULL, so NOT IN is the anti-join. Named costs: the hash is the business's
+-- voids, read once per tap whose entry has a later out to check, so it grows with the business's
+-- lifetime void count (append-only; measured with 10 000 voids: custom plan 547 pages, 4.3 ms); and
+-- a business whose voids outgrow work_mem loses the hash and the probe becomes a scan of them per
+-- row. Narrowing the hash to the person's voids (joined to transactions on (tenant_id, id) with
+-- employee_id) was measured and refused (M17-52 final gate, 20 003-row person, 10 000 business
+-- voids, rolled back): custom 1 019-1 553 / generic 51 311 pages against this shape's 148-681 /
+-- 988-1 018 -- the join reads every void's record. p is a belt: a practice row is not voidable
+-- (00147's belt (d)), so no test can void one.
 SELECT id, tenant_id, employee_id, location_id, department_id, tag_uid, ctr,
        type, occurred_at, source_ip, ip_match, gps_lat, gps_lng, gps_match,
        sun_valid, trust, verdict, note, channel, entered_by, practice, queued,
@@ -162,6 +186,7 @@ WHERE t.tenant_id = @tenant_id
         AND l.type = 'in'
         AND NOT l.practice
         AND l.occurred_at <= @at
+        AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = l.id)
       ORDER BY l.occurred_at DESC, l.id DESC
       LIMIT 1
   )
@@ -174,6 +199,7 @@ WHERE t.tenant_id = @tenant_id
         AND NOT o.practice
         AND (o.occurred_at, o.id) > (t.occurred_at, t.id)
         AND o.occurred_at <= @at
+        AND o.id NOT IN (SELECT v.transaction_id FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id)
   )
   AND NOT EXISTS (
       SELECT 1
@@ -184,6 +210,7 @@ WHERE t.tenant_id = @tenant_id
         AND p.practice
         AND (p.occurred_at, p.id) > (t.occurred_at, t.id)
         AND p.occurred_at <= @at
+        AND p.id NOT IN (SELECT v.transaction_id FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id)
   );
 
 -- name: LockEmployeeForTap :exec
@@ -497,10 +524,10 @@ LIMIT 1;
 -- narrowing in a Go file where the next edit can widen it silently. Here the narrowing
 -- IS the statement:
 --
---	verdict   literal 'ok'      this path cannot produce reject, flag or ignored
+--	verdict   'ok' or 'flag'    from one boolean; this path cannot produce reject or ignored
 --	channel   literal 'manual'  and therefore cannot masquerade as a tap
 --	practice  literal false     a manager's keystroke is nobody's training tap
---	queued    literal false     queued is the APPROVAL queue (00005: flag -> true)
+--	queued    = the flag        queued is the APPROVAL queue (00005: flag -> true)
 --	tag_uid / ctr / sun_valid / source_ip / ip_match /
 --	gps_lat / gps_lng / gps_match / the four policy columns
 --	                            NOT IN THE COLUMN LIST AT ALL -> NULL
@@ -514,17 +541,25 @@ LIMIT 1;
 -- never applied, and internal/domain/checkin's insertParams already refuses to write
 -- it for the same reason.
 --
--- 🔴 verdict = 'ok' IS A DECISION, NOT A DEFAULT, and it is the one thing here worth
--- arguing with. Section 4.6 says a tap with insufficient evidence is flagged, and a
--- manual record has NO machine evidence at all -- so `flag` looks like the careful
--- answer. It is not: Q18 says the record "always rests on a human's declaration", and
--- the declaration IS the evidence, carried by entered_by, which names somebody
--- answerable. A flagged manual record would sit in the approval queue forever (the
--- person who would approve it is the person who wrote it), its hours would stay out
--- of the payroll total (internal/domain/ledger's endpointState), and the manager
--- closing a forgotten checkout would find the total still short -- which is the exact
--- failure Q18 exists to prevent. What makes the row honest is not a worse verdict but
--- the CHANNEL, which every report already separates.
+-- 🔴 verdict IS 'ok' OR 'flag' AND NOTHING ELSE, AND WHICH ONE IS A DECISION MADE ABOVE THIS STATEMENT
+-- (M17-50, ADR 0052 Ç2; ADR 0037 §9 question 2 (a)). It used to be the literal 'ok', argued as "the
+-- declaration IS the evidence, carried by entered_by" -- with the corollary that a flagged manual record
+-- would sit in the queue forever because "the person who would approve it is the person who wrote it".
+-- That corollary no longer holds: since M17-50 a manual flag is decided by SOMEBODY ELSE (four eyes,
+-- 00134's manual_review_four_eyes), so a flag is no longer a dead end. The rule that chooses is one pure
+-- function, internal/domain/manual.VerdictFor: 'ok' only when the writer is an active owner or an
+-- active manager of the whole business ('all' mode), the record is not a linked manager's OWN, and the
+-- writer did not ask to send it for review; otherwise 'flag'. Q18's cost ("the total stays short until
+-- somebody approves it") is ACCEPTED for those writers (ADR 0037 §9 question 2 (a)) and is exactly the
+-- Awaiting state the report already has (internal/domain/ledger's endpointState); for the approvers'
+-- own ordinary records it does not arise, because those are still written 'ok'.
+--
+-- THE NARROWING STAYS IN THE STATEMENT: the only input is a boolean (@pending), and the CASE below can
+-- produce 'ok' or 'flag' and nothing else -- never reject or ignored. queued follows the verdict, as the
+-- tap engine writes it (queued = verdict is flag). The database belts the choice (00133's
+-- transactions_manual_names_its_writer): an 'ok' needs an owner or an 'all' writer
+-- (manual_record_ok_writer), a linked manager's own record is never 'ok' (manual_record_self_ok).
+-- What makes the row honest is still, first of all, the CHANNEL, which every report separates.
 --
 -- 🔴 trust IS PASSED AND IT IS THE BASELINE (section 5: 20 + 50 IP + 30 GPS). It
 -- measures EVIDENCE, not outcome (M4-06), so a record with neither place-proof scores
@@ -580,8 +615,7 @@ LIMIT 1;
 -- 🔴 type IS A PARAMETER AND IT IS THE ONLY ONE THAT SHAPES THE RECORD'S MEANING.
 -- It is cast to text (not sqlc.narg), so Go cannot pass NULL; transactions_type_check
 -- refuses anything but 'in'/'out'; and transactions_ok_has_direction refuses a NULL
--- one anyway because verdict is the literal 'ok' above. Three layers, none of them a
--- Go `if`.
+-- one anyway on an 'ok' row. Three layers, none of them a Go `if`.
 --
 -- THE THREE OTHER PARAMETERS ARE CAST FOR THE SAME REASON, and it is a real
 -- difference rather than decoration: trust, entered_by and employee_id are nullable
@@ -594,8 +628,8 @@ INSERT INTO transactions (
     trust, verdict, note, channel, entered_by, practice, queued
 )
 SELECT @tenant_id, e.id, COALESCE(e.location_id, l.id), e.department_id, @type::text,
-       @occurred_at, @trust::smallint, 'ok', sqlc.narg('note')::text, 'manual',
-       @entered_by::uuid, false, false
+       @occurred_at, @trust::smallint, CASE WHEN @pending::boolean THEN 'flag' ELSE 'ok' END,
+       sqlc.narg('note')::text, 'manual', @entered_by::uuid, false, @pending::boolean
 FROM employees e
 LEFT JOIN locations l
        ON l.tenant_id = @tenant_id
@@ -609,10 +643,14 @@ RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, 
 -- name: InsertManualSiteTransaction :one
 -- THE MANAGER'S OWN RECORD AT A PEER'S VENUE (M11 API-1c, ADR 0027 §9 "Manuel kayıt"; K-1a: the
 -- record is the EMPLOYER's). InsertManualTransaction's statement and its narrowing, with the
--- venue a PEER's: site_tenant_id and site_location_id are set, location_id and tag_uid are NULL
--- (K-30: a row naming a site names no local venue and no plaque). Everything above that statement
--- says about verdict, channel, practice, queued, the absent evidence columns, trust and the
--- deactivated employee holds here word for word.
+-- venue a PEER's -- and verdict still the LITERAL 'ok' (M17-50): a pending holding manual row is never
+-- born, because its decision would reach the site's projection (00112's holding_feed, ADR 0052 Ç2 and
+-- open topic 16 -> (a)); internal/domain/manual refuses a branch manager, a linked head-office
+-- manager's own record and a "send for review" here, and 00133's trigger refuses them again.
+-- site_tenant_id and site_location_id are set, location_id and tag_uid are NULL (K-30: a row naming a
+-- site names no local venue and no plaque). Everything above that statement says about channel,
+-- practice, the absent evidence columns, trust and the deactivated employee holds here word for word;
+-- queued is the literal false that goes with the literal 'ok'.
 --
 -- 🔴 WHERE THE TWO SITE VALUES COME FROM. Not the form: the form posts a location id, and the
 -- caller resolves it through holding_site_locations -- the closed list's reader of a PEER's venues
@@ -639,9 +677,11 @@ RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, 
 -- name: InsertManualTransactionAtAnchor :one
 -- THE MANAGER'S RECORD THAT ANSWERS AN EMPLOYEE'S CLAIM, FILED AT THE CLAIM'S ANCHOR'S VENUE (M15-16,
 -- ADR 0032 §C.4: "mekân = çapanın mekânı"). InsertManualTransaction's statement and its narrowing --
--- verdict 'ok', channel 'manual', practice and queued false, no evidence column named, trust a
--- parameter, entered_by required -- word for word, with ONE difference: location_id is READ FROM THE
--- ANCHOR ROW rather than from the employee row.
+-- verdict 'ok' or 'flag' from one boolean, channel 'manual', practice false, queued the flag, no evidence
+-- column named, trust a parameter, entered_by required -- word for word, with ONE difference: location_id
+-- is READ FROM THE ANCHOR ROW rather than from the employee row. A claim's approval passes @pending
+-- false (its record is 'ok' -- ADR 0052 open topic 17 -> (a): only head office approves, and
+-- internal/domain/manual refuses rather than write a pending approval).
 --
 -- 🔴 WHY THE ANCHOR AND NOT THE HOME VENUE. InsertManualTransaction files at the person's home venue
 -- and calls that a COUNTED LIMIT: "there is no tapped location here". For a claim there IS one -- the
@@ -661,8 +701,8 @@ INSERT INTO transactions (
     trust, verdict, note, channel, entered_by, practice, queued
 )
 SELECT @tenant_id, e.id, a.location_id, e.department_id, @type::text,
-       @occurred_at, @trust::smallint, 'ok', sqlc.narg('note')::text, 'manual',
-       @entered_by::uuid, false, false
+       @occurred_at, @trust::smallint, CASE WHEN @pending::boolean THEN 'flag' ELSE 'ok' END,
+       sqlc.narg('note')::text, 'manual', @entered_by::uuid, false, @pending::boolean
 FROM transactions a
 JOIN employees e
   ON e.id = a.employee_id
@@ -672,6 +712,52 @@ WHERE a.tenant_id = @tenant_id
   AND a.employee_id = sqlc.arg('employee_id')::uuid
   AND a.location_id IS NOT NULL
 RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, queued;
+
+-- name: InsertManualTransactionAtVenue :one
+-- THE DAY MODAL'S MANUAL RECORD, FILED AT THE VENUE THE MANAGER CHOSE (M17-30 choice 3; PAGES §B.9).
+-- InsertManualTransaction's statement and its narrowing -- verdict 'ok' or 'flag' from one boolean, channel
+-- 'manual', practice false, queued the flag, no evidence column named, trust a parameter, entered_by required --
+-- word for word, with ONE difference: location_id is the PARAMETER, for everybody, not the profile's.
+--
+-- 🔴 WHY A POSTED VENUE IS NOT "THE MANAGER'S GUESS" HERE. InsertManualTransaction keeps the profile venue so a
+-- form cannot mis-file somebody; the modal's dialog is where a manager files the shift a person covered at another
+-- branch, the record §5 wants at the TAPPED venue. The venue is still resolved by the database, never trusted: the
+-- join reads it inside THIS tenant and ACTIVE (an unknown, a foreign or an archived venue is ZERO ROWS, never a
+-- foreign write; the composite FK (location_id, tenant_id) is the braces), and internal/domain/manual holds a
+-- branch manager to the venues in their scope before the statement runs (writerInScope; ErrVenue, the same answer
+-- as a venue that does not exist).
+--
+-- department_id IS THE EMPLOYEE'S, the pair the tap path writes for a tap at another branch
+-- (internal/domain/checkin: f.departmentID = emp.DepartmentID, whatever plaque was tapped): a department is not a
+-- venue (InsertManualSiteTransaction's sentence), so the two paths never file one shift two ways.
+INSERT INTO transactions (
+    tenant_id, employee_id, location_id, department_id, type, occurred_at,
+    trust, verdict, note, channel, entered_by, practice, queued
+)
+SELECT @tenant_id, e.id, l.id, e.department_id, @type::text,
+       @occurred_at, @trust::smallint, CASE WHEN @pending::boolean THEN 'flag' ELSE 'ok' END,
+       sqlc.narg('note')::text, 'manual', @entered_by::uuid, false, @pending::boolean
+FROM employees e
+JOIN locations l
+  ON l.tenant_id = @tenant_id
+ AND l.id = sqlc.arg('location_id')::uuid
+ AND l.active
+WHERE e.tenant_id = @tenant_id
+  AND e.id = sqlc.arg('employee_id')::uuid
+RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, queued;
+
+-- name: ListActiveVenuesAmong :many
+-- THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
+-- list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
+-- pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
+-- the list would be an option that always refuses (the dead-button trap). This read answers which of the listed ids
+-- are this business's active venues; the handler drops the rest. Ids only: no name, no address, no evidence column.
+SELECT id
+FROM locations
+WHERE tenant_id = @tenant_id
+  AND active
+  AND id = ANY(@ids::uuid[])
+ORDER BY id;
 
 -- name: ListPanelTransactions :many
 -- The PANEL's read of the day (M6-03). One page of the immutable record, newest
@@ -907,6 +993,10 @@ WHERE t.tenant_id = @tenant_id
        OR t.verdict = sqlc.narg('verdict')::text)
   AND (sqlc.narg('channel')::text IS NULL
        OR t.channel = sqlc.narg('channel')::text)
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+  -- by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+  -- the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
   AND (sqlc.narg('cursor_at')::timestamptz IS NULL
        OR (t.occurred_at, t.id) < (sqlc.narg('cursor_at')::timestamptz,
                                    sqlc.narg('cursor_id')::uuid))
@@ -971,7 +1061,9 @@ WHERE t.tenant_id = @tenant_id
   AND (sqlc.narg('employee_name')::text IS NULL
        OR t.employee_id IN (SELECT id FROM matched_employees))
   AND (sqlc.narg('channel')::text IS NULL
-       OR t.channel = sqlc.narg('channel')::text);
+       OR t.channel = sqlc.narg('channel')::text)
+  -- The scope (M17-04): ListPanelTransactions' predicate -- the counts and the list are one set.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))));
 
 -- name: ListWorkedShiftEvents :many
 -- The REPORTS section's read (M6-07 phase A): the raw material worked hours are
@@ -1133,6 +1225,26 @@ WHERE t.tenant_id = @tenant_id
 -- only for a row without a snapshot -- every row before 00095 and every manual row -- which the
 -- report counts and names on the screen. Still no minutes_late: the snapshot is an input the
 -- record carries, not a total, and the one lateness function (tap.MinutesLate) computes from it.
+--
+-- M17-37 (the plan after M17-29's void anti-join, named M17-32's cost): EXPLAIN (ANALYZE, BUFFERS) of the GENERIC
+-- plan -- PREPARE with bare parameters, plan_cache_mode = force_generic_plan (the API-8 method) -- 2026-12-22, after
+-- ANALYZE, on M17-33's throwaway test database (the seed's reading follows), its
+-- largest business: 24 000 directed rows over ten days, a week window returning 12 000, scope all, row_limit 20 001;
+-- transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_employee_directed_idx (it
+-- yields the ORDER BY, no Sort), the four left joins each reading the business's rows ONCE under a Materialize (a
+-- tenant-index scan, the id as a Join Filter per row), and a Nested Loop Anti Join whose inner side is a Seq Scan on
+-- transaction_voids, also once under a Materialize (loops=1); 21.3 / 21.0 ms (re-read 2026-12-22: 24.8 ms). One observation on a small voids
+-- table: with many voids the planner's inner side is expected to move to transaction_voids_one_per_record
+-- (tenant_id, transaction_id) -- not measured here.
+-- THE SEED (re-read 2026-12-22, M17-37 gate 4): once scripts/seed.sh's second step (seedkeys) had run -- the earlier
+-- 500 was a database loaded from seed.sql alone. Same method, GENERIC and CUSTOM (force_custom_plan), as tappa_app
+-- under the tenant's context, after ANALYZE: 106 KF rows, the week window returning 78, no voids. The seed does NOT
+-- read transactions_tenant_employee_directed_idx: generic is an Index Scan on transactions_tenant_occurred_idx,
+-- employees hashed once (a Hash Right Join), the other three joins and the voids anti-join probed per row (loops=78)
+-- and a quicksort of the 78 rows; shared hit 193,
+-- 1.23 / 1.24 / 1.20 ms. Custom: a Seq Scan, hash joins, the voids side once under a Materialize; shared hit 18,
+-- 0.51 / 0.55 / 0.51 ms. The ordered index is the throwaway's 24 000-row choice; at the seed's size the planner
+-- sorts instead, and the times say nothing about scale.
 SELECT t.employee_id, t.occurred_at, t.type, t.verdict, t.channel, t.location_id,
        t.site_location_id,
        t.created_at, t.business_day_start,
@@ -1155,8 +1267,15 @@ LEFT JOIN departments d ON d.tenant_id = t.tenant_id AND d.id = t.department_id
 WHERE t.tenant_id = @tenant_id
   AND t.type IS NOT NULL
   AND NOT t.practice
+  -- M17-29/M17-32 choice 4: a voided record is in no chain -- the parity path's definition, so a business going
+  -- back from parity to the chain does not get a voided punch's hours back (M17-37).
+  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = t.id)
   AND t.occurred_at >= @from_at
   AND t.occurred_at <  @until_at
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+  -- by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+  -- the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 ORDER BY t.employee_id, t.occurred_at, t.id
 LIMIT sqlc.arg('row_limit')::int;
 
@@ -1194,6 +1313,7 @@ WITH page AS (
       AND p.employee_id IS NOT NULL
       AND p.type IS NOT NULL
       AND NOT p.practice
+      AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = p.id)
       AND p.occurred_at >= @from_at
       AND p.occurred_at <  @to_at
       AND (sqlc.narg('after_employee')::uuid IS NULL OR p.employee_id > sqlc.narg('after_employee')::uuid)
@@ -1223,6 +1343,9 @@ LEFT JOIN departments d ON d.tenant_id = t.tenant_id AND d.id = t.department_id
 WHERE t.tenant_id = @tenant_id
   AND t.type IS NOT NULL
   AND NOT t.practice
+  -- M17-29/M17-32 choice 4: a voided record is in no chain -- the parity path's definition, so a business going
+  -- back from parity to the chain does not get a voided punch's hours back (M17-37).
+  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = t.id)
   AND t.occurred_at >= @from_at
   AND t.occurred_at <  @until_at
 ORDER BY t.employee_id, t.occurred_at, t.id
@@ -1243,11 +1366,13 @@ LIMIT sqlc.arg('row_limit')::int;
 --
 -- TENANT SCOPE (section 4.5): explicit predicate beside RLS, tenant from the session.
 SELECT count(*) AS practice_taps
-FROM transactions
-WHERE tenant_id = @tenant_id
-  AND practice
-  AND occurred_at >= @from_at
-  AND occurred_at < @to_at;
+FROM transactions t
+WHERE t.tenant_id = @tenant_id
+  AND t.practice
+  AND t.occurred_at >= @from_at
+  AND t.occurred_at < @to_at
+  -- The scope (M17-04): ListWorkedShiftEvents' predicate.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))));
 
 -- name: CountRecordsAtPartnerVenues :one
 -- How many of THIS business's own records name a holding peer's venue (site_tenant_id set -- its
@@ -1303,6 +1428,8 @@ WHERE tenant_id = @tenant_id
 -- TENANT SCOPE (section 4.5): explicit predicate beside RLS.
 SELECT EXISTS (
     SELECT 1 FROM transactions x WHERE x.tenant_id = @tenant_id
+      -- The scope (M17-04): "no record yet" is said of the request's view.
+      AND (sqlc.arg('scope_all')::boolean OR (x.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = x.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 ) AS any_record;
 
 -- name: ListRecentTapsForEmployee :many
@@ -1343,6 +1470,8 @@ LEFT JOIN transaction_reviews rv
 WHERE t.tenant_id = @tenant_id
   AND t.employee_id = @employee_id
   AND NOT t.practice
+  -- The scope (M17-04, ADR 0052 Ç1): the records the request's view shows, before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 ORDER BY t.occurred_at DESC, t.id DESC
 LIMIT 7;
 
@@ -1454,6 +1583,12 @@ WHERE t.tenant_id = @tenant_id
             AND x.type = 'in'
             AND NOT x.practice
             AND x.occurred_at >= @since
+            -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4, Odd shapes' rule): a branch takes a person's last check-in,
+            -- and the checkout that ends it, only from the records it shows. Named cost: a person who checked in here
+            -- and out at another branch stays on this branch's floor until the entry is StaleOpenIn old.
+            AND (sqlc.arg('scope_all')::boolean OR x.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+            -- M17-52 (Q109 (a)): a voided check-in is nobody's last; the one before it is asked about.
+            AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = x.id)
           ORDER BY x.employee_id, x.occurred_at DESC, x.id DESC
       ) e
       WHERE e.tenant_id = @tenant_id
@@ -1465,6 +1600,9 @@ WHERE t.tenant_id = @tenant_id
                   AND o.type = 'out'
                   AND NOT o.practice
                   AND o.occurred_at > e.occurred_at
+                  AND (sqlc.arg('scope_all')::boolean OR o.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+                  -- M17-52: a voided checkout closes nothing.
+                  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = o.id)
             )
         AND NOT EXISTS (
                 SELECT 1
@@ -1474,8 +1612,15 @@ WHERE t.tenant_id = @tenant_id
                   AND p.type = 'out'
                   AND p.practice
                   AND p.occurred_at > e.occurred_at
+                  AND (sqlc.arg('scope_all')::boolean OR p.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+                  -- M17-52: a voided checkout closes nothing.
+                  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = p.id)
             )
   )
+-- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+-- by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+-- the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 GROUP BY t.location_id, t.site_location_id, l.name
 ORDER BY count(*) DESC, l.name, t.location_id, t.site_location_id;
 
@@ -1513,6 +1658,9 @@ WHERE t.tenant_id = @tenant_id
   AND t.employee_id = @employee_id
   AND t.type IS NOT NULL
   AND NOT t.practice
+  -- M17-29/M17-32 choice 4: a voided record is in no chain -- the parity path's definition, so a business going
+  -- back from parity to the chain does not get a voided punch's hours back (M17-37).
+  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = t.id)
   AND t.occurred_at >= @from_at
   AND t.occurred_at <  @until_at
 ORDER BY t.occurred_at, t.id
@@ -1569,7 +1717,10 @@ SELECT
        AND NOT t.practice AND t.verdict = 'flag'
        AND t.occurred_at >= @from_at AND t.occurred_at < @to_at
        AND NOT EXISTS (SELECT 1 FROM transaction_reviews rv
-                        WHERE rv.tenant_id = @tenant_id AND rv.transaction_id = t.id))::int AS records,
+                        WHERE rv.tenant_id = @tenant_id AND rv.transaction_id = t.id)
+       -- M17-29 (choice 6): a voided record is waiting for nobody.
+       AND NOT EXISTS (SELECT 1 FROM transaction_voids vd
+                        WHERE vd.tenant_id = @tenant_id AND vd.transaction_id = t.id))::int AS records,
   (SELECT count(*) FROM punch_claims c
      JOIN transactions a ON a.tenant_id = c.tenant_id AND a.id = c.anchor_transaction_id
      WHERE c.tenant_id = @tenant_id AND a.tenant_id = @tenant_id AND c.employee_id = @employee_id

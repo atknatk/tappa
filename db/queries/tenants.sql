@@ -116,9 +116,11 @@ RETURNING id, name, vat_number, business_type, structure, plan, timezone,
 -- described where they are declared; the display sentence lives in internal/handler.
 --
 -- staff_shift_visible (00116, M16-45) is the owner's "these are my staff's real shifts" switch,
--- drawn on this screen beside the business's other facts.
+-- drawn on this screen beside the business's other facts; staff_password_signin (00182, M16-51) the
+-- owner's "staff may sign in to the app with a password" switch.
 SELECT id, name, vat_number, business_type, timezone,
-       vat_verified, vat_checked_at, created_at, staff_shift_visible, staff_hours_weeks
+       vat_verified, vat_checked_at, created_at, staff_shift_visible, staff_hours_weeks,
+       staff_password_signin
 FROM tenants
 WHERE id = @tenant_id;
 
@@ -134,6 +136,21 @@ FOR UPDATE;
 -- The owner's switch (M16-45, ADR 0050 (iv)). The one column 00116 grants.
 UPDATE tenants
 SET staff_shift_visible = @staff_shift_visible
+WHERE id = @tenant_id;
+
+-- name: GetTenantStaffPasswordSigninForUpdate :one
+-- The password sign-in switch BEFORE an owner's change, locked, for the trail's "before" (M16-51).
+SELECT staff_password_signin
+FROM tenants
+WHERE id = @tenant_id
+FOR UPDATE;
+
+-- name: SetTenantStaffPasswordSignin :execrows
+-- The owner's "staff may sign in to the app with a password" switch (M16-51, ADR 0051 §2.8, Q56 (b)), and
+-- signup.Provision's switching a NEW business on in its registration's transaction. The one column 00182
+-- grants on tenants. It opens nothing alone: the business must also be in TAPPA_STAFF_PASSWORD_TENANTS.
+UPDATE tenants
+SET staff_password_signin = @staff_password_signin
 WHERE id = @tenant_id;
 
 -- name: GetTenantStaffHoursWeeksForUpdate :one
@@ -223,6 +240,67 @@ RETURNING id, name, vat_number, business_type, timezone,
 -- one RLS hides, is no row: pgx.ErrNoRows, which the checkpoint answers as an outage (503), never
 -- as "not suspended".
 SELECT (suspended_at IS NOT NULL)::boolean AS suspended
+FROM tenants
+WHERE id = @tenant_id;
+
+-- name: GetTenantRMSConnected :one
+-- Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
+-- rms_connected_at). SEVEN READERS: the panel's (M17-55, and M17-54's drawing and early refusals;
+-- tenant.Staff.Connected), /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen), since M17-44 GET /v1/shifts'
+-- `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own transaction, beside its rows; it gates nothing
+-- there, false answers authoritative true), since M17-47 the week lock's writers (worklock: the panel's lock and unlock
+-- rules, and the /v1 venue lock, each in its own write's transaction; a row-less business is an error), the Work Hours
+-- grid (its presses) and the tap's week lock step (checkin, in a savepoint of the decision's transaction, only while
+-- the parity switch is on), and since M17-54 the panel's gate on the connected system's fields (tenant's
+-- rmsConnectedTx, in each write's own transaction: writeEmployment, SetPayType, Move and SaveVenue; a row-less business
+-- is an error, never "not connected"). M17-44b's closure of the panel's slices reads the mark with its own FOR SHARE
+-- statement (LockTenantRMSConnected), not this one. For the gate:
+-- a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
+-- in its own bounded transaction, before the route's work: a mark cleared while a request is past
+-- this read lets that one request finish (the gate decides the next request, as the suspension gate
+-- does -- ADR 0025 limit 6). §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is
+-- RLS's; a business that does not exist, or one RLS hides, is no row -- pgx.ErrNoRows, answered as an
+-- outage (503), never as "open".
+SELECT (rms_connected_at IS NOT NULL)::boolean AS connected
+FROM tenants
+WHERE id = @tenant_id;
+
+-- name: GetTenantWeekLockRange :one
+-- The business's zone and its first instant (00001's created_at): the range a connected system's week lock may name
+-- (M17-47 choice 1) -- from the week the business was created in, in its own zone, to the business's current week. Read
+-- in the /v1 week lock's own transaction, before any statement that carries the asked week (CLAUDE.md §7: the client's
+-- date is checked in Go, never sent to a query out of range). §4.5: `id = @tenant_id` is the explicit predicate and
+-- app.tenant_id is RLS's; a business with no row is pgx.ErrNoRows, an error, never "in range".
+SELECT timezone, created_at
+FROM tenants
+WHERE id = @tenant_id;
+
+-- name: LockTenantRMSConnected :one
+-- Whether the operator has marked this business connected to its RMS (00166's rms_connected_at), held FOR SHARE to the
+-- end of the plan write's transaction (M17-44b choice 6, K-b (i)): op_set_rms_connected's UPDATE waits for a write that
+-- read the mark, and a write waits for an UPDATE in flight -- so the mark the write decided on is the mark at its commit,
+-- which 00178's closure belt reads again. Both writers read it (the panel's slice arm, CopyWeek, ApplyTemplate; the
+-- /v1 replace). FOR SHARE needs UPDATE on a column of tenants (TestShiftsWrite_TheAppMayLockTheTenantRowForShare).
+-- §4.5: `id = @tenant_id` is the explicit predicate; no row (RLS hides it, or no such business) is pgx.ErrNoRows -- an
+-- outage, never "not connected".
+-- THE NAMED COST (GetTenantSuspended's API-4b measurement is the precedent): FOR SHARE conflicts with every UPDATE of
+-- the business's tenants row -- op_set_rms_connected, and the owner's own settings saves (UpdateTenantAccount, the
+-- staff switches) -- so they wait for the plan writes in flight, and share lockers that keep arriving can be granted
+-- past a waiting UPDATE. The card chose it (K-b (i)) so the mark cannot change under a write; the plan writes are
+-- short, panel- or RMS-paced, and the tap path never takes this lock.
+SELECT (rms_connected_at IS NOT NULL)::boolean AS connected
+FROM tenants
+WHERE id = @tenant_id
+FOR SHARE;
+
+-- name: GetTenantFeedCorrectionsFrom :one
+-- When the operator opened this business's corrections (M17-46's switch, 00166's feed_corrections_from), NULL while
+-- closed -- the ONE read of GET /v1/manual-records' switch (M17-53; tenant.FeedCorrections, behind ledger's
+-- CorrectionsSwitch). It runs in the manual records read's own transaction, under that read's statement bound
+-- (tenant.APIReadTimeout), before the page: a record is listed only when written at or after the instant it answers.
+-- §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is RLS's; a business that does not exist, or one
+-- RLS hides, is no row -- pgx.ErrNoRows, answered as an outage (503), never as "open" and never as "closed".
+SELECT feed_corrections_from
 FROM tenants
 WHERE id = @tenant_id;
 

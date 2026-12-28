@@ -20,6 +20,7 @@ import (
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // PROVISIONING, AGAINST REAL POSTGRES.
@@ -81,7 +82,7 @@ func identityOwner(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; a registration births an identity and the fixture must take it back (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; a registration births an identity and the fixture must take it back (real Postgres required)")
 	}
 	ctx := context.Background()
 	c, err := pgx.Connect(ctx, dsn)
@@ -124,7 +125,7 @@ func newProvisionerFixtureWithOwner(t *testing.T) (*Provisioner, *db.DB, *pgx.Co
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping signup provisioning tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping signup provisioning tests (real Postgres required)")
 	}
 	owner := identityOwner(t)
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
@@ -436,11 +437,15 @@ func TestSignupProvision_IsInvisibleToEveryOtherTenant(t *testing.T) {
 	// --- the probe: inside the OTHER tenant's context, look for the new one -------
 	type counts struct{ tenants, locations, admins, trail int }
 	var seen counts
+	// The VAT is read BEFORE the probe's transaction (T34): read inside it, the helper's own WithTenant asked the
+	// pool for a second connection while this goroutine held the first. On a saturated pool that wait has no
+	// deadline, and a failed acquire's t.Fatalf runs Cleanup's DB.Close, which waits for the held connection: either
+	// way the suite hung instead of failing.
+	vat := newBusinessVAT(t, data, newBusiness.TenantID)
 	if err := data.WithTenant(ctx, other.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		// NO tenant_id PREDICATE ANYWHERE BELOW. The only thing that can return zero
 		// here is the row-level policy.
-		if e := tx.QueryRow(ctx, `SELECT count(*) FROM tenants WHERE vat_number = $1`,
-			newBusinessVAT(t, data, newBusiness.TenantID)).Scan(&seen.tenants); e != nil {
+		if e := tx.QueryRow(ctx, `SELECT count(*) FROM tenants WHERE vat_number = $1`, vat).Scan(&seen.tenants); e != nil {
 			return e
 		}
 		if e := tx.QueryRow(ctx, `SELECT count(*) FROM locations WHERE name = 'Front door'`).
@@ -487,7 +492,8 @@ func TestSignupProvision_IsInvisibleToEveryOtherTenant(t *testing.T) {
 }
 
 // newBusinessVAT reads a tenant's VAT number from inside its own context, so the
-// isolation probe above can look for a value that genuinely identifies one row.
+// isolation probe above can look for a value that genuinely identifies one row. It opens
+// its own transaction: call it outside any other (T34).
 func newBusinessVAT(t *testing.T, data *db.DB, tenantID uuid.UUID) string {
 	t.Helper()
 	var vat string
@@ -757,5 +763,36 @@ func TestSignupProvision_TenantIDIsNeverTakenFromTheRequest(t *testing.T) {
 	}
 	if a.AdminUserID == b.AdminUserID {
 		t.Fatalf("two registrations produced the same admin id (%s)", a.AdminUserID)
+	}
+}
+
+// TestSignupProvision_ANewBusinessIsBornWithTheStaffPasswordSwitchOn pins ADR 0051 §2.8 (Q56 (b)): a
+// business registered from now on is born with tenants.staff_password_signin = true, written by Provision
+// in its own transaction. CONTROL: the column's schema DEFAULT is false, so every business that existed
+// before 00182 stays off until its owner switches it on.
+func TestSignupProvision_ANewBusinessIsBornWithTheStaffPasswordSwitchOn(t *testing.T) {
+	p, data := newProvisionerFixture(t)
+	ctx := context.Background()
+	res, err := provisionDraft(t, p, draftFor(t, StructureSingle, "St Julians"))
+	if err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	var on bool
+	var schemaDefault string
+	if err := data.WithTenant(ctx, res.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if e := tx.QueryRow(ctx, `SELECT staff_password_signin FROM tenants WHERE id = $1`, res.TenantID).Scan(&on); e != nil {
+			return e
+		}
+		return tx.QueryRow(ctx, `SELECT pg_get_expr(d.adbin, d.adrelid)
+		                           FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+		                          WHERE d.adrelid = 'public.tenants'::regclass AND a.attname = 'staff_password_signin'`).Scan(&schemaDefault)
+	}); err != nil {
+		t.Fatalf("reading back: %v", err)
+	}
+	if !on {
+		t.Fatal("a new business is born with the staff app sign-in switched off")
+	}
+	if schemaDefault != "false" {
+		t.Fatalf("CONTROL: the column's DEFAULT is %q, want false (the existing businesses stay off)", schemaDefault)
 	}
 }

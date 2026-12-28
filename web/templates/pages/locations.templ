@@ -85,11 +85,28 @@ templ AdminLocations(v LocationsView) {
 								<p>That venue is not one of this business's. Nothing was changed.</p>
 							case "unknown-department":
 								<p>That department is not one of this business's. Nothing was changed.</p>
+							case "forms-head-office":
+								<p>Your sign-in manages your own branch. Adding or changing a venue or a department is for the owner or a manager of the whole business.</p>
 							case "venue-in-use", "department-in-use":
 								// 🔴 THE RACE, SAID AS WHAT IT IS. The screen offered the control
 								// because nothing pointed at the row when it rendered; something
 								// does now. Nothing is wrong with the request and nothing was lost.
 								<p>Something was added to it while you were looking, so it is no longer empty and nothing was removed. Open it again to see what is there now.</p>
+							case "venue-in-scope":
+								// M17-03: the scope table's RESTRICT key. Nothing was removed; the
+								// sentence says who can clear the way, as "not-permitted" does.
+								<p>A manager's location scope still names this venue, so nothing was removed. An owner can take the venue out of that manager's scope, then remove it.</p>
+							case "venue-in-history", "department-in-history":
+								// M17-08: 00127's RESTRICT keys. Nothing was removed, and the sentence
+								// says it stays so: there is nothing to clear first.
+								<p>Someone's placement history names it, so nothing was removed. A venue or department that somebody was placed in is kept, even when nobody works there any more.</p>
+							case "venue-in-shift-plan", "department-in-shift-plan":
+								// M17-12: 00142's RESTRICT keys. Nothing was removed, and the sentence
+								// says why it stays: a shift plan and its log are kept whole.
+								<p>A shift plan names it, so nothing was removed. A venue or department with planned shifts or saved shift templates is kept, so the plan and its log stay whole.</p>
+							case "venue-in-leave", "department-in-leave":
+								// M17-20: 00144's RESTRICT keys. A leave record is never deleted.
+								<p>Someone's leave names it, so nothing was removed. A venue or department a leave record names is kept, so the leave history stays whole.</p>
 							case "not-permitted":
 								// 🔴 NOTHING IS WRONG WITH THE REQUEST OR THE ROW — the act is
 								// reserved. Saying "you cannot" without saying WHO can would leave
@@ -219,7 +236,8 @@ templ AdminLocations(v LocationsView) {
 
 // locationsActionsOf is the heading's actions: "Add venue" on the list, none on a form.
 func locationsActionsOf(v LocationsView) templ.Component {
-	if v.VenueForm != nil || v.DepartmentForm != nil {
+	if v.VenueForm != nil || v.DepartmentForm != nil || v.AddVenueHref == "" {
+		// M17-04: no "Add venue" for a branch manager (AddVenueHref "").
 		return nil
 	}
 	return locationsActions(v)
@@ -477,6 +495,14 @@ func problemVenueHeading(problem string) string {
 	switch problem {
 	case "venue-in-use", "department-in-use":
 		return "It is not empty any more"
+	case "venue-in-scope":
+		return "It is in a manager's scope"
+	case "venue-in-history", "department-in-history":
+		return "It is in someone's history"
+	case "venue-in-shift-plan", "department-in-shift-plan":
+		return "It is in a shift plan"
+	case "venue-in-leave", "department-in-leave":
+		return "It is in someone's leave"
 	case "not-permitted":
 		return "That is an owner's to remove"
 	case "confirm-required", "confirm-stale":
@@ -487,6 +513,8 @@ func problemVenueHeading(problem string) string {
 		return "We could not find that venue"
 	case "unknown-department":
 		return "We could not find that department"
+	case "forms-head-office":
+		return "Venues and departments are head office's"
 	case "unknown-plaque":
 		return "We could not find that plaque"
 	case "plaque-not-stock":

@@ -11,10 +11,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -40,7 +43,7 @@ import (
 // unbudgeted session lookups on the way. That is the second time a chain was copied
 // without counting its parts (adminFloodLimit records the first), so this file
 // counts them: FOUR stages, and the third is the one that must not be first.
-// TestEmployeeActions_CrossOriginCostsNoResolverRead measures the resolver call
+// TestEmployeeActions_AreRefusedCrossOriginBeforeTheResolverRuns measures the resolver call
 // count rather than only the status code.
 //
 // 🔴 EVERY ACTION WRITES audit_log, AND THE ROW SHARES THE FATE OF THE CHANGE.
@@ -81,6 +84,9 @@ type panelStaff interface {
 	Summary(ctx context.Context, tenantID, employeeID uuid.UUID) (tenant.PersonSummary, error)
 	Add(ctx context.Context, c tenant.AddCommand) (tenant.Person, error)
 	Deactivate(ctx context.Context, c tenant.DeactivateCommand) (tenant.Person, error)
+	// Unarchive brings an archived person back as 'invited' and cuts every old bond in one
+	// transaction (M17-07, ADR 0052 K3 #3a); it answers the counts.
+	Unarchive(ctx context.Context, c tenant.UnarchiveCommand) (tenant.Unarchived, error)
 	// SignOutPhones revokes the person's live tap sessions and live app devices, in one
 	// transaction, and answers how many of each (T59; M16-09).
 	SignOutPhones(ctx context.Context, c tenant.SignOutCommand) (tenant.SignedOut, error)
@@ -94,7 +100,7 @@ type panelStaff interface {
 	ChangeExternalRef(ctx context.Context, c tenant.ExternalRefCommand) (tenant.ExternalRefChange, error)
 	// The manager-approved activation (M16-23, employeeapproval.go): the open requests the people
 	// section lists, and one press of Approve or Reject.
-	PendingApprovals(ctx context.Context, tenantID uuid.UUID) ([]tenant.PendingApproval, error)
+	PendingApprovals(ctx context.Context, tenantID uuid.UUID, view permission.View) ([]tenant.PendingApproval, error)
 	DecideApproval(ctx context.Context, c tenant.DecideApprovalCommand) (tenant.DecidedApproval, error)
 }
 
@@ -118,6 +124,8 @@ var (
 	employeeAddHref        = employeesHref + "/add"
 	employeeInviteHref     = employeesHref + "/invite"
 	employeeDeactivateHref = employeesHref + "/deactivate"
+	// M17-07: bring an archived person back (employeeUnarchive), head office only.
+	employeeUnarchiveHref = employeesHref + "/unarchive"
 	// T59: sign a person's phones out (employeeSignOutPhones).
 	employeeSignOutHref = employeesHref + "/sign-out"
 	employeeMoveHref    = employeesHref + "/move"
@@ -157,7 +165,10 @@ var (
 	// "signed-out" (T59) is in the "deactivated" class: its banner is shown only when the card
 	// the SAME request read says nobody is signed in as the person (confirmedRosterAction), so a
 	// replayed URL beside a phone that signed in again says nothing.
-	rosterDoneWords = []string{"added", "deactivated", "moved", "email", "external-ref", "signed-out"}
+	//
+	// "unarchived" (M17-07) is in the "deactivated" class: its banner is shown only when the card
+	// the SAME request read says the person is 'invited' (confirmedRosterAction).
+	rosterDoneWords = []string{"added", "deactivated", "moved", "email", "external-ref", "signed-out", "unarchived"}
 	// 🔴 M6-13 ADDED FIVE WORDS HERE AND THEY WERE DELETED IN THE SAME MILESTONE,
 	// BECAUSE NO CODE PATH COULD PRODUCE ONE. `bad-name`, `bad-email`, `bad-role`,
 	// `email-taken` and `no-venue` arrived with sentences and headings on the roster
@@ -198,6 +209,18 @@ var (
 		// there and driven by a test. A confirmation minted for another person is the shared
 		// "confirm-stale" above, whose sentence names no act.
 		"signout-confirm-required", "no-phones", "signout-deactivated",
+		// M17-51 (ADR 0037 §6): a manager's press on their own linked row, produced by employeeDeactivate (and
+		// employeeUnarchive); its move twin by employeeMove (M17 Phase A audit).
+		"own-linked-row", "own-linked-row-move",
+		// M17-07: the archive's last working day (employeeDeactivate) and the unarchive's refusals
+		// (employeeUnarchive), each produced by a branch there and driven by a test.
+		"bad-termination-date", "termination-in-future", "termination-before-hire",
+		"unarchive-confirm-required", "not-archived", "unarchive-external-ref",
+		"unarchive-email-taken", "unarchive-external-ref-taken",
+		// M17-31 (choices 6, 9): the week lock's three refusals of a move, produced by employeeMove.
+		"move-week-locked", "move-unit-changed", "move-unit-busy",
+		// M17-54 (choice 3): the connected system's placement, produced by employeeMove.
+		"rms-owned-move",
 	}
 )
 
@@ -251,6 +274,13 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		LocationID:   strings.TrimSpace(r.PostFormValue("location_id")),
 		DepartmentID: strings.TrimSpace(r.PostFormValue("department_id")),
 	}
+	// THE CARD BLOCK (M17-06): read and echoed with the rest; an unreadable date is refused by its field.
+	var card tenant.AddCommand
+	if field := a.postedCardFields(r, &posted, &card); field != "" {
+		a.log.Warn("panel employee add refused: a card field could not be read", "field", field)
+		a.addFormAgain(w, r, posted, field, addCardFieldSentences[field])
+		return
+	}
 
 	locationID, err := uuid.Parse(posted.LocationID)
 	if err != nil {
@@ -276,20 +306,72 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		departmentID = &parsed
 	}
 
+	// THE COLLISION BUDGET (M17-04, #23 -> the user's accepted cost; ADR 0052 §5.5): a branch manager whose
+	// addresses have already met the business-wide key collisionLimit times this period may not try another one --
+	// an address list cannot be walked through this form. Head office sees every person anyway; the budget is the
+	// scope boundary's. One locked step admits the try (Reserve, backlog T90): a try in flight holds a unit, a
+	// collision keeps it, anything else gives it back.
+	branch := permission.Branch(reviewActor(id.Admin))
+	var collisionHold *httpx.Reservation
+	if branch && strings.TrimSpace(posted.Email) != "" {
+		res, within, _, _ := a.collisions.Reserve(collisionKey(id))
+		if !within {
+			a.log.Warn("panel employee add refused: the actor's collision budget is spent", "actor_id", id.Admin.AdminUserID)
+			a.addFormAgain(w, r, posted, "email",
+				"Too many of the addresses you tried are already in use. Try again later, or leave the address blank.")
+			return
+		}
+		collisionHold = res
+		defer collisionHold.Refund()
+	}
+
 	person, err := a.staff.Add(r.Context(), tenant.AddCommand{
 		TenantID: id.TenantID(),
 		// 🔴 THE ACTOR COMES FROM THE SIGNED SESSION. There is no field on this form for
 		// it and there could not be: audit_log.actor_id may only hold an admin resolved
 		// from a cookie, never a value a request supplied.
-		ActorID:      id.Admin.AdminUserID,
+		ActorID: id.Admin.AdminUserID,
+		// M17-08: the verified session itself (only Verify makes an adminauth.Actor) --
+		// the first unit row names it as its writer.
+		Actor:        id.Admin.Actor(),
 		FullName:     posted.FullName,
 		Role:         posted.Role,
 		Email:        posted.Email,
 		LocationID:   locationID,
 		DepartmentID: departmentID,
+		HireDate:     card.HireDate,
+		PositionID:   card.PositionID,
+		Gender:       card.Gender,
+		BirthDate:    card.BirthDate,
+		Mobile:       card.Mobile,
 	})
+	var cardField *tenant.CardFieldError
 	switch {
 	case err == nil:
+	case errors.Is(err, tenant.ErrUnknownDictionaryEntry):
+		a.log.Warn("panel employee add refused: the position is not this business's")
+		a.addFormAgain(w, r, posted, "position_id", addCardFieldSentences["position_id"])
+		return
+	case errors.Is(err, tenant.ErrOwnCardField):
+		// 00132's own-card belt (ADR 0037): the address carried this manager's own link (00135), and the hire date or
+		// the employment type is a protected field of their own row -- the owner's to set. Nothing was written.
+		a.log.Warn("panel employee add refused: a linked manager's own protected field")
+		field := "email" // the address carried the link; without the card block there is no hire date to mark
+		if posted.Card != nil {
+			field = "hire_date"
+		}
+		sentence := addOwnCardSentence
+		if branch {
+			// A branch manager's add is born on probation with a required hire date: "leave them blank" is no remedy.
+			sentence = addOwnCardBranchSentence
+		}
+		a.addFormAgain(w, r, posted, field, sentence)
+		return
+	case errors.As(err, &cardField) && addCardFieldSentences[cardField.Field] != "":
+		// M17-06: a branch manager's missing field, or a card value that cannot be stored -- the field's NAME only.
+		a.log.Warn("panel employee add refused: a card field", "field", cardField.Field)
+		a.addFormAgain(w, r, posted, cardField.Field, addCardFieldSentences[cardField.Field])
+		return
 	case errors.Is(err, tenant.ErrNameHiddenCharacter):
 		// Before ErrEmployeeName: the character refusal is both, and its sentence is the useful one.
 		a.log.Warn("panel employee add refused: the name carries a refused character")
@@ -309,14 +391,46 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		a.log.Warn("panel employee add refused: the role cannot be stored")
 		a.addFormAgain(w, r, posted, "role", "That job title is too long. Shorten it, or leave it blank.")
 		return
-	case errors.Is(err, tenant.ErrEmailTaken):
+	case errors.Is(err, tenant.ErrEmailTaken),
+		// A BRANCH MANAGER'S ADDRESS ORACLE IS CLOSED (M17-04 audit S1): for them an administrator's address and a
+		// carried link are the SAME answer as a taken address -- one sentence, one charge to the budget, one
+		// value-free trail row -- so the Managers list cannot be walked through this form. Head office and the owner
+		// keep the two named sentences below.
+		branch && (errors.Is(err, tenant.ErrEmailIsAnAdministrators) || errors.Is(err, tenant.ErrBornLinkRefused)):
 		// 🔴 THE CASE SENTENCE IS PART OF THE REFUSAL, NOT A FOOTNOTE. `email` is
 		// citext: a manager who retypes the address with a different capital gets
 		// refused again and has no way to know why unless the product says so.
 		a.log.Warn("panel employee add refused: that email is already used in this tenant")
+		// ONE UNIFORM ANSWER (it names no branch and no person), and for a branch manager a trail row that carries the
+		// field's NAME and the actor -- never the value -- and one charge to the actor's budget (M17-04, #23).
+		if branch {
+			keepOrCharge(a.collisions, collisionHold, collisionKey(id))
+			a.record(r.Context(), audit.Event{TenantID: id.TenantID(), ActorID: &id.Admin.AdminUserID,
+				Action: ActionUniqueKeyCollision, Target: employeeAddHref, Detail: collisionDetail{Field: "email"}})
+		}
 		a.addFormAgain(w, r, posted, "email",
 			"Somebody in this business already has that address — and capitals make no "+
 				"difference, so changing them will not help. Leave it blank if they do not need one.")
+		return
+	case errors.Is(err, tenant.ErrEmailIsAnAdministrators):
+		// ADR 0037 §6 (M17-51): a manager does not open a row on a panel login's address -- with the
+		// carry and the deactivation refusal, the "deactivate my linked row, add a fresh one" route is
+		// closed. The refusal is trailed in its own transaction (the domain's rolled back); the address
+		// is not in the row (§7).
+		a.log.Warn("panel employee add refused: the address is a panel login's")
+		a.record(r.Context(), audit.Event{TenantID: id.TenantID(), ActorID: &id.Admin.AdminUserID,
+			Action: tenant.ActionAdministratorAddressRefused, Target: employeeAddHref})
+		a.addFormAgain(w, r, posted, "email",
+			"That address belongs to somebody who signs in to this panel. Only the owner can add a "+
+				"person with it. Use a different address, or leave it blank.")
+		return
+	case errors.Is(err, tenant.ErrBornLinkRefused):
+		// 00135's born arm (M17-51): the address carries a link the database would not renew for this actor. Fail
+		// closed with a sentence; the database's own trail is rolled back with the insert.
+		a.log.Warn("panel employee add refused: the address carries a manager link")
+		a.addFormAgain(w, r, posted, "email",
+			"That address was linked to somebody who signs in to this panel. Only the owner can add a "+
+				"person with it. Use a different address, or leave it blank.")
 		return
 	case errors.Is(err, tenant.ErrUnknownPlacement):
 		// THE VENUE OR THE DEPARTMENT DID NOT RESOLVE INSIDE THIS BUSINESS. That covers
@@ -331,7 +445,7 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	default:
 		a.log.Error("panel: could not add the employee", "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 		return
 	}
 
@@ -411,6 +525,11 @@ func (a *AdminAuth) employeeInvite(w http.ResponseWriter, r *http.Request) {
 	// invite would be a way around the manager-only deactivation). Offering a control
 	// whose result is a dead credential is the failure this section is watched for.
 	person, err := a.staff.Person(r.Context(), id.TenantID(), employeeID)
+	// THE SCOPE (M17-04): another branch's person is answered as nobody -- here, early, and again inside the minting
+	// transaction (personGate).
+	if err == nil && permission.Branch(reviewActor(id.Admin)) && !mayWriteIn(id, permission.ActEmployeeRead, locationsOf(person.LocationID)...) {
+		err = tenant.ErrUnknownEmployee
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, tenant.ErrUnknownEmployee):
@@ -419,7 +538,7 @@ func (a *AdminAuth) employeeInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	default:
 		a.log.Error("panel: could not read the employee before inviting", "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 		return
 	}
 	if !person.Invitable() {
@@ -449,7 +568,13 @@ func (a *AdminAuth) employeeInvite(w http.ResponseWriter, r *http.Request) {
 	inv, err := a.invites.IssueAndDeliver(r.Context(), invite.IssueParams{
 		TenantID:   id.TenantID(),
 		EmployeeID: employeeID,
+		Gate:       personGate(id, employeeID),
 	}, ch)
+	if errors.Is(err, tenant.ErrUnknownEmployee) {
+		a.log.Warn("panel invite refused: no such employee in this tenant")
+		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))
+		return
+	}
 	if err != nil {
 		// 🔴 THE ERROR IS LOGGED WITHOUT ITS CAUSE'S TEXT BEING TRUSTED WITH THE LINK.
 		// invite.IssueAndDeliver wraps delivery failures with the INVITE ID and never
@@ -475,7 +600,7 @@ func (a *AdminAuth) employeeInvite(w http.ResponseWriter, r *http.Request) {
 		// internal/invite refuses on purpose, because a delivered code that was never
 		// committed is worse than a committed one that was never delivered.
 		a.log.Error("panel: could not issue the invitation", "employee_id", employeeID, "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, inviteFailure(inv))
+		a.inviteFailed(w, r, inv, err)
 		return
 	}
 	if !sink.shown {
@@ -620,6 +745,20 @@ func (a *AdminAuth) employeeDeactivate(w http.ResponseWriter, r *http.Request) {
 	// and what makes it harmless is DeactivateEmployee's own status predicate.
 	a.short.clear(w, adminConfirmCookieName)
 
+	// THE LAST WORKING DAY (M17-07): optional, YYYY-MM-DD; empty is today in the business's zone (the domain
+	// reads the zone). A day that is not one is refused before anything is written. ⚠️ It is not bound by the
+	// confirmation value -- the warning is about the act, not the day (a named cost, ADR 0052's M17-07 note).
+	var last *workweek.Date
+	if raw := strings.TrimSpace(r.PostFormValue("termination_date")); raw != "" {
+		d, err := workweek.ParseDate(raw)
+		if err != nil {
+			a.log.Info("panel deactivation refused: the last working day is not a date", "employee_id", employeeID)
+			a.redirect(w, rosterReturn(f, employeeID, "", "bad-termination-date"))
+			return
+		}
+		last = &d
+	}
+
 	_, err := a.staff.Deactivate(r.Context(), tenant.DeactivateCommand{
 		TenantID:   id.TenantID(),
 		EmployeeID: employeeID,
@@ -627,10 +766,19 @@ func (a *AdminAuth) employeeDeactivate(w http.ResponseWriter, r *http.Request) {
 		// and there could not be: the id below was resolved from a signed cookie
 		// against admin_users, which is the only thing audit_log.actor_id may hold.
 		ActorID: id.Admin.AdminUserID,
+		// M17-07: the verified session itself marks the write (termination_date is a protected field).
+		Actor:           id.Admin.Actor(),
+		TerminationDate: last,
 	})
 	switch {
 	case err == nil:
 		a.redirect(w, rosterReturn(f, employeeID, "deactivated", ""))
+	case errors.Is(err, tenant.ErrTerminationDate):
+		a.redirect(w, rosterReturn(f, employeeID, "", "bad-termination-date"))
+	case errors.Is(err, tenant.ErrTerminationInFuture):
+		a.redirect(w, rosterReturn(f, employeeID, "", "termination-in-future"))
+	case errors.Is(err, tenant.ErrTerminationBeforeHire):
+		a.redirect(w, rosterReturn(f, employeeID, "", "termination-before-hire"))
 	case errors.Is(err, tenant.ErrUnknownEmployee):
 		a.log.Warn("panel deactivation refused: no such employee in this tenant")
 		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))
@@ -640,12 +788,80 @@ func (a *AdminAuth) employeeDeactivate(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("panel deactivation: the employee was already deactivated",
 			"employee_id", employeeID)
 		a.redirect(w, rosterReturn(f, employeeID, "", "already-deactivated"))
+	case errors.Is(err, tenant.ErrOwnLinkedRow):
+		// ADR 0037 §6 (M17-51): the row is linked to this manager's own login; an owner deactivates it.
+		// Trailed in its own transaction -- the domain's rolled back.
+		a.log.Warn("panel deactivation refused: the manager's own linked row", "employee_id", employeeID)
+		a.record(r.Context(), audit.Event{TenantID: id.TenantID(), ActorID: &id.Admin.AdminUserID,
+			Action: tenant.ActionOwnRowDeactivationRefused, Target: employeeID.String()})
+		a.redirect(w, rosterReturn(f, employeeID, "", "own-linked-row"))
 	default:
 		// A real failure is a real failure. Redirecting it into "already deactivated"
 		// would tell a manager the person's taps are being refused when nothing was
 		// written — and would hide an outage behind a plausible sentence.
 		a.log.Error("panel: could not deactivate the employee", "err", err, "employee_id", employeeID)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+	}
+}
+
+// employeeUnarchive brings an archived person back (M17-07, ADR 0052 K3 and its sub-decisions, user decision
+// 2026-12-09): head office only (scope.go's inventory refuses a branch manager before this runs), through the
+// deactivation's server-side two-step gate (confirmActionUnarchive), and never for a row an integration manages
+// (#3b -- the button is not drawn and the domain refuses the POST). The person becomes 'invited'; their sessions,
+// app devices, pending invitations, open approval requests and queued invitation request are cancelled in the
+// same transaction (tenant.Staff.Unarchive), and they come back through a new activation link.
+//
+// Every refusal writes nothing and has its own word; a failed write is a 503 with nothing changed.
+func (a *AdminAuth) employeeUnarchive(w http.ResponseWriter, r *http.Request) {
+	id := httpx.AdminOf(r)
+	f, employeeID, ok := a.readAction(w, r)
+	if !ok {
+		return
+	}
+	if why := a.confirmationRefusalFor(r, confirmActionUnarchive, employeeID.String()); why != "" {
+		if why == "confirm-required" {
+			// The shared word's sentence is about deactivating; this act has its own.
+			why = "unarchive-confirm-required"
+		}
+		a.log.Warn("panel unarchive refused: the confirmation step was not completed",
+			"employee_id", employeeID, "reason", why)
+		a.redirect(w, rosterReturn(f, employeeID, "", why))
+		return
+	}
+	a.short.clear(w, adminConfirmCookieName)
+
+	_, err := a.staff.Unarchive(r.Context(), tenant.UnarchiveCommand{
+		TenantID:   id.TenantID(),
+		EmployeeID: employeeID,
+		ActorID:    id.Admin.AdminUserID,
+		Actor:      id.Admin.Actor(),
+	})
+	switch {
+	case err == nil:
+		a.redirect(w, rosterReturn(f, employeeID, "unarchived", ""))
+	case errors.Is(err, tenant.ErrUnknownEmployee):
+		a.log.Warn("panel unarchive refused: no such employee in this tenant")
+		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))
+	case errors.Is(err, tenant.ErrNotArchived):
+		a.redirect(w, rosterReturn(f, employeeID, "", "not-archived"))
+	case errors.Is(err, tenant.ErrUnarchiveExternalRef):
+		a.log.Info("panel unarchive refused: the row is managed by an integration", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "unarchive-external-ref"))
+	case errors.Is(err, tenant.ErrUnarchiveEmailTaken):
+		a.redirect(w, rosterReturn(f, employeeID, "", "unarchive-email-taken"))
+	case errors.Is(err, tenant.ErrUnarchiveExternalRefTaken):
+		a.redirect(w, rosterReturn(f, employeeID, "", "unarchive-external-ref-taken"))
+	case errors.Is(err, tenant.ErrUnarchiveAnonymised):
+		// Q13 S6: the roster's sentences are its template's; this refusal's is the step's own page (anonymise.go).
+		a.log.Info("panel unarchive refused: the person was anonymised", "employee_id", employeeID)
+		a.renderProblem(w, r, http.StatusConflict, problemUnarchiveAnon)
+	case errors.Is(err, tenant.ErrOwnLinkedRow):
+		// ADR 0037 (M17-49): the row is linked to this manager's own login.
+		a.log.Warn("panel unarchive refused: the manager's own linked row", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "own-linked-row"))
+	default:
+		a.log.Error("panel: could not unarchive the employee", "err", err, "employee_id", employeeID)
+		a.writeFailed(w, r, err)
 	}
 }
 
@@ -710,7 +926,7 @@ func (a *AdminAuth) employeeSignOutPhones(w http.ResponseWriter, r *http.Request
 		a.redirect(w, rosterReturn(f, employeeID, "", "no-phones"))
 	default:
 		a.log.Error("panel: could not sign the employee's phones out", "err", err, "employee_id", employeeID)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 	}
 }
 
@@ -757,6 +973,13 @@ func (a *AdminAuth) employeeMove(w http.ResponseWriter, r *http.Request) {
 		}
 		departmentID = &parsed
 	}
+	// M17-54: the connected system's placement is refused before the business-day review -- a move that cannot
+	// happen asks nothing first.
+	if a.rmsMoveRefused(r, employeeID, locationID) {
+		a.log.Info("panel move refused: the connected system's placement", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "rms-owned-move"))
+		return
+	}
 	// M15-07: a move that gives the person another business day says so first (ADR 0032
 	// §A.7 "Taşınma"); one that does not goes straight through, as it always did.
 	if a.moveNeedsCutoffReview(w, r, f, employeeID, locationID, departmentID) {
@@ -767,6 +990,7 @@ func (a *AdminAuth) employeeMove(w http.ResponseWriter, r *http.Request) {
 		TenantID:     id.TenantID(),
 		EmployeeID:   employeeID,
 		ActorID:      id.Admin.AdminUserID,
+		Actor:        id.Admin.Actor(), // M17-08: a unit row's writer
 		LocationID:   locationID,
 		DepartmentID: departmentID,
 	})
@@ -787,6 +1011,30 @@ func (a *AdminAuth) employeeMove(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("panel move: the placement was already the requested one",
 			"employee_id", employeeID)
 		a.redirect(w, rosterReturn(f, employeeID, "", "no-change"))
+	case errors.Is(err, tenant.ErrRMSOwned):
+		// M17-54: the domain's own refusal (or 00179's belt) of the connected system's placement.
+		a.log.Info("panel move refused: the connected system's placement", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "rms-owned-move"))
+	case errors.Is(err, tenant.ErrOwnLinkedRow):
+		// ADR 0037's self-decision rule (M17 Phase A audit): the row is linked to this manager's own login, so the
+		// owner moves it. Its own word: the deactivation's sentence names a different act.
+		a.log.Warn("panel move refused: the manager's own linked row", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "own-linked-row-move"))
+	case errors.Is(err, tenant.ErrHeadOfficeOnly):
+		// M17-37 gate 11: the domain's own head-office check. The route refuses a branch manager first, so this is
+		// reached only if that gate is ever lost; the answer is the route's own.
+		a.log.Info("panel move refused: not head office", "employee_id", employeeID)
+		a.renderProblem(w, r, http.StatusForbidden, problemHeadOfficeOnly)
+	case errors.Is(err, tenant.ErrWeekLocked):
+		// M17-31: the week the new unit counts from is locked in the old or the new unit. Nothing was changed.
+		a.log.Info("panel move refused: the week is locked", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "move-week-locked"))
+	case errors.Is(err, tenant.ErrUnitChanged):
+		a.log.Info("panel move refused: the person's unit changed while saving", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "move-unit-changed"))
+	case errors.Is(err, tenant.ErrUnitBusy):
+		a.log.Info("panel move refused: the week is being locked", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "move-unit-busy"))
 	default:
 		a.log.Error("panel: could not move the employee", "err", err, "employee_id", employeeID)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)

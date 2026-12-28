@@ -19,6 +19,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/invite"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/layout"
 	"github.com/atknatk/tappa/web/templates/pages"
@@ -33,12 +34,12 @@ func (f *fakeMinter) MintNextTapForDevelopment(_ context.Context, uid string) (s
 
 type fakePlaqueList struct{ plaques []tenant.Plaque }
 
-func (f fakePlaqueList) Screen(context.Context, uuid.UUID) (tenant.PlaqueScreen, error) {
+func (f fakePlaqueList) Screen(context.Context, uuid.UUID, permission.View) (tenant.PlaqueScreen, error) {
 	return tenant.PlaqueScreen{Plaques: f.plaques}, nil
 }
 
 func devCfg(env, base string) *config.Config {
-	return &config.Config{Env: env, BaseURL: base, RetentionYears: 2, DevTools: env == config.EnvDev,
+	return &config.Config{Env: env, BaseURL: base, DevTools: env == config.EnvDev,
 		SessionHMACKey: config.NewKey([]byte("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")), InviteHMACKey: config.NewKey([]byte("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII"))}
 }
 

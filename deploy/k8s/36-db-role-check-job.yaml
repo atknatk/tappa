@@ -161,7 +161,7 @@ spec:
               # both queries (a second session could still see the first one's exiting backend).
               # The marker rows are printed only if the statement before them ran (ON_ERROR_STOP).
               exec psql -X -v ON_ERROR_STOP=1 -At -d "$conn" <<'SQL'
-              SELECT usename || ' from ' || host(client_addr) FROM pg_stat_activity WHERE datname = current_database() AND client_addr IS NOT NULL AND pid <> pg_backend_pid() AND usename NOT IN ('tappa_app', 'tappa_operator');
+              SELECT usename || ' from ' || host(client_addr) FROM pg_stat_activity WHERE datname = current_database() AND client_addr IS NOT NULL AND pid <> pg_backend_pid() AND usename NOT IN ('tappa_app', 'tappa_operator') AND NOT (usename IN ('tappa_readonly', 'tappa_readwrite') AND client_addr IN ('127.0.0.1'::inet, '::1'::inet));
               SELECT 'db-role-check:offender-query-ran';
               SELECT usename, count(*) FROM pg_stat_activity WHERE datname = current_database() AND client_addr IS NOT NULL AND pid <> pg_backend_pid() GROUP BY 1;
               SELECT 'db-role-check:summary-query-ran';

@@ -23,6 +23,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // inviteWorld is one business (with its owner row) that invites, around an idWorld (the invitee).
@@ -466,7 +468,7 @@ func TestAdminInvites_ConcurrentAcceptanceAndRegistrationOfOneAddress(t *testing
 	owner := ownerConn(t)
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set")
 	}
 	const rounds = 12
 	outcomes := map[string]int{}
@@ -755,7 +757,9 @@ func TestAdminInvites_TheMembershipCarriesTheInvitationsSpelling(t *testing.T) {
 // CONTROL (in the scan): a holding-shaped function that inserts an invitation is named.
 func TestAdminInvites_AHoldingMembershipBirthsNoInvitation(t *testing.T) {
 	owner := ownerConn(t)
-	allowed := []string{"identity_accept_invite", "identity_accept_invite_new", "resolve_admin_invite_by_token_hash"}
+	// Q13-S3 (00186, ADR 0051 §2.9.8): + identity_erase_tenant_invites -- a deleted business's own invitations
+	// get placeholders and the pending ones close; it births none and reads no holding.
+	allowed := []string{"identity_accept_invite", "identity_accept_invite_new", "identity_erase_tenant_invites", "resolve_admin_invite_by_token_hash"}
 	scan := func(q interface {
 		Query(context.Context, string, ...any) (pgx.Rows, error)
 	}) []string {

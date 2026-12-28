@@ -173,8 +173,7 @@ type Guardrail struct {
 	Effect string
 	// Reason is the sentence the employee sees, taken from the guardrail itself.
 	Reason string
-	// Rule is why it cannot be switched off, naming the red line it enforces; on a planned guarantee
-	// (Stage), what is not enforced yet.
+	// Rule is why it cannot be switched off, naming the red line it enforces.
 	Rule string
 	// When is the condition in a manager's words -- the plate's headline on the Rules
 	// screen ("The person has been deactivated"). It comes from guardrailWhen, held to
@@ -200,10 +199,6 @@ type Guardrail struct {
 	// (panelGuardrail), never read off its position, and it is a string for Alert's
 	// reason.
 	Guards string
-	// Stage is "" for a guarantee the product enforces and GuardrailPlanned for one it does not
-	// enforce yet, so the screen draws no promise for it. A string for Alert's reason: it says what
-	// is true of the product and no press can change it.
-	Stage string
 	// Bounded is the tunable window this guardrail compares against, or nil for the
 	// ones that have none. "Cannot be switched off but MAY be tuned within a
 	// range" is ADR 0004 §11's pattern -- but the tuning is Taptime's, once for the
@@ -835,7 +830,6 @@ func (r *Rulebook) guardrails() []Guardrail {
 			Alert:   guardrailAlertWords(g),
 			Bounded: r.boundedFor(g.Sid),
 			Guards:  guardsWords(g),
-			Stage:   guardrailStage[g.Sid],
 		})
 		if g.Effect == policy.EffectRedirect {
 			out[len(out)-1].Qualifier = guardrailQualifiers[g.Sid]
@@ -883,22 +877,14 @@ var guardrailRules = map[string]string{
 		"that is what a photograph of the screen looks like, so it waits for approval. No business can switch it off.",
 	"sys:policy-edit-owner-only": "ADR 0004 K2 — only the owner may change the rules. A manager who could " +
 		"widen a rule could widen their own pay.",
-	"sys:no-self-review": "Not enforced yet. Taptime does not yet know which manager login belongs to " +
-		"which employee, so someone who is both can decide their own flagged record or type their own " +
-		"hours. Each decision is recorded with who made it.",
-}
-
-// GuardrailPlanned is Guardrail.Stage for a guarantee in the engine that nothing calls yet.
-const GuardrailPlanned = "planned"
-
-// guardrailStage names the guarantees the product does not enforce yet.
-//
-// 🔴 sys:no-self-review IS THE ONE (ADR 0037, T148-0). Its comparison holds an admin_users id against
-// an employees id, and no production path evaluates it, so the screen must not sell it: a plate with
-// a lock and "Cannot be switched off" was a false promise. The entry goes when ADR 0037's T148-2 and
-// T148-3 make the guarantee run, and the Rule and When words above change with it.
-var guardrailStage = map[string]string{
-	"sys:no-self-review": GuardrailPlanned,
+	// 🔴 ADR 0037 (closed 2026-12-14, M17-51): the words say "linked", never "nobody". The guard binds a
+	// sign-in the owner linked to its employee row (Managers page); an unlinked sign-in is not covered, and
+	// the owner may decide their own (recorded as such). TestRulesScreen_TheSelfReviewSentenceIsWhatMatchDoes
+	// runs the guarantee's Match for a linked manager, a linked owner and an unlinked sign-in.
+	"sys:no-self-review": "ADR 0037 — a manager whose sign-in you linked to their own employee record cannot " +
+		"approve or reject that record or decide its time claim; it waits for an owner or another manager. " +
+		"A sign-in you have not linked is not covered: link it on the Managers page. An owner may decide " +
+		"their own, and the trail says so.",
 }
 
 // guardrailWhen says, for each shipped guardrail, WHEN it fires -- a short phrase a
@@ -925,7 +911,7 @@ var guardrailWhen = map[string]string{
 	"sys:person-debounce":         "The same person taps again inside the repeat window",
 	"sys:cross-tenant-qr-site-ip": "A QR scan at another business of your group, off that venue's own network",
 	"sys:policy-edit-owner-only":  "Someone other than the owner changes a rule",
-	"sys:no-self-review":          "Planned: a manager decides their own record",
+	"sys:no-self-review":          "A linked manager decides their own record",
 }
 
 // guardrailAlerts names the security alert a guardrail raises, in words. Only the
@@ -955,8 +941,9 @@ const (
 // guardsWords says whether g guards taps or the panel, by asking g's own Match.
 //
 // A guarantee guards THE PANEL when it fires on ONE synthetic probe: an action other
-// than tap:record, with ReviewerID == SubjectEmployeeID and no tag, session, channel or
-// tap key at all. Every tap guarantee shipped today reads one of those tap facts and
+// than tap:record, with ReviewerID == SubjectAdminID (a linked self-decision with no
+// role -- M17-49, T148-2: sys:no-self-review fires on it, fail-closed) and no tag,
+// session, channel or tap key at all. Every tap guarantee shipped today reads one of those tap facts and
 // stays silent on it; the two panel guarantees fire on it. That is all the probe
 // tests: a future guarantee keyed on some OTHER panel fact would read as "taps" here,
 // so TestGuardrailGuards_ReCheckedWhenTheShippedSetChanges pins today's sid set and
@@ -971,7 +958,7 @@ func guardsWords(g policy.Guardrail) string {
 		if a == policy.ActionTapRecord {
 			continue
 		}
-		if g.Match(policy.Context{Action: a, ReviewerID: &same, SubjectEmployeeID: &same}) {
+		if g.Match(policy.Context{Action: a, ReviewerID: &same, SubjectAdminID: &same}) {
 			return GuardsPanel
 		}
 	}

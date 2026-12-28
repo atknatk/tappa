@@ -100,14 +100,39 @@ const (
 // constants). 00031 made it eleven; 00033 (OP-14 D) added the three owner kinds, opOwnerKinds;
 // 00034 (OP-16) the first tenant-writing kind, opTenantWriteKinds; 00039 (M11 API-1) the two
 // API-gate kinds; 00042 (M11 API-1a) the three holding kinds, opHoldingKinds; 00063 (M10 OP-15)
-// the two suspension kinds, tenant-writing kinds too.
-var opAuditKinds = []string{"login_failed", "unknown_email", "totp_failed", "locked", "enrollment_failed",
+// the two suspension kinds, tenant-writing kinds too; 00107 (issue #37) the four registry kinds,
+// opOAuthClientKinds; 00166 (M17-42) the connected business's four, opRMSKinds; 00167 (M17-43 S4) the app's scope
+// change; 00185 (M16-55, written as 00121) the business deletion's four.
+var opAuditKinds = append(slices.Clone(opAuditKinds167), "business_deletion_read", "business_deletion_approved",
+	"business_deletion_cancelled", "business_deletion_renotified")
+
+// opAuditKinds167 is the set at 00167 through 00184 -- what 00185's Down (M16-55) gives back, and what a test that walks
+// 00185 down pins.
+var opAuditKinds167 = append(slices.Clone(opAuditKinds166), "oauth_client_scopes_changed")
+
+// opAuditKinds166 is the set at 00166 -- what 00167's Down gives back, and what a test that walks 00167 down pins.
+var opAuditKinds166 = []string{"login_failed", "unknown_email", "totp_failed", "locked", "enrollment_failed",
+	"password_ok", "login", "enrollment", "logout", "read", "legal_publish",
+	"operator_created", "operator_mfa_reset", "operator_disabled", "tenant_vat_checked",
+	"tenant_api_enabled", "tenant_api_disabled",
+	"holding_created", "holding_member_added", "holding_member_removed",
+	"tenant_suspended", "tenant_reinstated",
+	"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled",
+	"rms_connected_set", "rms_connected_cleared", "feed_corrections_opened", "feed_corrections_closed"}
+
+// opAuditKinds107 is the set at 00107 through 00165 -- what 00166's Down gives back, and what a test
+// that reaches 00107 through opAtVersion pins.
+var opAuditKinds107 = []string{"login_failed", "unknown_email", "totp_failed", "locked", "enrollment_failed",
 	"password_ok", "login", "enrollment", "logout", "read", "legal_publish",
 	"operator_created", "operator_mfa_reset", "operator_disabled", "tenant_vat_checked",
 	"tenant_api_enabled", "tenant_api_disabled",
 	"holding_created", "holding_member_added", "holding_member_removed",
 	"tenant_suspended", "tenant_reinstated",
 	"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled"}
+
+// opRMSKinds is operator_audit_log_rms_shape's list (00166, M17-42): the rows of the connected
+// business's two writers, each naming its business and nothing else (detail {}).
+var opRMSKinds = []string{"rms_connected_set", "rms_connected_cleared", "feed_corrections_opened", "feed_corrections_closed"}
 
 // opAuditKinds63 is the set at 00063 through 00106 -- what 00107's Down gives back, and what a test
 // that reaches 00063 through opAtVersion pins.
@@ -159,6 +184,11 @@ var opAuditKinds33 = []string{"login_failed", "unknown_email", "totp_failed", "l
 // 00039's two, 00063's two): the kinds an op_* that CHANGES a tenant writes -- a row that names its
 // tenant and nothing else.
 var opTenantWriteKinds = []string{"tenant_vat_checked", "tenant_api_enabled", "tenant_api_disabled",
+	"tenant_suspended", "tenant_reinstated", "business_deletion_approved", "business_deletion_cancelled",
+	"business_deletion_renotified"}
+
+// opTenantWriteKinds63 is that list at 00063 through 00184 -- what 00185's Down (M16-55) gives back.
+var opTenantWriteKinds63 = []string{"tenant_vat_checked", "tenant_api_enabled", "tenant_api_disabled",
 	"tenant_suspended", "tenant_reinstated"}
 
 // opTenantWriteKinds39 is that list at 00039 through 00062 -- what 00063's Down gives back.
@@ -2144,6 +2174,12 @@ func TestOpReadAudit_TheDetailIsShownOnlyInAShapeOnTheList(t *testing.T) {
 		{name: "oauth_client_secret_rotated {client_id}", row: sess(string(OperatorAuditOAuthClientSecretRotated), "", `{"client_id": `+q(doc.String())+`}`), recog: true},
 		{name: "oauth_client_redirects_changed {client_id}", row: sess(string(OperatorAuditOAuthClientRedirectsChanged), "", `{"client_id": `+q(doc.String())+`}`), recog: true},
 		{name: "oauth_client_disabled {client_id}", row: sess(string(OperatorAuditOAuthClientDisabled), "", `{"client_id": `+q(doc.String())+`}`), recog: true},
+		// 00166's four rows (M17-42): the business and nothing else, detail {} -- the ELSE arm's shape
+		// (operator_audit_log_rms_shape refuses any other, so there is no off-list case to write).
+		{name: "rms_connected_set {}", row: opLogRow{kind: string(OperatorAuditRMSConnectedSet), session: &session, actor: &a.id, tenant: &tenant}, recog: true},
+		{name: "rms_connected_cleared {}", row: opLogRow{kind: string(OperatorAuditRMSConnectedCleared), session: &session, actor: &a.id, tenant: &tenant}, recog: true},
+		{name: "feed_corrections_opened {}", row: opLogRow{kind: string(OperatorAuditFeedCorrectionsOpened), session: &session, actor: &a.id, tenant: &tenant}, recog: true},
+		{name: "feed_corrections_closed {}", row: opLogRow{kind: string(OperatorAuditFeedCorrectionsClosed), session: &session, actor: &a.id, tenant: &tenant}, recog: true},
 		{name: "read tenants none", row: readOf(tenantsReadKind, `{"search": "none"}`), recog: true, scope: tenantsReadKind, search: "none"},
 		{name: "read tenants text", row: readOf(tenantsReadKind, `{"search": "text"}`), recog: true, scope: tenantsReadKind, search: "text"},
 		{name: "read tenants address", row: readOf(tenantsReadKind, `{"search": "address"}`), recog: true, scope: tenantsReadKind, search: "address"},
@@ -2193,7 +2229,7 @@ func TestOpReadAudit_TheDetailIsShownOnlyInAShapeOnTheList(t *testing.T) {
 	// The read kinds the ticket CHECK names, each with its shipped detail.
 	shipped := map[string]string{legalVersionsReadKind: "", tenantsReadKind: `{"search": "text"}`, tenantDetailReadKind: "",
 		tenantPlaquesReadKind: "", operatorAuditReadKind: `{"filter": "all"}`, tenantBillingReadKind: "", tenantVATReadKind: "",
-		holdingsReadKind: "", oauthClientsReadKind: ""}
+		holdingsReadKind: "", oauthClientsReadKind: "", deletionRequestsReadKind: ""}
 	ticketKinds, _ := opConstraint(t, ctx, tx, "operator_read_tickets", "operator_read_tickets_kind_check")
 	for _, arr := range opQuotedArrays(ticketKinds) {
 		for _, k := range arr {

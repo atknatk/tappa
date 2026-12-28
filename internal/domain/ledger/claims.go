@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -42,6 +43,11 @@ type PendingClaim struct {
 	// SentAt is when the claim was sent (punch_claims.created_at, the database's clock).
 	SentAt   time.Time
 	AnchorAt time.Time
+	// AnchorID is the record the claim completes (punch_claims.anchor_transaction_id).
+	AnchorID uuid.UUID
+	// WeekLocked says the anchor's own unit-week is locked (M17-47q: worklock.LockedRecords over the anchors) -- the
+	// decision's gate refuses both outcomes there. false when the read failed: the gate decides.
+	WeekLocked bool
 }
 
 // ClaimQueue is one read of the queue.
@@ -56,7 +62,8 @@ type ClaimQueue struct {
 }
 
 // Claims reads the undecided claims, oldest first, with the tenant's zone from the same snapshot.
-func (r *Reader) Claims(ctx context.Context, tenantID uuid.UUID) (ClaimQueue, error) {
+// The view (M17-04) filters the list inside its statement, before the LIMIT.
+func (r *Reader) Claims(ctx context.Context, tenantID uuid.UUID, view permission.View) (ClaimQueue, error) {
 	var out ClaimQueue
 	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
@@ -64,7 +71,9 @@ func (r *Reader) Claims(ctx context.Context, tenantID uuid.UUID) (ClaimQueue, er
 		if err != nil {
 			return fmt.Errorf("load tenant clock: %w", err)
 		}
-		rows, err := q.ListPendingPunchClaims(ctx, store.ListPendingPunchClaimsParams{TenantID: tenantID, RowLimit: ClaimQueueCap + 1})
+		rows, err := q.ListPendingPunchClaims(ctx, store.ListPendingPunchClaimsParams{
+			TenantID: tenantID, RowLimit: ClaimQueueCap + 1, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+		})
 		if err != nil {
 			return fmt.Errorf("list pending punch claims: %w", err)
 		}
@@ -75,7 +84,15 @@ func (r *Reader) Claims(ctx context.Context, tenantID uuid.UUID) (ClaimQueue, er
 		out.Claims = make([]PendingClaim, 0, len(rows))
 		for _, row := range rows {
 			out.Claims = append(out.Claims, PendingClaim{ID: row.ID, EmployeeID: row.EmployeeID, EmployeeName: deref(row.EmployeeName),
-				Kind: row.Kind, ClaimedAt: row.ClaimedAt, SentAt: row.CreatedAt, AnchorAt: row.AnchorAt})
+				Kind: row.Kind, ClaimedAt: row.ClaimedAt, SentAt: row.CreatedAt, AnchorAt: row.AnchorAt, AnchorID: row.AnchorTransactionID})
+		}
+		anchors := make([]uuid.UUID, 0, len(out.Claims))
+		for _, c := range out.Claims {
+			anchors = append(anchors, c.AnchorID)
+		}
+		locked := r.weekLocked(ctx, tx, tenantID, view, anchors)
+		for i := range out.Claims {
+			out.Claims[i].WeekLocked = locked[out.Claims[i].AnchorID]
 		}
 		return nil
 	})

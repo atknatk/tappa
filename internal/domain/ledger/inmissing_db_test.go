@@ -27,6 +27,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/audit"
 	manualentry "github.com/atknatk/tappa/internal/domain/manual"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -43,6 +44,7 @@ func (w *cpWorld) inMissingListed(from, to time.Time) []inMissingRow {
 	var out []inMissingRow
 	if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := store.New(tx).ListCheckoutsWithoutCheckIn(ctx, store.ListCheckoutsWithoutCheckInParams{
+			ScopeAll: true,
 			TenantID: w.tenant, FromAt: from, ToAt: to, RowLimit: 1000})
 		for _, r := range rows {
 			out = append(out, inMissingRow{name: deref(r.EmployeeName), at: r.OccurredAt.UTC(), afterEarlierDay: r.AfterEarlierDay})
@@ -197,7 +199,7 @@ func TestCheckoutsWithoutCheckIn_EachShapeIsCountedOnceAndListedOnlyWhenACheckIn
 			person := w.employee("Missing")
 			tc.build(w, person)
 			wt := tc.want(w)
-			rep, err := w.r.Hours(w.ctx, w.tenant, ReportFilter{Day: w.week.FirstDay})
+			rep, err := w.r.Hours(w.ctx, w.tenant, ReportFilter{View: permission.ViewAll(), Day: w.week.FirstDay})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -287,6 +289,7 @@ func TestRLS_CheckoutsWithoutCheckIn_AnotherTenantsAreNotListed(t *testing.T) {
 		var n int
 		if err := a.data.WithTenant(a.ctx, ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
 			rows, err := store.New(tx).ListCheckoutsWithoutCheckIn(ctx, store.ListCheckoutsWithoutCheckInParams{
+				ScopeAll: true,
 				TenantID: asked, FromAt: b.week.From, ToAt: b.week.To, RowLimit: 100})
 			n = len(rows)
 			return err

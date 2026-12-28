@@ -91,7 +91,11 @@
 //   - the recipient rule, exported for a caller that STORES an address for a later
 //     send (M10 EM-6): ValidRecipient answers false exactly when Send refuses the
 //     value as invalid_address, on every value TestValidRecipient_AgreesWithSend
-//     lists, and a refused value is never dialled.
+//     lists, and a refused value is never dialled; a recipient at the reserved
+//     .invalid name (ADR 0051 §2.9.9) is among the refusals — its rows in
+//     TestSend_RefusesBadInputBeforeAnyDial, the helper's own table in
+//     TestRefusesReservedDomain — while a .invalid sender and Reply-To still build
+//     (TestNew_AcceptsAReservedDomainSender).
 //
 // PART II — NAMED PINS, AND EXACTLY WHAT EACH CATCHES:
 //   - TestSendError_HasOnlyAClassAndACode: SendError's fields are exactly

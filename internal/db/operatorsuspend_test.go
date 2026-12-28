@@ -66,7 +66,7 @@ var op00063Functions = map[string]struct{ args, result string }{
 // the END (Go scans by position).
 var op00063Reads = map[string]struct{ args, result string }{
 	"op_read_tenants":       {"p_session text, p_ticket text, p_query text, p_page_number integer, p_page_size integer", opReadTenantsResult63},
-	"op_read_tenant_detail": {"p_session text, p_ticket text, p_tenant_id uuid", opReadDetailResult63},
+	"op_read_tenant_detail": {"p_session text, p_ticket text, p_tenant_id uuid", opReadDetailResultHead},
 }
 
 const (
@@ -91,10 +91,15 @@ const (
 	opDefinerTenantsSel63 = opDefinerTenantsSel42 + ",suspended_at,suspension_reason"
 	opDefinerTenantsUpd63 = opDefinerTenantsUpd39 + ",suspended_at,suspension_reason"
 
+	// ... and since 00166 (M17-42) the two connected-business marks after them: HEAD's lists.
+	opDefinerTenantsSelHead = opDefinerTenantsSel63 + ",rms_connected_at,feed_corrections_from"
+	opDefinerTenantsUpdHead = opDefinerTenantsUpd63 + ",rms_connected_at,feed_corrections_from"
+
 	// tappa_app's lists on tenants, which 00063 does not touch: 00024's UPDATE (and, since 00064 --
 	// M15-02 -- the business-day cutoff, the one column it added to that list), 00016/00017's INSERT.
-	// 00116 (M16-45) adds the owner's staff_shift_visible switch, a later migration's.
-	opAppTenantsUpd = "name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks"
+	// 00116 (M16-45) adds the owner's staff_shift_visible switch, a later migration's; 00117 the My hours
+	// window and 00182 (M16-51) the app sign-in switch.
+	opAppTenantsUpd = "name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks,staff_password_signin"
 	opAppTenantsIns = "id,name,vat_number,business_type,structure,timezone,vat_verified,vat_checked_at"
 
 	// The two reads' results: the list at 00029 (and after 00063's Down) and at HEAD; the overview
@@ -110,6 +115,11 @@ const (
 	opReadDetailResult63 = "TABLE(tenant_id uuid, tenant_name text, created_at timestamp with time zone, plan text, business_type text, " +
 		"location_count bigint, active_employee_count bigint, active_plaque_count bigint, active_admin_count bigint, " +
 		"api_enabled_at timestamp with time zone, api_code text, suspended_at timestamp with time zone, suspension_reason text)"
+	// HEAD's overview: 00063's, and 00166's (M17-42) two connected-business marks at the end.
+	opReadDetailResultHead = "TABLE(tenant_id uuid, tenant_name text, created_at timestamp with time zone, plan text, business_type text, " +
+		"location_count bigint, active_employee_count bigint, active_plaque_count bigint, active_admin_count bigint, " +
+		"api_enabled_at timestamp with time zone, api_code text, suspended_at timestamp with time zone, suspension_reason text, " +
+		"rms_connected_at timestamp with time zone, feed_corrections_from timestamp with time zone)"
 )
 
 // opSuspensionReasons is the closed reason set in the CHECK's order -- the list the copies are
@@ -188,7 +198,7 @@ func opReinstate(t *testing.T, ctx context.Context, tx pgx.Tx, hash string, tena
 }
 
 // opReadDetailHead and opReadTenantsHead run the two SHIPPED read statements (readTenantDetailSQL,
-// readTenantsSQL -- HEAD's columns, the suspension last) as tappa_operator inside a savepoint of tx,
+// readTenantsSQL -- HEAD's columns: the suspension, and since 00166 the two connected-business marks, last) as tappa_operator inside a savepoint of tx,
 // with scans written HERE, independent of readTenantDetail's and readTenants'. operatortenants_test.go's
 // opReadDetail and opReadTenants read 00029's named columns, which every version from 00029 on has
 // (a test that walks below 00063 reads with them); the suspension is read through these.
@@ -205,7 +215,8 @@ func opReadDetailHead(t *testing.T, ctx context.Context, tx pgx.Tx, hash, ticket
 			var o TenantOverview
 			var reason *string
 			if err := rows.Scan(&o.ID, &o.Name, &o.CreatedAt, &o.Plan, &o.BusinessType, &o.Locations, &o.ActiveEmployees,
-				&o.ActivePlaques, &o.ActiveAdmins, &o.APIEnabledAt, &o.APICode, &o.SuspendedAt, &reason); err != nil {
+				&o.ActivePlaques, &o.ActiveAdmins, &o.APIEnabledAt, &o.APICode, &o.SuspendedAt, &reason,
+				&o.RMSConnectedAt, &o.FeedCorrectionsFrom); err != nil {
 				return err
 			}
 			if reason != nil {
@@ -342,6 +353,27 @@ func opOldestTenant(t *testing.T, ctx context.Context, q opQuerier) uuid.UUID {
 func opSuspSourceRules(fn, refusal, set, action, detail, kind string) []struct{ name, fragment string } {
 	msg := map[string]string{"op_suspend_tenant": suspendRefusal, "op_reinstate_tenant": reinstateRefusal}[fn]
 	raise := `raise exception '` + msg + `' using errcode = 'invalid_parameter_value';`
+	// 00185 (M16-55, ADR 0051 §2.9.6, B6-M1): op_reinstate_tenant's named deviation -- after the lock and the
+	// clock read, a PLAIN read of an approved, not cancelled business deletion request guards the UPDATE and
+	// the tenant row (a silent no-op); the operator row stays outside both guards.
+	if fn == "op_reinstate_tenant" {
+		return []struct{ name, fragment string }{
+			{"the session first, then the argument refusal",
+				`begin select t.session_id, t.admin_id into v_session, v_admin from public.op_touch_session(p_session) as t; if ` + refusal + ` then ` + raise + ` end if;`},
+			{"the argument refusal, then at once the row lock (nothing read in between)",
+				raise + ` end if; begin perform t.id from public.tenants as t where t.id = p_tenant_id for no key update;`},
+			{"THE LOCK FIRST; then IF FOUND; then the ONE clock read; then the deletion guard (a plain read, 00185); then the UPDATE (Y1)",
+				`perform t.id from public.tenants as t where t.id = p_tenant_id for no key update; if found then v_at := clock_timestamp(); ` + opReinstateDeletionGuard + `update public.tenants as t`},
+			{"the UPDATE by the tenant's primary key, then the tenant row",
+				`update public.tenants as t set ` + set + ` where t.id = p_tenant_id; insert into public.audit_log`},
+			{"the tenant row, the deletion guard's last statement",
+				`insert into public.audit_log (tenant_id, actor_id, action, target, detail, at) values (p_tenant_id, v_admin, '` + action + `', p_tenant_id::text, ` + detail + `, v_at); end if; end if;`},
+			{"the operator row on every accepted call, after both guards",
+				`v_at); end if; end if; insert into public.operator_audit_log (kind, session_id, actor_admin_id, target_tenant_id) values ('` + kind + `', v_session, v_admin, p_tenant_id); exception when`},
+			{"the caught constraint becomes the one refusal",
+				`exception when integrity_constraint_violation then get stacked diagnostics v_constraint = constraint_name, v_state = returned_sqlstate; raise log '` + fn + `: a write failed constraint "%" (sqlstate %); refused', v_constraint, v_state; ` + raise + ` end; end;`},
+		}
+	}
 	return []struct{ name, fragment string }{
 		{"the session first, then the argument refusal",
 			`begin select t.session_id, t.admin_id into v_session, v_admin from public.op_touch_session(p_session) as t; if ` + refusal + ` then ` + raise + ` end if;`},
@@ -367,6 +399,13 @@ func opSuspSourceRules(fn, refusal, set, action, detail, kind string) []struct{ 
 // operator row's target_tenant_id -- the belt); the only RAISEs are the rule's three.
 func opSuspSourceFindings(src string, rules []struct{ name, fragment string }) []string {
 	var out []string
+	// 00185's deletion guard (op_reinstate_tenant only): one EXISTS, and p_tenant_id once more (its WHERE).
+	tenantIDs, exists := 6, 0
+	for _, r := range rules {
+		if strings.Contains(r.fragment, opReinstateDeletionGuard) {
+			tenantIDs, exists = 7, 1
+		}
+	}
 	for _, r := range rules {
 		if n := strings.Count(src, r.fragment); n != 1 {
 			out = append(out, fmt.Sprintf("%s: %d occurrence(s), want 1", r.name, n))
@@ -374,7 +413,7 @@ func opSuspSourceFindings(src string, rules []struct{ name, fragment string }) [
 	}
 	for frag, want := range map[string]int{"update public.tenants": 1, "from public.tenants": 1, "public.tenants": 2,
 		"insert into public.audit_log": 1, "insert into public.operator_audit_log": 1, "clock_timestamp()": 1,
-		"raise ": 3, "p_tenant_id": 6, "where t.id = p_tenant_id": 2, "exists": 0, "returning": 0,
+		"raise ": 3, "p_tenant_id": tenantIDs, "where t.id = p_tenant_id": 2, "exists": exists, "returning": 0,
 		"for update": 0, "for share": 0, "for key share": 0, "now()": 0, "statement_timestamp": 0} {
 		if n := strings.Count(src, frag); n != want {
 			out = append(out, fmt.Sprintf("%q occurs %d time(s), want %d", frag, n, want))
@@ -392,6 +431,9 @@ func opSuspendRules() []struct{ name, fragment string } {
 		`suspended_at = coalesce(t.suspended_at, v_at), suspension_reason = p_reason`,
 		opSuspendAction, `jsonb_build_object('actor_kind', 'operator', 'reason', p_reason)`, "tenant_suspended")
 }
+
+// opReinstateDeletionGuard is 00185's guard in op_reinstate_tenant, normalised (M16-55, ADR 0051 §2.9.6).
+const opReinstateDeletionGuard = `if not exists (select 1 from public.business_deletion_requests as d where d.tenant_id = p_tenant_id and d.approved_at is not null and d.cancelled_at is null) then `
 
 func opReinstateRules() []struct{ name, fragment string } {
 	return opSuspSourceRules("op_reinstate_tenant", `p_tenant_id is null`,
@@ -528,9 +570,11 @@ func TestOperator00063_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 		// Since 00107 (issue #37) 00063's op_begin_read and op_read_audit are no longer the newest: the
 		// live one is the newest migration's, and 00107's own test holds that one to 00063's plus its
 		// edits (TestOperator00107_TheBodiesAre00063sWithTheirEdits). op_read_tenants and
-		// op_read_tenant_detail are still 00063's.
-		if got := live(fn); got != opNewestUpBody(t, fn) || (fn != "op_begin_read" && fn != "op_read_audit" && got != b63) {
-			t.Errorf("the live %s is not its newest migration's body (00063's, for the two reads it alone redefines)", fn)
+		// op_read_tenant_detail are still 00063's. Since 00166 (M17-42) op_read_tenant_detail is 00166's too
+		// (TestOperator00166_TheBodiesAreTheEarlierOnesWithTheirEdits holds it to 00063's plus its edits);
+		// op_read_tenants alone is still 00063's.
+		if got := live(fn); got != opNewestUpBody(t, fn) || (fn == "op_read_tenants" && got != b63) {
+			t.Errorf("the live %s is not its newest migration's body (00063's, for the read it alone redefines)", fn)
 		}
 	}
 
@@ -635,14 +679,15 @@ func TestOperator00063_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 		want     []string
 	}{
 		// HEAD's whole sets: 00034's VAT write, 00039's API pair, 00042's membership writers (K6
-		// rows) and 00063's two.
-		{"write tenants", `(update|insert into|delete from)\s+public\.tenants`, []string{"op_disable_tenant_api", "op_enable_tenant_api",
-			"op_record_vat_check", "op_reinstate_tenant", "op_suspend_tenant"}},
-		{"name audit_log", `public\.audit_log\M`, []string{"op_add_holding_member", "op_disable_tenant_api", "op_enable_tenant_api",
-			"op_record_vat_check", "op_reinstate_tenant", "op_remove_holding_member", "op_suspend_tenant"}},
+		// rows), 00063's two, 00166's (M17-42) two and 00185's (M16-55, written as 00121) two.
+		{"write tenants", `(update|insert into|delete from)\s+public\.tenants`, []string{"op_approve_business_deletion", "op_cancel_business_deletion", "op_disable_tenant_api", "op_enable_tenant_api",
+			"op_record_vat_check", "op_reinstate_tenant", "op_set_feed_corrections", "op_set_rms_connected", "op_suspend_tenant"}},
+		{"name audit_log", `public\.audit_log\M`, []string{"op_add_holding_member", "op_approve_business_deletion", "op_cancel_business_deletion", "op_disable_tenant_api", "op_enable_tenant_api",
+			"op_record_vat_check", "op_reinstate_tenant", "op_remove_holding_member", "op_set_feed_corrections", "op_set_rms_connected",
+			"op_suspend_tenant"}},
 		{"name the kind tenant_suspended", `tenant_suspended`, []string{"op_begin_read", "op_read_audit", "op_suspend_tenant"}},
 		{"name the kind tenant_reinstated", `tenant_reinstated`, []string{"op_begin_read", "op_read_audit", "op_reinstate_tenant"}},
-		{"name a suspension column", `suspended_at|suspension_reason`, []string{"op_read_tenant_detail", "op_read_tenants", "op_reinstate_tenant", "op_suspend_tenant"}},
+		{"name a suspension column", `suspended_at|suspension_reason`, []string{"op_approve_business_deletion", "op_cancel_business_deletion", "op_read_tenant_detail", "op_read_tenants", "op_reinstate_tenant", "op_suspend_tenant"}},
 	} {
 		if got := naming(c.re); !slices.Equal(got, c.want) {
 			t.Errorf("the definer's functions that %s are %v, want %v", c.what, got, c.want)
@@ -677,6 +722,21 @@ func TestOperator00063_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 			{"the catch dropped", "exception when integrity_constraint_violation then", "exception when division_by_zero then"},
 			{"a RETURNING on the tenant row", ", v_at); end if;", ", v_at) returning id; end if;"},
 		}
+		if strings.Contains(w.sig, "reinstate_tenant(") {
+			// 00185: the tenant row now closes two guards; "outside the guard" is both dropped, and the
+			// deletion guard itself may not be dropped or widened.
+			for i := range controls {
+				if controls[i].name == "the tenant row outside the guard" {
+					controls[i].old, controls[i].new = ", v_at); end if; end if; insert into public.operator_audit_log", ", v_at); insert into public.operator_audit_log"
+				}
+				if controls[i].name == "the operator row inside the guard" {
+					controls[i].old, controls[i].new = "end if; end if; insert into public.operator_audit_log", "end if; insert into public.operator_audit_log"
+				}
+			}
+			controls = append(controls,
+				struct{ name, old, new string }{"the deletion guard dropped (00185)", opReinstateDeletionGuard, ""},
+				struct{ name, old, new string }{"the deletion guard reading a completed request only", "and d.cancelled_at is null)", "and d.completed_at is not null)"})
+		}
 		if strings.Contains(w.sig, "suspend_tenant(") {
 			controls = append(controls,
 				struct{ name, old, new string }{"coalesce dropped (the first suspension's time overwritten)", "suspended_at = coalesce(t.suspended_at, v_at)", "suspended_at = v_at"},
@@ -696,8 +756,9 @@ func TestOperator00063_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 	}
 	for sig, want := range map[string]string{
 		"public.op_read_tenants(text, text, text, integer, integer)": "return query select t.id, t.name, t.created_at, t.plan, t.suspended_at from public.tenants as t where",
-		"public.op_read_tenant_detail(text, text, uuid)": "where a.tenant_id = p_tenant_id and a.status = 'active'), t.api_enabled_at, t.api_code, t.suspended_at, t.suspension_reason " +
-			"from public.tenants as t where t.id = p_tenant_id;",
+		// Since 00166 (M17-42) the two connected-business marks follow the suspension.
+		"public.op_read_tenant_detail(text, text, uuid)": "where a.tenant_id = p_tenant_id and a.status = 'active'), t.api_enabled_at, t.api_code, t.suspended_at, t.suspension_reason, " +
+			"t.rms_connected_at, t.feed_corrections_from from public.tenants as t where t.id = p_tenant_id;",
 	} {
 		if n := strings.Count(opNormalisedBody(t, ctx, tx, sig), want); n != 1 {
 			t.Errorf("%s's RETURN QUERY does not end its row with the suspension (%d occurrence(s))", sig, n)
@@ -758,8 +819,8 @@ func TestOperator00063_TheAppCannotWriteASuspensionAndTheDefinerWritesOnlyItsCol
 		{"tappa_app", "UPDATE", opAppTenantsUpd},
 		{"tappa_app", "INSERT", opAppTenantsIns},
 		{"tappa_app", "SELECT", opAllColumns(t, ctx, tx, "tenants")},
-		{"tappa_opdefiner", "SELECT", opDefinerTenantsSel63},
-		{"tappa_opdefiner", "UPDATE", opDefinerTenantsUpd63},
+		{"tappa_opdefiner", "SELECT", opDefinerTenantsSelHead},
+		{"tappa_opdefiner", "UPDATE", opDefinerTenantsUpdHead},
 		{"tappa_opdefiner", "INSERT", ""},
 		{"tappa_operator", "SELECT", ""},
 		{"tappa_operator", "INSERT", ""},
@@ -771,7 +832,7 @@ func TestOperator00063_TheAppCannotWriteASuspensionAndTheDefinerWritesOnlyItsCol
 	}
 	// The two suspension columns are 00063's, the last it added; what follows them is a later
 	// migration's and none of the definer's (00064's day_cutoff -- tappa_app's setting, M15-02).
-	if !strings.HasSuffix(opAllColumns(t, ctx, tx, "tenants"), ",suspended_at,suspension_reason,day_cutoff,staff_shift_visible,staff_hours_weeks") {
+	if !strings.HasSuffix(opAllColumns(t, ctx, tx, "tenants"), ",suspended_at,suspension_reason,day_cutoff,staff_shift_visible,staff_hours_weeks,rms_connected_at,feed_corrections_from,staff_password_signin") {
 		t.Error("PREMISE: the two suspension columns are not tenants' last columns before 00064's day_cutoff")
 	}
 	if reach := opTenantWriteReach(t, ctx, tx); len(reach) != 0 {
@@ -1414,7 +1475,7 @@ func TestOperator00063_DownGivesBack00062AndUpTakesItAgain(t *testing.T) {
 			s.tenantsResult != opReadTenantsResult63 || s.detailResult != opReadDetailResult63 ||
 			s.columns != 2 || s.checks != 2 || !s.readsOwned || !s.readsOperatorX || s.readsForeignX ||
 			s.kinds != notValid(opKindCheckDef(opAuditKinds63), kindsNV) || s.kindsValid == kindsNV ||
-			s.shape != opTenantWriteShapeDefOf(opTenantWriteKinds) || !s.shapeValid ||
+			s.shape != opTenantWriteShapeDefOf(opTenantWriteKinds63) || !s.shapeValid ||
 			s.tenantsSel != opDefinerTenantsSel63 || s.tenantsUpd != opDefinerTenantsUpd63 {
 			t.Errorf("%s: writes=%d bodies are 00063's=%v/%v/%v/%v results=%q/%q columns=%d checks=%d owned=%v operator=%v foreign=%v\n kinds=%s (%v)\n shape=%s (%v)\n definer SELECT=(%s) UPDATE=(%s)\n want 00063's state, kinds NOT VALID=%v",
 				when, s.writes, s.begin == begin63, s.audit == audit63, s.tenantsBody == tenants63, s.detailBody == detail63,

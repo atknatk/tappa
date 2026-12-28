@@ -113,23 +113,39 @@ data:
   # load balancer is added here in the same edit that adds it to the cluster.
   TAPPA_WEBHOOK_BLOCKED_ADDRESSES: "144.76.158.60,2a01:4f8:200:3164::/64"
 
-  # 🟡 TAPPA_RETENTION_YEARS — REQUIRED AT BOOT, READ BY NOTHING, AND UNRESOLVED
-  # (backlog B3 / open question Q13).
+  # 🟡 TAPPA_RETENTION_YEARS — READ BY NOTHING SINCE THIS RELEASE (Q13 S7, 2026-12-27).
   #
-  # internal/config requires it and checks its range when the process starts, with no
-  # default on purpose: a figure out of a Go constant would be this repository inventing
-  # a legal claim on a customer's behalf (user decision, 2026-07-31). But no screen or
-  # flow has read it since the user's decision of 2026-11-03 took the period off the
-  # activation screen, and no code deletes records by it. The value below is the same
-  # DEVELOPMENT PLACEHOLDER .env.example carries and it has NOT been through a lawyer.
-  # It is written here because the process will not boot without one, not because two
-  # years is the answer. The variable stays until the user decides.
+  # internal/config neither requires nor reads it any more; nothing ever read the value. It
+  # stays in this manifest for ONE release only because the rollback target -- the previous
+  # release -- still requires it at boot: without it, rolling back would not start. It is
+  # removed in the release after, once the rollback target no longer requires it. The value
+  # is the old development placeholder, not a legal figure. Changing it changes nothing.
   #
   # 🔴 THE PILOT GATE STILL HOLDS. M8-06's gate lists "saklama süresi ve silme/
   # anonimleştirme akışı karara bağlı (Q13)" among the boxes that must be ticked BEFORE
-  # real employees tap, and the privacy policy must now carry the period (ADR 0026's
-  # note of 2026-11-03). Changing this number changes nothing an employee sees.
+  # real employees tap. Q13's switch is TAPPA_RETENTION_DAYS, below.
   TAPPA_RETENTION_YEARS: "2"
+
+  # 🔴 TAPPA_RETENTION_DAYS — Q13'S RETENTION SWITCH (Q13 S1), DELIBERATELY ABSENT: OFF.
+  #
+  # The days after a person's termination_date before their personal data may be anonymised.
+  # No default: unset is OFF, and while it is off nothing is erased or anonymised. SET, it turns
+  # on the owner's "Anonymise" on an archived person's card (Q13 S6) and the "Anonymise people
+  # past retention" page (Q13 S7); with TAPPA_RETENTION_AUTO_TENANTS also set, the daily job too.
+  # Anonymisation is IRREVERSIBLE, and filling the key is the USER's decision. It is named here
+  # only as a comment, with no key and no value, so production stays off. It is set only after the USER's dated word AND Q13's legal answer
+  # (docs/plan/open-questions.md Q13; deploy/README.md, "Q13 hukuk kapısı"). ASCII digits,
+  # 1-36500; a malformed value stops the boot. The start-up line says "retention":"off"|"set",
+  # never the number (config.AnnounceRetention).
+  #
+  # 🔴 TAPPA_RETENTION_AUTO_TENANTS — Q13 S7'S AUTOMATIC JOB (U6 (b)), DELIBERATELY ABSENT: OFF.
+  #
+  # The businesses whose archived people past the period a daily job anonymises without an
+  # owner's press: lower-case tenant UUIDs joined by commas; no `*`. The job runs only while
+  # BOTH this list and TAPPA_RETENTION_DAYS are set, and never takes a person linked to a panel
+  # sign-in. Named here only as a comment, with no key and no value; filling it is a separate
+  # USER word. The start-up line says "retention_job":"on"|"off", never the list
+  # (config.AnnounceRetentionJob).
 
   # 🔴 TRANSACTIONAL E-MAIL (ADR 0022; M10 EM-3) — BOTH FLOWS ON SINCE 2026-10-09, BY
   # THE USER'S DECISION (M10 EM-5B; ADR 0022's EM-5B note). Each mode is a closed set
@@ -244,6 +260,28 @@ data:
   # TestPackaging_TheAppValuesAreTheHandedOverOnes pins both.
   TAPPA_APP_APPLE_TEAM_ID: "P6PM935BK2"
   TAPPA_APP_ANDROID_SIGNER_SHA256: "B9:F1:82:3F:20:76:55:43:2B:60:98:0D:EF:DE:BD:4C:94:E7:AD:FC:85:E5:89:1C:67:6C:A8:6F:5F:63:D2:73"
+
+  # 🟡 TAPPA_STAFF_PASSWORD_TENANTS — the staff app's e-mail + password sign-in (M16-51, ADR 0051 §2.8,
+  # Q56 (b)). EMPTY = off for every business: POST /app/v1/password/request, /staff/password and M16-52's
+  # sign-in are unknown paths (404) -- the shipped state. A comma-separated list of tenant UUIDs opens it
+  # to those businesses; "*" alone to every business. Each business's owner switch (Account, "App sign-in
+  # for staff") must be on too. A malformed value stops the boot. Filling it is a config PR of its own,
+  # the user's decision (Faz H: config PR 1 names the demo business, config PR 2 "*"); an existing business joins only by
+  # its owner's decision. TestPackaging_TheStaffPasswordListShipsEmpty pins this value.
+  TAPPA_STAFF_PASSWORD_TENANTS: ""
+
+  # 🟡 TAPPA_BUSINESS_DELETION — the owner form of "Delete a business account" (/account-deletion; M16-55,
+  # ADR 0051 §2.9.2). EMPTY = off: the page draws only its employee section, the owner form and its POST do
+  # not exist. "on" opens it; any other value stops the boot. It opens only once M16-61's erasure runs in
+  # production (the user's decision, a config PR of its own); emptying it again stops new requests, never
+  # one an operator approved.
+  TAPPA_BUSINESS_DELETION: ""
+
+  # 🟡 TAPPA_BUSINESS_ERASURE — whether the app RUNS an approved business deletion (Q13-S5, M16-61; ADR 0051
+  # §2.9.7: tenant.BusinessEraser behind the operator's ErasureNotice). EMPTY = off: an approval suspends and
+  # records, nothing is erased. "on" wires the in-process eraser queue; any other value stops the boot. Switching
+  # it on is the user's decision, a config PR of its own (after the lawyer's answer, Q13).
+  TAPPA_BUSINESS_ERASURE: ""
 
   # (Tappa's own legal texts are published by the platform operator on its own host,
   # /operator/legal -- M10 OP-10, ADR 0020 §7. The customer panel's legal screen and

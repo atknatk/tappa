@@ -103,6 +103,9 @@ var constantTimeInventory = map[string]int{
 	// The claim card's signed context (M15-17): the posted MAC against the one this
 	// session's key computes. Attacker-fed (the form field).
 	"internal/handler/claimcontext.go": 1,
+	// The leave request page's form token (M17-56): the posted MAC against the one this session's
+	// derived key computes. Attacker-fed (the form field).
+	"internal/handler/myleave/myleave.go": 1,
 	// The punch claim decision's confirmation subject (M15-18 review round): the subject the panel's
 	// step was signed for against the one Decide computes under the lock. Not a secret -- the MAC was
 	// checked in the panel -- but caller-carried, so compared the redline's way.

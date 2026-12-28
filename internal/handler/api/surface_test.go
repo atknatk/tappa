@@ -150,7 +150,7 @@ func newRig(t *testing.T, answer func(hash string) (db.ResolvedAPIKey, error), o
 	grants := &fakeGrants{answer: func() (oauth.Access, error) { return oauth.Access{}, oauth.ErrInvalidToken }}
 	c := Config{Host: apiHost, Keys: chain, Grants: grants, Writes: refuseWrites{}, Suspension: suspendedSwitch{}, Work: work,
 		Locations: refuseLocations{}, Employees: refuseEmployees{}, Punches: refusePunches{}, Directory: refuseDirectory{}, Timesheets: refuseTimesheets{},
-		Business: refuseBusiness{}, Log: log}
+		Shifts: refuseShifts{}, Business: refuseBusiness{}, Log: log}
 	for _, o := range opts {
 		o(&c)
 	}
@@ -282,6 +282,12 @@ type refuseTimesheets struct{}
 
 func (refuseTimesheets) Timesheet(context.Context, uuid.UUID, ledger.TimesheetQuery) (ledger.TimesheetPage, error) {
 	return ledger.TimesheetPage{}, errors.New("this rig reads no timesheet")
+}
+
+type refuseShifts struct{}
+
+func (refuseShifts) Shifts(context.Context, uuid.UUID, ledger.ShiftsQuery) (ledger.ShiftsPage, error) {
+	return ledger.ShiftsPage{}, errors.New("this rig reads no shift plan")
 }
 
 func known(tenant, key uuid.UUID) func(string) (db.ResolvedAPIKey, error) {
@@ -847,6 +853,8 @@ func TestWrite_ACommitWithoutTheCheckpointIsRefused(t *testing.T) {
 		{"suspended, location put", true, WriteLocationPut, false, 403},
 		{"suspended, employee change", true, WriteEmployeeChange, false, 403},
 		{"suspended, employee delete", true, WriteEmployeeDelete, false, 403},
+		{"suspended, week lock", true, WriteWeekLock, false, 403},
+		{"suspended, shift plan", true, WriteShiftPlan, false, 403},
 		{"suspended, unnamed", true, writeUnnamed, false, 403},
 		{"suspended, a class nobody declared", true, WriteClass(200), false, 403},
 		{"suspended, employee create", true, WriteEmployeeCreate, false, 201},
@@ -1286,15 +1294,16 @@ func TestWrites_EveryWriteRefusesAQueryString(t *testing.T) {
 	var writes []route
 	if err := chi.Walk(mux, func(method, pattern string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if method != http.MethodGet {
-			writes = append(writes, route{method, strings.ReplaceAll(pattern, "{ref}", "E-1042")})
+			writes = append(writes, route{method, strings.NewReplacer("{ref}", "E-1042", "{monday}", "2026-11-02").Replace(pattern)})
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(writes) != 4 {
-		t.Fatalf("PREMISE: the shipped surface has %d writes %v, want the four (PUT location, PUT and DELETE "+
-			"employee, POST resend) -- a new write is covered by the walk; update the count", len(writes), writes)
+	if len(writes) != 7 {
+		t.Fatalf("PREMISE: the shipped surface has %d writes %v, want the seven (PUT location, PUT and DELETE "+
+			"employee, POST resend, PUT employment -- M17-43, PUT a week lock -- M17-47, PUT a person's planned shifts -- "+
+			"M17-44b) -- a new write is covered by the walk; update the count", len(writes), writes)
 	}
 	k := "Bearer " + liveKey(t)
 	for _, wr := range writes {

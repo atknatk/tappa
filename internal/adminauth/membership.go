@@ -12,6 +12,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -206,11 +207,21 @@ func (s *Memberships) List(ctx context.Context, tenantID uuid.UUID) ([]Member, e
 	return out, nil
 }
 
-// Change applies act to the membership memberID of tenantID on behalf of actorID -- one transaction:
-// the owners' lock, the actor's and the invariant's checks, the write, a disable's session revocation
-// and the trail row. The caller (the panel) has already decided the actor may manage memberships.
-func (s *Memberships) Change(ctx context.Context, tenantID, actorID, memberID uuid.UUID, act MembershipAct) (MembershipChange, error) {
-	if tenantID == uuid.Nil || actorID == uuid.Nil || memberID == uuid.Nil {
+// Change applies act to the membership memberID of the actor's business on behalf of the actor -- one
+// transaction: the actor marked (actor.go), the owners' lock, the actor's and the invariant's checks, the
+// write, a disable's session revocation and the trail row. The caller (the panel) has already decided the
+// actor may manage memberships.
+//
+// THE ACTOR IS THE VERIFIED SESSION'S (M17-05), not a bare id: 00126's admin_users arm refuses a promotion
+// -- and any 'locations' -> 'all' -- unless the transaction names an owner, so the promotion below needs
+// the marker, and only Verify can hand one over. The business is the actor's own: there is no separate
+// tenant argument a caller could get wrong. The zero Actor is ErrNoActor before anything is read.
+func (s *Memberships) Change(ctx context.Context, actor Actor, memberID uuid.UUID, act MembershipAct) (MembershipChange, error) {
+	if !actor.Valid() {
+		return MembershipChange{}, ErrNoActor
+	}
+	tenantID, actorID := actor.TenantID(), actor.AdminUserID()
+	if memberID == uuid.Nil {
 		return MembershipChange{}, ErrMemberUnknown
 	}
 	switch act {
@@ -220,6 +231,9 @@ func (s *Memberships) Change(ctx context.Context, tenantID, actorID, memberID uu
 	}
 	out := MembershipChange{Member: memberID, Self: memberID == actorID}
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := actor.Mark(ctx, tx); err != nil {
+			return err
+		}
 		q := store.New(tx)
 		owners, err := q.LockActiveAdminOwners(ctx, tenantID)
 		if err != nil {
@@ -229,7 +243,7 @@ func (s *Memberships) Change(ctx context.Context, tenantID, actorID, memberID uu
 			return ErrMemberNotOwner
 		}
 		// The target row's lock (the one a session-giving path takes on it -- 00081) and its existence here.
-		_, err = q.LockAdminMember(ctx, store.LockAdminMemberParams{TenantID: tenantID, ID: memberID})
+		target, err := q.LockAdminMember(ctx, store.LockAdminMemberParams{TenantID: tenantID, ID: memberID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrMemberUnknown
 		}
@@ -292,10 +306,35 @@ func (s *Memberships) Change(ctx context.Context, tenantID, actorID, memberID uu
 			out.RevokedSessions = len(revoked)
 			ev.Action, ev.Detail = ActionMembershipEnabled, membershipDetail{Outcome: "ok", RevokedSessions: len(revoked)}
 		case MemberMakeOwner:
+			detail := membershipDetail{Outcome: "ok", Role: memberRoleOwner}
+			// 🔴 A PROMOTED MANAGER LEAVES ITS SCOPE BEHIND, IN THIS TRANSACTION (M17-03): an owner is
+			// never scoped. 00122's trigger writes the mode 'all' with the role; the scope rows are this
+			// statement's to remove, BEFORE the role (the delete's own predicate wants a manager target
+			// and an owner actor who can sign in). A failed promotion rolls the removal back with it.
+			if target.Role == memberRoleManager {
+				from, err := ReadScope(ctx, tx, tenantID, memberID)
+				if err != nil {
+					return err
+				}
+				removed, err := db.DeleteAdminScopeRows(ctx, tx, tenantID, actorID, memberID)
+				if err != nil {
+					if errors.Is(err, pgx.ErrNoRows) {
+						return ErrMemberNotOwner
+					}
+					return err
+				}
+				// The trail of a promotion names the scope it ended only when there was one: a head-office
+				// manager's promotion reads exactly as it did before M17-03.
+				if from.Mode == permission.ModeLocations || removed > 0 {
+					detail.ScopeModeFrom = string(from.Mode)
+					detail.ScopeLocationsFrom = idStrings(from.Locations)
+					detail.ScopeRowsRemoved = int(removed)
+				}
+			}
 			if _, err := q.SetAdminMemberRole(ctx, store.SetAdminMemberRoleParams{Role: memberRoleOwner, TenantID: tenantID, ID: memberID}); err != nil {
 				return unchanged(err)
 			}
-			ev.Action, ev.Detail = ActionMembershipPromoted, membershipDetail{Outcome: "ok", Role: memberRoleOwner}
+			ev.Action, ev.Detail = ActionMembershipPromoted, detail
 		case MemberMakeManager:
 			if _, err := q.SetAdminMemberRole(ctx, store.SetAdminMemberRoleParams{Role: memberRoleManager, TenantID: tenantID, ID: memberID}); err != nil {
 				return unchanged(err)
@@ -306,7 +345,7 @@ func (s *Memberships) Change(ctx context.Context, tenantID, actorID, memberID uu
 		return err
 	})
 	if err != nil {
-		for _, known := range []error{ErrMemberUnknown, ErrMemberNotOwner, ErrMemberSelf, ErrLastOwner, ErrMemberUnchanged} {
+		for _, known := range []error{ErrNoActor, ErrMemberUnknown, ErrMemberNotOwner, ErrMemberSelf, ErrLastOwner, ErrMemberUnchanged} {
 			if errors.Is(err, known) {
 				return MembershipChange{}, known
 			}
@@ -316,12 +355,16 @@ func (s *Memberships) Change(ctx context.Context, tenantID, actorID, memberID uu
 	return out, nil
 }
 
-// membershipDetail is the trail row's detail: fixed words and one session count, nothing else.
+// membershipDetail is the trail row's detail: fixed words, one session count and -- for the promotion
+// of a manager that had a scope (M17-03) -- the scope it ended, as ids; nothing else.
 type membershipDetail struct {
-	Outcome         string `json:"outcome"`
-	Role            string `json:"role,omitempty"`
-	Self            bool   `json:"self,omitempty"`
-	RevokedSessions int    `json:"revoked_sessions,omitempty"`
+	Outcome            string   `json:"outcome"`
+	Role               string   `json:"role,omitempty"`
+	Self               bool     `json:"self,omitempty"`
+	RevokedSessions    int      `json:"revoked_sessions,omitempty"`
+	ScopeModeFrom      string   `json:"scope_mode_from,omitempty"`
+	ScopeLocationsFrom []string `json:"scope_locations_from,omitempty"`
+	ScopeRowsRemoved   int      `json:"scope_rows_removed,omitempty"`
 }
 
 // unchanged turns a guarded UPDATE's "no row" into ErrMemberUnchanged.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -32,7 +33,7 @@ func appDB(t *testing.T) *db.DB {
 	t.Helper()
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping session DB tests (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping session DB tests (real Postgres required -- CLAUDE.md §8)")
 	}
 	d, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(raw)})
 	if err != nil {
