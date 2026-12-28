@@ -6,14 +6,16 @@ import java.net.URISyntaxException
 // What the person and the plaque hand the app, read before anything is sent.
 
 /**
- * The invite code from what was pasted. Q40: the invitation link (`<base>/activate?code=…`)
- * opens the browser wizard, not the app, so the app's first screen takes the CODE -- and what a
- * person can copy out of a message is the whole link. Both are accepted: the bare value, or the
- * `code` parameter of a link that is THIS server's activation link -- the base URL's scheme and
- * host, the path exactly `/activate` (security review, 2026-11-18; the iOS twin's rule). A
- * look-alike link of another host never has its code sent here. The code is 43 unpadded
- * base64url characters (internal/invite, codeLen); anything else is refused without a request.
- * The value is held in memory for the activation and never stored or logged.
+ * The invite code from what was pasted -- or, since the user's decision of 2026-12-11 (Q40's
+ * second half reversed), from the invitation link the system opened the app with: the App Link to
+ * `<base>/activate?code=…` (internal/invite activationURL) goes through this same reader, as if it
+ * had been pasted. What a person can copy out of a message is the whole link, so both are
+ * accepted: the bare value, or the `code` parameter of a link that is THIS server's activation
+ * link -- the base URL's scheme and host, the path exactly `/activate` (security review,
+ * 2026-11-18; the iOS twin's rule). A look-alike link of another host never has its code sent
+ * here. The code is 43 unpadded base64url characters (internal/invite, codeLen); anything else is
+ * refused without a request. The value is held in memory for the activation and never stored or
+ * logged.
  */
 object InviteCode {
     const val PATH = "/activate"
@@ -38,19 +40,88 @@ object InviteCode {
         // "this server's URL" must agree -- https://taptime.mt:8443 is another server.
         if (effectivePort(uri) != effectivePort(base)) return null
         if (uri.rawPath != PATH) return null
+        val v = codeParam(uri) ?: return null
+        return if (looksLikeCode(v)) v else null
+    }
+
+    /**
+     * Whether [url] names a code at all: a `code` parameter with a value, readable or not (the first
+     * one, the one [from] reads). The browser wizard's own steps under the same path -- `?step=2`,
+     * `?step=3`, `?cookiecheck=…`, `?from=…`, bare `/activate` -- name none: they are its pages, not
+     * an invitation (InviteArrival).
+     */
+    fun carriesCode(url: String): Boolean {
+        val uri = try {
+            URI(url.trim())
+        } catch (_: URISyntaxException) {
+            return false
+        }
+        return !codeParam(uri).isNullOrEmpty()
+    }
+
+    /** The raw value of the query's first `code=` pair; null when there is none. */
+    private fun codeParam(uri: URI): String? {
         val query = uri.rawQuery ?: return null
         for (pair in query.split('&')) {
             val eq = pair.indexOf('=')
-            if (eq > 0 && pair.substring(0, eq) == "code") {
-                val v = pair.substring(eq + 1)
-                return if (looksLikeCode(v)) v else null
-            }
+            if (eq > 0 && pair.substring(0, eq) == "code") return pair.substring(eq + 1)
         }
         return null
     }
 
+    /**
+     * Whether a URL the system handed the app is THIS server's invitation route: the scheme, host and
+     * port of [baseUrl], no user, the path exactly `/activate` -- the manifest's filter, so
+     * `/activate/approval/…` and the wizard's other routes are not. Says nothing about the code:
+     * [carriesCode] says whether there is one, [from] reads it.
+     */
+    fun isLink(url: String, baseUrl: String): Boolean {
+        val read = parseAbsolute(url) ?: return false
+        val base = parseAbsolute(baseUrl) ?: return false
+        return read.scheme.equals(base.scheme, ignoreCase = true) && read.host.equals(base.host, ignoreCase = true) &&
+            effectivePort(read) == effectivePort(base) && read.rawPath == PATH
+    }
+
     private fun looksLikeCode(s: String): Boolean =
         s.length == LEN && s.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
+}
+
+/**
+ * WHERE AN INVITATION LINK GOES (user decision 2026-12-11; the iOS twin's AppModel.open and
+ * ActivationModel.takesActivationLink). Pure, so the rule is a unit test.
+ *
+ * [route]: a link that names no code ([InviteCode.carriesCode]) is the BROWSER wizard's own page,
+ * in every state: the filter cannot look at the query on Android 14 and older (the manifest is all
+ * it reads), and Chrome hands a same-host link to the app when the page it leaves has no app
+ * handler -- /activate/approval's Back link and redirects to /activate?step=3 do exactly that
+ * (internal/handler/activateapproval.go). Taken as a paste it would say "That isn't an activation
+ * link", stop the browser's wizard and tear down the app's. A link with a code: the activation
+ * wizard takes it -- as a paste on "Set up this phone" -- while an activation screen is showing or
+ * the phone has no device at all ([Route.WIZARD]); a phone with a device, outside the wizard,
+ * hands it to the browser ([Route.BROWSER]), where it went before /activate was an App Link (user
+ * decision 2026-12-11): the wizard has no Back to the staff screens, and while it is open a plaque
+ * touch would be the NEW activation's, not the working device's clock-in. Null is anything that is
+ * not this server's invitation route -- a plaque or a live QR URL above all, whatever the screen,
+ * keeps its own route. [activated] is asked only for a link with a code.
+ *
+ * [takesOver]: an invitation in a wizard that is already working. An answer in flight ([busy])
+ * decides the screen, as for a plaque (the person opens the link again if they meant to); the
+ * invitation the wizard already holds keeps its place; any other -- or a code that cannot be
+ * read -- replaces it, as Back to "Set up this phone" and a new paste would. A link that names no
+ * code never does.
+ */
+object InviteArrival {
+    enum class Route { WIZARD, BROWSER }
+
+    fun route(url: String, baseUrl: String, inActivation: Boolean, activated: () -> Boolean): Route? = when {
+        !InviteCode.isLink(url, baseUrl) -> null
+        !InviteCode.carriesCode(url) -> Route.BROWSER
+        inActivation || !activated() -> Route.WIZARD
+        else -> Route.BROWSER
+    }
+
+    fun takesOver(busy: Boolean, held: String?, url: String, baseUrl: String): Boolean =
+        !busy && InviteCode.carriesCode(url) && (held == null || held != InviteCode.from(url, baseUrl))
 }
 
 /**

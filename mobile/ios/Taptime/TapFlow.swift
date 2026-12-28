@@ -298,6 +298,10 @@ final class TapModel: ObservableObject {
     /// answer -- unless the answers' clock was days from the phone's, which is the phone's clock.
     /// Offline, or any other failure, the stored name and the direction-neutral "Tap" stand:
     /// being unreachable is not being signed out, and the press itself says what happened.
+    ///
+    /// The NFC reader is NOT asked here (App Store review, Guideline 5.6, 1.0.0 (2)): a device
+    /// without one still opens Today, My hours and Settings -- the privacy policy and "Delete my
+    /// account" among them. Only the plaque button asks, and its answer is a banner on Today.
     func home() async {
         guard let d = device, !sending else {
             return
@@ -305,10 +309,6 @@ final class TapModel: ObservableObject {
         generation += 1
         let gen = generation
         pressing = false
-        guard reader.isAvailable else {
-            screen = .problem(Problem(copy: TapCopy.Problems.noReader, retry: false))
-            return
-        }
         screen = .loading
         do {
             let me = try await client.me(d.identity)
@@ -365,6 +365,13 @@ final class TapModel: ObservableObject {
         guard case .tap(let view, _) = screen, !pressing, let d = device else {
             return
         }
+        // M16-15 hand-off 1: the reader is asked BEFORE a session is opened -- and before the
+        // location is asked for, since a press that cannot read the plaque records nothing. Without
+        // one, Today stays and says so in its banner (App Store review, Guideline 5.6).
+        if view.source == .home, !reader.isAvailable {
+            screen = .tap(view, problem: TapCopy.Problems.noReader)
+            return
+        }
         generation += 1
         let gen = generation
         pressing = true
@@ -379,13 +386,7 @@ final class TapModel: ObservableObject {
             context = ctx
             opened = link
         case .home:
-            // M16-15 hand-off 1: the reader is asked BEFORE a session is opened (iPhone 6s/SE run
-            // iOS 15 and have none).
-            guard reader.isAvailable else {
-                pressing = false
-                screen = .problem(Problem(copy: TapCopy.Problems.noReader, retry: false))
-                return
-            }
+            // The reader was asked above, before the location.
             let read = await readPlaque()
             guard gen == generation else { return }
             let url: URL

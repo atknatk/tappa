@@ -64,8 +64,9 @@ object PairingCode {
 // THE APP'S ACTIVATION, ADR 0026's two steps for a device key (ADR 0045 §2.3; the server side is
 // internal/handler/appactivate.go):
 //
-//	code       the person pastes the invitation link (Q40: the link opens the browser, not
-//	           the app); InviteCode reads the code out of it
+//	code       the person pastes the invitation link, or (since 2026-12-11, Q40's second half
+//	           reversed) the link opens the app as an App Link and lands here as if pasted;
+//	           InviteCode reads the code out of it
 //	lookup     the consent screen's facts -- employer, person, venue, Wi-Fi, brand -- spends nothing
 //	bind       "Agree and continue": a NEW Keystore key, its public point and the consent. The
 //	           server records the consent bound to THIS key and a challenge it drew; nothing is
@@ -310,8 +311,16 @@ class ActivationFlow(
         }
     }
 
-    /** Drops a bind the person walked away from (Back, a new code): its key is never used. */
-    fun abandon(p: PendingActivation) = drop(p.key.alias)
+    /**
+     * Drops a bind the person walked away from (Back, a new code): its key is never used -- unless
+     * it already is this phone's device. The waiting screen's poll answers "approved" whatever is on
+     * screen by then (M16-23), and a new invitation link can leave that screen while a poll is out:
+     * the abandon then runs after the poll on the one worker and must not take the new device's key.
+     */
+    fun abandon(p: PendingActivation) {
+        if (state.active()?.keyAlias == p.key.alias) return
+        drop(p.key.alias)
+    }
 
     // Deleting a key is clean-up: an entry the Keystore refuses to delete now is an unused key,
     // never a reason to fail an activation that the server has already completed.

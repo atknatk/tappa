@@ -8,8 +8,9 @@ import SwiftUI
 //                    predicted direction only, the small "Not right? …". The person's name is the
 //                    largest text on it: on a phone that two people share, the app says whose tap
 //                    this is before anything is recorded (ADR 0045, the accepted shared-phone risk).
-//   the result       NO button. "All done — you can close the app." The next record needs a new
-//                    touch of the plaque.
+//   the result       "All done — you can close the app." The next record needs a new touch of
+//                    the plaque. Under it ONE button, "Go to Today" (App Store review, 2026-12-11):
+//                    the staff home, where the return to the front would land; Taptime's green.
 //   a problem        "Try again" where a retry can change something; "Open in browser" only where
 //                    the plaque URL is unspent (TapFlow.swift says when).
 //
@@ -23,6 +24,8 @@ import SwiftUI
 struct TapRootView: View {
     @ObservedObject var model: TapModel
     let staff: StaffModel
+    /// The result's "Go to Today" (AppModel.goToToday).
+    let toToday: () -> Void
 
     var body: some View {
         switch model.screen {
@@ -37,7 +40,7 @@ struct TapRootView: View {
         case .tap(let view, let problem):
             TapScreen(model: model, view: view, problem: problem)
         case .result(let r):
-            TapResultScreen(result: r)
+            TapResultScreen(result: r, toToday: toToday)
         case .problem(let p):
             TapProblemScreen(model: model, problem: p)
         }
@@ -117,9 +120,11 @@ struct TapScreen: View {
 
 struct TapResultScreen: View {
     let result: TapModel.Result
+    let toToday: () -> Void
 
     var body: some View {
-        ScreenFrame(look: BrandLook(.taptime)) {
+        let look = BrandLook(.taptime)
+        ScreenFrame(look: look) {
             Docket {
                 if !result.venue.isEmpty {
                     DocketLabel(text: result.venue)
@@ -152,6 +157,9 @@ struct TapResultScreen: View {
                     .font(Typeface.display(16))
                     .foregroundColor(Palette.ink.opacity(0.7))
             }
+            // Every verdict, flag and reject included: none of them has another way on. Never the
+            // accent -- the result is Taptime's (§9).
+            PrimaryButton(title: TapCopy.Result.toToday, look: look, action: toToday)
         }
     }
 }
