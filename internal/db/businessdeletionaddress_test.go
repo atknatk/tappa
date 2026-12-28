@@ -60,9 +60,11 @@ func TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart(t *testing.T) {
 		app bool
 		sql string
 	}
+	// approved proves the operator's approval was written (approved_at), so a row that reads "open" after an
+	// approve step is the approved state, not a request the approval missed.
 	type want struct {
-		open, completed, cancelled, pending bool
-		attempts                            int16
+		open, approved, completed, cancelled, pending bool
+		attempts                                      int16
 	}
 	// onFile and done are the list's two predicates: NoAddressOnFile ("No email address on file") and
 	// CompletedWithoutAddress ("Completed, no confirmation sent (no address)").
@@ -74,15 +76,15 @@ func TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart(t *testing.T) {
 		onFile, done bool
 	}{
 		{"open, no address", false, nil, want{open: true}, true, false},
-		{"approved, no address", false, []step{{false, approve}}, want{open: true}, true, false},
+		{"approved, no address", false, []step{{false, approve}}, want{open: true, approved: true}, true, false},
 		{"open, an address held", true, nil, want{open: true, pending: true}, false, false},
-		{"completed, no address", false, []step{{false, approve}, {true, complete}}, want{completed: true}, false, true},
+		{"completed, no address", false, []step{{false, approve}, {true, complete}}, want{approved: true, completed: true}, false, true},
 		{"completed after a successful send", true, []step{{false, approve}, {true, complete}, {true, sentSend}},
-			want{completed: true, attempts: 1}, false, false},
+			want{approved: true, completed: true, attempts: 1}, false, false},
 		{"completed, the confirmation pending", true, []step{{false, approve}, {true, complete}, {true, failedSend}, {true, failedSend}},
-			want{completed: true, pending: true, attempts: 2}, false, false},
+			want{approved: true, completed: true, pending: true, attempts: 2}, false, false},
 		{"completed, the confirmation failed at 5 tries", true, []step{{false, approve}, {true, complete}, {true, giveUp}},
-			want{completed: true, attempts: 5}, false, false},
+			want{approved: true, completed: true, attempts: 5}, false, false},
 		{"cancelled", true, []step{{false, cancel}}, want{cancelled: true}, false, false},
 	}
 	ids := make(map[uuid.UUID]int, len(cases))
@@ -143,7 +145,7 @@ func TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart(t *testing.T) {
 			t.Errorf("%s: the read did not return the request", cs.name)
 			continue
 		}
-		g := want{open: r.Open(), completed: r.CompletedAt != nil, cancelled: r.CancelledAt != nil,
+		g := want{open: r.Open(), approved: r.ApprovedAt != nil, completed: r.CompletedAt != nil, cancelled: r.CancelledAt != nil,
 			pending: r.ConfirmPending, attempts: r.ConfirmAttempts}
 		if g != cs.want {
 			t.Errorf("%s: the read says %+v, want %+v", cs.name, g, cs.want)
