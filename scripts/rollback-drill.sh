@@ -1661,6 +1661,7 @@ e5_refused() {
 	case $code in
 	500) ;;
 	000 | 5??) blocked "write 4 ($label)" "$mark" "the old binary answered $code, want 500 (00188's refusal through the old handler's default branch)" ;;
+	4??) die "write 4 ($label): the write was refused before reaching the database (HTTP $code), want 500 from 00188's belt" ;;
 	*) die "write 4 ($label): the old binary answered $code, want 500 -- 00188 did not refuse the write (the belt did not hold)" ;;
 	esac
 	grep -qF 'We could not save that' "$page" || die "write 4 ($label): the 500 does not draw the old binary's write-failed page"
@@ -1669,7 +1670,11 @@ e5_refused() {
 		printf '%s\n' "$lines" >&2
 		die "write 4 ($label): no ERROR line since the write carries SQLSTATE 23514 and the belt's sentence '$sentence'"
 	}
-	other=$(printf '%s\n' "$lines" | grep -vF 'SQLSTATE 23514' | { grep -vE 'msg=http\.request .*(^| )status=500( |$)' || true; })
+	# Only the handler's line with this belt's own sentence and the access record are expected: another 23514 line, or
+	# an access record of another status, is unexpected. (No "msg=http\.request .*(^| )status=500": the space after
+	# request is the only one before status=500, so that pattern never matched -- run 52278001910.)
+	other=$(printf '%s\n' "$lines" | awk -v s="$sentence" '!(index($0, "SQLSTATE 23514") && index($0, s))' |
+		{ grep -vE 'msg=http\.request( .*)? status=500( |$)' || true; })
 	[ -z "$other" ] || {
 		printf '%s\n' "$other" >&2
 		die "write 4 ($label): the refusal logged ERROR lines besides the handler's line and the access record"
