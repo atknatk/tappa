@@ -584,7 +584,7 @@ yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı y
   (`TestBusinessEraser_NamesNoRecordAndNoPlaqueTable`); `audit_log`'a yalnız satır eklenir (iz satırları); `tenants` satırında yalnız
   `staff_password_signin` yazılır, satırın geri kalanı dokunulmaz. İzin kayıtlarının notları bu kartta silinmez — hukukçu turunun sorusu.
 - **K6 satırı:** silinmez, değerleri NULL'a çekilir (S6'nın emsali; 00187'nin notu: silmek ya da boşaltmak hukukçunun sorusu).
-- **Yeniden deneme:** 40001 ve 40P01 işlemi geri alır; işlem en çok 5 kez, artan beklemeyle (50/200/450/800 ms) baştan başlar; her yeniden deneme
+- **Yeniden deneme:** 40001 ve 40P01 işlemi geri alır; işlem en çok 5 kez, artan, rastgele paylı beklemeyle (tavanlar 50/200/450/800 ms, her biri tavanının yarısı ile kendisi arasında: [25, 50], [100, 200], [225, 450], [400, 800] ms) baştan başlar; her yeniden deneme
   bir log satırıdır (yalnız sınıf ve deneme), tamamlanma satırı deneme sayısını taşır (`attempts`). Varsayılan bekleme bağlıdır
   (`TestBusinessEraser_TheDefaultWaitIsTheBackoff`: sıfır bekleyen bir mutant düşer).
 - **Faturalama (ölçüldü, değişmedi):** silici her çalışan satırını arşivler (`deactivated_at = now()`); `tappa_employee_is_billable` (00138)
@@ -603,4 +603,4 @@ yazının yetkisi bugün vardır (privcatalog'dan ölçüldü), yeni tanımcı y
 - **Kaynak taramaları:** hiçbir `db/queries` ifadesi ve hiçbir `internal/store` dizgisi iki kimlik fonksiyonunu ya da `'erasure'` kaynağını
   anmaz (`TestBusinessEraser_NoQueryNamesTheIdentityFunctionsOrTheSource`); kayıt ve plaket taraması silicinin kendi ve yeniden kullandığı
   bütün ifadeleri okur (`TestBusinessEraser_NamesNoRecordAndNoPlaqueTable`).
-- **Metin:** `Deleted person` (çalışan ve üyelik satırlarının yer tutucu adı) kullanıcı onayı bekler (`docs/plan/q13-approved-texts.md`).
+- **Metin:** `Deleted person` (çalışan ve üyelik satırlarının yer tutucu adı) KULLANICI tarafından 2026-12-27'de onaylandı (*"metinler"* EVET; `docs/plan/q13-approved-texts.md`).
