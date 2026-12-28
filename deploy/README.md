@@ -8079,7 +8079,8 @@ Hiçbir adım bugün koşulmadı: ne üretimde ne bir üretim kopyasında. Şema
 DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 - [ ] **1. İleri.** Kopya 00117'de ve eski binary'dedir. Yeni binary ile 00122–00180 uygulanır. Her dosyanın süresi Job logundan
       okunur; B13'ün ölçümü bu adımla birlikte alınabilir.
-      **Q13 (00181–00187) bu altı adımda yoktur**; CI provası da onları uygulamadı. Eksikler ve önerilen genişletme
+      **Q13 (00181–00188) bu altı adımda yoktur.** CI provası 00181–00187'yi uyguladı (koşular `52149782440`, `52157292074`,
+      `52162298996`; E5: e-posta 1, referans 1; ad, personel kodu ve kişisel alanlar 0), 00188'i henüz uygulamadı. Kapsam ve izleme işi
       `docs/legal/q13-gate-draft.md` §3'tedir (*"Eski binary yeni şemada — Q13"*, yukarıda).
 - [ ] **2. Anahtarlar kapalıyken geri.** Binary `main`'in imajına döner, şema kalır. Eski binary'de dokunuş, panel, `/v1/punches`,
       webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.
@@ -8108,7 +8109,8 @@ tablosu `TEMP`'tir), bu yüzden kapıya madde eklemez. Hazırlık olarak
 *"Q13 kuru sayımı"* (aşağıda, M16-63) yalnız sayar; süre seçmez, anonimleştirmez.
 
 **Kapının belgesi (Q13 S8, 2026-12-27):** `docs/legal/q13-gate-draft.md`. Kapının maddelerini ve sayılarını, avukatın ve KULLANICI'nın
-açık sorularını (her biri kimin kararı olduğuyla), metin onaylarının durumunu ve geri alma provasının 00181–00187 eksiklerini taşır.
+açık sorularını (her biri kimin kararı olduğuyla), metin onaylarının durumunu ve geri alma provasının 00181–00188 kapsamını (2026-12-27'nin eksikleri, 2026-12-28'in ölçümü, 00188'in
+izleme işi) taşır.
 Kişisel veri envanteri `docs/legal/data-inventory-draft.md`, operatör runbook'u `docs/legal/erasure-runbook-draft.md`. Q13 Faz F'den
 ayrı olarak kişisel veri taşıyan üç tablo ekler: `employee_passwords` ve `employee_password_links` (00182), `business_deletion_requests`
 (00185). Belge kapıyı açmaz ve hiçbir şeyi onaylamaz.
