@@ -25,15 +25,15 @@ metinleri `docs/plan/q13-approved-texts.md`.
 | G7 | Kişisel veri envanteri (Q13 + M17, tablo başına) | **taslak hazır** (S8); BİLİNMİYOR hücreleri S5 ve avukatla dolar | avukat okur | `docs/legal/data-inventory-draft.md` |
 | G8 | Operatör runbook'u, ortak dalın davranışıyla hizalı | **taslak hazır** (S8); S5 bölümü parti 27'de yazıldı | — | `docs/legal/erasure-runbook-draft.md` |
 | G9 | Eski binary × yeni şema (00181–00187), dosya dosya | **yazıldı** (kod okuması, ölçülmedi) | — | README *"Eski binary yeni şemada — Q13"* |
-| G10 | Geri alma provası 00181–00187'yi kapsıyor | **eksik**; genişletme önerisi §3'te, onay bekliyor | KULLANICI / koordinatör (prova dalı) | §3 |
+| G10 | Geri alma provası 00181–00188'i kapsıyor | **hazır** (prova dalında): 00181–00188 provada uygulandı; 00188'in E5(3)'ü koşu `52286322500`'de (`1712f76e`) ölçüldü, `eb4615e8`'de koşu `52292919737` yine yeşil. Operatör yüzeyi (E6) provanın dışında, adlı bedel | koordinatör (prova dalı; onay 2026-12-28) | §3; README *"Eski binary yeni şemada — Q13"* |
 | G11 | Reset ailesinin zamanlama testleri `main`'e gidecek uçta 3 ayrı koşuda yeşil | **bekliyor** (parti 25'in `main` koşulu) | koordinatör ölçer | `docs/plan/state.md` parti 25 |
 | G12 | Gizlilik politikası yayımlanmış ve saklama süresiyle hakları söylüyor (GDPR md. 13(2)(a), (b)) | **bekliyor**: üretimde *"not published yet"* (son ölçüm 2026-11-04; sonra yeniden ölçülmedi) | avukat → KULLANICI (operatörün yasal yayını) | `docs/plan/state.md`, aktivasyon 1. adım notu; `docs/legal/privacy-draft.md` |
 | G13 | `TAPPA_RETENTION_DAYS`'in değeri | **boş** (kapalı) | avukat süreyi verir, KULLANICI yazar (§2 soru 4) | README *"Q13 hukuk kapısı"* |
 | G14 | Ops rollerinin canlı daraltması (`scoped-access.sql`'in yeniden koşusu: `confirm_to`, `transaction_voids.reason`) | **ertelendi** | KULLANICI | `docs/plan/state.md` Q13-S2 satırı; envanterin ops notu |
 | G15 | ADR 0051 §2.9'un `.invalid` alıcı kuralı | **hazır** (parti 27, `q13-mail-invalid-recipient` @ `a26e19da`; CI 52146350761 yeşil, güvenlik gözü ONAY) | — | ADR 0051 §2.9 m. 9 sonu; `internal/mail/compose.go` |
 
-**Sayılar (2026-12-27, parti 27 ile).** 15 madde: 7'si hazır ya da yazıldı (G4, G5, G6, G7, G8, G9, G15), 8'i bekliyor, eksik ya da
-kapalı (G1, G2, G3, G10, G11, G12, G13, G14). Kapı ancak 15'i birlikte kapanınca açılabilir, ve o zaman da yalnız G2'nin sözüyle.
+**Sayılar (2026-12-28, parti 28 ile).** 15 madde: 8'i hazır ya da yazıldı (G4, G5, G6, G7, G8, G9, G10, G15), 7'si bekliyor,
+ertelendi ya da kapalı (G1, G2, G3, G11, G12, G13, G14). Kapı ancak 15'i birlikte kapanınca açılabilir, ve o zaman da yalnız G2'nin sözüyle.
 
 ## 2. Açık sorular — kim karar verir
 
