@@ -49,8 +49,7 @@ bir insanın `tappa_readonly` / `tappa_readwrite` ile db1'e ulaştığı tanıml
 yol da yazılı değildir.
 
 **BİLİNMİYOR (ops):** bugün db1'e bir insan nasıl ulaşıyor (SSH, tailnet, bastion, başka) · db1'in `pg_hba`'sı hangi
-kaynaktan hangi role izin veriyor · `tappa_readonly` / `tappa_readwrite` db1'de var mı, girişleri açık mı, parolaları
-2026-11-17'de verilenler mi · ops SQL'i bugün kim, hangi yoldan koşuyor.
+kaynaktan hangi role izin veriyor · `tappa_readonly` / `tappa_readwrite` db1'de var mı, girişleri açık mı · ops SQL'i bugün kim, hangi yoldan koşuyor.
 
 ### 1.2 Önerilen yol
 
@@ -134,8 +133,7 @@ Notlar:
 | `github-deployer` | deploy; `pods/exec` 2026-12-11'de kalktı | operatör, bir kez | `deploy/k8s/01-rbac.yaml:177-191` |
 | `tappa-db-access` (Secret) | iki insan rolünün parolası; `tappa-viewer` okuyamaz | operatör | `deploy/README.md:3562-3576` |
 
-**BİLİNMİYOR (ops):** `02-viewer-rbac.yaml` ve token Secret'ı kümede hâlâ uygulanmış mı; `tappa-db-access`'teki
-parolalar db1'deki rollerle eşleşiyor mu.
+**BİLİNMİYOR (ops):** `02-viewer-rbac.yaml` ve token Secret'ı kümede hâlâ uygulanmış mı.
 
 ## 3. Süre sınırı ve iz
 
@@ -210,8 +208,7 @@ ile **herhangi bir işletme için**, o işletmenin bir `admin_users` satırını
 - tek açık talep indeksi (`00185:158`) işletmenin sahibinin gerçek talebini 23505 ile engeller;
 - onay e-postası gidecek bir adres yoktur;
 - talebin onayı yine operatörün `op_*` yolundan geçer ve `operator_audit_log`'a yazılır — yani silme kendiliğinden
-  ilerlemez. Operatör ekranının adressiz talebi ayırt edip etmediği: **BİLİNMİYOR** (depodan bu taslakta okunmadı; ops /
-  geliştirici).
+  ilerlemez. Operatör ekranı adressiz talebi bugün **ayırt etmez** (kod okuması, ölçülmedi — §8 B12).
 
 Seçenekler: (a) olduğu gibi bırak, ADR 0048 §5'e sayılı sınır olarak yaz; (b) betikte `business_deletion_requests`'in
 INSERT'ini `tappa_readwrite`'tan tümüyle geri al (`completed_at` UPDATE'i gibi adlı bir istisna; yeni bir son koşul).
@@ -260,7 +257,7 @@ Görevdeki satır numaraları eski bir ağaçtandı; aşağıdakiler bu dalın g
 ADR 0048 §6'nın sırası değişmez, araç değişir: (1) `ALTER ROLE tappa_readonly NOLOGIN; ALTER ROLE tappa_readwrite
 NOLOGIN;` (2) `pg_terminate_backend(pid, 5000)` + `still_connected = 0` okuması — ikisi `tappa_owner` olarak ops'un db1
 yolundan (§1.3); (3) seçenek A'da alıcının ACL satırı silinir (KULLANICI), B'de token Secret'ı silinir. Rolleri DROP
-etmek yine önerilmez (ADR 0048 §2.1). **BİLİNMİYOR (KULLANICI):** Tailscale ACL değişikliğinin mevcut bir bağlantıyı
+etmek yine önerilmez (ADR 0048 §2.1). **BİLİNMİYOR (ops):** Tailscale ACL değişikliğinin mevcut bir bağlantıyı
 kesip kesmediği — ölçülmeden *"anında kapanır"* yazılmaz (ADR 0048'in token dersi).
 
 ## 7. Açık sorular
@@ -297,7 +294,7 @@ Her biri: kime, soru, öneri.
 |---|---|---|
 | B1 | Bir insanın bugün db1'e ulaştığı yol | ops |
 | B2 | db1'in `pg_hba`'sı | ops |
-| B3 | `tappa_readonly` / `tappa_readwrite` db1'de var mı, LOGIN mi, parolaları | ops |
+| B3 | `tappa_readonly` / `tappa_readwrite` db1'de var mı, LOGIN mi | ops |
 | B4 | `tappa_owner` db1'de süper kullanıcı mı, rolleri kim yarattı; `tappa_app` / `tappa_operator`'ın girişini kim açtı | ops |
 | B5 | Eski StatefulSet ve PVC kümede duruyor mu | ops |
 | B6 | `02-viewer-rbac.yaml` ve token Secret'ı kümede uygulanmış mı | ops |
@@ -305,7 +302,18 @@ Her biri: kime, soru, öneri.
 | B8 | db1'deki PostgreSQL sürümü; `VALID UNTIL` / `idle_session_timeout`'un orada davranışı | ops |
 | B9 | db1'in Postgres log ayarları, yeri, toplanması, okuyucuları | ops |
 | B10 | Kubernetes API audit log'u | ops |
-| B11 | Tailscale bağlantı log'u ve ACL değişikliğinin açık bağlantıyı kesip kesmediği | KULLANICI |
-| B12 | Operatör ekranının adressiz silme talebini ayırt edip etmediği | ops / geliştirici |
+| B11 | Tailscale bağlantı log'u ve ACL değişikliğinin açık bağlantıyı kesip kesmediği | ops |
+| B12 | ~~Operatör ekranının adressiz silme talebini ayırt edip etmediği~~ — **cevaplandı** (aşağıda) | geliştirici |
 | B13 | db1'de geri yükleme (B YOLU) yolu | ops |
 | B14 | Ops SQL'inin db1'e bugünkü bağlantı yolu | ops |
+
+**B12'nin cevabı (geliştirici, kod okuması — ölçülmedi, 2026-12-28).** Operatör ekranı (`/operator/deletions`) adressiz
+bir talebi **ayırt etmez**: liste satırın durumunu `confirm_pending` (`confirm_to IS NOT NULL`) ve `confirm_attempts`'tan
+seçer (`internal/handler/operator/deletions.go:303-314`, `internal/db/operatordeletion.go:77-84`); *"Completed, confirmation
+not sent"* yalnız adres hâlâ duruyorken, *"confirmation failed"* yalnız 5 denemede çıkar, adressiz açık talep hiçbir işaret
+taşımaz ve adressiz tamamlanmış talep düz *"Completed <tarih>"* okunur. Düzeltme 2026-12-28'de ayrı, küçük bir değişiklik
+olarak kararlaştırıldı (dal `op-deletion-no-address`); Parti 28'e girmez.
+
+**Koordinatörün iki düzeltmesi (2026-12-28).** (1) Parola karşılaştırma sorusu kaldırıldı (§1.1, §2.2, B3): sırlar
+okunmaz, bu yüzden bir parolanın verilenle aynı olup olmadığı bu taslağın sorusu değildir. (2) B11 KULLANICI'dan alındı
+(§6'daki aynı BİLİNMİYOR ile birlikte ops'a yazıldı).
