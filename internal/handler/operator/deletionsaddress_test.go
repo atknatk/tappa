@@ -3,9 +3,6 @@ package operator_test
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -126,63 +123,4 @@ func TestOperatorDeletions_TheListNamesARequestWithNoAddress(t *testing.T) {
 			}
 		})
 	}
-}
-
-// renderDirEnv names the directory TestOperatorDeletions_RenderTheListForReview writes into; unset, the test skips.
-const renderDirEnv = "TAPPA_OPERATOR_RENDER_DIR"
-
-// TestOperatorDeletions_RenderTheListForReview writes /operator/deletions, drawn with every case of
-// addressCases (fabricated businesses), as deletions.html beside the built stylesheet and the fonts it names, so the
-// page opens from the directory with no server. It runs only when renderDirEnv is set (CI's review step, after
-// `make css`); the page is the handler's own answer, with the stylesheet's and the fonts' paths made relative.
-func TestOperatorDeletions_RenderTheListForReview(t *testing.T) {
-	dir := os.Getenv(renderDirEnv)
-	if dir == "" {
-		t.Skip(renderDirEnv + " not set: nothing to render")
-	}
-	root := filepath.Join("..", "..", "..")
-	css, err := os.ReadFile(filepath.Join(root, "web", "static", "css", "app.css"))
-	if err != nil {
-		t.Fatalf("the built stylesheet (make css): %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "fonts"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	fonts, err := filepath.Glob(filepath.Join(root, "web", "static", "fonts", "*.woff2"))
-	if err != nil || len(fonts) == 0 {
-		t.Fatalf("the fonts: %v (%d found)", err, len(fonts))
-	}
-	for _, f := range fonts {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "fonts", filepath.Base(f)), b, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	css = []byte(strings.ReplaceAll(string(css), "/static/fonts/", "fonts/"))
-	if err := os.WriteFile(filepath.Join(dir, "app.css"), css, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	g := newRig(t)
-	live := g.signIn(g.active())
-	for _, c := range addressCases(time.Now()) {
-		g.deletions.rows = append(g.deletions.rows, c.row)
-	}
-	w := g.get("/operator/deletions", live)
-	if w.Code != http.StatusOK {
-		t.Fatalf("GET /operator/deletions: %d", w.Code)
-	}
-	link := regexp.MustCompile(`href="/static/css/app\.css[^"]*"`)
-	page := w.Body.String()
-	if !link.MatchString(page) {
-		t.Fatal("PREMISE: the page does not link /static/css/app.css")
-	}
-	page = link.ReplaceAllString(page, `href="app.css"`)
-	if err := os.WriteFile(filepath.Join(dir, "deletions.html"), []byte(page), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("wrote %s", filepath.Join(dir, "deletions.html"))
 }

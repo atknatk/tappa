@@ -13,10 +13,14 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart: each state is written by the role that writes it in
-// the product -- the request (confirm_to NULL from its INSERT, or the owner's address) and the completion and the
-// sends by tappa_app, the approval and the cancellation in the owner's stead of the operator's definer -- and read
-// back through the ticketed read. A request born without an address reads confirm_pending false and
+// TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart: each state is written and read back through the
+// ticketed read. The approval and the cancellation are the operator's own calls (op_approve_business_deletion,
+// op_cancel_business_deletion as tappa_operator, on the live session); the completion and the sends are tappa_app's,
+// as the eraser and the (not yet built) sender would write them. ONE NAMED DEVIATION: the address-less request is
+// inserted by tappa_app with confirm_to NULL. In production the writer that births one is tappa_readwrite's copied
+// INSERT, which exists only where deploy/db/scoped-access.sql has been run; in dev and CI that role holds no grant,
+// and the owner's own request (tenant.BusinessDeletions.Request) always names an address. The row is the same either
+// way: 00185's INSERT trigger stamps it alike. A request born without an address reads confirm_pending false and
 // confirm_attempts 0 while open and once completed; a completed request whose address a successful send cleared
 // reads confirm_pending false with its send counted; a pending, a failed and a cancelled request read as 00185
 // says; and the list's two predicates name the address-less request and no other. The ticket comes from a
@@ -39,8 +43,9 @@ func TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart(t *testing.T) {
 	defer func() { _ = read.Rollback(context.Background()) }()
 
 	const (
-		approve = `UPDATE business_deletion_requests SET approved_at = now() WHERE id = $1`
-		cancel  = `UPDATE business_deletion_requests SET cancelled_at = now() WHERE id = $1`
+		// The operator's two writes, as tappa_operator: ($1 session, $2 tenant, $3 request).
+		approve = approveBusinessDeletionSQL
+		cancel  = cancelBusinessDeletionSQL
 		// The eraser's last write (db/queries/businesserase.sql CompleteBusinessDeletionRequest), as tappa_app.
 		complete = `UPDATE business_deletion_requests SET completed_at = now() WHERE id = $1`
 		// §2.9.10's sends, as tappa_app: a failed send counts; a successful one counts and clears the address.
@@ -99,7 +104,7 @@ func TestBusinessDeletion_TheReadTellsARequestWithNoAddressApart(t *testing.T) {
 					return err
 				})
 			} else {
-				_, err = read.Exec(lctx, s.sql, id)
+				err = opExecAs(t, lctx, read, "tappa_operator", s.sql, live.hash, b.tenant, id)
 			}
 			if err != nil {
 				t.Fatalf("%s: %s: %v", cs.name, s.sql, err)

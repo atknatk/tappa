@@ -6,8 +6,7 @@
 # Node YOK (CLAUDE.md §1): tailwind standalone ikilisi `make tools` ile iner;
 # `actions/setup-node`/npm/node adimi KULLANILMAZ. Yalnizca birinci-parti
 # action'lar (checkout, setup-go, setup-java), major tag ile pinli (Q25(b)'nin CI karsiligi);
-# actions/cache (2026-12-21, CI verimliligi P3) daha sikisi: tam commit SHA ile; actions/upload-artifact
-# (2026-12-28, operator ekraninin incelemeye cizimi) da tam commit SHA ile.
+# actions/cache (2026-12-21, CI verimliligi P3) daha sikisi: tam commit SHA ile.
 name: ci
 
 # Kural her PUSH ve her PR'da zorlanir (kartin "her push" ifadesi).
@@ -327,28 +326,6 @@ jobs:
         # Son adim, `make gen`/`make fmt` ciktisinin (uretilen dosyalar) commit
         # edildigini de dogrular — commit edilmemisse CI kirmizi (istenen).
         run: make check
-
-      - name: The operator's deletion list, rendered for review (op-deletion-no-address)
-        # Writes /operator/deletions -- the handler's own answer for fabricated requests, one of each state the list
-        # tells apart -- beside the stylesheet `make css` built above and the fonts it names, so a reviewer can open
-        # it from the artifact with no server (internal/handler/operator/deletionsaddress_test.go). No database, no
-        # -race: the operator rig is in memory. It gates nothing (continue-on-error); under `!cancelled()` so it
-        # renders on a red run too.
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        env:
-          TAPPA_OPERATOR_RENDER_DIR: ${{ runner.temp }}/operator-render
-        run: go test -count=1 -run '^TestOperatorDeletions_RenderTheListForReview$' ./internal/handler/operator/
-
-      - name: Upload the operator render
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: operator-deletions-render
-          path: ${{ runner.temp }}/operator-render
-          if-no-files-found: warn
-          retention-days: 7
 
       - name: The sandbox build (make check-sandbox)
         # M11 API-11 (ADR 0028 §11): the sandbox server is the same source built with `-tags
