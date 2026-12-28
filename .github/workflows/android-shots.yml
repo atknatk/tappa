@@ -1,0 +1,211 @@
+# Android staff app 1.0: screenshots of every screen the DEBUG screenshot mode draws, on an emulator,
+# at two phone widths (2026-12-28). Started by a push to android-shots or by hand (workflow_dispatch)
+# -- no pull request, no other branch, no schedule -- so no fork pull request can start it. The push
+# trigger exists only because workflow_dispatch needs the file on the default branch (the
+# coordinator's decision, 2026-12-28, as ios-ui.yml): when this file lands on main, the trigger goes
+# back to workflow_dispatch only.
+#
+# THE RUNNER is the STANDARD GitHub-hosted ubuntu-latest: free for public repositories. Never a
+# larger runner (those are billed for public repositories too), never a self-hosted one.
+#
+# FIRST-PARTY ACTIONS ONLY, pinned as ci.yml pins them (checkout, setup-java; upload-artifact in the
+# same major-tag form). No emulator action: the SDK parts come from the runner image's sdkmanager
+# (ci.yml's android job), the emulator is started by hand with KVM enabled by the documented udev
+# rule.
+#
+# THE APK is the Play build's source: versionCode 3 was built from a2a1fdd3, and the step "Same
+# src/main as the Play build" fails the run if mobile/android/app/src/main differs from that commit.
+# The debug variant adds only src/debug -- the screenshot activity (ScreenshotActivity.kt) and its
+# manifest entry; see mobile/android/README.md, "Store screenshots".
+#
+# DATA: invented only ("Alex Morgan" at "Taptime Demo", place "Front door"); the activity makes no
+# request, opens no key, reads no location and writes nothing. The artifact is public. No secret is
+# read: no `secrets.*`, no environment, no signing (the debug key Gradle makes on the runner).
+#
+# THEME: the app is light only (res/values/themes.xml, tappa-brand: no dark theme). The extra
+# "systemdark" pass turns the PHONE's dark mode on to show the app still draws light.
+name: android-shots
+
+on:
+  # Back to workflow_dispatch only when this file lands on main (see the header).
+  push:
+    branches: [android-shots]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-shots-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Same src/main as the Play build (a2a1fdd3, versionCode 3)
+        run: |
+          git diff --exit-code --stat a2a1fdd3 HEAD -- mobile/android/app/src/main
+          git diff --stat a2a1fdd3 HEAD -- mobile/android
+          grep -n 'versionCode\|versionName' mobile/android/app/build.gradle.kts
+          echo "building from $(git rev-parse HEAD)"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Gradle 9.7.1 (checksum-verified)
+        env:
+          GRADLE_SHA256: acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a
+        run: |
+          curl -fsSL --retry 3 --max-time 300 -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-9.7.1-bin.zip
+          echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-9.7.1/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/gradle-9.7.1/bin/gradle" --version
+
+      - name: Android SDK (build parts, emulator, system image)
+        # API 35 Google APIs x86_64: SDK_INT >= 33, so Settings shows its language row as on the
+        # phones the store targets.
+        env:
+          SYSTEM_IMAGE: system-images;android-35;google_apis;x86_64
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" || true
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | timeout 5m "$sdk" --licenses > /dev/null || true
+          timeout 15m "$sdk" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "emulator" "$SYSTEM_IMAGE"
+          df -h /
+
+      - name: Build the debug APK
+        working-directory: mobile/android
+        run: |
+          timeout 30m gradle --console=plain --no-daemon assembleDebug
+          ls -l app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Emulator and screenshots
+        env:
+          SYSTEM_IMAGE: system-images;android-35;google_apis;x86_64
+          OUT: ${{ runner.temp }}/android-shots
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          mkdir -p "$OUT/png" "$OUT/logs"
+
+          # Every adb call is bounded: a wedged emulator must not hold the runner to the job cap.
+          a() { timeout 60s adb "$@"; }
+
+          # A 1080x2400 phone at 420 dpi (Pixel 6's panel); the narrow variant only changes the
+          # density, so both variants have the same pixels.
+          echo no | timeout 2m "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n shots -k "$SYSTEM_IMAGE" --force
+          cfg="$HOME/.android/avd/shots.avd/config.ini"
+          sed -i '/^hw\.lcd\.\(width\|height\|density\)=/d; /^hw\.ramSize=/d; /^hw\.keyboard=/d' "$cfg"
+          printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=3072\nhw.keyboard=no\n' >> "$cfg"
+
+          nohup emulator -avd shots -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -no-boot-anim \
+            -camera-back none -camera-front none > "$OUT/logs/emulator.log" 2>&1 &
+          timeout 5m adb wait-for-device
+          timeout 10m bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 5; done'
+          echo "booted"
+          for k in window_animation_scale transition_animation_scale animator_duration_scale; do a shell settings put global "$k" 0; done
+          a shell wm size
+          a shell wm density
+
+          timeout 5m adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
+
+          demo() {
+            a shell settings put global sysui_demo_allowed 1
+            a shell am broadcast -a com.android.systemui.demo -e command enter > /dev/null
+            a shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941 > /dev/null
+            a shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false > /dev/null
+            a shell am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4 > /dev/null
+            a shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false > /dev/null
+          }
+
+          n=0
+          cap() { # cap <variant> <name>
+            n=$((n + 1))
+            f="$OUT/png/$(printf '%02d' "$n")-$1-$2.png"
+            timeout 60s adb exec-out screencap -p > "$f"
+            echo "$(basename "$f") $(file -b "$f")"
+          }
+
+          # Scrolls the shell's content to its end: drags from above the tab bar, then waits for
+          # the overscroll to settle.
+          bottom() {
+            for _ in 1 2 3 4 5; do a shell input swipe 540 1800 540 500 250; sleep 0.5; done
+            sleep 2
+          }
+
+          shoot() { # shoot <variant> <shot...>
+            v=$1; shift
+            for s in "$@"; do
+              a shell am start -S -W -n mt.taptime.app/.ScreenshotActivity -e shot "$s" > /dev/null
+              sleep 3
+              cap "$v" "$s"
+              case "$s" in
+                today|hours|settings) bottom; cap "$v" "$s-bottom" ;;
+              esac
+            done
+          }
+
+          all="tap result today missing hours settings"
+
+          # Narrow: 1080x2400 at 480 dpi = 360x800 dp.
+          a shell wm density 480; sleep 3; demo
+          shoot narrow360x800 $all
+
+          # Wide: 1080x2400 at 420 dpi = 411x914 dp.
+          a shell wm density 420; sleep 3; demo
+          shoot wide411x914 $all
+
+          # The phone in dark mode, the app (light only) unchanged.
+          a shell cmd uimode night yes; sleep 3; demo
+          shoot systemdark-wide411x914 today hours settings
+          a shell cmd uimode night no
+
+          ls -l "$OUT/png"
+          echo "screenshots: $(ls "$OUT/png" | wc -l)"
+
+      - name: Logs on failure
+        if: failure()
+        env:
+          OUT: ${{ runner.temp }}/android-shots
+        run: |
+          mkdir -p "$OUT/logs"
+          timeout 60s "$ANDROID_HOME/platform-tools/adb" logcat -d -b crash -b main > "$OUT/logs/logcat.txt" 2>&1 || true
+          tail -50 "$OUT/logs/emulator.log" || true
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-shots
+          path: ${{ runner.temp }}/android-shots/png
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-shots-logs
+          path: ${{ runner.temp }}/android-shots/logs
+          retention-days: 7
+          if-no-files-found: ignore
