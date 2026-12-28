@@ -3486,7 +3486,7 @@ kez koşup aynı sonucu ölçer).
   rolden birinin tablo düzeyi SELECT'i olmayan her tabloyu okur. Varsayılan yetki `tappa_owner`'ın yarattığı her tabloya ikisine
   de SELECT verir; bu yüzden ilk koşudan sonra SELECT'siz bir tablo bilerek geri alınmıştır. O tablo listede (ya da `tags`)
   değilse koşu adıyla reddeder: listeye ekle (tek yer: betiğin başındaki `scoped_access.withheld`) ya da iki role bilerek `GRANT
-  SELECT` ver ve yeniden koş. Varsayılan yetkinin kapsamadığı bir rolün tablosu da aynı biçimde, sahibiyle birlikte reddedilir.
+  SELECT` ver ve yeniden koş. Varsayılan yetkinin kapsamadığı bir rolün tablosu da aynı biçimde, sahibiyle birlikte reddedilir. Serbest metin sütunlu iki tablo (`transaction_voids`, `business_deletion_requests`) tablo düzeyinde atlanır ve sütun sütun okunur: geri tutulan sütun dışında iki rolden birinin SELECT'i olmayan her sütun (bir `REVOKE` ya da koşudan sonra eklenmiş bir sütun) aynı biçimde, adıyla reddedilir (`scopedaccess_test.go` (k)).
   Kontrol yalnız önceki bir koşunun izi yokken atlanır: `tappa_owner`'ın `public`'teki, `tappa_readonly`'ye tablolarda SELECT veren
   `pg_default_acl` satırı (betiğin `ALTER DEFAULT PRIVILEGES`'i). İlk koşuda yoktur; elle toplu `REVOKE` onu silmez (o durumda koşu
   reddedilir). Bu deponun yedeği (`scripts/pg-backup.sh`, `pg_dump --format=plain`, `-x` yok) satırı taşır; `--no-acl`/`-x` ile
