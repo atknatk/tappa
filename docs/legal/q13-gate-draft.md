@@ -85,9 +85,10 @@ Repoda zaten açık olan, aynı hukuk turundaki sorular:
 
 ## 3. Geri alma provası — 00181–00188 kapsamı
 
-**Güncelleme (2026-12-28):** genişletme sonradan koştu ve 00181–00187'yi uyguladı: koşu `52149782440` (commit `144888f6`), koşular
-`52157292074` ve `52162298996` (commit `618a3d13`). E5 eski binary'nin anonim satıra yazmasını ölçtü: e-posta 1, referans 1; ad, personel
-kodu ve kişisel alanlar 0. **00188 hiçbir koşuda uygulanmadı.** Aşağıdaki bulgu 2026-12-27'nin ölçümüdür ve tarihî kayıt olarak durur.
+**Güncelleme (2026-12-28):** genişletme sonradan koştu ve 00181–00187'yi uyguladı: koşular `52149782440` (`71a2bae3`), `52150964192` (`144888f6`), `52157292074` (`1ed0030b`), `52162298996` (`618a3d13`)
+(çiftler `gh run view <id> --json headSha` ile okundu). E5(3) (betiğin numarası) eski binary'nin anonim satıra yazmasını ölçtü: e-posta 1,
+referans 1; ad, personel kodu ve kişisel alanlarda 0 değişiklik (`/v1`'in ad yolu koşulmadı; ulaşılamazlığı eski ağaç okumasıdır,
+`52150964192`'den beri). **00188** parti 28'de provaya girdi; ölçüldüğü koşu: *bekliyor*. Aşağıdaki bulgu 2026-12-27'nin ölçümüdür ve tarihî kayıt olarak durur.
 
 **Bulgu (2026-12-27): kapsamıyor.** Ölçüm 2026-12-27'de yapıldı: workflow ve betik `m17-rollback-drill` dalından okundu.
 
@@ -126,12 +127,13 @@ tetikleyicisi ve adımları yeter. Onay bekler.
   çünkü prova onları kesmeden yazılırsa denetlenmemiş SQL olur.
 - **E4.** 7. adımın sayfa listesi şunları ister: anonim kişinin kartı (200, `ERROR` yok), askıdaki işletmenin panel cevabı (eski
   sürümün askı sayfası) ve silinmiş üyenin yönetici listesindeki satırı (E2 (e)'den sonra).
-- **E5.** 8. adıma eski binary'nin iki yazması eklenir:
+- **E5.** 8. adıma eski binary'nin iki yazması eklenir (numaralar önerinin kendisidir; uygulanan betikte (1) *"WRITE 4"*'ün 3. kısmı,
+  E5(3), (2) *"WRITE 5"*'tir — bundan sonra her belge betiğin numarasını kullanır):
   - (1) anonim satıra e-posta yazmak. 00188'siz ağaçta sonuç 200 ve satırın yeniden adreslenmesidir; prova bunu bir **ROLLBACK
-    BEDELİ** olarak basar ve sayar (ölçüldü: e-posta 1, referans 1; koşular yukarıda). §2 soru 11 (b) seçildi (00188): 00188 prova dalına
-    girince beklenti *"500 + 23514 `employees_anonymised_identifiers_stay_cleared`, 0 yazma"* olur; betiğin 5xx'i `blocked` sayan çağrısı
-    (`scripts/rollback-drill.sh:1643`, `:1647`) bunu beklenen sonuç sayar ve prova README'sinin *"no belt stops this write"* cümlesi
-    düşer (adlı izleme işi, prova dalında; koordinatörün). Davet iptali bedeli adlı bedel olarak kalır.
+    BEDELİ** olarak basar ve sayar (ölçüldü: e-posta 1, referans 1; koşular yukarıda). §2 soru 11 (b) seçildi (00188). **Parti 28'de yapıldı; ölçüldüğü prova koşusu: *bekliyor*:**
+    E5(3)'ün beklentisi *"500 + 23514 `employees_anonymised_identifiers_stay_cleared`, 0 yazma"*dır (betiğin *"WRITE 4"*'ü, `e5_refused`);
+    geçen bir yazma provayı düşürür. Eski iki cümle — README'nin prova bölümündeki *"şemanın hiçbir kemeri bu yazmayı durdurmaz"* ve
+    betiğin *"no belt of the new schema stops it"*'i — değiştirildi. Davet iptali bedeli adlı bedel olarak kalır.
   - (2) yeni bir davet. Satır `origin = 'employer'` okumalıdır.
 - **E6.** Operatör yüzeyi provanın dışında kalır ve README'de adlı bedel olarak durur. İstenirse ayrı bir iş olarak eklenir.
 

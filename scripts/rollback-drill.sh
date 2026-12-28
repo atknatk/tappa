@@ -41,9 +41,11 @@
 #      Before the writes, its own pages over the Q13 rows (E4): each card 200, the suspended business's strip, its
 #      Managers page with the erased membership, its write answered 403. After them, write (4): the ROLLBACK COST over
 #      an anonymised row (E5) -- the old tree's employee writers inventoried, the two its panel offers run, and every
-#      identifying column counted -- printed as named cost lines; and write (5): the old re-invitation of the
-#      'password'-invited person, its row's origin and what it does to that invitation. Both fail the drill only on a
-#      5xx or an ERROR line.
+#      identifying column counted -- printed as named cost lines; since 00188 the two panel writes are REFUSED by the
+#      schema (each a 500 whose log names SQLSTATE 23514 and the belt's sentence, never the posted value; 0 columns
+#      written), and a write that gets through fails the drill; and write (5): the old re-invitation of the
+#      'password'-invited person, its row's origin and what it does to that invitation, which fails the drill only on
+#      a 5xx or an ERROR line.
 #
 # CI ONLY: the database is the dev compose project ("tappa": the Makefile's fixed -p, docker-compose.yml's
 # container name tappa-db and host port 5432), so the drill refuses to run unless CI=true. A different
@@ -1570,9 +1572,11 @@ PAIR=$(one -c "SELECT string_agg(type, ' ' ORDER BY created_at) FROM transaction
 say "write 3: the clock-out recorded -- the employee's rows are 'in out' (the first tap ${age} s old when the drill reached write 3; waited ${WAITED} s more for the 60 s server-time debounce)"
 
 # WRITE 4 -- THE ROLLBACK COST OVER AN ANONYMISED ROW (E5; docs/legal/q13-gate-draft.md §3). A NAMED COST, NOT A
-# FAILURE: the old release does not know anonymised_at, so whatever of its writers reaches an archived row writes over
-# the placeholder, and no belt of the new schema stops it (00181 guards the mark alone). The drill measures it in three
-# parts and fails only where every other write fails (a 5xx, an ERROR line: blocked()):
+# FAILURE: the old release does not know anonymised_at, so whatever of its writers reaches an archived row would write
+# over the placeholder. 00181 guards the mark alone; 00188 (BEFORE UPDATE OF email, external_ref) refuses an address
+# and a reference on a marked row for every role: 23514, CONSTRAINT employees_anonymised_identifiers_stay_cleared.
+# Runs 52149782440, 52150964192, 52157292074 and 52162298996 (without 00188) measured email 1, external_ref 1. The drill
+# measures it in three parts, E5(1)-E5(3) (the numbering deploy/README.md and docs/legal/q13-gate-draft.md use):
 #   1. the inventory -- every UPDATE employees statement of the old tree's queries, the columns it sets, and whether it
 #      tests status (read from the old checkout, not from this comment);
 #   2. the old /v1's only writer of names and the staff code (UpdateEmployeeNamesFromAPI) is reached through two
@@ -1581,7 +1585,14 @@ say "write 3: the clock-out recorded -- the employee's rows are 'in out' (the fi
 #      the lock's SQL alone and called it reachable: the refusal is in changeAPIEmployee);
 #   3. the two writers the old panel offers on an archived person's card, run on the anonymised row as its owner: the
 #      address (POST /admin/employees/email) and the integration reference (POST /admin/employees/external-ref) --
-#      then every identifying column read back against its value before the writes, one count per column.
+#      then every identifying column read back against its value before the writes, one count per column. Each write
+#      must answer 500 (the old handler's default branch: it does not know the belt's name), its ERROR lines must be
+#      the handler's line carrying SQLSTATE 23514 and the belt's sentence plus the access record's status=500, and no
+#      line may carry the posted address or reference. pgconn's error text is severity, message and SQLSTATE: the old
+#      log cannot name the constraint, so the name is read from the database by replaying the same column write as
+#      the owner in a rolled-back transaction (psql VERBOSITY verbose prints CONSTRAINT NAME).
+# Parts 1 and 2 and the other columns fail only where every other write fails (a 5xx, an ERROR line: blocked()); a
+# panel write that is not refused, or an address or reference written, fails the drill: 00188's belt did not hold.
 mark=$(log_mark)
 python3 -I - "$OLD/db/queries" >"$WORK/e5-inventory" <<'PY' || blocked "write 4 (the old tree's inventory)" "$mark" "the old tree's queries could not be read"
 import glob, os, re, sys
@@ -1638,16 +1649,61 @@ binding "$WORK/e5-card.html" >"$WORK/e5.tb"
 [ -s "$WORK/e5.tb" ] || blocked "write 4" "$mark" "the anonymised person's card carries no form binding"
 E5_EMAIL=rollback-drill-anon-back@example.invalid
 E5_REF=DRILL-ANON-REF
-code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o /dev/null -D "$WORK/e5-email.h" -w '%{http_code}' -X POST \
+# The ERROR lines the two refusals are expected to leave; the end-of-run scan of the old log reads every other line.
+: >"$WORK/e5-expected-errors"
+# e5_refused LABEL MARK CODE PAGE SENTENCE: one old panel write on the anonymised row, refused by 00188. The answer is
+# 500 with the old generic page (its default branch: the old release does not know the belt's name). Since MARK the
+# log holds the handler's ERROR line with SQLSTATE 23514 and the belt's own sentence, and otherwise only the access
+# record's status=500; no line since MARK carries the posted address or reference. A write that is not refused
+# (303) fails the drill: the belt did not hold.
+e5_refused() {
+	local label=$1 mark=$2 code=$3 page=$4 sentence=$5 lines other
+	case $code in
+	500) ;;
+	000 | 5??) blocked "write 4 ($label)" "$mark" "the old binary answered $code, want 500 (00188's refusal through the old handler's default branch)" ;;
+	*) die "write 4 ($label): the old binary answered $code, want 500 -- 00188 did not refuse the write (the belt did not hold)" ;;
+	esac
+	grep -qF 'We could not save that' "$page" || die "write 4 ($label): the 500 does not draw the old binary's write-failed page"
+	lines=$(errors_since "$mark")
+	printf '%s\n' "$lines" | grep -F 'SQLSTATE 23514' | grep -qF "$sentence" || {
+		printf '%s\n' "$lines" >&2
+		die "write 4 ($label): no ERROR line since the write carries SQLSTATE 23514 and the belt's sentence '$sentence'"
+	}
+	other=$(printf '%s\n' "$lines" | grep -vF 'SQLSTATE 23514' | { grep -vE 'msg=http\.request .*(^| )status=500( |$)' || true; })
+	[ -z "$other" ] || {
+		printf '%s\n' "$other" >&2
+		die "write 4 ($label): the refusal logged ERROR lines besides the handler's line and the access record"
+	}
+	if tail -n +"$((mark + 1))" "$SERVER_LOG" | grep -qF -e "$E5_EMAIL" -e "$E5_REF"; then
+		die "write 4 ($label): a server log line since the write carries the posted address or reference (CLAUDE.md §7)"
+	fi
+	printf '%s\n' "$lines" >>"$WORK/e5-expected-errors"
+}
+mark_w=$(log_mark)
+code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o "$WORK/e5-email.html" -D "$WORK/e5-email.h" -w '%{http_code}' -X POST \
 	"$BASE/admin/employees/email?tb=$(cat "$WORK/e5.tb")" --data-urlencode "id=$P_ANON" --data-urlencode "email=$E5_EMAIL") || code=000
-case $code in 5?? | 000) blocked "write 4 (POST /admin/employees/email on the anonymised row)" "$mark" "the old binary answered $code" ;; esac
 E5_EMAIL_ANSWER="$code $(location "$WORK/e5-email.h")"
-code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o /dev/null -D "$WORK/e5-ref.h" -w '%{http_code}' -X POST \
+e5_refused "POST /admin/employees/email on the anonymised row" "$mark_w" "$code" "$WORK/e5-email.html" \
+	"an anonymised person's address is never written again"
+mark_w=$(log_mark)
+code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o "$WORK/e5-ref.html" -D "$WORK/e5-ref.h" -w '%{http_code}' -X POST \
 	"$BASE/admin/employees/external-ref?tb=$(cat "$WORK/e5.tb")" --data-urlencode "id=$P_ANON" --data-urlencode "external_ref=$E5_REF") || code=000
-case $code in 5?? | 000) blocked "write 4 (POST /admin/employees/external-ref on the anonymised row)" "$mark" "the old binary answered $code" ;; esac
 E5_REF_ANSWER="$code $(location "$WORK/e5-ref.h")"
-clean_since "write 4 (the old panel's writes on the anonymised row)" "$mark"
+e5_refused "POST /admin/employees/external-ref on the anonymised row" "$mark_w" "$code" "$WORK/e5-ref.html" \
+	"an anonymised person's external reference is never written again"
 e5_row >"$WORK/e5-after"
+# The belt's name. pgconn's error text is severity, message and SQLSTATE, so the old log cannot carry it: the same
+# column write is replayed here as the owner (the belt fires for every role), psql's verbose error read for its
+# CONSTRAINT NAME field (psql prefixes the first line with psql:<stdin>:N: when it reads stdin), and the
+# transaction never commits (ON_ERROR_STOP ends the session inside it; ROLLBACK if not).
+e5_belt_name() { # column value
+	{ printf '\\set VERBOSITY verbose\nBEGIN;\nUPDATE employees SET %s = %s WHERE tenant_id = %s AND id = %s;\nROLLBACK;\n' \
+		"$1" "'$2'" "'$TENANT'" "'$P_ANON'" | sql 2>&1 >/dev/null || true; } |
+		awk '/ERROR: +23514: / { s = 1 } /CONSTRAINT NAME:/ { n = $NF } END { if (s) printf "%s", n }'
+}
+E5_BELT="$(e5_belt_name email "$E5_EMAIL") $(e5_belt_name external_ref "$E5_REF")"
+[ "$E5_BELT" = "employees_anonymised_identifiers_stay_cleared employees_anonymised_identifiers_stay_cleared" ] ||
+	die "write 4: the database's replay of the two writes names '$E5_BELT', want 23514 employees_anonymised_identifiers_stay_cleared for each (00188)"
 E5_MARK=$(one -c "SELECT (anonymised_at IS NOT NULL) || ' ' || status FROM employees WHERE tenant_id = '$TENANT' AND id = '$P_ANON'")
 E5_PD=$(one -c "SELECT count(*) FILTER (WHERE nickname IS NOT NULL OR gender IS NOT NULL OR birth_date IS NOT NULL OR nationality IS NOT NULL
     OR id_card_number IS NOT NULL OR passport_number IS NOT NULL OR address IS NOT NULL OR phone_primary IS NOT NULL
@@ -1658,15 +1714,17 @@ echo "rollback-drill: the old tree's UPDATE employees statements (write 4, part 
 sed 's/^/  /' "$WORK/e5-inventory"
 echo "rollback-drill: the old /v1's lookups before its names-and-code writer (part 2):"
 sed 's/^/  /' "$WORK/e5-lookups"
-echo "rollback-drill: the old panel's two writes on the anonymised row (part 3): the card draws the address form: $([ -n "$ANON_EMAIL_FORM" ] && echo yes || echo no), the reference form: $([ -n "$ANON_REF_FORM" ] && echo yes || echo no); POST /admin/employees/email answered $E5_EMAIL_ANSWER; POST /admin/employees/external-ref answered $E5_REF_ANSWER"
+echo "rollback-drill: the old panel's two writes on the anonymised row (part 3): the card draws the address form: $([ -n "$ANON_EMAIL_FORM" ] && echo yes || echo no), the reference form: $([ -n "$ANON_REF_FORM" ] && echo yes || echo no); POST /admin/employees/email answered $E5_EMAIL_ANSWER; POST /admin/employees/external-ref answered $E5_REF_ANSWER; each logged SQLSTATE 23514 with the belt's sentence and no posted value; the database names the refusal $(echo "$E5_BELT" | cut -d' ' -f1) for both"
 # Every explanation below is read from the old tree (parts 1 and 2) or printed as "not shown"; none is a fixed claim.
 # stmt_test NAME: the inventory's word for one statement ("tests status", "NO status test", or "not in the old tree").
 stmt_test() { awk -v n="$1" '$2 == n ":" { sub(/.* -- /, ""); print; f = 1; exit } END { if (!f) print "not in the old tree" }' "$WORK/e5-inventory"; }
 # setters COLUMN: the old statements whose SET list names COLUMN, comma-separated ("" for none).
 setters() { awk -v c="$1" '{ line = $0; sub(/^[^ ]+ /, "", line); name = line; sub(/:.*/, "", name); set = line; sub(/^[^:]*: SET /, "", set); sub(/ -- .*/, "", set);
 	n = split(set, cols, ", "); for (i = 1; i <= n; i++) if (cols[i] == c) { out = out (out ? "," : "") name } } END { printf "%s", out }' "$WORK/e5-inventory"; }
-# The counts deploy/README.md records (run 52149782440): a column measured otherwise prints a DIFFERS line, never a failure.
-e5_expected() { case $1 in email | external_ref) echo 1 ;; *) echo 0 ;; esac; }
+# The counts deploy/README.md records: 0 for every column since 00188 (runs 52149782440, 52150964192, 52157292074 and
+# 52162298996, before 00188, measured email 1, external_ref 1). Another count prints a DIFFERS line; on email or external_ref the
+# drill then fails as well (below): the belt did not hold.
+e5_expected() { echo 0; }
 E5_DIFFERS=0
 for f in $E5_FIELDS; do
 	b=$(awk -v f="$f" '$1 == f { $1 = ""; sub(/^ /, ""); print }' "$WORK/e5-before")
@@ -1676,8 +1734,8 @@ for f in $E5_FIELDS; do
 	E5_WRITTEN=$((E5_WRITTEN + n))
 	who=$(setters "$f")
 	case $f in
-	email) how="POST /admin/employees/email (owner; SetEmployeeEmail: $(stmt_test SetEmployeeEmail))" ;;
-	external_ref) how="POST /admin/employees/external-ref (owner; SetEmployeeExternalRef: $(stmt_test SetEmployeeExternalRef))" ;;
+	email) how="POST /admin/employees/email (owner; SetEmployeeEmail: $(stmt_test SetEmployeeEmail)) -- refused by 00188: $E5_EMAIL_ANSWER, SQLSTATE 23514" ;;
+	external_ref) how="POST /admin/employees/external-ref (owner; SetEmployeeExternalRef: $(stmt_test SetEmployeeExternalRef)) -- refused by 00188: $E5_REF_ANSWER, SQLSTATE 23514" ;;
 	full_name | first_name | last_name | employee_code)
 		if [ "$API_REACH" = no ]; then how="only ${who:-no old statement} (/v1), whose two lookups skip an archived row and whose lock refuses one (part 2): unreachable"
 		else how="${who:-no old statement} (/v1): part 2 found a way past the status tests, REACHABLE -- not run"; fi ;;
@@ -1687,8 +1745,10 @@ for f in $E5_FIELDS; do
 	if [ "$n" != "$(e5_expected "$f")" ]; then
 		E5_DIFFERS=$((E5_DIFFERS + 1))
 		echo "ROLLBACK COST DIFFERS FROM deploy/README.md: $f -- measured $n, the README records $(e5_expected "$f") -- update the README's Q13 measurement"
+		case $f in email | external_ref) E5_BELT_BROKEN="${E5_BELT_BROKEN:+$E5_BELT_BROKEN, }$f" ;; esac
 	fi
 done
+[ -z "${E5_BELT_BROKEN:-}" ] || die "write 4: the old panel wrote $E5_BELT_BROKEN over the anonymised row although 00188 refused the request -- the belt did not hold"
 if [ "$PD_OLD" -eq 0 ]; then
 	pd_how="the old tree names employee_personal_details in 0 files: no old route writes it"
 else
@@ -1706,9 +1766,9 @@ else mark_how="00181's trigger keeps the mark; $ST_UNTESTED old statement(s) set
 echo "ROLLBACK COST (named, not a failure): the anonymised mark and the archive -- '$E5_MARK' ($mark_how)"
 [ "$E5_MARK" = "true deactivated" ] || blocked "write 4" "$mark" "the anonymised row lost its mark or its archive: '$E5_MARK'"
 [ "$E5_PW" -eq 0 ] || blocked "write 4" "$mark" "the anonymised row holds $E5_PW app password or link rows after the old binary's writes"
-say "write 4: the rollback cost over an anonymised row, measured -- $E5_WRITTEN of the $(echo $E5_FIELDS | wc -w | tr -d ' ') identifying columns written back by the old panel (email: POST /admin/employees/email $E5_EMAIL_ANSWER; external_ref: POST /admin/employees/external-ref $E5_REF_ANSWER), names and staff code reachable via /v1: $API_REACH, personal details $E5_PD, app credentials $E5_PW, the mark kept ('$E5_MARK'); $E5_DIFFERS column(s) differ from the README; a named cost, not a failure"
+say "write 4: the rollback cost over an anonymised row, measured -- $E5_WRITTEN of the $(echo $E5_FIELDS | wc -w | tr -d ' ') identifying columns written back by the old panel (email: POST /admin/employees/email $E5_EMAIL_ANSWER; external_ref: POST /admin/employees/external-ref $E5_REF_ANSWER; both refused by 00188, 23514 $(echo "$E5_BELT" | cut -d' ' -f1)), names and staff code reachable via /v1: $API_REACH, personal details $E5_PD, app credentials $E5_PW, the mark kept ('$E5_MARK'); $E5_DIFFERS column(s) differ from the README; a named cost, not a failure"
 
-# WRITE 5 -- THE OLD BINARY'S RE-INVITATION OF THE 'password'-INVITED PERSON (E5 (2)). The old release issues an
+# WRITE 5 -- THE OLD BINARY'S RE-INVITATION OF THE 'password'-INVITED PERSON (E5's write 5). The old release issues an
 # invitation with its own InsertInvite, which names no origin: the new schema's DEFAULT (00182) writes 'employer' and
 # 00183's CHECK admits it. Its issuer also retires the person's pending invitations (95392f9e
 # internal/invite, RetiredSiblings) -- and the (c) row is one. Both are measured and printed; a cost is a named line,
@@ -1751,12 +1811,13 @@ say "write 5: the old binary's re-invitation ($W5_ANSWER) -- new row '${W5_NEW}'
 
 sleep 5
 kill -0 "$SERVER_PID" 2>/dev/null || die "the old binary died"
-OLD_ERRORS=$(grep 'level=ERROR' "$SERVER_LOG" || true)
+# Write 4's two refusals are the only ERROR lines expected (e5_refused read each one); every other line fails.
+OLD_ERRORS=$({ grep 'level=ERROR' "$SERVER_LOG" || true; } | { grep -vxFf "$WORK/e5-expected-errors" || true; })
 [ -z "$OLD_ERRORS" ] || {
 	printf '%s\n' "$OLD_ERRORS" >&2
 	die "the old binary logged ERROR lines against the migrated schema"
 }
 stop_server
-say "the old binary logged no ERROR line and stopped cleanly"
+say "the old binary logged no ERROR line beyond write 4's two expected refusals ($(wc -l <"$WORK/e5-expected-errors" | tr -d ' ') lines) and stopped cleanly"
 
-lap "DONE: $N_FAZ migrations above $OLD_LAST applied over the old seed; the new binary and then the old one each recorded a tap on the database at $NEW_HEAD; the old one served $X of $Y pages and the Q13 rows' pages, and wrote an invitation's acceptance, a password reset with a sign-in, a clock-out, the named rollback cost over an anonymised row ($E5_WRITTEN identifying columns written back) and a re-invitation over a 'password' invitation ($W5_COST cancelled)"
+lap "DONE: $N_FAZ migrations above $OLD_LAST applied over the old seed; the new binary and then the old one each recorded a tap on the database at $NEW_HEAD; the old one served $X of $Y pages and the Q13 rows' pages, and wrote an invitation's acceptance, a password reset with a sign-in, a clock-out, the named rollback cost over an anonymised row ($E5_WRITTEN identifying columns written back; the address and the reference refused by 00188) and a re-invitation over a 'password' invitation ($W5_COST cancelled)"

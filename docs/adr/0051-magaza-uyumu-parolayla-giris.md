@@ -612,8 +612,8 @@ Koordinatör onayı, kullanıcının yetkisiyle (2026-12-28); `docs/legal/q13-ga
 
 - **Neden:** geri alma binary'yi geri alır, şema kalır (`deploy/README.md`, *"Eski binary yeni şemada — Q13"*). `main`'in binary'si
   (`95392f9e`) 00181'in işaretini bilmez ve panelin iki yazması durum denetimi taşımaz: adres (`SetEmployeeEmail`) ve entegrasyon referansı
-  (`SetEmployeeExternalRef`). Geri alma provası (E5; koşu `52149782440`, commit `144888f6`; koşular `52157292074`, `52162298996`, commit
-  `618a3d13`) anonim bir satıra e-posta 1, referans 1 yazma ölçtü. Yeni binary ikisini Go'da, satır kilidi altında reddeder
+  (`SetEmployeeExternalRef`). Geri alma provası (E5(3), betiğin numarası; koşular `52149782440` (`71a2bae3`), `52150964192` (`144888f6`), `52157292074` (`1ed0030b`), `52162298996` (`618a3d13`))
+  anonim bir satıra e-posta 1, referans 1 yazma ölçtü. Yeni binary ikisini Go'da, satır kilidi altında reddeder
   (`ErrAlreadyAnonymised`, `staffemail.go`, `externalref.go`); geri dönüşten sağ çıkan tek ret şemadadır.
 - **Kural (00188):** `BEFORE UPDATE OF email, external_ref ON employees`, her satır, her rol. `OLD.anonymised_at IS NOT NULL` iken
   `NEW.email` NULL ya da `OLD.email` ile bayt bayt aynı (`::text`; citext'in harf duyarsız eşitliği değil); `NEW.external_ref` NULL, `OLD`
@@ -632,7 +632,9 @@ Koordinatör onayı, kullanıcının yetkisiyle (2026-12-28); `docs/legal/q13-ga
   satır), `TestAnonymise00188_TheDown` (Down/Up); EXECUTE'u olmayan `tappa_app` için de koştuğunu
   `TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem` ölçer.
 - **Genişletilmedi:** `main`'in öteki kimlik yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir ve arşivli satırı Go'da reddeder
-  (`95392f9e:internal/domain/tenant/staffapi.go:630`); `role`, K6 tablosu ve bağın `main`'de yazarı yoktur. Prova (E5, yukarıdaki koşular) ad, personel kodu ve kişisel alanlar için 0 ölçtü.
+  (`95392f9e:internal/domain/tenant/staffapi.go:630`); `role`, K6 tablosu ve bağın `main`'de yazarı yoktur. Prova (E5(3), yukarıdaki koşular) ad, personel kodu ve kişisel alanlarda 0 değişiklik ölçtü; `/v1` yolu koşulmadı,
+  ulaşılamazlığı provanın eski ağaç okumasıdır (E5(2), `52150964192`'den beri; `52149782440` kilidin yalnız SQL'ini okuyup yolu
+  *"REACHABLE -- not run"* diye bastı).
 - **Bedeller:** (1) eski binary bu kısıt adını tanımaz: iki formun `default` dalı 500 sayfasını (*"We could not save that"*) basar
   (`95392f9e:internal/handler/employeeemail.go:157`, `employeeexternalref.go:99`). **Bu kod okumasıdır, ölçülmedi.** Sayfanın *"nothing
   was written"*'ü doğrudur, *"could not reach the database"*'i değildir, ipucu da yanıltır: *"Try again in a minute — pressing again will
@@ -642,7 +644,11 @@ Koordinatör onayı, kullanıcının yetkisiyle (2026-12-28); `docs/legal/q13-ga
   gibi). (3) `CREATE TRIGGER` dosya süresince `employees`'e SRE alır (`lock_timeout` 1 sn, ilk ifade). (4) `WHEN` yan tümcesi bilerek yoktur:
   `anonymised_at`'i bağımlılık yapar ve 00181'in Down'ındaki `DROP COLUMN`'u reddettirirdi; işaret gövdede okunur, tetikleyici yalnız iki
   sütunu adlandıran dört ifadede koşar.
-- **Adlı izleme işi (prova dalında, koordinatörün):** 00188 prova dalına girince E5(3)'ün beklentisi *"500 + 23514
-  `employees_anonymised_identifiers_stay_cleared`, 0 yazma"* olur; `scripts/rollback-drill.sh`'nin 5xx'i `blocked` sayan çağrısı
-  (`:1643`, `:1647`, prova dalında) bunu beklenen sonuç saymalı; prova README'sinin *"no belt stops this write"* cümlesi yanlış olur. Davet
-  iptali bedeli adlı bedel olarak kalır.
+- **Adlı izleme işi — parti 28'de yapıldı; ölçüldüğü prova koşusu: *bekliyor*.** E5(3)'ün beklentisi *"500 + 23514
+  `employees_anonymised_identifiers_stay_cleared`, 0 yazma"*dır: `scripts/rollback-drill.sh`'nin *"WRITE 4"* bölümü (`e5_refused`) iki
+  yazmanın 500 almasını, logda SQLSTATE 23514 ile kemerin cümlesini (değer değil) ve sütun başına 0 değişikliği ister; kısıt adını eski
+  log taşımadığı için (pgconn'un hata metni önem, mesaj ve SQLSTATE'tir) adı veritabanından, geri alınan bir yinelemeyle okur. Geçen bir
+  yazma provayı düşürür. Eski iki cümle — `deploy/README.md`'nin prova bölümündeki *"şemanın hiçbir kemeri bu yazmayı durdurmaz"* ve
+  betiğin *"no belt of the new schema stops it"*'i — değiştirildi (yeni metin: *"00188'den beri şemanın kemeri bu yazmayı durdurur"*,
+  *"00188 … refuses an address and a reference on a marked row for every role"*). Davet iptali bedeli (betikte *"WRITE 5"*) adlı bedel
+  olarak kalır.

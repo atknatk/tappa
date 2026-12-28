@@ -7954,10 +7954,12 @@ işaretini (ADR 0037; yazarları R5d'nin iki dosyası) de adlandırmaz. `cb45e35
 (`cb45e35f:internal/apikey/writes.go:114`), `'erasure'` olarak hiç yazmaz. İki ağaç da açılışta `TAPPA_RETENTION_YEARS` ister (`main:internal/config/config.go:500`).
 Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, aşağıda).
 
-**Durum: 00181–00187 provada ölçüldü, 00188 ölçülmedi.** `rollback-drill`'in Q13 genişletmesi (`docs/legal/q13-gate-draft.md` §3)
-00181–00187'yi uygulayan ağaçta koştu: koşu `52149782440` (commit `144888f6`), koşular `52157292074` ve `52162298996` (commit
-`618a3d13`). E5'in ölçtüğü: eski binary anonim satıra **e-posta 1**, **referans 1** yazdı; ad, personel kodu ve kişisel alanlar **0**.
-00188 hiçbir provada uygulanmadı; aşağıda 00188 için yazılanlar **kod okumasıdır, ölçülmedi**. Bundan önceki koşular 00180'li ağaçtaydı
+**Durum: 00181–00187 provada uygulandı; ölçülenler E1–E5'tir.** `rollback-drill`'in Q13 genişletmesi (`docs/legal/q13-gate-draft.md` §3)
+00181–00187'yi uygulayan ağaçta koştu: koşular `52149782440` (`71a2bae3`), `52150964192` (`144888f6`), `52157292074` (`1ed0030b`) ve `52162298996` (`618a3d13`) (koşu ↔ commit çiftleri `gh run view <id> --json headSha` ile okundu). Dördünde de
+E5'in 3. kısmı (betiğin numarası; `scripts/rollback-drill.sh`, *"WRITE 4"*) eski binary'nin anonim satıra **e-posta 1**, **referans 1**
+yazdığını ölçtü; ad, personel kodu ve kişisel alanlarda **0** değişiklik. 00184 ve 00186'nın eski binary'deki etkisi **ölçülmedi**
+(aşağıda). **00188** parti 28'de prova betiğine girdi (E5(3)'ün beklentisi: iki yazma 500, 0 değişiklik); ölçüldüğü koşu: *bekliyor*
+— o koşuya dek aşağıda 00188 için yazılanlar **kod okumasıdır, ölçülmedi**. Bundan önceki koşular 00180'li ağaçtaydı
 (`m17-rollback-drill`'in tabanı `5def2ecf`, son yeşil koşu `52095381362`, `f92db592`).
 
 - **00181** `employees`'e değersiz bir `anonymised_at` sütunu ekler (`00181:54`). Yanına `employees_anonymised_stays_archived` CHECK'ini
@@ -7966,17 +7968,21 @@ Bu yüzden anahtar manifestte bir sürüm daha durur (*"Q13 hukuk kapısı"*, a�
   (00139 M17'nindir) ve etkinleştirme yalnız `invited` ya da `active` satırı alır (`main:db/queries/invites.sql:251-258`).
   **Adlı bedel (`main` hedefinde):** eski binary işareti bilmez. Panelin iki yazması durum denetimi taşımaz: e-posta
   (`main:internal/domain/tenant/staffemail.go:197` → `SetEmployeeEmail`, `main:db/queries/employees.sql:1026`) ve entegrasyon
-  referansı (`main:internal/domain/tenant/externalref.go:143` → `SetEmployeeExternalRef`, `:1068`). Geri alma provası ikisini de ölçtü
-  (E5; koşular yukarıda): anonim bir satıra e-posta 1, referans 1 yazma. **00188 ikisini de reddeder** (aşağıda): eski binary'nin bu iki
+  referansı (`main:internal/domain/tenant/externalref.go:143` → `SetEmployeeExternalRef`, `:1068`). 00188'siz ağaçta geri alma provası ikisini de ölçtü
+  (E5(3); koşular yukarıda): anonim bir satıra e-posta 1, referans 1 yazma. **00188 ikisini de reddeder** (aşağıda): eski binary'nin bu iki
   yazması anonim satırda 23514 `employees_anonymised_identifiers_stay_cleared` alır, işlem geri alınır, hiçbir şey yazılmaz (DB testi:
   `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`). Eski binary bu adı tanımaz; iki formun da `default` dalı 500 sayfasını
   basar (*"We could not save that"*; `main:internal/handler/employeeemail.go:157`, `main:internal/handler/employeeexternalref.go:99`). **Bu kod okumasıdır, ölçülmedi.** Yeni binary'nin `ErrAlreadyAnonymised` reddi Go'da, kemerden önce durur.
-  **Adlı izleme işi (prova dalında, koordinatör):** 00188 prova dalına girince E5(3)'ün beklentisi *"500 + 23514
-  `employees_anonymised_identifiers_stay_cleared`, 0 yazma"* olur; provanın 5xx'i `blocked` sayan çağrısı
-  (`scripts/rollback-drill.sh:1643`, `:1647`, prova dalında) bunu beklenen sonuç saymalıdır ve prova README'sinin *"no belt stops this
-  write"* cümlesi yanlış olur. Davet iptali bedeli adlı bedel olarak kalır. **Ad yazılamaz:** `main`'in tek `full_name` yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir
+  **Adlı izleme işi — parti 28'de yapıldı; ölçüldüğü prova koşusu: *bekliyor*.** E5(3)'ün beklentisi artık *"500 + 23514
+  `employees_anonymised_identifiers_stay_cleared`, 0 yazma"*dır: `scripts/rollback-drill.sh`'nin *"WRITE 4"* bölümündeki `e5_refused`
+  iki yazmanın 500 almasını, logda SQLSTATE 23514 ile kemerin cümlesini (adres ya da referans değil) ve sütun başına 0 değişikliği ister;
+  kısıt adını eski log taşımaz (pgconn'un hata metni yalnız önem, mesaj ve SQLSTATE'tir), bu yüzden prova adı veritabanından okur: aynı
+  sütun yazmasını sahip olarak geri alınan bir işlemde yineler. Geçen bir yazma provayı düşürür. Eski iki cümle — README'nin prova
+  bölümündeki *"şemanın hiçbir kemeri bu yazmayı durdurmaz"* ve betiğin *"no belt of the new schema stops it"*'i — 00188'le doğru
+  olmaktan çıktı ve değiştirildi (prova bölümü, aşağıda). Davet iptali bedeli adlı bedel olarak kalır. **Ad yazılamaz:** `main`'in tek `full_name` yazarı `/v1`'in `UpdateEmployeeNamesFromAPI`'sidir
   (`:1180`), ve `changeAPIEmployee` arşivli satırı Go'da reddeder (`main:internal/domain/tenant/staffapi.go:620-631`); anonim satır hep
-  arşivlidir (00181'in CHECK'i). Prova bunu ölçtü: ad, personel kodu ve kişisel alanlar 0 yazma (E5).
+  arşivlidir (00181'in CHECK'i). Prova ad sütunlarında 0 değişiklik ölçtü; `/v1` yolu koşulmadı, ulaşılamazlığı provanın eski ağaç
+  okumasıdır (E5(2), `52150964192`'den beri; `52149782440` kilidin yalnız SQL'ini okuyup yolu *"REACHABLE -- not run"* diye bastı).
   **`cb45e35f` hedefinde** iki fark vardır. Arşivden dönüş vardır (00139), ve anonim bir satırın dönüşünü 00181'in CHECK'i reddeder
   (23514). Panelin `Rename`'i (`cb45e35f:internal/domain/tenant/card.go:322`, `SetEmployeeFullName`) durum denetimi taşımaz, yani orada
   **ad da** yazılabilir. O ağacın öteki kart yazmaları bu turda taranmadı.
@@ -8080,8 +8086,9 @@ Hiçbir adım bugün koşulmadı: ne üretimde ne bir üretim kopyasında. Şema
 DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 - [ ] **1. İleri.** Kopya 00117'de ve eski binary'dedir. Yeni binary ile 00122–00180 uygulanır. Her dosyanın süresi Job logundan
       okunur; B13'ün ölçümü bu adımla birlikte alınabilir.
-      **Q13 (00181–00188) bu altı adımda yoktur.** CI provası 00181–00187'yi uyguladı (koşular `52149782440`, `52157292074`,
-      `52162298996`; E5: e-posta 1, referans 1; ad, personel kodu ve kişisel alanlar 0), 00188'i henüz uygulamadı. Kapsam ve izleme işi
+      **Q13 (00181–00188) bu altı adımda yoktur.** CI provası 00181–00187'yi uyguladı (koşular `52149782440`, `52150964192`,
+      `52157292074`, `52162298996`; E5(3): e-posta 1, referans 1; ad, personel kodu ve kişisel alanlarda 0 değişiklik). 00188 parti 28'de
+      provaya girdi; ölçüldüğü koşu: *bekliyor*. Kapsam ve izleme işi
       `docs/legal/q13-gate-draft.md` §3'tedir (*"Eski binary yeni şemada — Q13"*, yukarıda).
 - [ ] **2. Anahtarlar kapalıyken geri.** Binary `main`'in imajına döner, şema kalır. Eski binary'de dokunuş, panel, `/v1/punches`,
       webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.
@@ -8289,26 +8296,38 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
   sayfası, `'erasure'` ile arşivlenmiş satırın kartı. Askıdaki işletmede iki yazma da **403** *"Changes are paused"* alır
   ve hiçbir şey yazmaz: arşivli satırda sahibin adres değişikliği ve Managers sayfasında silinmiş üyeliğin *Enable*'ı.
   *Enable*, silinmiş bir satırı yeniden `active` yapabilecek tek eski yazmadır.
-- 🔴 **Adlandırılmış bedel — eski binary anonim bir satırın üstüne yazar (E5).** Eski sürüm `anonymised_at`'i bilmez. Yeni
-  şemanın hiçbir kemeri bu yazmayı durdurmaz: 00181 yalnız işareti korur. Prova bedeli ölçer; provayı yalnız her yazmanın
-  düştüğü yerde düşürür (5xx, `ERROR`). Ölçtüğü üç şey:
+- 🔴 **Adlandırılmış bedel — eski binary anonim bir satırın üstüne yazmayı dener (E5; betikte *"WRITE 4"*).** Eski sürüm
+  `anonymised_at`'i bilmez. 00181 yalnız işareti korur; **00188'den beri şemanın kemeri bu yazmayı durdurur**: işaretli satırda adres
+  ve entegrasyon referansı yazması her rolde 23514 `employees_anonymised_identifiers_stay_cleared` alır, işlem geri alınır. Prova
+  bedeli ölçer. Yazmalardan biri geçerse ya da adres veya referans sütunu değişirse provayı düşürür (kemer tutmadı); öteki
+  kısımlarda yalnız her yazmanın düştüğü yerde düşürür (5xx, `ERROR`). Ölçtüğü üç şey (E5(1)–E5(3), betiğin numarası):
   1. eski ağacın her `UPDATE employees` ifadesi, yazdığı sütunlar ve `status` sınayıp sınamadığı; eski checkout'tan okunur;
   2. `/v1`'in ad ve personel kodu yazarı (`UpdateEmployeeNamesFromAPI`) iki aramadan ve bir kilitten geçer. İki arama
      `status <> 'deactivated'` taşımalı, kilitten sonraki Go (`changeAPIEmployee`) arşivli satırı reddetmelidir; biri
      eksikse prova o yazarı erişilemez saymaz;
   3. eski panelin arşivli kişinin kartında sunduğu iki yazar, anonim satırda sahip olarak koşulur: adres
-     (`POST /admin/employees/email`) ve entegrasyon referansı (`POST /admin/employees/external-ref`). Sonra her
-     tanımlayıcı sütun yazmadan önceki değeriyle karşılaştırılır, sütun başına bir sayı (`ROLLBACK COST` satırları).
+     (`POST /admin/employees/email`) ve entegrasyon referansı (`POST /admin/employees/external-ref`). Her yazma **500** almalı
+     ve eski genel sayfayı (*"We could not save that"*) çizmelidir. Yazmadan beri logdaki `ERROR` satırları el yordamının satırı
+     (SQLSTATE 23514 ve kemerin cümlesi) ile erişim kaydının `status=500`'ü olmalı; hiçbir log satırı gönderilen adresi ya da
+     referansı taşımamalıdır. Kısıt adını eski log taşımaz (pgconn'un hata metni önem, mesaj ve SQLSTATE'tir); prova adı
+     veritabanından okur: aynı sütun yazmasını sahip olarak, geri alınan bir işlemde yineler ve psql'in ayrıntılı hatasındaki
+     `CONSTRAINT NAME`'i ister. Sonra her tanımlayıcı sütun yazmadan önceki değeriyle karşılaştırılır, sütun başına bir sayı
+     (`ROLLBACK COST` satırları). Bu iki beklenen satır çiftinin dışında eski binary'nin logunda `ERROR` olmamalıdır.
 
-  **Ölçüm (koşu `52157292074`; ilk kez `52149782440`'ta ölçüldü, aynı sayılar; farklı bir sayı `DIFFERS` satırıyla basılır).** Eski ağacın yedi `UPDATE employees` ifadesinin beşi `status` sınamaz: `SetEmployeeEmail`,
+  **Beklenti 00188'le (parti 28; kod okuması, ölçülmedi — ölçüldüğü koşu: *bekliyor*).** İki yazma **500** alır, 23514 loglanır,
+  satır değişmez: `email` **0** (NULL kalır), `external_ref` **0** (önceki değeri kalır); öteki bütün sütunlar ve kişisel alanlar
+  **0**. Farklı bir sayı `DIFFERS` satırıyla basılır; adres ya da referansta prova ayrıca düşer.
+
+  **Ölçüm, 00188'siz ağaçta (koşular `52149782440` `71a2bae3`, `52150964192` `144888f6`, `52157292074` `1ed0030b`,
+  `52162298996` `618a3d13`; dördü aynı sayılar).** Eski ağacın yedi `UPDATE employees` ifadesinin beşi `status` sınamaz: `SetEmployeeEmail`,
   `SetEmployeeExternalRef`, `UpdateEmployeeNamesFromAPI`, `MoveEmployee`, `SetEmployeeDayCutoff`. Anonim kişinin kartı iki
-  formu da çizer. İki yazma **303** alır ve satıra yazar. Sütun başına sayılar şöyle:
+  formu da çizer. İki yazma **303** aldı ve satıra yazdı. Sütun başına sayılar şöyleydi:
   - **`email`: 1** — `POST /admin/employees/email` (yalnız sahip; `SetEmployeeEmail`);
   - **`external_ref`: 1** — `POST /admin/employees/external-ref` (yalnız sahip; `SetEmployeeExternalRef`);
   - `full_name`, `first_name`, `last_name`, `employee_code`: **0**. Tek yazarları `/v1`'dir ve arşivli satıra ulaşamaz:
     iki arama `status <> 'deactivated'` taşır, kilitten sonraki Go satırı `ErrEmployeeChangedConcurrently` ile reddeder.
-    `52149782440` kilidin yalnız SQL'ini okuyup yazarı yanlışlıkla *"reachable"* diye bastı; sayı 0'dı. Prova artık Go'yu
-    da okur;
+    `52149782440` kilidin yalnız SQL'ini okuyup yazarı yanlışlıkla *"REACHABLE -- not run"* diye bastı; sayı 0'dı. Prova
+    `52150964192`'den beri Go'yu da okur. `/v1` yolu hiçbir koşuda koşulmadı: ulaşılamazlık eski ağacın okumasıdır;
   - `role`, `admin_user_id`: **0** — eski hiçbir ifade yazmaz;
   - kişisel alanlar (telefon, adres, takma ad, doğum tarihi, cinsiyet, uyruk, kimlik, pasaport, tebrik dili): **0** — eski
     ağaç `employee_personal_details`'i hiç adlandırmaz;
@@ -8316,19 +8335,22 @@ dosyadan keser. Satırlardan önce **0 0** okumalıdırlar (negatif kontrol), sa
 
   İşaret ve arşiv durur (`true deactivated`). Eski hiçbir yazar arşivli satırı yeniden etkinleştirmez: davet kabulü
   `status IN ('invited', 'active')` sınar, kart davet düğmesini çizmez. Şube ve departman (`MoveEmployee`) ile kişinin gün
-  dönümü (`SetEmployeeDayCutoff`) da `status` sınamaz. Bunlar tanımlayıcı değildir ve koşulmadı. Bedelin tek cümlesi:
-  **eski sürüme dönülürse, sahip anonimleşmiş bir kişinin kartına e-posta adresi ve entegrasyon referansı yazabilir;
-  veritabanı bunu durdurmaz.** Ad, personel kodu ve kişisel alanlar yazılamaz. (5. yazmanın bedeli aşağıdadır.)
+  dönümü (`SetEmployeeDayCutoff`) da `status` sınamaz. Bunlar tanımlayıcı değildir ve koşulmadı. Bedelin cümlesi, 00188'le
+  (kod okuması, ölçülmedi — ölçüldüğü koşu: *bekliyor*): **Eski sürüme dönülürse, anonimleşmiş bir kişinin kartına e-posta adresi ya
+  da entegrasyon referansı yazma denemesi veritabanınca reddedilir; eski sürüm bunun için genel bir hata sayfası gösterir ve hiçbir
+  şey yazılmaz. Ad, personel kodu ve kişisel alanlar yazılamaz. Eski sürümden gönderilen yeni bir davet, çalışanın kendi parolasıyla
+  giriş davetini iptal eder.** (Son cümle 5. yazmanın ölçülmüş bedelidir, aşağıda.) 00188'den önceki cümle — *"sahip anonimleşmiş bir
+  kişinin kartına e-posta adresi ve entegrasyon referansı yazabilir; veritabanı bunu durdurmaz"* — yukarıdaki dört koşunun ölçümüydü.
 
   Açıklamalar eski ağaçtan okunur. Envanter bir sütunun yazarını bulursa, prova *"no old UPDATE sets it"* demez. Eski ağaç
   `employee_personal_details`'i adlandırırsa *"no old route writes it"* demez; o zaman *"not shown"* basar.
-- 🔴 **Adlandırılmış bedel — eski binary'nin yeniden daveti (E5 (2), 5. yazma).** `'password'` davetli kişinin kartında eski
+- 🔴 **Adlandırılmış bedel — eski binary'nin yeniden daveti (E5'in 5. yazması; betikte *"WRITE 5"*).** `'password'` davetli kişinin kartında eski
   binary *davet gönder*'e basar (`POST /admin/employees/invite`). Eski `InsertInvite` `origin` adlandırmaz: 00182'nin
   DEFAULT'u `'employer'` yazar, 00183'ün CHECK'i kabul eder. Eski davetçi kişinin bekleyen davetlerini emekliye ayırır
   (`RetiredSiblings`); (c)'nin `'password'` daveti de onlardandır. Prova yeni satırın `origin`'ini ve `'password'`
   satırının durumunu okur. İkisini de adlandırılmış satır olarak basar ve provayı düşürmez.
 
-  **Ölçüm (koşu `52157292074`).** Kart davet formunu çizer. `POST /admin/employees/invite` **200** alır; kişinin davetleri
+  **Ölçüm (koşular `52157292074` ve `52162298996`; parti 28'de değişmez).** Kart davet formunu çizer. `POST /admin/employees/invite` **200** alır; kişinin davetleri
   1 → 2. Yeni satır `origin = 'employer'`dır ve canlıdır. `'password'` daveti **iptal edilir** (1 satır); `origin`'i
   `'password'` kalır. Kişinin kendi parolasıyla giriş daveti çalışmaz olur, yerine işverenin daveti geçer. Bedel
   adlandırılmıştır, provayı düşürmez.
