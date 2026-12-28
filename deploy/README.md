@@ -3474,6 +3474,19 @@ kez koşup aynı sonucu ölçer).
   saat, dakika, sayı, `level`/`source`/`action` sözcüğü, `home`, `tx_id`, `figures_version`, `overtime_applies`; 00163 ve 00164'ün `work_week_lock_people`'a, 00176'nın `work_week_locks`'a eklediği sütunlar dahil). 🔴 **Bu canlı bir yetki değişikliği DEĞİLDİR:**
   kullanıcı canlı yetkileri daraltmayı erteledi; betiğin bu kısmı canlı bir koşuya girerse o koşu kullanıcıya **ayrı bir satır**
   olarak sorulur (`transaction_voids.reason` ve `business_deletion_requests`'in iki sütunu birlikte).
+  - 🔴 **Migration'ın yarısı — 00189 (Q13 Parti 29, koordinatör kararı kullanıcı adına, 2026-12-28; dal `q13-revoke-ops-cols`):
+    uygulamak kullanıcının AYRI sözünü ister** (kullanıcı, 2026-12-27: *"şimdi değil, sonra"*). Neden gerekir: betiğin
+    `ALTER DEFAULT PRIVILEGES … GRANT SELECT ON TABLES TO tappa_readonly, tappa_readwrite`'i (2026-11-17'den beri üretimde) bir
+    migration'ın yarattığı her tabloya iki role de **tablo düzeyi** SELECT verir; 00147 ve 00185 iki rolü anmaz, yani
+    `transaction_voids` ve `business_deletion_requests` deploy anından betik yeniden koşulana dek iki sütunla birlikte okunur.
+    00189 bunu deploy'un kendi işleminde kapatır (00123/00144/00182'nin deseni): bir rol tabloyu tablo düzeyinde tutuyorsa
+    SELECT öteki sütunların listesine çevrilir, sütunda hiçbir fiil kalmaz; hiçbir şey tutmayan role (geliştirme, CI) hiçbir
+    şey verilmez. Down sütunları geri **vermez** (00061'in emsali). Betik kalıcı yarıdır; 00189'un bıraktığı şekilde geri tutma
+    kontrolü geçer ve koşu yakınsar (`internal/db/opscolumns00189_test.go` (f)). 🔴 Dal kullanıcının sözüne dek `main`'e
+    **alınmaz**: `main`'e giren 00189 bir sonraki onaylı deploy'da kendiliğinden uygulanır, yani `main`'e birleştirme bu
+    canlı daraltmanın kararıdır. Söz gelince: 00189, 00147 ve 00185'i getiren deploy'un içinde giderse pencere hiç açılmaz;
+    yalnız betiğin bu sürümünün bant dışı koşusu aynı yetkiyi bırakır, ama deploy ile koşu arasındaki pencereyi kapatmaz.
+    Deploy'dan sonra betik yine yeniden koşulur (yeni tablo kuralı).
 - **(b) Q84'ün sekiz kapsam yazması**, iki grup:
   - *kullanıcı kararı (a), 2026-12-14 — dört:* `admin_user_scopes` INSERT, `admin_user_scopes` DELETE,
     `admin_users (scope_mode)` UPDATE, `employees (admin_user_id)` UPDATE;

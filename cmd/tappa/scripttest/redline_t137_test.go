@@ -271,6 +271,10 @@ func TestRedline_T137_TheBodyWhitelistIsPinned(t *testing.T) {
 		// M16-55 (ADR 0051 §2.9.6): 00107's shape -- the two kind CHECKs re-added NOT VALID or VALIDATED, in the
 		// Up and in the Down.
 		"db/migrations/00185_create_business_deletion_requests.sql",
+		// Q13 Parti 29: 00182's shape -- a DO block's guarded REVOKEs on ADR 0048's BYPASSRLS readers, where those roles
+		// exist; its four GRANTs only turn a table-level SELECT the role already holds into the column list of every
+		// column but the withheld one (transaction_voids.reason, business_deletion_requests.confirm_to).
+		"db/migrations/00189_keep_two_free_text_columns_from_the_ops_roles.sql",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the WARN names %v, want %v", got, want)
