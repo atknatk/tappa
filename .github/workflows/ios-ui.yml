@@ -1,0 +1,98 @@
+# iOS staff app: App Review's path as a UI test, with a screenshot of every step, plus the build
+# evidence (build 4, 2026-12-28). Started BY HAND only (workflow_dispatch) -- no push, no pull request,
+# no schedule -- so no fork pull request can start it.
+#
+# THE RUNNER is a STANDARD GitHub-hosted macOS runner: free for public repositories. Never a larger
+# runner (`-large`, `-xlarge`): those are billed for public repositories too. Never a self-hosted runner.
+#
+# THE SERVER is in the app: the DEBUG build started with -reviewFixture answers every request from an
+# in-memory fixture (mobile/ios/Taptime/ReviewFixture.swift). That is the lightest option that fits
+# the 45 minutes: a macOS runner has no service containers, so the Go server would need a Postgres
+# installed and migrated in the job; and the simulator could not sign one request the real server
+# checks anyway -- it has no Secure Enclave, and the app makes no software key. The panel half of the
+# approval (where a manager lands after signing in from the app's link) is measured over HTTP against
+# real Postgres by internal/handler/approvehere_landing_db_test.go, in ci.yml's `make test`.
+#
+# The simulator has no camera or NFC, so the QR clock-in step sends the same server request the
+# camera link would send, and the test checks the screen that results.
+#
+# DATA: invented names only ("Jordan Example", "Example Bistro"); the artifact is public. No secret is
+# read: no `secrets.*`, no signing (CODE_SIGNING_ALLOWED=NO), no Apple account.
+name: ios-ui
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ui-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  review-path:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select the newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          echo "using $xcode"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          xcrun simctl list runtimes | grep iOS
+          df -h /
+
+      - name: Review path UI test (unsigned simulator builds, then the test)
+        env:
+          IOS_UI_OUT: ${{ runner.temp }}/ios-ui
+          IOS_DERIVED_DATA: ${{ runner.temp }}/ios-ui-dd
+        run: scripts/mobile-ios-uitest.sh
+
+      - name: Build evidence (unit tests Debug + Release, unsigned device build, built plists, Debug-only modes absent)
+        if: always()
+        env:
+          IOS_DERIVED_DATA: ${{ runner.temp }}/ios-evidence-dd
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/ios-ui"
+          scripts/mobile-ios-test.sh 2>&1 | tee "$RUNNER_TEMP/ios-ui/build-evidence.log"
+
+      - name: Step summary
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/ios-ui"
+          {
+            echo "## iOS review path"
+            echo
+            echo "The simulator has no camera or NFC, so the QR clock-in step sends the same server request the camera link would send, and the test checks the screen that results."
+            echo
+            echo "The manager's approval in Safari is stood in for by the fixture's browser; where the panel lands after sign-in is measured by \`internal/handler/approvehere_landing_db_test.go\` (ci.yml)."
+            echo
+            echo "### Screenshots"
+            ls "$out/screenshots" 2>/dev/null | grep -i '\.png$' | sed 's/^/- /' || echo "- none exported"
+            echo
+            echo "### Build evidence"
+            echo '```'
+            grep -E '^mobile-ios-test|^  ' "$out/build-evidence.log" 2>/dev/null || echo "no build evidence log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload screenshots, result bundle and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-review-path
+          path: |
+            ${{ runner.temp }}/ios-ui/screenshots/*.png
+            ${{ runner.temp }}/ios-ui/ReviewPath.xcresult
+            ${{ runner.temp }}/ios-ui/uitest.log
+            ${{ runner.temp }}/ios-ui/build-evidence.log
+          retention-days: 14
+          if-no-files-found: warn

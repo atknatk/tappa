@@ -10,10 +10,12 @@ struct TaptimeApp: App {
     @StateObject private var app = TaptimeApp.makeModel()
 
     /// The live app. A DEBUG build launched with `-screenshotMode <shot>` draws the same screens over
-    /// canned demo answers instead (ScreenshotMode.swift); a Release build has no such branch.
+    /// canned demo answers instead (ScreenshotMode.swift), and one launched with `-reviewFixture` walks
+    /// App Review's path over an in-memory server for the UI test (ReviewFixture.swift); a Release
+    /// build has neither branch.
     @MainActor private static func makeModel() -> AppModel {
         #if DEBUG
-        if let demo = ScreenshotMode.appModel(baseURL: baseURL) {
+        if let demo = ScreenshotMode.appModel(baseURL: baseURL) ?? ReviewFixture.appModel() {
             return demo
         }
         #endif
