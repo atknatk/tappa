@@ -7557,6 +7557,7 @@ paralel Q13-S6'ya ayrılı). 00169–00172 kullanılmadı.
 | 00186 | Q13-S3 (M16-61'in migration'ı; işletme silmenin kimlik tarafı): `identity_erase_member` ve `identity_erase_tenant_invites` (CLAUDE.md §4.5(3)'ün beşinci adlandırılmış istisnası, `tappa_identitydefiner`'ın, `EXECUTE` yalnız `tappa_app`), tanımcıya `GRANT SELECT (id, tenant_id, approved_at, completed_at, cancelled_at) ON business_deletion_requests` ve `GRANT UPDATE (email, full_name, cancelled_at) ON admin_invites` (`00186:110-111`). Koordinatör ayırdı (Q13-S3; 00187 Q13-S4'ündür). **İniş sırası:** 00181 → 00182–00185 → 00186 → 00187 (Q13-S4), ya da birlikte — goose `-allow-missing`'siz koştuğu için 00186'yı uygulamış kalıcı bir veritabanı sonradan gelen daha küçük bir numarayı reddeder | ortak dalda, parti 25'ten beri (dal `q13-s3-identity-erase`), `main`'de değil, üretime uygulanmadı |
 | 00187 | Q13-S4 (kullanıcı kararı U3, 2026-12-26): işletme silicisinin `'erasure'` kaynağı — 00132'nin `employees_belt_the_own_card`'ı ve 00137'nin `employees_archive_safety_net`'i `CREATE OR REPLACE` ile, bağlı satırın arşivi için ve yalnız işletmenin onaylanmış, açık `business_deletion_requests` satırı varken. 00185'ten sonra iner (Up'ı tabloyu ve iki gövdenin özetini ister); 00186 Q13-S3'ündür. İniş sırası: 00181 → 00182–00185 → 00186 (Q13-S3) → 00187, ya da birlikte; S3 gecikirse 00187 yeniden numaralanır (goose -allow-missing yok). 00132'nin üçüncü kemerine (`employee_pay_periods_belt_the_own_card`) dokunmaz ve ona dayanır: o kemer `'erasure'`'ı bilinmeyen sistem kaynağı olarak hâlâ reddeder (`00132:264-266`); silici ödeme dönemi yazmaz | ortak dalda, parti 25'ten beri (dal `q13-s4-erasure-source`), `main`'de değil, üretime uygulanmadı |
 | 00188 | Q13 (koordinatör onayı, kullanıcının yetkisiyle, 2026-12-28; `docs/legal/q13-gate-draft.md` §2 soru 11 (b)): anonim satırın adres ve referans kemeri — `employees`'e `BEFORE UPDATE OF email, external_ref` tetikleyicisi, INVOKER `employees_keep_the_anonymised_identifiers_cleared()`, EXECUTE yalnız sahipte; GRANT yok. 00181'in sütununu ister (Up denetler); 00187'den sonra iner | ortak dalda, parti 28'den beri (dal `q13-anon-belt-00188`, taban parti 27 `df393555`), `main`'de değil, üretime uygulanmadı |
+| 00190 | Q13 Parti 29 (koordinatör kararı, 2026-12-28; triage #16'nın ölçümü, CI koşusu 52341725754): `punch_events_tenant_employee_identified_idx` — `punch_events (tenant_id, employee_id) WHERE employee_ref IS NOT NULL OR employee_code IS NOT NULL`, iki in_feed kolunun (`anonymise.sql`: `GetPersonAnonymiseCosts`, `CountRetentionEligible`) indeksi; `NO TRANSACTION`, `CONCURRENTLY` (00184'ün biçimi). 00189 parti 28b'nindir (`q13-batch-28b`); bu dal `17494c00` tabanlıdır ve 00189'u taşımaz, parti 29 28b'nin üstünde birleştirilir | bu dalda (`q13-followup-lows`), ortak dalda değil, `main`'de değil, üretime uygulanmadı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
 bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz
@@ -7728,7 +7729,7 @@ manifestte yoktur. Her işletmenin açılışı ayrı, tarihli bir kullanıcı k
 ölçümün sayısı, kapı 5: manifest bağlantısı, kapı 10: üretimde açılma kararı; duyuru D1 ve rehber notu D2 kullanıcının onayıdır ve
 en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
 
-## Faz F — deploy günü: sıra, sıcak tablolar, anahtarlar ve geri dönüş (00122–00188; B12, B15)
+## Faz F — deploy günü: sıra, sıcak tablolar, anahtarlar ve geri dönüş (00122–00190; B12, B15)
 
 > Yazıldı 2026-12-25 (hazırlık engeli B12). İddialar ortak dalın `9c0ba03e`'ındaki migration'lar ve kod okunarak kuruldu; `main:`
 > önekli atıflar `95392f9e`'nindir. Bu geçişte hiçbir DB, test ya da ölçüm koşulmadı. Kilit düzeyleri dosyaların ifadelerinden
@@ -7747,7 +7748,7 @@ tablosu"*). **Q13-S2 (2026-12-26):** 00169–00172 bırakıldı; Faz H'nin dört
 (00181 Q13-S6'ya ayrılı) ve bu sıranın sonunda koşar; satırları aşağıdaki tabloda. Bağımlılık: 00185, 00167'nin `op_begin_read` /
 `op_read_audit` gövdelerinden ve 31 türlük `operator_audit_log_kind_check`'inden başlar ve Up onları özetle doğrular
 (`00185:88-118`); 00183, 00182'nin `NOT VALID` CHECK'ini doğrular (`00183:21`). goose dosyaları tek tek koşar, her dosya kendi işlemindedir — 00173–00183 ve 00185 dahil, hiçbirinde `NO TRANSACTION`
-yok; iki istisna 00131 (aşağıda) ve 00184'tür (00131'in biçimi; aşağıdaki tabloda). Sıra goose'un sırasıdır ve dokuz bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from`
+yok; üç istisna 00131 (aşağıda), 00184 ve 00190'dır (00131'in biçimi; aşağıdaki tabloda). Sıra goose'un sırasıdır ve dokuz bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from`
 sütununu okur (`00168:18-21`); 00167, 00166'nın operatör gövdelerinden başlar (`TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`);
 00173, 00167'nin dört kapsam CHECK'inden ve iki `op_*` gövdesinden başlar ve Up onları özetle doğrular (`00173:14-18`, `:29-30`);
 00175 de aynı biçimde 00173'ünkilerden başlar (`00175:14-18`, `:39-41`). 00174 bu altı yerin hiçbirine dokunmaz (`00175:15`).
@@ -7835,6 +7836,7 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00186 | Q13-S3 / M16-61 | sıcak değil; tablo DDL'i yok: iki `CREATE FUNCTION` ve tanımcının iki sütun `GRANT`'ı — `business_deletion_requests` `SELECT` (beş sütun) ve `admin_invites` `UPDATE (email, full_name, cancelled_at)` (`00186:110-111`); `lock_timeout` 1 sn (`:62`). Süre **ölçülmedi** | reddeder: onaylanmış, tamamlanmamış ve iptal edilmemiş silme talebi (`00186:313-317`); önce `LOCK TABLE public.business_deletion_requests IN SHARE MODE` (`:308`) — o tabloya **yazan** her istek (panelin silme talebi, operatörün onayı ve iptali) Down süresince bekler, okumalar beklemez; sonra iki `DROP FUNCTION` ve iki sütun `REVOKE` (`:322-325`) |
 | 00187 | Q13-S4 | tablo kilidi yok: yalnız iki tetikleyici fonksiyonunun `CREATE OR REPLACE`'i (`pg_proc` satırları); dosya yine ilk ifade olarak `lock_timeout` 1 sn koyar (`employees` kemerlerine dokunan her dosyanın kuralı) | reddetmez; iki gövdeyi 00132'nin ve 00137'ninkiyle birebir geri koyar — sonra çalışan silici 42501 alır, hiçbir şey yazmaz |
 | 00188 | Q13 | `employees` SRE (tek `CREATE TRIGGER`), commit'e dek; `lock_timeout` 1 sn ilk ifade — `employees`'in her panel yazması ve aktivasyonu bekler, dokunuşun okuması ve `FOR KEY SHARE`'i beklemez. Süre **ölçülmedi** | reddetmez (satır yazmaz); `DROP TRIGGER` `employees`'e AE alır, commit'e dek — dokunuşun okuması da bekler |
+| 00190 | Q13 Parti 29 | `punch_events` SUE: `NO TRANSACTION`, `CONCURRENTLY` (`00190:1`, `:32-35`) — 00184'ün biçimi, `lock_timeout` yok (`:21-23`); DML beklemez, dokunuşun akış satırı (`punch_feed`) yazılır. Süre **ölçülmedi** | reddetmez; `DROP INDEX CONCURRENTLY` (`:38`); indeks UNIQUE değil, düşürmek hiçbir satırı kabul ettirmez |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -8024,6 +8026,9 @@ Aşağıda bu koşunun ölçmediği her şey ayrıca *ölçülmedi* diye yazıl�
   (`TestAnonymise00188_TheProductsWritesPass`). Eski binary'nin reddedilen iki yazması: `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`
   (`main`'in iki ifadesi kelimesi kelimesine). **Adlı bedel:** sahibin elle düzeltmesi de reddedilir; tetikleyiciyi kapatan süper kullanıcı
   kemerin dışındadır. **`cb45e35f` hedefinde** panelin `Rename`'i (ad) bu kemerin dışında kalır; kemer yalnız adres ve referanstır.
+- **00190** yalnız bir kısmi indeks kurar (`CONCURRENTLY`; `punch_events`). Yüklemi iki in_feed kolunun cümlesidir ve `main`'in hiçbir
+  ifadesi onu taşımaz (`git grep 'employee_ref IS NOT NULL'`, `main`, `*.sql`/`*.go`, 0): eski binary'nin hiçbir planı bu indekse geçemez.
+  Her ok dokunuşun akış satırı kimlik taşıyorsa indekse de yazılır (yazma bedeli, süresi **ölçülmedi**).
 - **Down'lar.** Dört Down kendi koşulunda reddeder:
   - 00181, işaretli bir satır varken (`TestAnonymise00181_TheDown`);
   - 00182, bir parola, bir link, `password` kökenli bir davet ya da iptal edilmiş bir uygulama girişi varken
@@ -8031,7 +8036,7 @@ Aşağıda bu koşunun ölçmediği her şey ayrıca *ölçülmedi* diye yazıl�
   - 00185, açık ya da tamamlanmış bir talep varken (`00185:1185-1186`);
   - 00186, onaylı ve açık bir talep varken (`TestIdentityErase00186_DownRefusesAnApprovedOpenRequestAndOtherwiseWalksBackAndUp`).
 
-  00183, 00184, 00187 ve 00188'in Down'ları reddetmez. Kural Faz A–F'ninkiyle aynıdır: geri alma binary'yi geri almaktır, şema kalır ve
+  00183, 00184, 00187, 00188 ve 00190'ın Down'ları reddetmez. Kural Faz A–F'ninkiyle aynıdır: geri alma binary'yi geri almaktır, şema kalır ve
   `goose down` koşulmaz.
 
 ### Anahtarlar — deploy hepsini kapalı bırakır
