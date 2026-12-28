@@ -11,9 +11,11 @@ templ AccountDeletion(v AccountDeletionView) {
 				<div class="mx-auto flex w-full max-w-[680px] flex-col gap-8">
 					<div class="flex flex-col gap-2">
 						<h1 class="font-display text-[28px] font-bold leading-[1.1] tracking-tight md:text-[30px]">Delete your Taptime account</h1>
-						<p class="text-[15px] leading-normal text-ink">
-							How you delete your account depends on whether you work at a business that uses Taptime or own one.
-						</p>
+						if v.Owner {
+							<p class="text-[15px] leading-normal text-ink">
+								How you delete your account depends on whether you work at a business that uses Taptime or own one.
+							</p>
+						}
 					</div>
 					@accountDeletionEmployee(v)
 					if v.Owner {
