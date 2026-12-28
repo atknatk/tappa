@@ -7976,7 +7976,7 @@ Aşağıda bu koşunun ölçmediği her şey ayrıca *ölçülmedi* diye yazıl�
   `TestAnonymise00188_TheBeltRefusesAnAddressAndAReference`). Eski binary bu adı tanımaz; iki formun da `default` dalı 500 sayfasını
   basar (*"We could not save that"*; `main:internal/handler/employeeemail.go:157`, `main:internal/handler/employeeexternalref.go:99`). **Prova
   bunu ölçtü** (koşu `52286322500` (`1712f76e`)): iki yazma 500 aldı ve sayfa başlığı *"We could not save that"*'i çizdi; sayfanın mesaj ve ipucu
-  satırları okunmadı (aşağıdaki iki yanıltıcı cümle kod okumasıdır, ölçülmedi). Yeni binary'nin `ErrAlreadyAnonymised` reddi Go'da, kemerden önce durur.
+  satırları okunmadı (ADR 0051 §12'deki iki cümle (*could not reach the database*; ipucu) kod okumasıdır, ölçülmedi). Yeni binary'nin `ErrAlreadyAnonymised` reddi Go'da, kemerden önce durur.
   **Adlı izleme işi — parti 28'de yapıldı; ölçüldüğü prova koşusu `52286322500` (`1712f76e`).** E5(3)'ün beklentisi artık *"500 + 23514
   `employees_anonymised_identifiers_stay_cleared`, 0 yazma"*dır: `scripts/rollback-drill.sh`'nin *"WRITE 4"* bölümündeki `e5_refused`
   iki yazmanın 500 almasını, logda SQLSTATE 23514 ile kemerin cümlesini (adres ya da referans değil) ve sütun başına 0 değişikliği ister;
