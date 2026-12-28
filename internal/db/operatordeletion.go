@@ -85,21 +85,25 @@ func (r DeletionRequestRow) ConfirmationFailed() bool {
 }
 
 // NoAddressOnFile is the list's "No email address on file": an open request (waiting or approved) that holds no
-// confirmation address -- one born with confirm_to NULL (coordinator decision for the user, 2026-12-28). An open
-// request's address is never cleared: 00185's one-way trigger clears it only on the cancellation, which closes the
-// request (00185 state_is_one_way, "A cancelled request is sent nothing"), and the send that clears it runs only
-// once the request is completed (ADR 0051 §2.9.10's order: completed_at, then the e-mail). The one writer that births
-// a request without an address today is tappa_readwrite's copied INSERT, which loses confirm_to
-// (deploy/db/scoped-access.sql); the owner's own request always names an address (tenant.BusinessDeletions.Request
-// refuses an owner with none).
+// confirmation address -- one born with confirm_to NULL (coordinator decision for the user, 2026-12-28). The reason
+// is that NO PRODUCT WRITER clears an open request's address, not that the database forbids it: 00185's one-way
+// trigger refuses only a NULL -> value rewrite, and tappa_app holds UPDATE (confirm_to) (00185's grant), so a new
+// writer could clear it. Today the trigger's own clearing runs only on the cancellation, which closes the request
+// (state_is_one_way, "A cancelled request is sent nothing"), and the send that clears it runs only once the request
+// is completed (ADR 0051 §2.9.10's order: completed_at, then the e-mail; not built yet). The one writer that births a
+// request without an address is tappa_readwrite's copied INSERT, which loses confirm_to -- only where
+// deploy/db/scoped-access.sql has been run (it is applied by hand, in production only); the owner's own request
+// always names an address (tenant.BusinessDeletions.Request refuses an owner with none).
 func (r DeletionRequestRow) NoAddressOnFile() bool { return r.Open() && !r.ConfirmPending }
 
 // CompletedWithoutAddress is the list's "Completed, no confirmation sent (no address)": a completed request that
-// holds no address and counts no send. A completed request is never cancelled (00185's trigger), so its address can
-// go only through a send, and §2.9.10's sends are counted in confirm_attempts: a cleared address with 0 sends is an
+// holds no address and counts no send. A completed request is never cancelled (00185's trigger), and no product
+// writer but the send clears a completed request's address (the same caveat as NoAddressOnFile: tappa_app's grant
+// would allow another); §2.9.10's sends are counted in confirm_attempts, so a cleared address with 0 sends is an
 // address the request never held. 🔴 THIS RESTS ON THE SENDER, NOT BUILT YET (internal/domain/tenant/erasurequeue.go,
-// ADR 0051 bedel 21): its successful send must count itself in confirm_attempts in the same UPDATE that clears
-// confirm_to, or a first-try success reads as "no address" here.
+// ADR 0051 §2.9.10, bedel 21): its successful send must increment confirm_attempts in the SAME UPDATE that sets
+// confirm_to = NULL, or a first-try success reads as "no address" here. Named ambiguity, ADR 0051 §2.9.10: a success
+// on the 5th attempt leaves confirm_attempts = 5 AND confirm_to IS NULL, which ConfirmationFailed reads as failed.
 func (r DeletionRequestRow) CompletedWithoutAddress() bool {
 	return r.CompletedAt != nil && !r.ConfirmPending && r.ConfirmAttempts == 0
 }

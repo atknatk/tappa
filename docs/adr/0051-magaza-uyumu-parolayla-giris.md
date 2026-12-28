@@ -385,7 +385,10 @@ böylece ADR 0021'in `tenants` *"ASLA"* hücresi ve `opDefinerTenantsUpd63` prem
 10. **Sıra ve onay e-postası** *[B4-D6, B4-D7]*: onay + askı (operatör, tek transaction) → bildirim → silici (uygulama) → `completed_at` → onay e-postası
     (`personNotices`; metin K-A + K-D). **Adres düz metindir** (bu kod tabanında *"mühürlü"* KEK'le şifreli demektir; burada değil) *[B5-low1]*: `confirm_to` talep anında yazılır ve **gönderim başarıyla bitince**
     `NULL`'a çekilir; **iptalde tetikleyici `NULL`'a çeker**; gönderim en çok **5** kez denenir (`confirm_attempts`); 5. başarısız denemeden sonra `confirm_to` → `NULL` ve *"confirmation failed"* = `confirm_attempts = 5 AND confirm_to IS NULL`
-    *[B6-low3]*; **gönderim talep satırının kilidi altında yapılır** (`FOR UPDATE` → gönder → `confirm_to = NULL` → commit), bu yüzden "Run the erasure" ile yalnız-gönderim yolunun yarışı
+    *[B6-low3]*; **başarılı gönderim de sayılır: `confirm_attempts`, `confirm_to = NULL`'ı yazan AYNI UPDATE'te artar** (başarıda `confirm_attempts ≥ 1`) — operatör
+    listesi tamamlanmış, adressiz ve `confirm_attempts = 0` talebi *"hiç adresi olmamış"* okur (*"Completed, no confirmation sent (no address)"*; 2026-12-28,
+    `op-deletion-no-address`); **adlandırılmış belirsizlik:** 5. denemedeki başarı da `confirm_attempts = 5 AND confirm_to IS NULL` bırakır ve *"confirmation failed"*
+    okunur; sayımı zorlayan bir tetikleyici kemeri yoktur, ayrı bir iştir (backlog T342); **gönderim talep satırının kilidi altında yapılır** (`FOR UPDATE` → gönder → `confirm_to = NULL` → commit), bu yüzden "Run the erasure" ile yalnız-gönderim yolunun yarışı
     çift e-posta doğurmaz; bedeli kilidin gönderim süresince (en çok `invite.EmailSendGrace`, 10 sn) tutulmasıdır *[B6-low6]*;
     `op_read_deletion_requests` adresi **asla** döndürmez, yalnız `confirm_to IS NOT NULL`'ı; `tappa_readonly`'nin bu sütunu okuyabilmesi `employees.email`'le aynı sınıftır
     (ADR 0048); **yalnız-gönderim yolu:** tamamlanmış (`completed_at IS NOT NULL`) ve `confirm_to IS NOT NULL` satırda silici yazmaz, yalnız `ResendDeletionConfirmation`'ı koşar *[A5-N11]*; süreç gönderimden önce

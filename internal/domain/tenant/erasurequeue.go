@@ -13,6 +13,12 @@ package tenant
 // CONFIRM -- the completion e-mail of the send-only path (A5-N11) -- IS NOT BUILT HERE: its text waits for the
 // lawyer's answer and the user's approval (Q13, K-A, K-D). The call is logged and nothing is sent; confirm_to stays
 // on the request (ADR 0051 bedel 21) until that card ships.
+// 🔴 THE SENDER'S OBLIGATION (ADR 0051 §2.9.10, op-deletion-no-address): every send is counted, the successful one
+// too -- a successful send increments confirm_attempts in the SAME UPDATE that sets confirm_to = NULL, so a success
+// leaves confirm_attempts >= 1. The operator's list reads a completed request with confirm_to NULL and 0 attempts as
+// one that never held an address (db.DeletionRequestRow.CompletedWithoutAddress); a success left at 0 would read so.
+// Named ambiguity: a success on the 5th attempt leaves confirm_attempts = 5 AND confirm_to IS NULL, which the list
+// reads as "confirmation failed". No trigger enforces the count yet (docs/backlog.md T342).
 //
 // THE LOG carries the two ids, counts and a closed class (erasureErrorClass) -- never an error's text.
 
@@ -65,7 +71,8 @@ func (q *ErasureQueue) Erase(tenantID, requestID uuid.UUID) {
 	}
 }
 
-// Confirm asks for the completion e-mail of a completed request -- not built yet (the file's head).
+// Confirm asks for the completion e-mail of a completed request -- not built yet (the file's head). When it is built,
+// its successful send increments confirm_attempts in the same UPDATE that sets confirm_to = NULL (the file's head).
 func (q *ErasureQueue) Confirm(tenantID, requestID uuid.UUID) {
 	q.log.Info("business erasure: the completion e-mail is not built yet; nothing was sent",
 		"tenant_id", tenantID, "request_id", requestID)

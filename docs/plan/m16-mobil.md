@@ -4022,7 +4022,9 @@ INSERT tutmaz.
   5. `api_keys` iptal, her `oauth_grants` için `DisconnectOAuthGrant` (aktör `requested_by`) *[B4-D11]*, `webhook_endpoints` kapatma;
   6. `tenants.staff_password_signin = false`; `completed_at`; tenant `audit_log`'a `tenant.deletion_completed`.
   Commit'ten sonra onay e-postası `confirm_to`'ya (`personNotices`): talep satırının kilidi altında gönder → `confirm_to = NULL`; en çok 5 deneme, 5.'den sonra `confirm_to = NULL`
-  ve *"confirmation failed"* *[B4-D7, B6-low3, B6-low6]*.
+  ve *"confirmation failed"* *[B4-D7, B6-low3, B6-low6]*. **Başarılı gönderim de sayılır:** `confirm_attempts`, `confirm_to = NULL`'ı yazan **aynı** UPDATE'te artar —
+  operatör listesi tamamlanmış, adressiz ve `confirm_attempts = 0` talebi *"hiç adresi olmamış"* okur (ADR 0051 §2.9.10, 2026-12-28); 5. denemedeki başarı
+  *"confirmation failed"* okunur (adlandırılmış belirsizlik; kemer backlog T342).
 - **Yalnız-gönderim yolu** *[A5-N11]*: `completed_at IS NOT NULL AND confirm_to IS NOT NULL` satırda silici yazmaz, `ResendDeletionConfirmation` yalnız e-postayı dener (aynı
   satır kilidiyle); iptal `confirm_to`'yu `NULL`'a çeker.
 - **`.invalid`** *[B4-D1, B5-low8, A6-D4]*: **alıcı yolu (dışa açık `ValidRecipient` — `internal/mail/compose.go:60` — ve `Send`'in `To`'su) `.invalid`'i reddeder; iç
@@ -4034,7 +4036,7 @@ INSERT tutmaz.
 
 *Testler.* [H61-a] envanterin her satırı (tablo başına bir vaka; `external_ref` yer tutucusu regex'i, tekilliği ve `home_or_external_ref`'i geçer) · [H61-b] başka bağlı üyeliği
 olan kimlik anonimleşmez, yalnız bu üyelik kapanır · [H61-c] ekleme-yalnız tablolar aynı · [H61-d] onay e-postası tamamlamadan sonra, adres logda yok; başarıda `confirm_to`
-`NULL` · [H61-e] operatör rolleri (`tappa_operator`, `tappa_opdefiner`, öteki tanımcılar, `PUBLIC`) `identity_erase_member` ve `identity_erase_tenant_invites`'ı çalıştıramaz · [H61-f] yer tutucular CHECK'leri geçer · [H61-g] `To` `x@deleted.invalid` reddedilir · [H61-h] aynı
+`NULL` ve aynı UPDATE'te `confirm_attempts ≥ 1` · [H61-e] operatör rolleri (`tappa_operator`, `tappa_opdefiner`, öteki tanımcılar, `PUBLIC`) `identity_erase_member` ve `identity_erase_tenant_invites`'ı çalıştıramaz · [H61-f] yer tutucular CHECK'leri geçer · [H61-g] `To` `x@deleted.invalid` reddedilir · [H61-h] aynı
 bildirim iki kez (iki pod) → ikincisi hiçbir şey yazmaz · [H61-i] silmeden önce basılmış bir davet sonra tüketilemez *[B4-O4]* · [H61-j] yapılandırma testleri
 `probe@relay.invalid` ile yeşil · [H61-k] `identity_erase_member` ve `identity_erase_tenant_invites`: onaylanmış açık talep yokken hiçbir şey değişmez; başka tenant'ın bağlamında (parametre ≠ `app.tenant_id`) hiçbir şey yazmaz; `identity_erase_member` başka
 tenant'ın satırıyla hiçbir şey yazmaz ·
