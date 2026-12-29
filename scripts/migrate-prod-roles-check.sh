@@ -3,9 +3,9 @@
 #
 #   migrate-prod-roles-check.sh [red]    `make migrate-prod-roles-check`: the layout as it is; red while a
 #                                        pending migration needs a superuser
-#   migrate-prod-roles-check.sh variants `make migrate-prod-roles-variants`: the guard's proof and the
-#                                        no-superuser fixes, measured; exits non-zero only when the guard
-#                                        or the setup is wrong, never because a variant fails
+#   migrate-prod-roles-check.sh variants `make migrate-prod-roles-variants`: the guard's proof, variant A
+#                                        (experiment: ADMIN once, a self-opened window per run) with its
+#                                        five checks, a stop midway and the negative cases; red on any miss
 #
 # WHY. CI's `make up` makes tappa_owner initdb's bootstrap SUPERUSER (docker-compose.yml POSTGRES_USER,
 # scripts/db-init/01-roles.sql's header), so every migration CI runs is run by a superuser. Production
@@ -218,125 +218,147 @@ say "measured files that need more:$NEEDS"
 say "the guard's static list above $SUPER_UNTIL:$WANT"
 if [ "$NEEDS" = "$WANT" ]; then say "guard list = measured set (precise)"; else say "GUARD LIST DIFFERS from the measured set"; BAD=1; fi
 
-# 3. THE NO-SUPERUSER VARIANTS. Each starts from base N 1 and gets the five checks.
-#   (i) full pass  (ii) catalog = reference  (iii) tappa_owner NOSUPERUSER BYPASSRLS, no membership
-#   (iv) the window's wall clock  (v) whether the window reaches another database
-report() { # NAME T0 T1 REACH
-  local name=$1 i ii iii reached d
-  reached="$(version)"
-  if [ "$reached" -eq "$NEWEST" ]; then i="PASS ($SUPER_UNTIL -> $reached)"; else i="FAIL (stopped at $reached of $NEWEST)"; fi
-  dump_catalog >"$WORK/$name.cat"
-  d="$(diff "$WORK/ref.cat" "$WORK/$name.cat" | grep -E '^[<>]' || true)"
-  if [ -z "$d" ]; then ii="PASS (0 lines)"; else ii="FAIL ($(printf '%s\n' "$d" | wc -l | tr -d ' ') lines)"; fi
-  local st; st="$(role_state)"
-  case "$st" in "rolsuper=false rolbypassrls=true memberships=none") iii="PASS ($st)" ;; *) iii="FAIL ($st)" ;; esac
-  {
-    echo "== $name"
-    echo "  (i)   full pass: $i"
-    echo "  (ii)  ownership and ACLs vs the reference: $ii"
-    [ -z "$d" ] || printf '%s\n' "$d" | sed -n '1,40s/^/          /p'
-    echo "  (iii) role state: $iii"
-    echo "  (iv)  window: $(secs "$2" "$3") s"
-    echo "  (v)   reaches outside tappa: $4"
-  } | tee -a "$SUMMARY"
-}
-grant_members() { for r in $DEFINERS; do echo "GRANT $r TO tappa_owner WITH INHERIT TRUE, SET TRUE;"; done; }
-revoke_members() { for r in $DEFINERS; do echo "REVOKE $r FROM tappa_owner;"; done; }
-grant_create() { for r in $DEFINERS; do echo "GRANT CREATE ON SCHEMA public TO $r;"; done; }
-revoke_create() { for r in $DEFINERS; do echo "REVOKE CREATE ON SCHEMA public FROM $r;"; done; }
-self_grant() { for r in $DEFINERS; do echo "GRANT $r TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;"; done; }
-self_revoke() { for r in $DEFINERS; do echo "REVOKE $r FROM tappa_owner GRANTED BY tappa_owner;"; done; }
-
-# apply WHO FN: FN's statements one by one as WHO; a refusal is printed with its error, never fatal --
-# which statement a role may run is what the variants measure.
-apply() {
-  local who=$1 line
-  while IFS= read -r line; do
-    printf '%s\n' "$line" | as "$who" >/dev/null 2>"$WORK/apply.err" || say "    refused as $who: $line -> $(lasterr "$WORK/apply.err")"
-  done < <("$2")
-}
-# whole NAME: one `goose up`, its stop and error.
-whole() {
-  if $GOOSE -dir db/migrations postgres "$OWNER_URL" up >"$WORK/$1.log" 2>&1; then
-    say "[$1] goose up: exit 0"
-  else
-    say "[$1] goose up stopped at $(version): $(lasterr "$WORK/$1.log")"
-  fi
-}
-# stepped NAME ON_SQL_FN OFF_SQL_FN ROLE: one file at a time, with the privilege on; a refused file is
-# retried with it off (the asserting files want no member). Stops when both refuse.
-stepped() {
-  local name=$1 on_fn=$2 off_fn=$3 who=$4 state=on e1 offs=''
-  for v in $PENDING; do
-    [ "$v" -gt "$(version)" ] || continue
-    if $GOOSE -dir db/migrations postgres "$OWNER_URL" up-to "$v" >"$WORK/st.log" 2>&1; then continue; fi
-    e1="$(lasterr "$WORK/st.log")"
-    if [ "$state" = on ]; then apply "$who" "$off_fn"; state=off; else apply "$who" "$on_fn"; state=on; fi
-    if $GOOSE -dir db/migrations postgres "$OWNER_URL" up-to "$v" >"$WORK/st.log" 2>&1; then
-      offs="$offs $v(needed $state)"
-    else
-      say "[$name] $v refused in both states: on/off first: $e1 | then: $(lasterr "$WORK/st.log")"
-      break
-    fi
-  done
-  [ "$state" = off ] || apply "$who" "$off_fn"
-  say "[$name] files that needed the other state:${offs:- none}; stopped at $(version)"
-}
-
-# (b1) ops grants membership in the definer roles around goose; nothing else.
-base b1 1
-t0=$(now); apply postgres grant_members; reach="$(probe tappa_owner)"
-whole b1
-apply postgres revoke_members; t1=$(now)
-report "b1: membership window (ops grants and revokes)" "$t0" "$t1" "$reach"
-
-# (b2) b1 plus the one-time ownership fix: the definer roles hold CREATE on public (ALTER ... OWNER TO
-# needs the new owner to have CREATE on the schema). Kept after the window: it is the one-time fix.
-base b2 1
-apply postgres grant_create
-t0=$(now); apply postgres grant_members; reach="$(probe tappa_owner)"
-whole b2
-apply postgres revoke_members; t1=$(now)
-report "b2: membership window + definers CREATE on public (kept)" "$t0" "$t1" "$reach"
-
-# (b3) b2, stepped: the membership is revoked around each file that refuses it.
-base b3 1
-apply postgres grant_create
-both_on() { grant_members; }
-both_off() { revoke_members; }
-t0=$(now); apply postgres grant_members; reach="$(probe tappa_owner)"
-stepped b3 both_on both_off postgres
-t1=$(now)
-report "b3: b2 stepped around the asserting files" "$t0" "$t1" "$reach"
-
-# (b') THE ONE-TIME OPS BLOCK, run once by a superuser out of band: ADMIN on the definer roles, no
-# INHERIT, no SET -- tappa_owner holds no privilege of theirs until it grants itself one. After it,
-# every migrate Job runs with no superuser: tappa_owner grants itself membership and the definers
-# CREATE on public for the window, and revokes both at the end.
+# 3. VARIANT A (experiment): no superuser in any migrating session. A superuser runs OPS_BLOCK once, out of
+# band; each run, tappa_owner opens its own window (scripts/migrate-window.sh), runs goose, and a trap closes
+# it. 00166 and 00185 admit exactly those two tappa_owner rows and nothing else.
+ship_window() { ship_guard; docker cp scripts/migrate-window.sh "$C:/tmp/window.sh" >/dev/null; }
 OPS_BLOCK="$(for r in $DEFINERS; do echo "GRANT $r TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;"; done)"
-self_on() { self_grant; grant_create; }
-self_off() { self_revoke; revoke_create; }
-for name in bp1 bp2; do
-  base "$name" 1
-  say "[$name] the one-time ops block:"; printf '%s\n' "$OPS_BLOCK" | sed 's/^/    /'
-  printf '%s\n' "$OPS_BLOCK" | as postgres >/dev/null || die "the ops block failed"
-  say "[$name] after the ops block, before any window: $(probe tappa_owner)"
-  t0=$(now)
-  apply tappa_owner self_on
-  say "[$name] window open: $(role_state)"
-  reach="$(probe tappa_owner)"
-  if [ "$name" = bp1 ]; then
-    whole bp1
-    apply tappa_owner self_off
+ops_block() { printf '%s\n' "$OPS_BLOCK" | as postgres >/dev/null || die "the ops block failed"; }
+ops_unblock() { for r in $DEFINERS; do echo "REVOKE $r FROM tappa_owner;"; done | as postgres >/dev/null || die "the ops revoke failed"; }
+FIVE_ADMIN="$(for r in $(printf '%s\n' $DEFINERS | sort); do printf '%s<-tappa_owner(admin=true,inherit=false,set=false,by=postgres) ' "$r"; done)"
+FIVE_ADMIN="${FIVE_ADMIN% }"
+DEF_IN="$(for r in $DEFINERS; do printf "'%s', " "$r"; done)"; DEF_IN="${DEF_IN%, }"
+auth_rows() {
+  ask "SELECT coalesce(string_agg(r.rolname || '<-' || u.rolname || '(admin=' || m.admin_option || ',inherit=' || m.inherit_option ||
+                                  ',set=' || m.set_option || ',by=' || pg_get_userbyid(m.grantor) || ')', ' ' ORDER BY r.rolname, u.rolname), 'none')
+         FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid JOIN pg_roles u ON u.oid = m.member
+        WHERE u.rolname = 'tappa_owner' OR r.rolname IN ($DEF_IN) OR u.rolname IN ($DEF_IN)"
+}
+
+# window NAME DIR GOOSE_ARGS...: the shape a migrate Job would run -- open, goose, close in a trap that runs
+# whatever goose does. The roles come from the guard's static reading of the files still pending.
+W_RC=0; W_T0=0; W_T1=0
+window() {
+  local name=$1 dir=$2 roles members creates; shift 2
+  roles="$(guard roles /tmp/migrations "$(version)")"
+  members="$(sed -n 's/^member *//p' <<<"$roles")"; creates="$(sed -n 's/^create *//p' <<<"$roles")"
+  W_RC=0; W_T0=$(now)
+  (
+    trap 'docker exec "$C" sh /tmp/window.sh close "$GUARD_DSN" >"$WORK/$name-close.err" 2>&1; echo $? >"$WORK/$name-close.rc"' EXIT
+    docker exec "$C" sh /tmp/window.sh open "$GUARD_DSN" "$members" "$creates" || exit 3
+    probe tappa_owner >"$WORK/$name-reach"
+    $GOOSE -dir "$dir" postgres "$OWNER_URL" "$@" >"$WORK/$name.log" 2>&1
+  ) || W_RC=$?
+  W_T1=$(now)
+  say "[$name] window: member '$members', create '$creates'; goose exit $W_RC; close exit $(cat "$WORK/$name-close.rc") $(cat "$WORK/$name-close.err")"
+  [ "$W_RC" -eq 0 ] || say "[$name] goose: $(lasterr "$WORK/$name.log")"
+}
+
+# checks WINDOW TITLE WANT_VERSION WANT_AUTH: the five checks of variant A after the window WINDOW; any miss
+# sets BAD. A brace group with a redirect, not a pipe: `ok` must be this shell's.
+checks() {
+  local name=$1 title=$2 want=$3 auth=$4 reached d rows super open crt reach ok=PASS
+  reached="$(version)"
+  {
+    echo "== $title"
+    if [ "$reached" -eq "$want" ]; then echo "  (i)   version: PASS ($reached)"; else echo "  (i)   version: FAIL ($reached, want $want)"; ok=FAIL; fi
+    if [ "$want" -eq "$NEWEST" ]; then
+      dump_catalog >"$WORK/$name.cat"
+      d="$(diff "$WORK/ref.cat" "$WORK/$name.cat" | grep -E '^[<>]' || true)"
+      if [ -z "$d" ]; then echo "  (ii)  owners and ACLs vs the reference: PASS (0 lines)"
+      else echo "  (ii)  owners and ACLs vs the reference: FAIL ($(printf '%s\n' "$d" | wc -l | tr -d ' ') lines)"; printf '%s\n' "$d" | sed -n '1,40s/^/          /p'; ok=FAIL; fi
+    else
+      echo "  (ii)  owners and ACLs: not compared (the run stops at $want on purpose)"
+    fi
+    rows="$(auth_rows)"
+    if [ "$rows" = "$auth" ]; then echo "  pg_auth_members: PASS ($rows)"; else echo "  pg_auth_members: FAIL ($rows; want $auth)"; ok=FAIL; fi
+    super="$(ask "SELECT rolsuper FROM pg_roles WHERE rolname = 'tappa_owner'")"
+    open="$(ask "SELECT count(*) FROM pg_auth_members m WHERE m.member = 'tappa_owner'::regrole AND (m.inherit_option OR m.set_option)")"
+    crt="$(ask "SELECT count(*) FROM pg_roles r WHERE r.rolname IN ($DEF_IN) AND has_schema_privilege(r.oid, 'public', 'CREATE')")"
+    if [ "$super" = f ] && [ "$open" = 0 ] && [ "$crt" = 0 ]; then echo "  (iii) role state: PASS (rolsuper=f, INHERIT/SET rows 0, definers with CREATE on public 0)"
+    else echo "  (iii) role state: FAIL (rolsuper=$super, INHERIT/SET rows $open, definers with CREATE on public $crt)"; ok=FAIL; fi
+    echo "  (iv)  window: $(secs "$W_T0" "$W_T1") s"
+    reach="$(cat "$WORK/$name-reach" 2>/dev/null || echo 'not probed')"
+    case "$reach" in no:*) echo "  (v)   reaches outside tappa: $reach" ;; *) echo "  (v)   reaches outside tappa: FAIL $reach"; ok=FAIL ;; esac
+    echo "  => $ok"
+  } >"$WORK/$name.rep"
+  cat "$WORK/$name.rep"; cat "$WORK/$name.rep" >>"$SUMMARY"
+  [ "$ok" = PASS ] || BAD=1
+}
+
+# red CASE NAME WANT_VERSION PATTERN: a negative case -- goose must have stopped at WANT_VERSION with 55000 and
+# PATTERN in its error.
+red() {
+  local e; e="$(lasterr "$WORK/$2.log")"
+  if [ "$W_RC" -ne 0 ] && [ "$(version)" -eq "$3" ] && grep -q -- "$4" <<<"$e" && grep -q 'SQLSTATE 55000' <<<"$e"; then
+    say "PASS: $1 (stopped at $3: $e)" | tee -a "$SUMMARY"
   else
-    stepped bp2 self_on self_off tappa_owner
+    say "FAIL: $1 (goose exit $W_RC at $(version), want a 55000 stop at $3 naming '$4': $e)" | tee -a "$SUMMARY"; BAD=1
   fi
-  t1=$(now)
-  report "$([ "$name" = bp1 ] && echo "b'1: ADMIN once, self-granted window" || echo "b'2: b'1 stepped around the asserting files")" "$t0" "$t1" "$reach"
-done
+}
+
+# A: the one-time ops block, then one window to the tip.
+base A 1
+ship_window
+say "[A] the one-time ops block, run by a superuser out of band:"; printf '%s\n' "$OPS_BLOCK" | sed 's/^/    /'
+ops_block
+window A db/migrations up
+checks A "A: ADMIN once, one window to the tip" "$NEWEST" "$FIVE_ADMIN"
+# A window left open: the next open refuses it, and close clears it.
+docker exec "$C" sh /tmp/window.sh open "$GUARD_DSN" tappa_opdefiner '' || die "could not open a window to leave open"
+if docker exec "$C" sh /tmp/window.sh open "$GUARD_DSN" tappa_opdefiner '' 2>"$WORK/left.err"; then
+  say "FAIL: window open refuses a window left open (it opened)" | tee -a "$SUMMARY"; BAD=1
+else
+  say "PASS: window open refuses a window left open ($(cat "$WORK/left.err"))" | tee -a "$SUMMARY"
+fi
+docker exec "$C" sh /tmp/window.sh close "$GUARD_DSN" || { say "FAIL: close after the leftover"; BAD=1; }
+
+# A, stopped midway: a throwaway file after 00168 (in a copy of the directory only) raises; the trap closes the
+# window, the schema stays at 00168, and the next run with the real directory completes.
+base M 1
+ship_window
+ops_block
+mkdir "$WORK/midway"; cp db/migrations/*.sql "$WORK/midway/"
+printf '%s\n' '-- +goose Up' '-- +goose StatementBegin' "DO \$\$ BEGIN RAISE EXCEPTION 'ci: a stop in the middle of the run'; END \$\$;" \
+  '-- +goose StatementEnd' '-- +goose Down' 'SELECT 1;' >"$WORK/midway/00169_ci_stop_in_the_middle.sql"
+window M "$WORK/midway" up
+checks M "A stopped midway (injected failure after 00168)" 168 "$FIVE_ADMIN"
+window M2 db/migrations up
+checks M2 "A after the midway stop: the next run" "$NEWEST" "$FIVE_ADMIN"
+
+# Question 1: the ADMIN rows opened and closed by ops around each deploy (two deploys).
+base P 1
+ship_window
+t_ops=$(now); ops_block; window P1 db/migrations up-to 168; ops_unblock; t_ops1=$(now)
+say "[P] deploy 1: ops session $(secs "$t_ops" "$t_ops1") s; pg_auth_members after it: $(auth_rows)"
+t_ops=$(now); ops_block; window P2 db/migrations up; ops_unblock; t_ops1=$(now)
+say "[P] deploy 2: ops session $(secs "$t_ops" "$t_ops1") s"
+checks P2 "Q1: ADMIN opened and closed by ops for each deploy (window and goose of deploy 2)" "$NEWEST" none
+
+# Question 2: what the narrowed checks still refuse.
+base N1 1; ship_window; ops_block
+as postgres <<<'GRANT tappa_opdefiner TO tappa_app;' >/dev/null
+window N1 db/migrations up
+red "narrowed member check still refuses a real member (00166, tappa_app in tappa_opdefiner)" N1 165 'tappa_opdefiner has members'
+
+base N2 1; ship_window
+for r in $DEFINERS; do echo "GRANT $r TO tappa_owner WITH INHERIT TRUE, SET TRUE;"; done | as postgres >/dev/null
+W_RC=0; $GOOSE -dir db/migrations postgres "$OWNER_URL" up >"$WORK/N2.log" 2>&1 || W_RC=$?
+red "narrowed member check still refuses a tappa_owner INHERIT/SET row an ops superuser granted (b1)" N2 165 'tappa_opdefiner has members'
+
+base N3 1; ship_window; ops_block
+as postgres <<<'GRANT tappa_app TO tappa_opdefiner;' >/dev/null
+window N3 db/migrations up
+red "narrowed check still refuses tappa_opdefiner being a member of another role (00166)" N3 165 'tappa_opdefiner is a member of another role'
+
+base N4 1; ship_window; ops_block
+window N4a db/migrations up-to 184
+as postgres <<<'GRANT tappa_opdefiner TO tappa_app;' >/dev/null
+window N4 db/migrations up
+red "narrowed member check still refuses a real member (00185, tappa_app in tappa_opdefiner)" N4 184 'with no member and a member of nothing'
 
 echo
 say "summary"
 cat "$SUMMARY"
-[ "$BAD" -eq 0 ] || die "the guard is wrong (above)"
-say "the guard is right; the variants are measured above"
+[ "$BAD" -eq 0 ] || die "a check above is FAIL"
+say "variant A passes its five checks and every negative case is refused"

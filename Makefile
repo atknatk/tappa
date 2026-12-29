@@ -135,7 +135,7 @@ restore-check:
 migrate-prod-roles-check:
 	GOOSE="$(GOOSE)" ./scripts/migrate-prod-roles-check.sh
 
-## migrate-prod-roles-variants: ayni duzende on-goose koruyucusunun kaniti ve superuser'siz cozum varyantlarinin olcumu
+## migrate-prod-roles-variants: ayni duzende on-goose koruyucusunun kaniti ve A varyanti (ADMIN bir kez, her kosuda acilip kapanan pencere)
 migrate-prod-roles-variants:
 	GOOSE="$(GOOSE)" ./scripts/migrate-prod-roles-check.sh variants
 

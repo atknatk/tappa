@@ -9,6 +9,10 @@
 #                                                definer role owns (static: OWNER TO lines, in goose order)
 #   migrate-definer-guard.sh check DSN VERSIONS  exit 3 with one line when the DSN's role is not a superuser
 #                                                and one of VERSIONS is above the database's goose version
+#   migrate-definer-guard.sh roles DIR FROM      for the files above version FROM, two lines: `member R...`
+#                                                (definer roles whose objects they touch: a window's
+#                                                membership) and `create R...` (roles they hand an object to:
+#                                                OWNER TO needs the new owner's CREATE on the schema)
 #
 # POSIX sh + awk + psql only: postgres:17-alpine (30-migrate-job.yaml's wait-for-postgres image) carries
 # all three; the migrate image is FROM scratch with /goose alone and cannot run this.
@@ -18,18 +22,23 @@ DEFINERS='tappa_(opdefiner|resolver|identitydefiner|feedwriter|holdingdefiner)'
 
 list() {
   # The glob sorts lexically, which is goose's order for zero-padded names.
-  awk -v D="$DEFINERS" '
-    function flush(   txt, s, re, stmt, n, r, name) {
+  awk -v D="$DEFINERS" -v MODE="${2:-list}" -v FROM="${3:-0}" '
+    function flush(   txt, s, re, stmt, n, r, name, m, late) {
       if (ver == "") return
-      txt = body; hit = 0
+      txt = body; hit = 0; late = (ver > FROM + 0)
       # (a) the file hands an object to a definer: the new owner must be one SET ROLE away.
-      if (txt ~ ("(^|[^a-z0-9_])owner[ \t]+to[ \t]+\"?" D "\"?([^a-z0-9_]|$)")) hit = 1
-      # (b) the file changes an object a definer already owns: only its owner may.
-      if (!hit) for (name in owner) {
-        re = "(^|[^a-z0-9_])(replace|alter|drop|comment[ \t]+on|on)[ \t]+(function|procedure|table|view|sequence)[ \t]+(if[ \t]+exists[ \t]+)?(public[.])?\"?" name "\"?[ \t(;]"
-        if (txt ~ re) { hit = 1; break }
+      s = txt; re = "(^|[^a-z0-9_])owner[ \t]+to[ \t]+\"?" D "\"?([^a-z0-9_]|$)"
+      while (match(s, re)) {
+        m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH); hit = 1
+        sub(/.*to[ \t]+"?/, "", m); match(m, /^[a-z0-9_]+/); m = substr(m, 1, RLENGTH)
+        if (late) { mem[m] = 1; crt[m] = 1 }
       }
-      if (hit) print ver
+      # (b) the file changes an object a definer already owns: only its owner may.
+      for (name in owner) {
+        re = "(^|[^a-z0-9_])(replace|alter|drop|comment[ \t]+on|on)[ \t]+(function|procedure|table|view|sequence)[ \t]+(if[ \t]+exists[ \t]+)?(public[.])?\"?" name "\"?[ \t(;]"
+        if (txt ~ re) { hit = 1; if (late) mem[owner[name]] = 1 }
+      }
+      if (hit && MODE == "list") print ver
       # The owner map after this file.
       s = txt
       re = "alter[ \t]+(function|procedure|table|view|sequence)[ \t]+(public[.])?\"?[a-z0-9_]+\"?[^;]*owner[ \t]+to[ \t]+\"?[a-z0-9_]+"
@@ -49,7 +58,13 @@ list() {
       sub(/--.*/, "", l)
       body = body " " l
     }
-    END { flush() }
+    END {
+      flush()
+      if (MODE == "roles") {
+        line = "member"; for (r in mem) line = line " " r; print line
+        line = "create"; for (r in crt) line = line " " r; print line
+      }
+    }
   ' "$1"/[0-9]*.sql
 }
 
@@ -74,6 +89,7 @@ check() {
 
 case "${1:-}" in
   list)  [ $# -eq 2 ] || { echo "usage: $0 list DIR" >&2; exit 2; }; list "$2" ;;
+  roles) [ $# -eq 3 ] || { echo "usage: $0 roles DIR FROM" >&2; exit 2; }; list "$2" roles "$3" ;;
   check) [ $# -eq 3 ] || { echo "usage: $0 check DSN VERSIONS" >&2; exit 2; }; check "$2" "$3" ;;
-  *)     echo "usage: $0 list DIR | check DSN VERSIONS" >&2; exit 2 ;;
+  *)     echo "usage: $0 list DIR | check DSN VERSIONS | roles DIR FROM" >&2; exit 2 ;;
 esac
