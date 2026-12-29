@@ -293,7 +293,8 @@ checks() {
       ext_members >"$WORK/$name.ext"
       local en ed
       en="$(diff "$WORK/ref.ext" "$WORK/$name.ext" | grep -c '^>' || true)"
-      ed="$(diff "$WORK/ref.ext" <(sed 's/|postgres|/|tappa_owner|/' "$WORK/$name.ext") | grep -E '^[<>]' || true)"
+      # Both sides normalised: plpgsql's members are the bootstrap superuser's in both.
+      ed="$(diff <(sed 's/|postgres|/|tappa_owner|/' "$WORK/ref.ext") <(sed 's/|postgres|/|tappa_owner|/' "$WORK/$name.ext") | grep -E '^[<>]' || true)"
       if [ -z "$ed" ]; then echo "  (ii') extension members: PASS ($en of $(wc -l <"$WORK/$name.ext" | tr -d ' ') differ, each only in owner tappa_owner -> postgres)"
       else echo "  (ii') extension members: FAIL (a difference other than the owner)"; printf '%s\n' "$ed" | sed -n '1,20s/^/          /p'; ok=FAIL; fi
     else
