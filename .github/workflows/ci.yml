@@ -424,6 +424,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: make migrate-prod-roles-check
 
+      - name: Pre-goose guard and no-superuser fixes, measured under production's role layout
+        # The same layout, in fresh containers: the guard (scripts/migrate-definer-guard.sh) must fire for a
+        # NOSUPERUSER owner with a definer-touching file pending and stay silent for a superuser, and its
+        # static list must equal the files measured one by one. The membership variants are printed with
+        # their five checks; a failing variant is a measurement, not a red step.
+        if: ${{ !cancelled() }}
+        run: make migrate-prod-roles-variants
+
       - name: make audit (govulncheck + redline-check)
         # govulncheck@v1.6.0 (pinli) + scripts/redline-check.sh (kirmizi cizgi
         # taramasi). rg yukarida kuruldu, tarama gercekten kosar.

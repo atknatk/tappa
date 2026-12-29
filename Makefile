@@ -135,6 +135,10 @@ restore-check:
 migrate-prod-roles-check:
 	GOOSE="$(GOOSE)" ./scripts/migrate-prod-roles-check.sh
 
+## migrate-prod-roles-variants: ayni duzende on-goose koruyucusunun kaniti ve superuser'siz cozum varyantlarinin olcumu
+migrate-prod-roles-variants:
+	GOOSE="$(GOOSE)" ./scripts/migrate-prod-roles-check.sh variants
+
 ## seed: KF + KM demo verisini yukle (bkz. skill tappa-seed)
 # psql konteynerden calisir — host'ta psql aranmaz (bkz. scripts/seed.sh).
 seed:
@@ -658,5 +662,5 @@ hooks:
 	@echo "hooks: core.hooksPath=$$(git config --get core.hooksPath)"
 
 .PHONY: help tools gen templ sqlc css up down dev build build-sandbox check-sandbox migrate migrate-down \
-        migrate-status migrate-new seed restore-check migrate-prod-roles-check db-reset simulate-day seed-timesheets sandbox-local sandbox-local-run sandbox-local-flow sandbox-local-oauth sandbox-local-app sandbox-local-seed test test-short \
+        migrate-status migrate-new seed restore-check migrate-prod-roles-check migrate-prod-roles-variants db-reset simulate-day seed-timesheets sandbox-local sandbox-local-run sandbox-local-flow sandbox-local-oauth sandbox-local-app sandbox-local-seed test test-short \
         cover lint fmt check audit hooks require-db-env android android-test
