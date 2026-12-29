@@ -117,7 +117,7 @@ dump_catalog() {
 SELECT 'nsp|' || n.nspname || '|' || pg_get_userbyid(n.nspowner) || '|' || coalesce(n.nspacl::text, '-')
   FROM pg_namespace n WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 UNION ALL
-SELECT 'rel|' || n.nspname || '.' || c.relname || '|' || c.relkind || '|' || pg_get_userbyid(c.relowner) || '|' || coalesce(c.relacl::text, '-')
+SELECT 'rel|' || n.nspname || '.' || c.relname || '|' || c.relkind::text || '|' || pg_get_userbyid(c.relowner) || '|' || coalesce(c.relacl::text, '-')
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 UNION ALL
 SELECT 'col|' || n.nspname || '.' || c.relname || '.' || a.attname || '|' || a.attacl::text
@@ -131,7 +131,7 @@ SELECT 'type|' || n.nspname || '.' || t.typname || '|' || pg_get_userbyid(t.typo
   FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
  WHERE t.typtype IN ('d', 'e', 'r', 'm') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 UNION ALL
-SELECT 'defacl|' || pg_get_userbyid(d.defaclrole) || '|' || coalesce(n.nspname, '*') || '|' || d.defaclobjtype || '|' || d.defaclacl::text
+SELECT 'defacl|' || pg_get_userbyid(d.defaclrole) || '|' || coalesce(n.nspname, '*') || '|' || d.defaclobjtype::text || '|' || d.defaclacl::text
   FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
 UNION ALL
 SELECT 'ext|' || e.extname || '|' || pg_get_userbyid(e.extowner) FROM pg_extension e
@@ -229,7 +229,7 @@ report() { # NAME T0 T1 REACH
   d="$(diff "$WORK/ref.cat" "$WORK/$name.cat" | grep -E '^[<>]' || true)"
   if [ -z "$d" ]; then ii="PASS (0 lines)"; else ii="FAIL ($(printf '%s\n' "$d" | wc -l | tr -d ' ') lines)"; fi
   local st; st="$(role_state)"
-  case "$st" in "rolsuper=f rolbypassrls=t memberships=none") iii="PASS ($st)" ;; *) iii="FAIL ($st)" ;; esac
+  case "$st" in "rolsuper=false rolbypassrls=true memberships=none") iii="PASS ($st)" ;; *) iii="FAIL ($st)" ;; esac
   {
     echo "== $name"
     echo "  (i)   full pass: $i"
