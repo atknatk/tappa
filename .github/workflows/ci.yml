@@ -415,6 +415,15 @@ jobs:
         timeout-minutes: 10
         run: make restore-check
 
+      - name: Migrate under production's role layout (NOSUPERUSER owner from 00117)
+        # CI's tappa_owner is initdb's bootstrap superuser; production's is NOSUPERUSER BYPASSRLS since the
+        # database moved (2026-12-10), and the deploy of 91dead3e stopped at 00140 with 42501 "must be owner
+        # of function op_read_tenant_billing". scripts/migrate-prod-roles-check.sh migrates its own container
+        # as a superuser up to 00117, demotes tappa_owner, then runs the rest. Placed after `make check` and
+        # under `!cancelled()` so a red here hides no other step and none hides it; still blocking.
+        if: ${{ !cancelled() }}
+        run: make migrate-prod-roles-check
+
       - name: make audit (govulncheck + redline-check)
         # govulncheck@v1.6.0 (pinli) + scripts/redline-check.sh (kirmizi cizgi
         # taramasi). rg yukarida kuruldu, tarama gercekten kosar.

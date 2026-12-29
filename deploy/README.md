@@ -7757,6 +7757,8 @@ en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, g
 
 ### Migration'lar — sıra ve biçim
 
+**Üretimin rol düzeni (CI adımı).** `make migrate-prod-roles-check` (`scripts/migrate-prod-roles-check.sh`) kendi konteynerinde 00117'ye dek superuser `tappa_owner` ile, sonra `NOSUPERUSER BYPASSRLS` ile migrate eder; varsayımı üretimin 00117 sonrası düzeninin bu olduğudur (91dead3e deploy'unun 00140'taki 42501'i).
+
 **Sıra.** `main` 00117'dedir (`git ls-tree --name-only origin/main db/migrations/ | tail -1`). Faz F'nin ağacı 00122–00180 arasında 41
 dosya taşır; 00145–00146 ve 00148–00159 boştur, 00169–00172 M16 Faz H'ye ayrılmıştı, bırakıldı ve ağaçta yoktur (*"Migration numarası ayırma
 tablosu"*). **Q13-S2 (2026-12-26):** 00169–00172 bırakıldı; Faz H'nin dört dosyası 00180'in üstüne **00182–00185** olarak gelir
