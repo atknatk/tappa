@@ -17,7 +17,7 @@
 # NEEDS: docker, openssl, awk, and GOOSE (the Makefile passes its pinned `go run ...goose@vX`).
 set -euo pipefail
 
-: "${GOOSE:?GOOSE is not set: run this through make migrate-prod-roles-check, which passes the Makefile's pinned goose}"
+: "${GOOSE:?GOOSE is not set: run this through make migrate-prod-roles-check, which passes the pinned goose of the Makefile}"
 IMAGE=postgres:17-alpine
 SUPER_UNTIL=117
 
