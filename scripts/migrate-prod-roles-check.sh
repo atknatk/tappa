@@ -112,24 +112,30 @@ role_state() {
 }
 
 # Every owner and ACL a migration can set, outside the system schemas. No OIDs: two containers differ there.
+# Extension members are left out here and dumped by ext_members: a trusted extension (btree_gist, 00123)
+# created by a non-superuser gives its objects to the bootstrap superuser, by a superuser to that superuser.
+NOT_EXT="NOT EXISTS (SELECT 1 FROM pg_depend x WHERE x.objid = %s AND x.deptype = 'e')"
 dump_catalog() {
+  local nc np nt
+  # shellcheck disable=SC2059 # NOT_EXT is the format
+  nc="$(printf "$NOT_EXT" c.oid)"; np="$(printf "$NOT_EXT" p.oid)"; nt="$(printf "$NOT_EXT" t.oid)"
   ask "
 SELECT 'nsp|' || n.nspname || '|' || pg_get_userbyid(n.nspowner) || '|' || coalesce(n.nspacl::text, '-')
   FROM pg_namespace n WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 UNION ALL
 SELECT 'rel|' || n.nspname || '.' || c.relname || '|' || c.relkind::text || '|' || pg_get_userbyid(c.relowner) || '|' || coalesce(c.relacl::text, '-')
-  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND $nc
 UNION ALL
 SELECT 'col|' || n.nspname || '.' || c.relname || '.' || a.attname || '|' || a.attacl::text
   FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE a.attacl IS NOT NULL AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 UNION ALL
 SELECT 'proc|' || p.oid::regprocedure::text || '|' || pg_get_userbyid(p.proowner) || '|secdef=' || p.prosecdef || '|' || coalesce(p.proacl::text, '-')
-  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND $np
 UNION ALL
 SELECT 'type|' || n.nspname || '.' || t.typname || '|' || pg_get_userbyid(t.typowner)
   FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
- WHERE t.typtype IN ('d', 'e', 'r', 'm') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+ WHERE t.typtype IN ('d', 'e', 'r', 'm') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND $nt
 UNION ALL
 SELECT 'defacl|' || pg_get_userbyid(d.defaclrole) || '|' || coalesce(n.nspname, '*') || '|' || d.defaclobjtype::text || '|' || d.defaclacl::text
   FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
@@ -139,6 +145,20 @@ UNION ALL
 SELECT 'evt|' || e.evtname || '|' || pg_get_userbyid(e.evtowner) FROM pg_event_trigger e
 UNION ALL
 SELECT 'db|' || d.datname || '|' || pg_get_userbyid(d.datdba) || '|' || coalesce(d.datacl::text, '-') FROM pg_database d WHERE d.datname = 'tappa'
+ORDER BY 1"
+}
+
+# ext_members: the extension members' owners and ACLs, one line each, for check (ii) apart.
+ext_members() {
+  ask "
+SELECT e.extname || '|' || pg_describe_object(d.classid, d.objid, 0) || '|' ||
+       coalesce(pg_get_userbyid(coalesce(p.proowner, c.relowner, t.typowner)), '-') || '|' ||
+       coalesce(p.proacl::text, c.relacl::text, t.typacl::text, '-')
+  FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
+  LEFT JOIN pg_proc p ON d.classid = 'pg_proc'::regclass AND p.oid = d.objid
+  LEFT JOIN pg_class c ON d.classid = 'pg_class'::regclass AND c.oid = d.objid
+  LEFT JOIN pg_type t ON d.classid = 'pg_type'::regclass AND t.oid = d.objid
+ WHERE d.deptype = 'e' AND d.refclassid = 'pg_extension'::regclass
 ORDER BY 1"
 }
 
@@ -190,6 +210,7 @@ fi
 $GOOSE -dir db/migrations postgres "$OWNER_URL" up >"$WORK/ref.log" 2>&1 || { tail -5 "$WORK/ref.log" >&2; die "the reference did not migrate"; }
 [ "$(version)" -eq "$NEWEST" ] || die "the reference stopped at $(version)"
 dump_catalog >"$WORK/ref.cat"
+ext_members >"$WORK/ref.ext"
 say "reference at $(version): $(wc -l <"$WORK/ref.cat") catalog lines"
 
 # 2. GROUND TRUTH, file by file: which pending file fails for a NOSUPERUSER BYPASSRLS tappa_owner when
@@ -267,6 +288,14 @@ checks() {
       d="$(diff "$WORK/ref.cat" "$WORK/$name.cat" | grep -E '^[<>]' || true)"
       if [ -z "$d" ]; then echo "  (ii)  owners and ACLs vs the reference: PASS (0 lines)"
       else echo "  (ii)  owners and ACLs vs the reference: FAIL ($(printf '%s\n' "$d" | wc -l | tr -d ' ') lines)"; printf '%s\n' "$d" | sed -n '1,40s/^/          /p'; ok=FAIL; fi
+      # The extension members apart: they may differ from the reference only in their owner, the bootstrap
+      # superuser instead of tappa_owner (production's state since 00123 ran there as a non-superuser).
+      ext_members >"$WORK/$name.ext"
+      local en ed
+      en="$(diff "$WORK/ref.ext" "$WORK/$name.ext" | grep -c '^>' || true)"
+      ed="$(diff "$WORK/ref.ext" <(sed 's/|postgres|/|tappa_owner|/' "$WORK/$name.ext") | grep -E '^[<>]' || true)"
+      if [ -z "$ed" ]; then echo "  (ii') extension members: PASS ($en of $(wc -l <"$WORK/$name.ext" | tr -d ' ') differ, each only in owner tappa_owner -> postgres)"
+      else echo "  (ii') extension members: FAIL (a difference other than the owner)"; printf '%s\n' "$ed" | sed -n '1,20s/^/          /p'; ok=FAIL; fi
     else
       echo "  (ii)  owners and ACLs: not compared (the run stops at $want on purpose)"
     fi
