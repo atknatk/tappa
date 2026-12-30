@@ -1,0 +1,97 @@
+# Tappa — the migration window's close, run as a short-lived Job (variant A, 2026-12-30).
+#
+# 🔴 WHY THIS FILE EXISTS. 30-migrate-job.yaml's init container migrate-window opens a window for
+# the run: tappa_owner's own INHERIT/SET membership in the definer roles whose objects the pending
+# migrations touch, and CREATE on public for the roles they hand an object to (ADR 0021's note of
+# 2026-12-30; deploy/README.md, "Migration penceresi"). goose runs in another container of a FROM
+# scratch image, so the pod cannot close the window behind it; and a pod that fails, is killed by
+# activeDeadlineSeconds or never gets past its image pull cannot close anything. This Job is the
+# close: deploy.yml's step "Close the migration window" applies it after every migration Job it
+# created, `if: always()`, whatever that Job did, and fails the run red when the window is not
+# closed afterwards -- alarm layer a: GitHub tells the approver.
+#
+# WHAT IT RUNS: scripts/migrate-window-job.sh close (from the tappa-migrate-window ConfigMap, as the
+# migration Job's init containers): every window grant is taken back -- REVOKE <role> FROM tappa_owner
+# GRANTED BY tappa_owner and REVOKE CREATE ON SCHEMA public FROM <role>, for the five definer roles,
+# idempotent -- and the container exits 3 unless tappa_owner then holds no INHERIT/SET membership in
+# a definer role and no definer role holds CREATE on public. Ops's ADMIN-only rows stay.
+#
+# WHO APPLIES IT: deploy.yml, delete-then-apply like 30-migrate-job.yaml and 36-db-role-check-job.yaml,
+# and deletes it again once it has read the result. Applied by hand it closes a window left open.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  # A FIXED NAME, deleted and re-created by the workflow: 30-migrate-job.yaml's reason (a Job's pod
+  # template is immutable; one name keeps this file applicable by hand).
+  name: tappa-migrate-window-close
+  namespace: tappa
+  labels:
+    app.kubernetes.io/name: tappa
+    app.kubernetes.io/component: migrate-window-close
+spec:
+  # ONE attempt: the close is idempotent, and a re-run of the step (or this file by hand) is the retry.
+  backoffLimit: 0
+  # Longer than the in-pod wait (20 tries of at most 3 + 2 s) and the two short psql sessions,
+  # shorter than the step's own patience (180 s).
+  activeDeadlineSeconds: 150
+  # The step deletes it after reading it; this is the backstop when the step dies first.
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tappa
+        app.kubernetes.io/component: migrate-window-close
+    spec:
+      restartPolicy: Never
+      # It calls no Kubernetes API (audit B10, as 30-migrate-job.yaml).
+      automountServiceAccountToken: false
+      # The migration Job's placement (30-migrate-job.yaml), so this pod reaches the database from
+      # where the migration Job does.
+      nodeSelector:
+        tier: prod
+      tolerations:
+        - key: tier
+          operator: Equal
+          value: prod
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: close
+          # The wait-for-postgres initContainers' image (30-migrate-job.yaml): psql comes from it.
+          # Public, so no pull secret; already on the node because the migration Job needs it.
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/window/migrate-window-job.sh", "close"]
+          env:
+            # 🔴 THE MIGRATION JOB'S OWNER DSN, THE SAME SECRET AND KEY (30-migrate-job.yaml's
+            # GOOSE_DBSTRING) -- no new secret. The script splits it so the password is never an
+            # argument (scripts/migrate-window-job.sh).
+            - name: TAPPA_MIGRATE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: tappa-secrets
+                  key: DATABASE_MIGRATE_URL
+          volumeMounts:
+            - { name: window, mountPath: /window, readOnly: true }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+      volumes:
+        - name: window
+          configMap:
+            name: tappa-migrate-window
+            defaultMode: 0444

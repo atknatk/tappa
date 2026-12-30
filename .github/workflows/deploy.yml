@@ -832,9 +832,30 @@ jobs:
             --from-file=pg-backup-ship.sh=scripts/pg-backup-ship.sh \
             --from-file=pg-restore-verify.sh=scripts/pg-restore-verify.sh \
             --dry-run=client -o yaml | kubectl apply -f -
+          # 🔴 THE MIGRATION WINDOW'S SCRIPTS AND TABLE TRAVEL WITH THE COMMIT, THE SAME WAY (variant A,
+          # ADR 0021's note of 2026-12-30). 30-migrate-job.yaml's init containers (migrate-window,
+          # definer-guard) and 31-migrate-window-close-job.yaml run them from this ConfigMap. The table
+          # is the guard's static reading of db/migrations -- which versions touch an object a definer
+          # role owns, and which roles each needs -- built HERE because the pod cannot read the
+          # directory (the migrate image has no shell; ~3.7 MB does not fit a ConfigMap) and because it
+          # depends on the files alone: this checkout is the commit verify-image.sh proved the migrate
+          # image carries. An empty table is refused: the tree has had such files since 00026.
+          window_table="$RUNNER_TEMP/definers.table"
+          sh scripts/migrate-definer-guard.sh table db/migrations > "$window_table"
+          if ! [ -s "$window_table" ]; then
+            echo "::error::scripts/migrate-definer-guard.sh table found no definer-touching migration in db/migrations; the migration window's table would be empty. Nothing was applied." >&2
+            exit 1
+          fi
+          kubectl -n tappa create configmap tappa-migrate-window \
+            --from-file=migrate-window.sh=scripts/migrate-window.sh \
+            --from-file=migrate-definer-guard.sh=scripts/migrate-definer-guard.sh \
+            --from-file=migrate-window-job.sh=scripts/migrate-window-job.sh \
+            --from-file=definers.table="$window_table" \
+            --dry-run=client -o yaml | kubectl apply -f -
           kubectl apply -f deploy/k8s/12-networkpolicy.yaml
 
       - name: Migrate (its own step, its own role, before any new binary serves)
+        id: migrate
         env:
           SHORT: ${{ steps.sha.outputs.short }}
         run: |
@@ -853,7 +874,7 @@ jobs:
           # thing broke ("the NAME ... DOES NOT RESOLVE" vs "the NAME RESOLVES to").
           # Asking for each container by name is the only spelling that shows both.
           migrate_logs() {
-            for c in wait-for-postgres goose; do
+            for c in wait-for-postgres migrate-window definer-guard goose; do
               echo "--- container: $c ---"
               kubectl -n tappa logs job/tappa-migrate -c "$c" --tail=200 2>&1 || true
             done
@@ -862,6 +883,10 @@ jobs:
           # than applied over. --wait makes the delete synchronous.
           kubectl -n tappa delete job tappa-migrate --ignore-not-found --wait=true
           sed "s|:deploy-placeholder|:sha-$SHORT|g" deploy/k8s/30-migrate-job.yaml | kubectl apply -f -
+          # From here on the Job's init container may open the migration window, so the next step
+          # ("Close the migration window") must run whatever happens below. Outside Actions (the
+          # packaging test runs this body) there is no GITHUB_OUTPUT.
+          echo "created=yes" >> "${GITHUB_OUTPUT:-/dev/null}"
           # ⚠️ `kubectl wait --for=condition=complete` BLOCKS UNTIL TIMEOUT WHEN THE
           # JOB FAILS — it waits for a condition that will never arrive, so a broken
           # migration would cost the full ten minutes and then report a timeout
@@ -871,7 +896,9 @@ jobs:
             ok=$(kubectl -n tappa get job tappa-migrate -o jsonpath='{.status.succeeded}' 2>/dev/null || true)
             bad=$(kubectl -n tappa get job tappa-migrate -o jsonpath='{.status.failed}' 2>/dev/null || true)
             [ "${ok:-0}" -ge 1 ] 2>/dev/null && { echo "migration complete"; break; }
-            if [ "${bad:-0}" -ge 3 ] 2>/dev/null; then
+            # backoffLimit is 0 since the migration window (30-migrate-job.yaml says why): one failed pod
+            # is the Job's failure.
+            if [ "${bad:-0}" -ge 1 ] 2>/dev/null; then
               echo "::error::the migration Job failed; the deployment is NOT rolled out"
               migrate_logs   # both containers; see the function above for why -c is mandatory
               exit 1
@@ -901,6 +928,60 @@ jobs:
             sleep 5
           done
           migrate_logs   # both containers; see the function above for why -c is mandatory
+
+      # 🔴 THE MIGRATION WINDOW IS CLOSED IN THE SAME DEPLOY THAT OPENED IT (variant A, ADR 0021's note of
+      # 2026-12-30; deploy/README.md, "Migration penceresi"). `always()`: after a red Migrate step too, and
+      # after a cancelled run -- but only once the Migrate step created the Job (its `created` output), since
+      # before that nothing could have opened a window. A Job still running here (a run cancelled mid-wait,
+      # or a pod stuck pulling an image when the step gave up) is deleted first, foreground: a pod that pulls
+      # later would otherwise open a window after this close. The close itself is
+      # deploy/k8s/31-migrate-window-close-job.yaml (scripts/migrate-window-job.sh close). RED when the window
+      # is not closed afterwards or the Job does not finish -- alarm layer a: the run fails and GitHub tells
+      # the approver. Ops's ADMIN-only rows are not touched. RBAC: jobs get/create/delete, pods list,
+      # pods/log get -- 01-rbac.yaml as it is.
+      - name: Close the migration window (always, once the migration Job was created)
+        if: always() && steps.migrate.outputs.created == 'yes'
+        run: |
+          set -euo pipefail
+          # `kubectl delete --wait` needs list/watch on jobs, which 01-rbac.yaml does not grant -- kubectl then
+          # returns at once without waiting. So "gone" is measured with `get` (granted): a foreground delete
+          # removes the Job object only after its pods are gone.
+          gone() {
+            local until=$(( $(date +%s) + 120 )) name
+            while :; do
+              name=$(kubectl -n tappa get job "$1" --ignore-not-found -o name) \
+                || { echo "::error::could not read job/$1; the migration window is NOT known to be closed. deploy/README.md, 'Migration penceresi'."; exit 1; }
+              [ -z "$name" ] && return 0
+              if [ "$(date +%s)" -ge "$until" ]; then
+                echo "::error::job/$1 did not go away within 120 s; the migration window is NOT known to be closed. deploy/README.md, 'Migration penceresi'."
+                exit 1
+              fi
+              sleep 3
+            done
+          }
+          active=$(kubectl -n tappa get job tappa-migrate -o jsonpath='{.status.active}' 2>/dev/null || true)
+          if [ "${active:-0}" -ge 1 ] 2>/dev/null; then
+            echo "::warning::the migration Job is still running; it is deleted before the window is closed"
+            kubectl -n tappa delete job tappa-migrate --cascade=foreground --wait=false
+            gone tappa-migrate
+          fi
+          kubectl -n tappa delete job tappa-migrate-window-close --ignore-not-found --wait=false
+          gone tappa-migrate-window-close
+          kubectl apply -f deploy/k8s/31-migrate-window-close-job.yaml
+          deadline=$(( $(date +%s) + 180 ))
+          while :; do
+            ok=$(kubectl -n tappa get job tappa-migrate-window-close -o jsonpath='{.status.succeeded}' 2>/dev/null || true)
+            bad=$(kubectl -n tappa get job tappa-migrate-window-close -o jsonpath='{.status.failed}' 2>/dev/null || true)
+            [ "${ok:-0}" -ge 1 ] 2>/dev/null && break
+            if [ "${bad:-0}" -ge 1 ] 2>/dev/null || [ "$(date +%s)" -ge "$deadline" ]; then
+              kubectl -n tappa logs job/tappa-migrate-window-close -c close --tail=50 2>&1 || true
+              echo "::error::the migration window is NOT known to be closed (the close Job failed or did not finish). Close it before the next deploy: deploy/README.md, 'Migration penceresi'. The next deploy's migration refuses to open a window until then."
+              exit 1
+            fi
+            sleep 5
+          done
+          kubectl -n tappa logs job/tappa-migrate-window-close -c close --tail=50 2>&1 || true
+          kubectl -n tappa delete job tappa-migrate-window-close --ignore-not-found --wait=false
 
       - name: Roll out the server
         env:
