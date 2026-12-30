@@ -437,9 +437,15 @@ jobs:
         # entrypoint: open, guard, goose, close); red when a check misses, the window stays open after a
         # stop, or a negative case is not refused. It also runs the runbook's ops rollback (the ten lines of
         # deploy/README.md, "Migration penceresi") as a superuser: red when CASCADE takes anything beyond
-        # the five ADMIN rows or a role stops working after it.
+        # the five ADMIN rows or a role stops working after it. Then, in the same step, the ops team's four SQL
+        # blocks for the one-time step (scripts/ops-a-blocks/, sha256-pinned), run as ops will in the order
+        # 1, 2, 3, 4, 1 on production's state of today; both run, and the step is red when either is.
         if: ${{ !cancelled() }}
-        run: make migrate-prod-roles-variants
+        run: |
+          rc=0
+          make migrate-prod-roles-variants || rc=1
+          make migrate-prod-roles-opsblocks || rc=1
+          exit "$rc"
 
       - name: make audit (govulncheck + redline-check)
         # govulncheck@v1.6.0 (pinli) + scripts/redline-check.sh (kirmizi cizgi

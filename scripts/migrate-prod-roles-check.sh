@@ -14,6 +14,10 @@
 #                                        and the negative cases, the deploy's own shape (J), and the ops
 #                                        rollback of its ADMIN rows (REVOKE ... CASCADE, window closed and
 #                                        left open: what CASCADE takes, what remains); red on any miss
+#   migrate-prod-roles-check.sh opsblocks `make migrate-prod-roles-opsblocks`: the ops team's four SQL blocks
+#                                        for variant A's one-time step (scripts/ops-a-blocks/, sha256-pinned),
+#                                        run as ops will, order 1, 2, 3, 4, 1, on production's state of today;
+#                                        red when a block misses its stated expectation
 #
 # WHY. CI's `make up` makes tappa_owner initdb's bootstrap SUPERUSER (docker-compose.yml POSTGRES_USER,
 # scripts/db-init/01-roles.sql's header), so every migration CI runs is run by a superuser. Production
@@ -203,7 +207,138 @@ if [ "$MODE" = repro ]; then
   say "OK: production's failure reproduced -- without a window goose stops at $REPRO_REACHED, on ${REPRO_FILE}*.sql, SQLSTATE $REPRO_SQLSTATE (must be owner); the deploy's answer is variant A's window (make migrate-prod-roles-variants)"
   exit 0
 fi
-[ "$MODE" = variants ] || die "unknown mode '$MODE' (repro | variants)"
+# ---------------------------------------------------------------------------------------- opsblocks --
+# The ops team's four SQL blocks for variant A's one-time step (scripts/ops-a-blocks/blok1.sql .. blok4.sql),
+# copied byte for byte from the file ops will run and pinned by sha256 below: a changed file runs nothing.
+# They are run as ops will run them -- `psql -X -v ON_ERROR_STOP=1 < blokN.sql`, the file on stdin, by the
+# bootstrap superuser (the stand-in for ops' admin session) -- in the order 1, 2, 3, 4, 1, on production's
+# state as of today: 00117 as a superuser, then NOSUPERUSER BYPASSRLS, goose stopped at 139 on 00140 with
+# 42501, no ADMIN row and no window. Each run's output is printed verbatim and checked against the block's
+# stated expectation; any miss is red. A failing block is reported, never edited here.
+if [ "$MODE" = opsblocks ]; then
+  OPS_DIR=scripts/ops-a-blocks
+  OPS_PINS="blok1 2d37a26ce7217cce041fb14c66ae9d79c484ccdf1e4b4ac14642b077a5219696
+blok2 d92bd45b1f1904f9144f3fd1f1907663aa1405f31072b9e2904a4dd5d3130789
+blok3 545d22d3467ce833cffe56a87da8f664df380191da1658105839e47ca2beedc8
+blok4 ad73cab1f3e90a300d5f242a658e9dc8b2f48e04a606f1b6a93773fb87fe7ff5"
+  sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{ print $1 }'; }
+  while read -r b want; do
+    got="$(sha "$OPS_DIR/$b.sql")" || die "could not read $OPS_DIR/$b.sql"
+    [ "$got" = "$want" ] || die "$OPS_DIR/$b.sql: sha256 $got, pinned $want -- the block is not the one ops will run; nothing was run"
+    say "$b.sql sha256 $got (pinned)"
+  done <<<"$OPS_PINS"
+
+  base ops 1
+  rc=0
+  $GOOSE -dir db/migrations postgres "$OWNER_URL" up >"$WORK/goose.log" 2>&1 || rc=$?
+  reached="$(version)"
+  stop="$(grep -E "ERROR ${REPRO_FILE}[^ ]*\.sql" "$WORK/goose.log" | tail -1 || true)"
+  case "$rc:$reached:$stop" in
+    0:*) cat "$WORK/goose.log"; die "goose up passed without a window: this is not production's state" ;;
+    *:"$REPRO_REACHED":*"(SQLSTATE $REPRO_SQLSTATE)"*) ;;
+    *) cat "$WORK/goose.log"; die "goose stopped at $reached, not at $REPRO_REACHED on ${REPRO_FILE}*.sql with $REPRO_SQLSTATE: not production's state -- $(lasterr "$WORK/goose.log")" ;;
+  esac
+  say "production's state: goose at $reached, stopped on ${REPRO_FILE}*.sql with SQLSTATE $REPRO_SQLSTATE; tappa_owner $(role_state)"
+
+  # sets FILE: psql's aligned result sets in FILE, one line each: "<rows>\t<row>;<row>...", every cell
+  # trimmed and the cells joined by "|". A set is a header, a dashed rule, its rows and the "(n rows)" line.
+  sets() {
+    awk '
+      function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+      function norm(l,   n, a, i, o) { n = split(l, a, "|"); o = trim(a[1]); for (i = 2; i <= n; i++) o = o "|" trim(a[i]); return o }
+      inset && /^\([0-9]+ rows?\)$/ { n = $0; gsub(/[^0-9]/, "", n); print n "\t" rows; inset = 0; rows = ""; next }
+      inset { rows = rows (rows == "" ? "" : ";") norm($0); next }
+      /^-+(\+-+)*$/ { inset = 1; rows = ""; next }
+    ' "$1"
+  }
+  # set_of FILE I: the I-th result set (1-based); set_rows / set_body split it.
+  set_of() { sets "$1" | sed -n "${2}p"; }
+  last_set() { sets "$1" | tail -n "$2" | head -1; }
+  all_rows_match() { # "<rows>\t<body>" N REGEX: exactly N rows, each matching REGEX
+    local n body r; n="${1%%$'\t'*}"; body="${1#*$'\t'}"
+    [ "$n" = "$2" ] || return 1
+    [ "$n" = 0 ] && return 0
+    while IFS= read -r r; do printf '%s\n' "$r" | grep -Eq "$3" || return 1; done < <(tr ';' '\n' <<<"$body")
+  }
+  has_line() { grep -qx "$2" "$1"; }
+
+  OPS_SUMMARY="$WORK/ops-summary"; : >"$OPS_SUMMARY"
+  OPS_BAD=0
+  # run_block LABEL FILE: run FILE as ops will, print its output verbatim, record exit/WARNING/ERROR.
+  run_block() {
+    local label=$1 f=$2 out="$WORK/$1.out"
+    R_RC=0
+    docker exec -i "$C" psql -X -v ON_ERROR_STOP=1 -U postgres -d tappa <"$f" >"$out" 2>&1 || R_RC=$?
+    R_OUT="$out"
+    R_W="$(grep -c 'WARNING:' "$out" || true)"; R_E="$(grep -c 'ERROR:' "$out" || true)"
+    echo "prod-roles: ===== $label: psql -X -v ON_ERROR_STOP=1 < $f -- output (stdout+stderr), verbatim:"
+    cat "$out"
+    echo "prod-roles: ===== $label: exit $R_RC, WARNING $R_W, ERROR $R_E"
+  }
+  # verdict LABEL OK REASONS: one PASS/FAIL line and one summary line.
+  verdict() {
+    if [ "$2" = yes ]; then say "PASS $1"; else say "FAIL $1: $3"; OPS_BAD=1; fi
+    printf '%s: exit %s, WARNING %s, ERROR %s, expectation held: %s%s\n' "$1" "$R_RC" "$R_W" "$R_E" "$2" \
+      "$([ "$2" = yes ] || printf ' (%s)' "$3")" >>"$OPS_SUMMARY"
+  }
+  check_blok1() {
+    local why='' s1
+    s1="$(set_of "$R_OUT" 1)"
+    [ "$R_RC" = 0 ] || why="$why exit $R_RC;"
+    [ "$R_E" = 0 ] || why="$why $R_E ERROR;"
+    all_rows_match "$s1" 1 '^tappa\|(5432)?\|5432\|[^|]*\|(1[6-9]|[2-9][0-9])[0-9]{4}\|f$' \
+      || why="$why first row is '${s1#*$'\t'}', not tappa | empty-or-5432 | 5432 | <cluster> | >=160000 | f;"
+    all_rows_match "$(set_of "$R_OUT" 2)" 1 '^[^|]+\|t$' || why="$why current_user is not a superuser ($(set_of "$R_OUT" 2));"
+    all_rows_match "$(set_of "$R_OUT" 3)" 6 '^tappa_[a-z]+$' || why="$why not the six roles ($(set_of "$R_OUT" 3));"
+    all_rows_match "$(set_of "$R_OUT" 4)" 0 '' || why="$why tappa_owner's memberships are not 0 rows ($(set_of "$R_OUT" 4));"
+    all_rows_match "$(set_of "$R_OUT" 5)" 0 '' || why="$why CREATE on public is not 0 rows ($(set_of "$R_OUT" 5));"
+    all_rows_match "$(set_of "$R_OUT" 6)" 1 '^0$' || why="$why PUBLIC's CREATE count is not 0 ($(set_of "$R_OUT" 6));"
+    [ -z "$why" ] && echo yes || echo "no:$why"
+  }
+  check_blok2() {
+    local why=''
+    [ "$R_RC" = 0 ] || why="$why exit $R_RC;"; [ "$R_W" = 0 ] || why="$why $R_W WARNING;"; [ "$R_E" = 0 ] || why="$why $R_E ERROR;"
+    has_line "$R_OUT" COMMIT || why="$why no COMMIT;"
+    all_rows_match "$(last_set "$R_OUT" 1)" 5 '^tappa_[a-z]+\|t\|f\|f$' || why="$why final SELECT is '$(last_set "$R_OUT" 1)', not 5 rows t,f,f;"
+    [ -z "$why" ] && echo yes || echo "no:$why"
+  }
+  check_blok3() {
+    local why=''
+    [ "$R_RC" = 0 ] || why="$why exit $R_RC;"; [ "$R_W" = 0 ] || why="$why $R_W WARNING;"; [ "$R_E" = 0 ] || why="$why $R_E ERROR;"
+    all_rows_match "$(set_of "$R_OUT" 1)" 1 '^tappa\|5432$' || why="$why target is '$(set_of "$R_OUT" 1)';"
+    all_rows_match "$(set_of "$R_OUT" 2)" 1 '^tappa_owner$' || why="$why current_user is '$(set_of "$R_OUT" 2)', not tappa_owner;"
+    all_rows_match "$(set_of "$R_OUT" 3)" 5 '^tappa_[a-z]+\|t$' || why="$why has_schema_privilege rows are '$(set_of "$R_OUT" 3)', not 5 t;"
+    has_line "$R_OUT" ROLLBACK || why="$why no ROLLBACK;"
+    all_rows_match "$(set_of "$R_OUT" 4)" 5 '^tappa_[a-z]+\|t\|f\|f$' || why="$why after ROLLBACK '$(set_of "$R_OUT" 4)', not 5 rows t,f,f;"
+    all_rows_match "$(set_of "$R_OUT" 5)" 0 '' || why="$why last query '$(set_of "$R_OUT" 5)', not 0 rows;"
+    [ -z "$why" ] && echo yes || echo "no:$why"
+  }
+  check_blok4() {
+    local why=''
+    [ "$R_RC" = 0 ] || why="$why exit $R_RC;"; [ "$R_E" = 0 ] || why="$why $R_E ERROR;"
+    has_line "$R_OUT" COMMIT || why="$why no COMMIT;"
+    all_rows_match "$(last_set "$R_OUT" 2)" 0 '' || why="$why memberships '$(last_set "$R_OUT" 2)', not 0 rows;"
+    all_rows_match "$(last_set "$R_OUT" 1)" 0 '' || why="$why CREATE on public '$(last_set "$R_OUT" 1)', not 0 rows;"
+    [ -z "$why" ] && echo yes || echo "no:$why"
+  }
+  for step in "1:blok1" "2:blok2" "3:blok3" "4:blok4" "5:blok1"; do
+    n="${step%%:*}"; b="${step#*:}"; label="run $n ($b)"
+    run_block "run$n-$b" "$OPS_DIR/$b.sql"
+    v="$(check_"$b")"
+    if [ "$v" = yes ]; then verdict "$label" yes ''; else verdict "$label" no "${v#no:}"; fi
+  done
+
+  CLUSTER_NAME="$(set_of "$WORK/run1-blok1.out" 1 | cut -f2 | cut -d'|' -f4)"
+  echo
+  say "summary (ops format)"
+  cat "$OPS_SUMMARY"
+  say "cluster_name: '${CLUSTER_NAME}'"
+  say "PostgreSQL: $(ask "SELECT split_part(version(), ' on ', 1)")"
+  [ "$OPS_BAD" -eq 0 ] || die "a block's expectation above is FAIL"
+  say "the four ops blocks hold their stated expectations, in the order 1, 2, 3, 4, 1"
+  exit 0
+fi
+[ "$MODE" = variants ] || die "unknown mode '$MODE' (repro | variants | opsblocks)"
 
 # ----------------------------------------------------------------------------------------- variants --
 BAD=0
