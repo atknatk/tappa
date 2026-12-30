@@ -676,15 +676,20 @@ func TestAppMode_OnlyRenderCodeReadsTheFlag(t *testing.T) {
 // ------------------------------------------------------------------------- [H54-d] --
 
 // TestAppMode_TheAppLinksStayTheTapAndTheLiveQR [H54-d]: the paths the app claims from the browser
-// (Universal Links / App Links) are exactly {/t, /q}, as written; the pages the app opens in its
-// in-app browser -- the wizard, the legal documents, /account-deletion -- are not among them, so the
-// in-app browser is never handed back to the app; and both served files list exactly those two.
+// (Universal Links / App Links) are exactly {/t, /q, /activate}, as written -- /activate only with its
+// code (user decision 2026-12-11, applinks.go's package doc); the pages the app opens in its in-app
+// browser -- the wizard, the legal documents, /account-deletion -- are not among them, so the in-app
+// browser is never handed back to the app; and both served files list exactly those three.
 func TestAppMode_TheAppLinksStayTheTapAndTheLiveQR(t *testing.T) {
 	t.Parallel()
-	if want := []string{"/t", "/q"}; !slices.Equal(appLinkPaths, want) {
-		t.Fatalf("appLinkPaths = %v, want %v", appLinkPaths, want)
+	var paths []string
+	for _, l := range appLinkPaths {
+		paths = append(paths, l.path)
 	}
-	for _, p := range appLinkPaths {
+	if want := []string{"/t", "/q", "/activate"}; !slices.Equal(paths, want) {
+		t.Fatalf("appLinkPaths = %v, want %v", paths, want)
+	}
+	for _, p := range paths {
 		for _, page := range []string{signupPath, "/legal/privacy", "/account-deletion"} {
 			if page == p || strings.HasPrefix(page, p+"/") {
 				t.Errorf("the app link %s would take %s from the in-app browser", p, page)
@@ -694,7 +699,8 @@ func TestAppMode_TheAppLinksStayTheTapAndTheLiveQR(t *testing.T) {
 	h := appLinksRouter(t, "https://taptime.mt", fakeTeamID, []string{fakeCertA})
 	for _, path := range []string{AppleAppSiteAssociationPath, AssetLinksPath} {
 		body := appLinksDo(h, http.MethodGet, "taptime.mt", path).Body.String()
-		if n := strings.Count(body, `{"/":`); n != 2 || !strings.Contains(body, `{"/":"/t"}`) || !strings.Contains(body, `{"/":"/q"}`) {
+		if n := strings.Count(body, `{"/":`); n != 3 || !strings.Contains(body, `{"/":"/t"}`) || !strings.Contains(body, `{"/":"/q"}`) ||
+			!strings.Contains(body, `{"/":"/activate","?":{"code":"?*"}}`) {
 			t.Errorf("%s lists %d path(s): %s", path, n, body)
 		}
 	}
