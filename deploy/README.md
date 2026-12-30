@@ -7753,9 +7753,35 @@ Kararın kendisi ve gerekçesi: ADR 0021, *"Uygulama notu — A varyantı"*. Kı
 veritabanı sunucusundadır, orada superuser yoktur ve migration rolü `tappa_owner` NOSUPERUSER'dır; definer rollerinin
 sahibi olduğu nesneye dokunan migration (00140'tan beri on bir dosya) penceresiz 42501 *"must be owner"* ile düşer.
 
-**Bir kez, ops (bant dışı, rolleri yönetebilen bir oturumla — deploy bunu yapmaz):**
+**Bir kez, ops (bant dışı, rolleri yönetebilen bir oturumla — deploy bunu yapmaz).** İki blok da `psql -X -v
+ON_ERROR_STOP=1` ile koşar: ilk hata bloğu durdurur. Çıktıdaki her `WARNING` satırı da başarısızlıktır (ör. *"no
+privileges were granted"*) — o zaman devam edilmez, çıktı koordinatöre yazılır. Bloklar sunucu adı ya da adres taşımaz;
+bağlantı ops'un kendi oturumudur.
+
+**Hedef kontrolü — her iki bloğun ilk satırları.** `SELECT current_database(), inet_server_port();` tam olarak `tappa`
+ve `5432` döndürmelidir. Döndürmüyorsa **dur**: yanlış sunucu ya da yanlış veritabanı. Hemen ardından gelen `DO` bloğu
+aynı şeyi sınar ve uyuşmazlıkta hata verir (`ON_ERROR_STOP` ile psql orada durur).
+
+**Önceki durum — beş satırdan önce, kaydedilir.** İlk sorgu `tappa_owner`'ın bütün üyelik satırlarını (grantor dahil)
+dökümler; çıktı olduğu gibi koordinatöre yazılır. İkinci sorgu beş rolün `public`'te `CREATE` taşıyıp taşımadığını
+gösterir (beşi de `f` beklenir; `t` varsa açık kalmış bir pencere vardır — **dur**). Üçüncü sorgu beş rolden herhangi
+birinin `tappa_owner`'a **herhangi bir biçimde** (ADMIN, INHERIT ya da SET) zaten verilmiş olup olmadığını sorar:
+**0 satır beklenir**; satır varsa **dur** (beş satır bir kez verilir, üstüne yazılmaz). Ardından gelen `DO` bloğu üçüncü
+sorguyu sınar ve satır varsa hata verir; yalnız o geçerse beş `GRANT` koşar.
 
 ```sql
+SELECT current_database(), inet_server_port();
+DO $$ BEGIN IF current_database() <> 'tappa' OR inet_server_port() IS DISTINCT FROM 5432 THEN RAISE EXCEPTION 'STOP: wrong server or database'; END IF; END $$;
+SELECT r.rolname AS role, m.admin_option, m.inherit_option, m.set_option, pg_get_userbyid(m.grantor) AS grantor
+  FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+ WHERE m.member = 'tappa_owner'::regrole ORDER BY 1, 5;
+SELECT rol, has_schema_privilege(rol, 'public', 'CREATE') AS create_on_public
+  FROM unnest(ARRAY['tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner']::name[]) AS rol ORDER BY 1;
+SELECT r.rolname AS role, m.admin_option, m.inherit_option, m.set_option, pg_get_userbyid(m.grantor) AS grantor
+  FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+ WHERE m.member = 'tappa_owner'::regrole
+   AND r.rolname IN ('tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner');
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = 'tappa_owner'::regrole AND r.rolname IN ('tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner')) THEN RAISE EXCEPTION 'STOP: a definer role is already granted to tappa_owner'; END IF; END $$;
 GRANT tappa_opdefiner       TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
 GRANT tappa_resolver        TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
 GRANT tappa_identitydefiner TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
@@ -7773,23 +7799,40 @@ geldi) ve `PUBLIC`'in `public` şemasında `CREATE` taşımaması (15'ten beri v
 görünür, `migrate-window` pencereyi hiç açmaz).
 
 **Ölçüm — beş satırdan hemen sonra, ilk deploy'un onayından önce; geri alınan bir deneme, hiçbir şey bırakmaz** (salt
-okuma değildir: blok `BEGIN` içinde `GRANT` dener ve `ROLLBACK` ile geri alır; `tappa_owner`'ın kendi oturumuyla, parola
-`PGPASSWORD`'de):
+okuma değildir: blok `BEGIN` içinde **beş** rolün penceresini dener ve `ROLLBACK` ile geri alır; `tappa_owner`'ın kendi
+oturumuyla, parola `PGPASSWORD`'de, `psql -X -v ON_ERROR_STOP=1` ile). Beklenenler sırasıyla: hedef `tappa` ve `5432`;
+`server_version_num` ≥ 160000; `PUBLIC`'in `public`'te `CREATE` sayısı 0; `tappa_owner`'ın üyelik satırları arasında beş
+definer `t, f, f` (başka satır varsa not edilir); `BEGIN`'den sonraki on `GRANT` hatasız ve **`WARNING`'siz**; son
+`SELECT` **beş satır, hepsi `t`** — ardından gelen `DO` bloğu aynı şeyi sınar ve tutmazsa hata verir.
 
 ```sql
-SHOW server_version_num;                       -- >= 160000
+SELECT current_database(), inet_server_port();
+DO $$ BEGIN IF current_database() <> 'tappa' OR inet_server_port() IS DISTINCT FROM 5432 THEN RAISE EXCEPTION 'STOP: wrong server or database'; END IF; END $$;
+SHOW server_version_num;
 SELECT count(*) FROM pg_namespace n, aclexplode(n.nspacl) a
- WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE';   -- 0 (PUBLIC'te CREATE yok)
+ WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE';
 SELECT r.rolname, m.admin_option, m.inherit_option, m.set_option, pg_get_userbyid(m.grantor)
   FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
- WHERE m.member = 'tappa_owner'::regrole ORDER BY 1;   -- beş definer: t, f, f; başka satır varsa not edilir
+ WHERE m.member = 'tappa_owner'::regrole ORDER BY 1;
 BEGIN;
-GRANT tappa_opdefiner TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT tappa_opdefiner       TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT tappa_resolver        TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT tappa_identitydefiner TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT tappa_feedwriter      TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT tappa_holdingdefiner  TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
 GRANT CREATE ON SCHEMA public TO tappa_opdefiner;
-ROLLBACK;                                      -- ikisi de hatasız geçtiyse pencere açılabilir
+GRANT CREATE ON SCHEMA public TO tappa_resolver;
+GRANT CREATE ON SCHEMA public TO tappa_identitydefiner;
+GRANT CREATE ON SCHEMA public TO tappa_feedwriter;
+GRANT CREATE ON SCHEMA public TO tappa_holdingdefiner;
+SELECT rol, pg_has_role('tappa_owner', rol, 'USAGE') AND has_schema_privilege(rol, 'public', 'CREATE') AS ok
+  FROM unnest(ARRAY['tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner']::name[]) AS rol ORDER BY 1;
+DO $$ BEGIN IF (SELECT count(*) FROM unnest(ARRAY['tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner']::name[]) AS rol WHERE pg_has_role('tappa_owner', rol, 'USAGE') AND has_schema_privilege(rol, 'public', 'CREATE')) <> 5 THEN RAISE EXCEPTION 'STOP: the window could not be opened for all five roles'; END IF; END $$;
+ROLLBACK;
 ```
 
-Dördünden biri tutmazsa deploy onaylanmaz; sonuç koordinatöre yazılır.
+Bu beklenenlerden biri tutmazsa — ya da çıktıda bir `WARNING` satırı varsa — deploy onaylanmaz; sonuç koordinatöre
+yazılır. (Blok bir hatada durursa açık işlem bağlantı kapanınca geri alınır; hiçbir şey kalmaz.)
 
 **Her deploy, kendiliğinden:**
 

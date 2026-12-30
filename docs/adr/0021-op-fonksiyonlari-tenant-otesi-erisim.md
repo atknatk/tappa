@@ -6257,7 +6257,15 @@ deploy'da açılıp aynı deploy'da kapanan bir pencere.
    **Sürüm şartı:** PostgreSQL ≥ 16 — `WITH ADMIN … INHERIT … SET` seçenekleri ve `pg_auth_members`'ın
    `inherit_option` / `set_option` sütunları 16'da geldi; ayrıca `PUBLIC`'in `public`'te `CREATE` taşımaması
    (15'ten beri varsayılan) — taşırsa her definer `CREATE`'li görünür ve pencere hiç açılmaz. İkisi ilk deploy'dan
-   önce ops'un salt okuma ölçümüyle sınanır (`deploy/README.md`, *"Migration penceresi"*).
+   önce ops'un ölçümüyle sınanır — salt okuma değil, geri alınan bir deneme: beş rolün penceresini `BEGIN` içinde
+   dener ve `ROLLBACK` ile geri alır, hiçbir şey bırakmaz (`deploy/README.md`, *"Migration penceresi"*).
+   **Koordinatör kararı, 2026-12-30: ADMIN satırı kalıcıdır** (adlandırılmış bedel). Beş yalnız-ADMIN satırı
+   deploy'lar arasında da durur: `tappa_owner`'ın kimlik bilgisini ele geçiren, beş rolü kendine verebilir —
+   pencere tam olarak böyle çalışır. Tartı: `tappa_owner` zaten `tappa`'nın her tablosunun sahibidir ve
+   BYPASSRLS'dir, yani beş rol ona okuyamadığı ya da yazamadığı hiçbir veriyi açmaz ve başka veritabanlarına erişim
+   vermez (CI ölçtü: `make migrate-prod-roles-variants`, kontrol (v)). Seçenek — ops'un ADMIN'i her deploy'un
+   çevresinde verip geri alması — her onaydan önce paylaşılan veritabanı sunucusunda bir ops yönetici oturumuna
+   mal olur.
    **Statik okumanın sınırı:** `migrate-definer-guard.sh`'nin (b) kalıbı nesne tipi sözcüğü olmayan sahiplik
    gerektiren ifadeleri (`CREATE INDEX/POLICY/TRIGGER … ON t`, `TABLE`'sız `GRANT … ON t`, `COMMENT ON COLUMN`)
    okumaz. Bilinçli, ve CI bu sınırı kapatmaz: `make migrate-prod-roles-variants` 00117 üstündeki her dosyayı
