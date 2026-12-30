@@ -7772,8 +7772,9 @@ birleştirilmeden ve deploy onaylanmadan **önce** gelir (*"Faz F — deploy gü
 geldi) ve `PUBLIC`'in `public` şemasında `CREATE` taşımaması (15'ten beri varsayılan; taşırsa her definer `CREATE`'li
 görünür, `migrate-window` pencereyi hiç açmaz).
 
-**Ölçüm — beş satırdan hemen sonra, ilk deploy'un onayından önce, salt okuma** (`tappa_owner`'ın kendi oturumuyla; parola
-`PGPASSWORD`'de; denemenin GRANT'leri `ROLLBACK` ile geri alınır, hiçbir şey kalmaz):
+**Ölçüm — beş satırdan hemen sonra, ilk deploy'un onayından önce; geri alınan bir deneme, hiçbir şey bırakmaz** (salt
+okuma değildir: blok `BEGIN` içinde `GRANT` dener ve `ROLLBACK` ile geri alır; `tappa_owner`'ın kendi oturumuyla, parola
+`PGPASSWORD`'de):
 
 ```sql
 SHOW server_version_num;                       -- >= 160000
@@ -7798,11 +7799,13 @@ Dördünden biri tutmazsa deploy onaylanmaz; sonuç koordinatöre yazılır.
    istediği kadar açar; açık kalmış bir pencere görürse **açmaz**, exit 3) → `definer-guard` (pencere bekleyenleri
    kapsamıyorsa tek satır, exit 3) → `goose`. Job tek denemedir (`backoffLimit: 0`).
 3. *"Close the migration window"*: `if: always()`, Migrate adımı Job'u uygulamadan önce `created` yazdıysa; hâlâ
-   koşan migration Job'unu önce siler, Job'un hiçbir pod'u bitmemiş bir fazda kalmayana dek en çok 120 sn bekler
-   (pod listesi okunamazsa **kapatmaz** — o pod pencereyi yeniden açabilir), sonra `31-migrate-window-close-job.yaml`
+   koşan migration Job'unu önce siler — `.status.active`'e bakmadan: Job var ve `Complete`/`Failed` koşulu yoksa (koşu
+   uygulamadan saniyeler sonra iptal edildiyse pod henüz yoktur ama gelecektir), pod'larından biri bitmemişse ya da ikisinden
+   biri okunamıyorsa —, Job'un hiçbir pod'u bitmemiş bir fazda kalmayana dek en çok 120 sn bekler (pod listesi okunamazsa
+   **kapatmaz** — o pod pencereyi yeniden açabilir), sonra `31-migrate-window-close-job.yaml`
    pencerenin her satırını geri alır ve geri okur. ADMIN satırlarına dokunmaz. Adım sonucu **kaydeder**, kendisi düşmez.
-4. Migration başarılıysa sunucu yayılır ve kapılar koşar — **kapanış düşmüş olsa da** (koordinatörün kararı,
-   2026-12-30; adlandırılmış bedel: şema tamamdır, yeni ikili ona ihtiyaç duyar, yeni şemada eski ikili bırakılmaz;
+4. Migration başarılıysa sunucu yayılır ve kapılar koşar — **kapanış düşmüş olsa da** (orkestratörün — ana oturumun —
+   kararı, 2026-12-30; kullanıcıya koordinatör üzerinden gösterilecek; adlandırılmış bedel: şema tamamdır, yeni ikili ona ihtiyaç duyar, yeni şemada eski ikili bırakılmaz;
    pencere açıkken yeni sürüm servis eder ve koşu kırmızı biter). Migration düştüyse yayılma atlanır.
 5. *"Alarm — the migration window is not known to be closed"*: işin son adımı; kapanış kaydedilmediyse koşuyu kırmızı
    bitirir.
@@ -7866,7 +7869,7 @@ alınan bir yedeğin hedefi, `pg-restore-verify.sh`'den önce aynı beş GRANT'i
 
 **0. Her şeyden önce — birleştirmeden ve deploy onayından önce (2026-12-30, A varyantı).** Üretimin migration rolü NOSUPERUSER
 olduğu için (00140'taki 42501) ops'un beş tek seferlik `GRANT … WITH ADMIN TRUE, INHERIT FALSE, SET FALSE` satırı ve hemen
-ardından salt okuma ölçümü yapılmış olmalıdır: *"Migration penceresi — A varyantı"*. Satırlar yokken deploy ilk definer
+ardından geri alınan ölçüm (hiçbir şey bırakmaz) yapılmış olmalıdır: *"Migration penceresi — A varyantı"*. Satırlar yokken deploy ilk definer
 dosyasında hiçbir şey değiştirmeden durur.
 
 ### Migration'lar — sıra ve biçim

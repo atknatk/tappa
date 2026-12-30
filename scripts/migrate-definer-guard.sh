@@ -35,11 +35,14 @@
 # an object-type keyword: REPLACE/ALTER/DROP/COMMENT ON/ON FUNCTION|PROCEDURE|TABLE|VIEW|SEQUENCE name. Statements
 # that need the object's ownership WITHOUT such a keyword -- CREATE INDEX/POLICY/TRIGGER ... ON t, GRANT ... ON t
 # without TABLE, COMMENT ON COLUMN t.c -- are not read. Widening the pattern is not cheap to make exact (an over-
-# match is a version in the table that needs nothing, which the ground truth in (1) would also refuse), and a miss
-# is safe and caught: (1) CI's `make migrate-prod-roles-variants` measures every file above 00117 one by one in
-# production's role layout and is red when this list differs from that ground truth, so a missed file does not
-# reach main; (2) if one did, goose stops on it with 42501 inside the file's own transaction -- nothing of it is
-# applied -- and deploy.yml's close step closes the window all the same.
+# match is a version in the table that needs nothing). CI does not close this limit: `make
+# migrate-prod-roles-variants` compares the table's SET OF VERSIONS with what it measures file by file in
+# production's role layout, not each version's set of roles (its window runs open the union of the pending
+# files' roles), so a file listed for one definer but needing a second one it does not name is not caught there,
+# and it can reach main. What makes a miss acceptable is that
+# its failure path is safe: goose stops on that file with 42501 inside the file's own transaction -- nothing of
+# it is applied, the schema stays at the previous version -- and deploy.yml's close step closes the window all
+# the same (and the alarm step turns the run red).
 set -eu
 
 DEFINERS='tappa_(opdefiner|resolver|identitydefiner|feedwriter|holdingdefiner)'

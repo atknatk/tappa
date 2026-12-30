@@ -6220,7 +6220,8 @@ deploy'da açılıp aynı deploy'da kapanan bir pencere.
 3. **Üç alarm katmanı** (pencere açık kalırsa):
    - **(a) deploy:** kapanış adımı kapandığını geri okuyamazsa bunu kaydeder; işin **son** adımı (*"Alarm — the
      migration window is not known to be closed"*) koşuyu kırmızı bitirir, GitHub onaycıya bildirir.
-     **Koordinatörün kararı (2026-12-30), adlandırılmış bedel:** migration **başarılıysa** ve yalnız kapanış
+     **Orkestratörün (ana oturumun) kararı (2026-12-30), kullanıcıya koordinatör üzerinden gösterilecek;
+     adlandırılmış bedel:** migration **başarılıysa** ve yalnız kapanış
      düştüyse sunucu yine yayılır ve rollout'tan sonraki her kapı yine koşar — şema tamamdır ve yeni ikili ona
      ihtiyaç duyar; yeni şemada eski ikili, `deploy.yml`'in eşzamanlılık notunun kaçındığı durumdur. Bedeli:
      pencere açıkken yeni sürüm servis eder (pencere yalnız migration rolünün yetkisidir, uygulama onunla
@@ -6259,8 +6260,12 @@ deploy'da açılıp aynı deploy'da kapanan bir pencere.
    önce ops'un salt okuma ölçümüyle sınanır (`deploy/README.md`, *"Migration penceresi"*).
    **Statik okumanın sınırı:** `migrate-definer-guard.sh`'nin (b) kalıbı nesne tipi sözcüğü olmayan sahiplik
    gerektiren ifadeleri (`CREATE INDEX/POLICY/TRIGGER … ON t`, `TABLE`'sız `GRANT … ON t`, `COMMENT ON COLUMN`)
-   okumaz. Bilinçli: CI (`make migrate-prod-roles-variants`) 00117 üstündeki her dosyayı üretimin rol düzeninde
-   tek tek ölçer ve liste o ölçümden saparsa kırmızıdır; kaçan bir dosya yine de üretime ulaşırsa goose onda
-   42501 ile kendi işleminde durur (hiçbiri uygulanmaz) ve kapanış adımı pencereyi yine kapatır.
+   okumaz. Bilinçli, ve CI bu sınırı kapatmaz: `make migrate-prod-roles-variants` 00117 üstündeki her dosyayı
+   üretimin rol düzeninde tek tek ölçer, ama tablonun yalnız **sürüm kümesini** o ölçümle karşılaştırır, her
+   sürümün **rol kümesini** değil (pencere koşuları bekleyen dosyaların rollerinin birleşimini açar) — bir
+   definer için listelenmiş ama adlandırmadığı ikinci bir definer'ı gerektiren dosya orada yakalanmaz ve
+   `main`'e ulaşabilir. Kaçağı kabul edilebilir kılan, başarısızlık yolunun güvenli olmasıdır: goose o dosyada
+   42501 ile kendi işleminde durur (dosyadan hiçbir şey uygulanmaz, şema önceki sürümde kalır), kapanış adımı
+   pencereyi yine kapatır ve alarm adımı koşuyu kırmızıya çevirir.
    **Üretimin hatası CI'da canlı tutulur:** `make migrate-prod-roles-check` pencere olmadan, aynı rol düzeninde
    goose'u koşar ve yalnız üretimin durduğu yerde — 139, 00140, SQLSTATE 42501 — durursa yeşildir.

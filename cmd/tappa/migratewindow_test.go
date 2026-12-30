@@ -239,14 +239,19 @@ func TestPackaging_TheDeployShipsTheWindowAndAlwaysClosesIt(t *testing.T) {
 	}
 }
 
-// stubCloseKubectl answers the close step's kubectl calls from files in $STUB_DIR and records each call.
-// active, pods (or pods.fail), close.ok and close.bad are the scenario.
+// stubCloseKubectl answers the close step's kubectl calls from files in $STUB_DIR and records each call. The
+// scenario: job (the migration Job exists), job.status (its conditions, e.g. "Complete=True "), job.fail (that
+// read fails), pods (the pods' phases) or pods.fail (the list fails), pods.sticky (a delete leaves the pods), and
+// close.ok / close.bad for the close Job. A delete of the migration Job removes it and, unless sticky, its pods.
 const stubCloseKubectl = `#!/bin/sh
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 rd() { cat "$STUB_DIR/$1" 2>/dev/null || true; }
 case "$*" in
-  *"get job tappa-migrate -o jsonpath={.status.active}"*) rd active ;;
-  *"get job tappa-migrate --ignore-not-found -o name"*) ;;
+  *"get job tappa-migrate --ignore-not-found -o name"*) [ -e "$STUB_DIR/job" ] && echo job.batch/tappa-migrate ;;
+  *"get job tappa-migrate -o jsonpath={range .status.conditions[*]}{.type}={.status}{\" \"}{end}"*)
+    [ -e "$STUB_DIR/job.fail" ] && { echo "forbidden" >&2; exit 1; }; rd job.status ;;
+  *"delete job tappa-migrate --ignore-not-found --cascade=foreground"*)
+    rm -f "$STUB_DIR/job"; [ -e "$STUB_DIR/pods.sticky" ] || rm -f "$STUB_DIR/pods" ;;
   *"get pod -l job-name=tappa-migrate"*) [ -e "$STUB_DIR/pods.fail" ] && { echo "forbidden" >&2; exit 1; }; rd pods ;;
   *"get job tappa-migrate-window-close --ignore-not-found -o name"*) ;;
   *"get job tappa-migrate-window-close -o jsonpath={.status.succeeded}"*) rd close.ok ;;
@@ -260,8 +265,10 @@ exit 0
 // TestPackaging_TheCloseStepNeverClosesUnderARunningPod RUNS the close step's body under bash with stub
 // kubectl, sleep and date (date advances 10 s a call, so the 120 s and 180 s bounds end at once). The step
 // exits 0 in every case -- the alarm step fails the run --, and records closed=yes only when the close Job
-// succeeded with no migration pod left running. A still-active Job is deleted before the close Job is
-// applied; a pod list that cannot be read, or a pod still Running, means no close Job at all.
+// succeeded with no migration pod left unfinished. The migration Job is deleted, before the close Job is
+// applied, whenever it exists unfinished -- also when its pod does not exist yet (a run cancelled seconds after
+// the apply) or its status cannot be read -- or a pod is unfinished or unreadable; a finished Job is kept (its
+// logs). A pod list that stays unreadable, or a pod that stays Running, means no close Job at all.
 func TestPackaging_TheCloseStepNeverClosesUnderARunningPod(t *testing.T) {
 	steps := deploySteps(t)
 	body := runBlockOf(t, steps[stepIndex(t, steps, closeWindowStepName)])
@@ -280,10 +287,15 @@ func TestPackaging_TheCloseStepNeverClosesUnderARunningPod(t *testing.T) {
 		files                          map[string]string
 		wantClosed, wantDel, wantApply bool
 	}{
-		{"settled, the close succeeds", map[string]string{"pods": "Succeeded ", "close.ok": "1"}, true, false, true},
-		{"the Job still active: deleted first", map[string]string{"active": "1", "close.ok": "1"}, true, true, true},
-		{"the pod list cannot be read: no close", map[string]string{"pods.fail": "", "close.ok": "1"}, false, false, false},
-		{"a pod still running: no close", map[string]string{"pods": "Running ", "close.ok": "1"}, false, false, false},
+		{"finished and settled: kept, closed", map[string]string{"job": "", "job.status": "Complete=True ", "pods": "Succeeded ", "close.ok": "1"}, true, false, true},
+		{"failed and settled: kept, closed", map[string]string{"job": "", "job.status": "FailureTarget=True Failed=True ", "pods": "Failed ", "close.ok": "1"}, true, false, true},
+		{"no migration Job at all: closed", map[string]string{"close.ok": "1"}, true, false, true},
+		{"the Job still running: deleted first", map[string]string{"job": "", "job.status": "SuccessCriteriaMet=False ", "pods": "Running ", "close.ok": "1"}, true, true, true},
+		{"cancelled right after the apply, no pod yet: deleted first", map[string]string{"job": "", "job.status": "SuccessCriteriaMet=False ", "close.ok": "1"}, true, true, true},
+		{"the Job's status unreadable: deleted first", map[string]string{"job": "", "job.fail": "", "close.ok": "1"}, true, true, true},
+		{"a pod running under a Job read as succeeded: deleted first", map[string]string{"job": "", "job.status": "Complete=True ", "pods": "Running ", "close.ok": "1"}, true, true, true},
+		{"the pod list cannot be read: deleted, no close", map[string]string{"job": "", "job.status": "Complete=True ", "pods.fail": "", "close.ok": "1"}, false, true, false},
+		{"a pod stays running: no close", map[string]string{"job": "", "job.status": "SuccessCriteriaMet=False ", "pods": "Running ", "pods.sticky": "", "close.ok": "1"}, false, true, false},
 		{"the close Job fails", map[string]string{"close.bad": "1"}, false, false, true},
 	} {
 		sd := t.TempDir()
@@ -293,9 +305,13 @@ func TestPackaging_TheCloseStepNeverClosesUnderARunningPod(t *testing.T) {
 			}
 		}
 		out := filepath.Join(sd, "github_output")
-		cmd := exec.CommandContext(t.Context(), "bash", "-c", body)
+		// --norc and a scratch HOME/KUBECONFIG: a startup file that puts a real kubectl ahead of the stub
+		// (bash reads ~/.bashrc even non-interactively when it believes a remote shell started it) must not
+		// let this test reach a cluster.
+		cmd := exec.CommandContext(t.Context(), "bash", "--norc", "--noprofile", "-c", body)
 		cmd.Dir = repoRoot
-		cmd.Env = []string{"PATH=" + stubs + string(os.PathListSeparator) + "/usr/bin:/bin", "STUB_DIR=" + sd, "GITHUB_OUTPUT=" + out, "LC_ALL=C"}
+		cmd.Env = []string{"PATH=" + stubs + string(os.PathListSeparator) + "/usr/bin:/bin", "STUB_DIR=" + sd, "GITHUB_OUTPUT=" + out, "LC_ALL=C",
+			"HOME=" + sd, "KUBECONFIG=" + filepath.Join(sd, "no-kubeconfig")}
 		got, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Errorf("%s: the step exited %v; it must record, not fail:\n%s", tc.name, err, got)
@@ -310,7 +326,7 @@ func TestPackaging_TheCloseStepNeverClosesUnderARunningPod(t *testing.T) {
 			t.Errorf("%s: closed=%v delete=%v apply=%v, want %v %v %v\ncalls:\n%s\noutput:\n%s", tc.name, closed, del, ap,
 				tc.wantClosed, tc.wantDel, tc.wantApply, calls, got)
 		}
-		if tc.wantDel {
+		if tc.wantDel && tc.wantApply {
 			c := string(calls)
 			if strings.Index(c, "delete job tappa-migrate --ignore-not-found --cascade=foreground") > strings.Index(c, "apply -f deploy/k8s/"+closeWindowJobFile) {
 				t.Errorf("%s: the close Job was applied before the still-running migration Job was deleted:\n%s", tc.name, c)
