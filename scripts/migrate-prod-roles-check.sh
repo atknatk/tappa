@@ -5,7 +5,9 @@
 #                                        pending migration needs a superuser
 #   migrate-prod-roles-check.sh variants `make migrate-prod-roles-variants`: the guard's proof, variant A
 #                                        (experiment: ADMIN once, a self-opened window per run) with its
-#                                        five checks, a stop midway and the negative cases; red on any miss
+#                                        five checks, a stop midway and the negative cases, and the ops
+#                                        rollback of its ADMIN rows (REVOKE ... CASCADE, window closed and
+#                                        left open: what CASCADE takes, what remains); red on any miss
 #
 # WHY. CI's `make up` makes tappa_owner initdb's bootstrap SUPERUSER (docker-compose.yml POSTGRES_USER,
 # scripts/db-init/01-roles.sql's header), so every migration CI runs is run by a superuser. Production
@@ -343,6 +345,152 @@ else
 fi
 docker exec "$C" sh /tmp/window.sh close "$GUARD_DSN" || { say "FAIL: close after the leftover"; BAD=1; }
 
+# R. THE OPS ROLLBACK of variant A (measured before it is handed to ops): the one-time ADMIN rows taken back with
+# CASCADE, run by a superuser as ops would, on A at the tip with its window closed. The only change it may make
+# to the catalog is the five ADMIN rows going; anything else CASCADE takes with them is printed and is a FAIL.
+# Then the same five lines with a window left open (R2): what remains is recorded, and when CREATE on public
+# remains, the proposed addition is measured apart -- the ops text itself is not changed here.
+OPS_ROLLBACK="$(for r in $DEFINERS; do echo "REVOKE $r FROM tappa_owner CASCADE;"; done)"
+OPS_CREATE_ADD="$(for r in $DEFINERS; do echo "REVOKE CREATE ON SCHEMA public FROM $r;"; done)"
+# The two verification queries of the ops text, verbatim; both must return no row.
+VERIFY_Q1="SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = 'tappa_owner'::regrole AND r.rolname LIKE 'tappa\_%';"
+VERIFY_Q2="SELECT n FROM unnest(ARRAY['tappa_opdefiner','tappa_resolver','tappa_identitydefiner','tappa_feedwriter','tappa_holdingdefiner']) AS n WHERE has_schema_privilege(n, 'public', 'CREATE');"
+# snapshot: dump_catalog plus the extension members, every pg_auth_members row a tappa_ role is on either side
+# of, and the tappa_ roles' attributes -- one line each, so two snapshots compare line by line.
+snapshot() {
+  dump_catalog
+  ext_members | sed 's/^/extm|/'
+  ask "SELECT 'auth|' || r.rolname || '<-' || u.rolname || '(admin=' || m.admin_option || ',inherit=' || m.inherit_option ||
+              ',set=' || m.set_option || ',by=' || pg_get_userbyid(m.grantor) || ')'
+         FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid JOIN pg_roles u ON u.oid = m.member
+        WHERE r.rolname LIKE 'tappa\_%' OR u.rolname LIKE 'tappa\_%' ORDER BY 1"
+  ask "SELECT 'role|' || rolname || '|super=' || rolsuper || '|bypassrls=' || rolbypassrls || '|login=' || rolcanlogin ||
+              '|inherit=' || rolinherit || '|createrole=' || rolcreaterole || '|createdb=' || rolcreatedb
+         FROM pg_roles WHERE rolname LIKE 'tappa\_%' ORDER BY 1"
+}
+# lines TAG TEXT: each line of TEXT in its own psql as the bootstrap superuser, as an ops session would paste
+# them; prints exit code and output per line. L_ERR counts the lines that exited non-zero, L_WARN the WARNINGs.
+L_ERR=0; L_WARN=0
+lines() {
+  local tag=$1 l out rc; L_ERR=0; L_WARN=0
+  while IFS= read -r l; do
+    rc=0; out="$(docker exec "$C" psql -X -v ON_ERROR_STOP=1 -U postgres -d tappa -c "$l" 2>&1 </dev/null)" || rc=$?
+    say "[$tag] $l -> exit $rc: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
+    [ "$rc" -eq 0 ] || L_ERR=$((L_ERR + 1))
+    L_WARN=$((L_WARN + $(printf '%s\n' "$out" | grep -c 'WARNING' || true)))
+  done <<<"$2"
+}
+# verify: the two verification queries; V1/V2 their row counts, V1R/V2R their rows.
+V1=0; V2=0; V1R=''; V2R=''
+verify() {
+  V1R="$(ask "$VERIFY_Q1" | tr '\n' ' ')"; V2R="$(ask "$VERIFY_Q2" | tr '\n' ' ')"
+  V1="$(wc -w <<<"$V1R" | tr -d ' ')"; V2="$(wc -w <<<"$V2R" | tr -d ' ')"
+}
+# smoke: the migration role and the app's roles still work -- goose as tappa_owner, a table and two definer
+# functions (a resolver's and a holding definer's) as their grantee tappa_app.
+smoke() {
+  local rc q out
+  rc=0; $GOOSE -dir db/migrations postgres "$OWNER_URL" status >"$WORK/smoke-status.log" 2>&1 || rc=$?
+  echo "goose status as tappa_owner: exit $rc"
+  rc=0; $GOOSE -dir db/migrations postgres "$OWNER_URL" up >"$WORK/smoke-up.log" 2>&1 || rc=$?
+  echo "goose up (nothing pending) as tappa_owner: exit $rc, version $(version)"
+  for q in "SELECT count(*) FROM public.tenants" \
+           "SELECT count(*) FROM public.resolve_session_by_token_hash('x')" \
+           "SELECT count(*) FROM public.holding_group()"; do
+    rc=0
+    out="$(docker exec "$C" psql -X -q -A -t -v ON_ERROR_STOP=1 -U postgres -d tappa -c 'SET ROLE tappa_app' \
+             -c "SELECT set_config('app.tenant_id', '00000000-0000-0000-0000-000000000001', false)" -c "$q" 2>&1)" || rc=$?
+    echo "tappa_app: $q -> exit $rc ($(printf '%s' "$out" | tail -1 | cut -c1-200))"
+  done
+}
+smoke_ok() { ! grep -qv 'exit 0' "$1"; }
+
+# R on A: at the tip, window closed, the five ADMIN rows in place.
+say "[R] the ops rollback, run by a superuser out of band:"; printf '%s\n' "$OPS_ROLLBACK" | sed 's/^/    /'
+smoke >"$WORK/R-smoke-before"
+snapshot | LC_ALL=C sort >"$WORK/R-before.snap"
+verify; v_before="$V1 and $V2"
+lines R "$OPS_ROLLBACK"; r_err=$L_ERR
+verify; r_v1=$V1; r_v2=$V2; r_v1r=$V1R; r_v2r=$V2R
+snapshot | LC_ALL=C sort >"$WORK/R-after.snap"
+for r in $DEFINERS; do echo "auth|$r<-tappa_owner(admin=true,inherit=false,set=false,by=postgres)"; done | LC_ALL=C sort >"$WORK/R-expect"
+LC_ALL=C comm -23 "$WORK/R-before.snap" "$WORK/R-after.snap" >"$WORK/R-gone"
+LC_ALL=C comm -13 "$WORK/R-before.snap" "$WORK/R-after.snap" >"$WORK/R-new"
+LC_ALL=C comm -23 "$WORK/R-gone" "$WORK/R-expect" >"$WORK/R-extra"
+LC_ALL=C comm -13 "$WORK/R-gone" "$WORK/R-expect" >"$WORK/R-missing"
+lines R-again "$OPS_ROLLBACK"; a_err=$L_ERR; a_warn=$L_WARN
+snapshot | LC_ALL=C sort >"$WORK/R-again.snap"
+smoke >"$WORK/R-smoke-after"
+{
+  echo "== R: the ops rollback (REVOKE <role> FROM tappa_owner CASCADE x5) on A at the tip, window closed"
+  if [ "$r_err" -eq 0 ]; then echo "  (r1) five revoke lines: PASS (5 of 5 exit 0)"; else echo "  (r1) five revoke lines: FAIL ($r_err exited non-zero)"; fi
+  if [ "$r_v1" = 0 ] && [ "$r_v2" = 0 ]; then echo "  (r2) verification queries: PASS (0 and 0 rows; before the revoke $v_before)"
+  else echo "  (r2) verification queries: FAIL ($r_v1 rows: '$r_v1r'; $r_v2 rows: '$r_v2r')"; fi
+  if [ ! -s "$WORK/R-extra" ] && [ ! -s "$WORK/R-new" ] && [ ! -s "$WORK/R-missing" ]; then
+    echo "  (r3) catalog before/after: PASS (only the five ADMIN rows went; $(wc -l <"$WORK/R-before.snap" | tr -d ' ') lines compared)"
+  else
+    echo "  (r3) catalog before/after: FAIL (gone beyond the five ADMIN rows: $(wc -l <"$WORK/R-extra" | tr -d ' '); new: $(wc -l <"$WORK/R-new" | tr -d ' '); ADMIN rows still there: $(wc -l <"$WORK/R-missing" | tr -d ' '))"
+    sed 's/^/          gone: /' "$WORK/R-extra"; sed 's/^/          new:  /' "$WORK/R-new"; sed 's/^/          kept: /' "$WORK/R-missing"
+  fi
+  if [ "$a_err" -eq 0 ] && cmp -s "$WORK/R-after.snap" "$WORK/R-again.snap"; then
+    echo "  (r4) the five lines a second time: INFO idempotent (5 of 5 exit 0, $a_warn WARNING lines, catalog unchanged)"
+  else
+    echo "  (r4) the five lines a second time: INFO NOT idempotent ($a_err exited non-zero, $a_warn WARNING lines; catalog unchanged: $(cmp -s "$WORK/R-after.snap" "$WORK/R-again.snap" && echo yes || echo no))"
+  fi
+  if smoke_ok "$WORK/R-smoke-after" && cmp -s "$WORK/R-smoke-before" "$WORK/R-smoke-after"; then
+    echo "  (r5) the roles after the rollback: PASS (same as before it)"; sed 's/^/          /' "$WORK/R-smoke-after"
+  else
+    echo "  (r5) the roles after the rollback: FAIL"; sed 's/^/          before: /' "$WORK/R-smoke-before"; sed 's/^/          after:  /' "$WORK/R-smoke-after"
+  fi
+} >"$WORK/R.rep"
+cat "$WORK/R.rep"; cat "$WORK/R.rep" >>"$SUMMARY"
+grep -q '^  (r[1235]) .*: FAIL' "$WORK/R.rep" && BAD=1
+
+# R2: a fresh container to the tip through a closed window, then a window left open -- every definer a member
+# and every definer given CREATE on public, the widest a window opens -- and ops runs the five lines without a close.
+base R2 1
+ship_window
+ops_block
+window R2 db/migrations up
+[ "$(version)" -eq "$NEWEST" ] || die "R2 did not reach the tip"
+docker exec "$C" sh /tmp/window.sh open "$GUARD_DSN" "$DEFINERS" "$DEFINERS" || die "could not open the window R2 leaves open"
+pub_acl() { ask "SELECT coalesce(nspacl::text, '-') FROM pg_namespace WHERE nspname = 'public'"; }
+o_rows="$(auth_rows)"; o_acl="$(pub_acl)"
+lines R2 "$OPS_ROLLBACK"; o_err=$L_ERR
+verify; o_v1=$V1; o_v2=$V2; o_v1r=$V1R; o_v2r=$V2R
+t_rows="$(auth_rows)"; t_acl="$(pub_acl)"
+add=''
+if [ "$o_v2" != 0 ]; then
+  lines R2-add "$OPS_CREATE_ADD"; add_err=$L_ERR
+  verify; add_v1=$V1; add_v2=$V2; add_v1r=$V1R; add_v2r=$V2R
+  lines R2-add-again "$OPS_CREATE_ADD"; add_again_err=$L_ERR; add_again_warn=$L_WARN
+  add=yes
+fi
+snapshot | LC_ALL=C sort >"$WORK/R2-after.snap"
+r2d="$(diff "$WORK/R-after.snap" "$WORK/R2-after.snap" | grep -E '^[<>]' || true)"
+{
+  echo "== R2: the same five lines with a window left open (all five definers: INHERIT/SET row by tappa_owner, CREATE on public)"
+  echo "  (o1) open state: pg_auth_members $o_rows"
+  echo "       public's ACL: $o_acl"
+  if [ "$o_err" -eq 0 ]; then echo "  (o2) five revoke lines: PASS (5 of 5 exit 0)"; else echo "  (o2) five revoke lines: FAIL ($o_err exited non-zero)"; fi
+  echo "  (o3) what remains after the ops text as written: pg_auth_members $t_rows"
+  echo "       public's ACL: $t_acl"
+  if [ "$o_v1" = 0 ] && [ "$o_v2" = 0 ]; then echo "  (o3) verification queries: INFO complete (0 and 0 rows)"
+  else echo "  (o3) verification queries: INFO INCOMPLETE ($o_v1 rows: '$o_v1r'; $o_v2 rows: '$o_v2r')"; fi
+  if [ -n "$add" ]; then
+    echo "  (o4) proposed addition, measured apart (ops text unchanged):"; printf '%s\n' "$OPS_CREATE_ADD" | sed 's/^/          /'
+    if [ "$add_err" -eq 0 ] && [ "$add_v1" = 0 ] && [ "$add_v2" = 0 ]; then echo "  (o4) with the addition: PASS (5 of 5 exit 0; verification 0 and 0 rows)"
+    else echo "  (o4) with the addition: FAIL ($add_err exited non-zero; $add_v1 rows: '$add_v1r'; $add_v2 rows: '$add_v2r')"; fi
+    echo "  (o5) the addition a second time: INFO $add_again_err exited non-zero, $add_again_warn WARNING lines"
+  else
+    echo "  (o4) proposed addition: not needed (CREATE on public did not remain)"
+  fi
+  if [ -z "$r2d" ]; then echo "  (o6) catalog after R2 = catalog after R: PASS (0 lines)"
+  else echo "  (o6) catalog after R2 = catalog after R: FAIL ($(printf '%s\n' "$r2d" | wc -l | tr -d ' ') lines)"; printf '%s\n' "$r2d" | sed -n '1,40s/^/          /p'; fi
+} >"$WORK/R2.rep"
+cat "$WORK/R2.rep"; cat "$WORK/R2.rep" >>"$SUMMARY"
+grep -q '^  (o[246]) .*: FAIL' "$WORK/R2.rep" && BAD=1
+
 # A, stopped midway: a throwaway file after 00168 (in a copy of the directory only) raises; the trap closes the
 # window, the schema stays at 00168, and the next run with the real directory completes.
 base M 1
@@ -391,4 +539,4 @@ echo
 say "summary"
 cat "$SUMMARY"
 [ "$BAD" -eq 0 ] || die "a check above is FAIL"
-say "variant A passes its five checks and every negative case is refused"
+say "variant A passes its five checks, every negative case is refused and the ops rollback took only its ADMIN rows"

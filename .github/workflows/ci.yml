@@ -430,6 +430,8 @@ jobs:
         # static list must equal the files measured one by one. Variant A (experiment): ADMIN on the
         # definer roles once, then scripts/migrate-window.sh opens and a trap closes a window around goose;
         # red when a check misses, the window stays open after a stop, or a negative case is not refused.
+        # It also runs ops' rollback of the ADMIN rows (REVOKE ... CASCADE x5) as a superuser: red when
+        # CASCADE takes anything beyond those five rows or a role stops working after it.
         if: ${{ !cancelled() }}
         run: make migrate-prod-roles-variants
 
