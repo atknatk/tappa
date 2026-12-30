@@ -6204,18 +6204,27 @@ deploy'da açılıp aynı deploy'da kapanan bir pencere.
      `scripts/migrate-definer-guard.sh table`'ın `db/migrations`'tan çıkardığı statik tablodur; tablo deploy
      koşucusunda commit'ten üretilir (migration imajı kabuksuzdur ve dizin bir ConfigMap'e sığmaz;
      `verify-image.sh` imajın aynı migration'ları taşıdığını kanıtlar) ve `tappa-migrate-window` ConfigMap'iyle
-     pod'a gelir. Zaten açık bir pencere görürse **açmaz** (exit 3, hiçbir şey değişmez).
+     pod'a gelir. Zaten açık bir pencere görürse — beş rolden birinde `tappa_owner`'ın INHERIT ya da SET satırı,
+     ya da beşinden birinde `public`'te `CREATE` — **açmaz** (exit 3, hiçbir şey değişmez); başka rollerdeki
+     üyelikler (ör. `pg_monitor`) pencerenin değildir, ne açmayı ne kapatmayı engeller.
    - `definer-guard` (`… guard`): superuser değilken bekleyen bir dosya definer'ın nesnesine dokunuyor ve pencere
      onu kapsamıyorsa tek satırla durur (exit 3) — goose hiç koşmaz, hiçbir şey değişmez.
    - goose koşar. Ardından `deploy.yml`'in Migrate'ten hemen sonraki adımı *"Close the migration window"*
-     `if: always()` ile — Migrate kırmızıysa ve koşu iptal edildiyse de, ama yalnız Job yaratıldıysa — çalışır:
-     hâlâ koşan migration Job'unu önce siler (sonradan çekilen bir pod kapanıştan sonra pencere açmasın), sonra
-     `deploy/k8s/31-migrate-window-close-job.yaml` (`… close`) pencerenin her satırını geri alır ve geri okur.
-     ADMIN satırlarına dokunmaz. Migration Job'u tek denemedir (`backoffLimit: 0`): ikinci bir pod ilk pod'un
-     açık bıraktığı pencerede her zaman durur.
+     `if: always()` ile — Migrate kırmızıysa ve koşu iptal edildiyse de — çalışır; koşul Migrate'in Job'u
+     **uygulamadan önce** yazdığı `created` çıktısıdır (Job'u olmayan bir kapanış zararsızdır). Hâlâ koşan
+     migration Job'unu önce siler, sonra Job'un hiçbir pod'u bitmemiş bir fazda kalmayana dek en çok 120 sn
+     bekler — okunamayan pod listesi "hâlâ koşuyor" sayılır: o zaman kapatmaz, çünkü sonradan başlayan bir pod
+     pencereyi yeniden açabilir. Sonra `deploy/k8s/31-migrate-window-close-job.yaml` (`… close`) pencerenin her
+     satırını geri alır ve geri okur. ADMIN satırlarına dokunmaz. Migration Job'u tek denemedir
+     (`backoffLimit: 0`): ikinci bir pod ilk pod'un açık bıraktığı pencerede her zaman durur.
 3. **Üç alarm katmanı** (pencere açık kalırsa):
-   - **(a) deploy:** kapanış adımı pencerenin kapandığını geri okuyamazsa koşu kırmızı biter; GitHub onaycıya
-     bildirir.
+   - **(a) deploy:** kapanış adımı kapandığını geri okuyamazsa bunu kaydeder; işin **son** adımı (*"Alarm — the
+     migration window is not known to be closed"*) koşuyu kırmızı bitirir, GitHub onaycıya bildirir.
+     **Koordinatörün kararı (2026-12-30), adlandırılmış bedel:** migration **başarılıysa** ve yalnız kapanış
+     düştüyse sunucu yine yayılır ve rollout'tan sonraki her kapı yine koşar — şema tamamdır ve yeni ikili ona
+     ihtiyaç duyar; yeni şemada eski ikili, `deploy.yml`'in eşzamanlılık notunun kaçındığı durumdur. Bedeli:
+     pencere açıkken yeni sürüm servis eder (pencere yalnız migration rolünün yetkisidir, uygulama onunla
+     bağlanmaz) ve koşu kırmızıdır. Migration düştüyse yayılma eskisi gibi atlanır.
    - **(b) gece yedeği:** `scripts/pg-backup.sh` salt okuma bir sorguyla bakar — beş rolden birinde
      `tappa_owner`'ın INHERIT ya da SET satırı, ya da beşinden birinde `public`'te `CREATE` — ve bulursa yedek yine
      gönderilir ama healthchecks'e `/fail` gider.
@@ -6240,5 +6249,18 @@ deploy'da açılıp aynı deploy'da kapanan bir pencere.
 7. **Adlandırılmış bedeller.** Bir restore hedefi beş ADMIN satırı olmadan `pg-restore-verify.sh`'nin rol
    envanterinde üretimden farklı görünür (envanter `tappa_owner`'ın üyeliklerini kaydeder) — hedefe önce beş satır
    uygulanır. Deploy gece yedeğiyle aynı anda koşarsa yedek, açık pencereyi görüp yanlış bir `/fail` gönderebilir.
-   ADR 0027, 0028 ve 0031'in definer rollerini *"üyesiz"* diye anan cümleleri bu notla okunur; o ADR'ler bu
-   değişiklikte düzenlenmedi.
+   ADR 0002 (md.6, `tappa_holdingdefiner` *"üyesiz"*), ADR 0027 ve ADR 0028'in definer rollerini *"üyesiz"* diye
+   anan cümleleri bu notla okunur; o ADR'ler bu değişiklikte düzenlenmedi. ADR 0031 §6.1'in alıntısı ise CLAUDE.md
+   §4.5 (3) ile kelimesi kelimesine aynı tutulduğu için (`cmd/tappa/claudemdidentity_test.go`) aynı istisnayla
+   düzenlendi.
+   **Sürüm şartı:** PostgreSQL ≥ 16 — `WITH ADMIN … INHERIT … SET` seçenekleri ve `pg_auth_members`'ın
+   `inherit_option` / `set_option` sütunları 16'da geldi; ayrıca `PUBLIC`'in `public`'te `CREATE` taşımaması
+   (15'ten beri varsayılan) — taşırsa her definer `CREATE`'li görünür ve pencere hiç açılmaz. İkisi ilk deploy'dan
+   önce ops'un salt okuma ölçümüyle sınanır (`deploy/README.md`, *"Migration penceresi"*).
+   **Statik okumanın sınırı:** `migrate-definer-guard.sh`'nin (b) kalıbı nesne tipi sözcüğü olmayan sahiplik
+   gerektiren ifadeleri (`CREATE INDEX/POLICY/TRIGGER … ON t`, `TABLE`'sız `GRANT … ON t`, `COMMENT ON COLUMN`)
+   okumaz. Bilinçli: CI (`make migrate-prod-roles-variants`) 00117 üstündeki her dosyayı üretimin rol düzeninde
+   tek tek ölçer ve liste o ölçümden saparsa kırmızıdır; kaçan bir dosya yine de üretime ulaşırsa goose onda
+   42501 ile kendi işleminde durur (hiçbiri uygulanmaz) ve kapanış adımı pencereyi yine kapatır.
+   **Üretimin hatası CI'da canlı tutulur:** `make migrate-prod-roles-check` pencere olmadan, aynı rol düzeninde
+   goose'u koşar ve yalnız üretimin durduğu yerde — 139, 00140, SQLSTATE 42501 — durursa yeşildir.
