@@ -1003,6 +1003,14 @@ func runShipWith(t *testing.T, shFlags []string, stubs, ca string, extra ...stri
 		"TMPDIR=" + tmp,
 	}
 	for _, e := range extra {
+		// STAGE_FILE=<name> is no environment variable: it stages a file beside the dump, as
+		// scripts/pg-backup.sh leaves its marker of a migration window left open (section 6).
+		if name, ok := strings.CutPrefix(e, "STAGE_FILE="); ok {
+			if err := os.WriteFile(filepath.Join(stage, name), []byte("member:tappa_opdefiner\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		if name, ok := strings.CutSuffix(e, "=<unset>"); ok {
 			kept := env[:0]
 			for _, have := range env {
@@ -1059,6 +1067,9 @@ func TestBackupShip_TheSignalNeverChangesTheOutcome(t *testing.T) {
 		{name: "shipped, endpoint 404: still green, one warning", pingStatus: 404, wantExit: 0, wantPaths: []string{signal}, wantClass: "HTTP 4xx"},
 		{name: "shipped, endpoint unreachable: still green, one warning", pingStatus: 0, wantExit: 0, wantClass: "connect"},
 		{name: "shipped, URL is http: refused, still green", pingStatus: 200, pingURL: "http://127.0.0.1:9/" + pingMarker, wantExit: 0, wantClass: "not an https URL"},
+		// Variant A's alarm layer b (ADR 0021, note of 2026-12-30): the dump container's marker of a migration
+		// window left open turns the signal to /fail; the backup is still shipped and the run still green.
+		{name: "shipped, window left open: fail signal, still green", pingStatus: 200, extra: []string{"STAGE_FILE=.migrate-window-left-open"}, wantExit: 0, wantPaths: []string{failSignal}, wantClass: "sent (failure"},
 		{name: "upload failed: fail signal, red", pingStatus: 200, extra: []string{"STUB_FAIL_UPLOAD=1"}, wantExit: 1, wantPaths: []string{failSignal}, wantClass: "sent (failure"},
 		{name: "upload failed, endpoint 500: still the same red", pingStatus: 500, extra: []string{"STUB_FAIL_UPLOAD=1"}, wantExit: 1, wantPaths: []string{failSignal}, wantClass: "HTTP 5xx"},
 		{name: "config missing (set -u abort): fail signal", pingStatus: 200, extra: []string{"RCLONE_CONFIG=<unset>"}, wantExit: -1, wantPaths: []string{failSignal}, wantClass: "sent (failure"},

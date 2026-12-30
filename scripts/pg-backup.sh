@@ -428,3 +428,27 @@ say "sha256 $SHA"
 # afterwards, which CLAUDE.md §4.3 makes irreproducible. deploy/README.md's restore
 # procedure begins by measuring that window and refuses to proceed without it.
 say "backup instant (restore rewinds to here): $STARTED_AT"
+
+# ---------------------------------------------------------------------------------
+# 6. THE MIGRATION WINDOW LEFT OPEN -- alarm layer b of variant A (ADR 0021, note of
+#    2026-12-30; deploy/README.md, "Migration penceresi"). Every deploy opens a window
+#    (tappa_owner's own INHERIT/SET membership in the definer roles, CREATE on public
+#    for them) and closes it in the same run; outside a deploy none of it exists. This
+#    is a READ of the catalog and changes nothing. A row means a close did not happen:
+#    the backup is still taken and shipped, and the ship container's signal turns to
+#    "/fail" because of the marker below (scripts/pg-backup-ship.sh, alert_ping). A
+#    query that cannot run marks "unknown" -- the same "/fail": not checked is not a
+#    pass. A deploy running at this hour opens a window too; that /fail is a known one.
+# ---------------------------------------------------------------------------------
+WINDOW_LEFT_SQL="SELECT coalesce(string_agg(w.x, ' ' ORDER BY w.x), '') FROM (SELECT 'member:' || r.rolname AS x FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles r ON r.oid = m.roleid JOIN pg_catalog.pg_roles o ON o.oid = m.member WHERE o.rolname = 'tappa_owner' AND r.rolname IN ('tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner') AND (m.inherit_option OR m.set_option) UNION SELECT 'create:' || r.rolname FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner') AND pg_catalog.has_schema_privilege(r.oid, 'public', 'CREATE')) w"
+WINDOW_MARK="$STAGE/.migrate-window-left-open"
+rm -f "$WINDOW_MARK"
+if window_left="$($PSQL -c "$WINDOW_LEFT_SQL")"; then
+  if [ -n "$window_left" ]; then
+    printf '%s\n' "$window_left" > "$WINDOW_MARK"
+    echo "pg-backup: WARNING: the migration window is open outside a deploy ($window_left). The backup is taken; the signal will be /fail. deploy/README.md, 'Migration penceresi'." >&2
+  fi
+else
+  echo "unknown" > "$WINDOW_MARK"
+  echo "pg-backup: WARNING: the migration window's state could not be read; the backup is taken, the signal will be /fail." >&2
+fi
