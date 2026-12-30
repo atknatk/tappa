@@ -1,5 +1,7 @@
 #!/bin/sh
-# Tappa -- the migration window of variant A (experiment; not wired into any manifest).
+# Tappa -- the migration window of variant A (ADR 0021, note of 2026-12-30). Wired into the deploy: the init
+# container migrate-window of 30-migrate-job.yaml opens it, 31-migrate-window-close-job.yaml closes it, both
+# through scripts/migrate-window-job.sh.
 #
 # WHY. A NOSUPERUSER tappa_owner cannot change a definer-owned object (42501 must be owner). Variant A:
 # a superuser, once and out of band, gives tappa_owner ADMIN on the definer roles with no INHERIT and no
