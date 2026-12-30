@@ -6265,7 +6265,7 @@ deploy'da açılıp aynı deploy'da kapanan bir pencere.
    sürümün **rol kümesini** değil (pencere koşuları bekleyen dosyaların rollerinin birleşimini açar) — bir
    definer için listelenmiş ama adlandırmadığı ikinci bir definer'ı gerektiren dosya orada yakalanmaz ve
    `main`'e ulaşabilir. Kaçağı kabul edilebilir kılan, başarısızlık yolunun güvenli olmasıdır: goose o dosyada
-   42501 ile kendi işleminde durur (dosyadan hiçbir şey uygulanmaz, şema önceki sürümde kalır), kapanış adımı
-   pencereyi yine kapatır ve alarm adımı koşuyu kırmızıya çevirir.
+   42501 ile kendi işleminde durur (dosyadan hiçbir şey uygulanmaz, şema önceki sürümde kalır); Migrate adımı
+   kırmızı biter; kapanış pencereyi yine kapatır.
    **Üretimin hatası CI'da canlı tutulur:** `make migrate-prod-roles-check` pencere olmadan, aynı rol düzeninde
    goose'u koşar ve yalnız üretimin durduğu yerde — 139, 00140, SQLSTATE 42501 — durursa yeşildir.

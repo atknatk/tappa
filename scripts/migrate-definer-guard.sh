@@ -41,8 +41,8 @@
 # files' roles), so a file listed for one definer but needing a second one it does not name is not caught there,
 # and it can reach main. What makes a miss acceptable is that
 # its failure path is safe: goose stops on that file with 42501 inside the file's own transaction -- nothing of
-# it is applied, the schema stays at the previous version -- and deploy.yml's close step closes the window all
-# the same (and the alarm step turns the run red).
+# it is applied, the schema stays at the previous version --, the Migrate step ends red, and the close step closes
+# the window all the same.
 set -eu
 
 DEFINERS='tappa_(opdefiner|resolver|identitydefiner|feedwriter|holdingdefiner)'
