@@ -535,8 +535,73 @@ as postgres <<<'GRANT tappa_opdefiner TO tappa_app;' >/dev/null
 window N4 db/migrations up
 red "narrowed member check still refuses a real member (00185, tappa_app in tappa_opdefiner)" N4 184 'with no member and a member of nothing'
 
+# J: the deploy's own shape (.github/workflows/deploy.yml, deploy/k8s/30-migrate-job.yaml and
+# 31-migrate-window-close-job.yaml). The table is built on THIS host, as deploy.yml builds it on the runner -- the
+# runner's awk, not the container's busybox one --, and the Job's three steps run through
+# scripts/migrate-window-job.sh with the owner DSN in the environment, over TCP with its password, as the pod does.
+# (j1) the table equals the in-container static reading; (j2) the guard stops before the window opens; (j3) open,
+# guard, goose, then close as the deploy's `if: always()` step does -- the five checks; (j4) the next deploy with
+# nothing pending; (j5) a window left open: the Job's open refuses it, the backup's query (alarm layer b) sees it, the
+# close Job closes it and the query sees nothing.
+norm() { while read -r k rest; do printf '%s %s\n' "$k" "$(printf '%s\n' $rest | sort | tr '\n' ' ')"; done; }
+jpass() { say "PASS: $*" | tee -a "$SUMMARY"; }
+jfail() { say "FAIL: $*" | tee -a "$SUMMARY"; BAD=1; }
+TABLE_HOST="$WORK/definers.table"
+sh scripts/migrate-definer-guard.sh table db/migrations >"$TABLE_HOST" || die "the table could not be built on this host"
+WINDOW_LEFT_SQL="$(sed -n 's/^WINDOW_LEFT_SQL="\(.*\)"$/\1/p' scripts/pg-backup.sh)"
+[ -n "$WINDOW_LEFT_SQL" ] || die "scripts/pg-backup.sh carries no WINDOW_LEFT_SQL=\"...\" line"
+base J 1
+ship_window
+ops_block
+docker exec "$C" mkdir -p /tmp/w
+for f in migrate-window.sh migrate-definer-guard.sh migrate-window-job.sh; do docker cp "scripts/$f" "$C:/tmp/w/$f" >/dev/null; done
+docker cp "$TABLE_HOST" "$C:/tmp/w/definers.table" >/dev/null
+J_DSN="${OWNER_URL/@127.0.0.1:$PORT\//@127.0.0.1:5432/}"
+job() { TAPPA_MIGRATE_DSN="$J_DSN" docker exec -e TAPPA_MIGRATE_DSN "$C" sh /tmp/w/migrate-window-job.sh "$@"; }
+# (j1)
+h_list="$(awk '{ printf " %s", $1 }' "$TABLE_HOST")"; c_list="$(guard list /tmp/migrations | awk '{ printf " %s", $1 }')"
+if [ -n "$h_list" ] && [ "$h_list" = "$c_list" ]; then jpass "(j1) the host-built table's versions equal the container's list"
+else jfail "(j1) the host-built table's versions ($h_list) differ from the container's list ($c_list)"; fi
+h_need="$(guard pending "$GUARD_DSN" /tmp/w/definers.table | norm)"; c_need="$(guard roles /tmp/migrations "$(version)" | norm)"
+if [ "$h_need" = "$c_need" ]; then jpass "(j1) the table's roles above $(version) equal the container's roles: $(tr '\n' ';' <<<"$h_need")"
+else jfail "(j1) the table's roles above $(version) ($(tr '\n' ';' <<<"$h_need")) differ from the container's ($(tr '\n' ';' <<<"$c_need"))"; fi
+# (j2)
+rc=0; job guard >"$WORK/J-guard0.out" 2>"$WORK/J-guard0.err" || rc=$?
+if [ "$rc" -eq 3 ] && [ "$(wc -l <"$WORK/J-guard0.err")" -eq 1 ] && [ "$(version)" -eq "$SUPER_UNTIL" ]; then jpass "(j2) the Job's guard stops before the window opens: $(cat "$WORK/J-guard0.err")"
+else jfail "(j2) the Job's guard before the window: exit $rc at $(version): $(cat "$WORK/J-guard0.err")"; fi
+# (j3)
+W_RC=0; W_T0=$(now)
+(
+  job open >"$WORK/J-open.out" 2>&1 || exit 3
+  probe tappa_owner >"$WORK/J-reach"
+  job guard >"$WORK/J-guard.out" 2>&1 || exit 3
+  $GOOSE -dir db/migrations postgres "$OWNER_URL" up >"$WORK/J.log" 2>&1
+) || W_RC=$?
+j_close=0; job close >"$WORK/J-close.out" 2>&1 || j_close=$?
+W_T1=$(now)
+say "[J] open: $(cat "$WORK/J-open.out"); guard: $(cat "$WORK/J-guard.out" 2>/dev/null); goose exit $W_RC; close exit $j_close: $(cat "$WORK/J-close.out")"
+[ "$W_RC" -eq 0 ] || say "[J] goose: $(lasterr "$WORK/J.log")"
+[ "$j_close" -eq 0 ] || jfail "(j3) the close Job's step exited $j_close"
+checks J "J: the deploy's shape -- the Job's open and guard, goose, the close step" "$NEWEST" "$FIVE_ADMIN"
+# (j4)
+rc=0; { job open && job guard && job close; } >"$WORK/J4.out" 2>&1 || rc=$?
+if [ "$rc" -eq 0 ] && [ "$(auth_rows)" = "$FIVE_ADMIN" ]; then jpass "(j4) the next deploy with nothing pending: open, guard and close exit 0, only the ADMIN rows remain"
+else jfail "(j4) the next deploy with nothing pending: exit $rc, pg_auth_members $(auth_rows): $(tr '\n' ' ' <"$WORK/J4.out")"; fi
+# (j5)
+docker exec "$C" sh /tmp/w/migrate-window.sh open "$GUARD_DSN" tappa_opdefiner tappa_opdefiner || die "could not leave a window open in J"
+left="$(ask "$WINDOW_LEFT_SQL")"
+rc=0; job open >"$WORK/J5.out" 2>&1 || rc=$?
+if [ "$rc" -eq 3 ]; then jpass "(j5) the Job's open refuses a window left open (alarm layer c): $(cat "$WORK/J5.out")"
+else jfail "(j5) the Job's open over a window left open exited $rc: $(cat "$WORK/J5.out")"; fi
+if [ "$left" = "create:tappa_opdefiner member:tappa_opdefiner" ]; then jpass "(j5) the backup's query sees the window left open (alarm layer b): '$left'"
+else jfail "(j5) the backup's query over a window left open answered '$left'"; fi
+rc=0; job close >"$WORK/J5c.out" 2>&1 || rc=$?
+after="$(ask "$WINDOW_LEFT_SQL")"
+if [ "$rc" -eq 0 ] && [ -z "$after" ] && [ "$(auth_rows)" = "$FIVE_ADMIN" ]; then jpass "(j5) the close Job closes it and the backup's query then answers nothing"
+else jfail "(j5) close exit $rc, the backup's query '$after', pg_auth_members $(auth_rows)"; fi
+
 echo
 say "summary"
 cat "$SUMMARY"
 [ "$BAD" -eq 0 ] || die "a check above is FAIL"
-say "variant A passes its five checks, every negative case is refused and the ops rollback took only its ADMIN rows"
+say "variant A passes its five checks, every negative case is refused, the ops rollback took only its ADMIN rows and the deploy's shape (J) holds"
