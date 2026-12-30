@@ -11273,13 +11273,14 @@ ile doğrula, sonra Job'ın logunu oku:
 - `kubectl -n tappa logs job/tappa-migrate -c definer-guard`: pencere bekleyenleri kapsıyor mu (*"STOP: … does not
   cover them (missing …)"* → ops'un beş tek seferlik satırı eksik ya da tablo eski)
 - `kubectl -n tappa logs job/tappa-migrate -c goose`: DDL ne dedi
+- `kubectl -n tappa logs job/tappa-migrate-window-close -c close`: deploy'un kapanış Job'ı, varsa (600 sn yaşar)
 
 ```bash
 kubectl -n tappa logs job/tappa-migrate -c wait-for-postgres
 kubectl -n tappa logs job/tappa-migrate -c migrate-window
 kubectl -n tappa logs job/tappa-migrate -c definer-guard
 kubectl -n tappa logs job/tappa-migrate -c goose
-kubectl -n tappa logs job/tappa-migrate-window-close -c close   # deploy'un kapanış Job'ı, varsa (600 sn yaşar)
+kubectl -n tappa logs job/tappa-migrate-window-close -c close
 ```
 
 ⚠️ Birincisi `container wait-for-postgres is not valid for pod … out of: goose` derse o Job
