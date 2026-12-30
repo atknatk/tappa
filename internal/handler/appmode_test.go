@@ -675,12 +675,12 @@ func TestAppMode_OnlyRenderCodeReadsTheFlag(t *testing.T) {
 
 // ------------------------------------------------------------------------- [H54-d] --
 
-// TestAppMode_TheAppLinksStayTheTapAndTheLiveQR [H54-d]: the paths the app claims from the browser
+// TestAppMode_TheAppLinksAreTheTapTheLiveQRAndTheCodedInvitation [H54-d]: the paths the app claims from the browser
 // (Universal Links / App Links) are exactly {/t, /q, /activate}, as written -- /activate only with its
 // code (user decision 2026-12-11, applinks.go's package doc); the pages the app opens in its in-app
 // browser -- the wizard, the legal documents, /account-deletion -- are not among them, so the in-app
 // browser is never handed back to the app; and both served files list exactly those three.
-func TestAppMode_TheAppLinksStayTheTapAndTheLiveQR(t *testing.T) {
+func TestAppMode_TheAppLinksAreTheTapTheLiveQRAndTheCodedInvitation(t *testing.T) {
 	t.Parallel()
 	var paths []string
 	for _, l := range appLinkPaths {
