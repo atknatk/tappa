@@ -153,7 +153,7 @@ gerekçe değildir; her yenisi aşağıdaki sözleşmenin tamamını **ölçerek
 | Roller: `tappa_app` (`rolsuper=f`, `rolbypassrls=f`), `tappa_owner` (`t`,`t`), `tappa_resolver` (`f`,`t`, NOLOGIN); `tappa_resolver`'ın üyesi 0 | `pg_roles`, `pg_auth_members` |
 | Veritabanındaki `SECURITY DEFINER` fonksiyonlar: altı çözümleyici, **altısının** sahibi `tappa_resolver` (`rolsuper=f`); `proconfig` = `search_path=pg_catalog, pg_temp`; tablolar `public.`-nitelenmiş; PUBLIC `EXECUTE` = `f`, `tappa_app` `EXECUTE` = `t` | `pg_proc` (`prosecdef`), `has_function_privilege` |
 | Yeni tablo `tappa_app`'e kendiliğinden açılır: dev'in `pg_default_acl`'i tablolar için `tappa_app=arwd` (üretim de geniş — backlog T46); **taze bir CI veritabanında** `01-roles.sql`'in daralttığı varsayılanla `ar`. Diziler için varsayılan `tappa_app=rU` | `pg_default_acl`; `scripts/db-init/01-roles.sql` |
-| Her rol veritabanında `TEMP` hakkını PUBLIC'ten alır (`tappa_app` için `t`); `public` şemasında `CREATE` yok | `has_database_privilege` / `has_schema_privilege` |
+| Her rol veritabanında `TEMP` hakkını PUBLIC'ten alır (`tappa_app` için `t`); `public` şemasında `CREATE` yok *(2026-12-30, A varyantı: üretimde migration penceresi açıkken — yalnız deploy'un migration'ı süresince — pencerenin adlandırdığı definer rollerinde `CREATE` vardır ve aynı deploy'da geri alınır; aşağıda *"Uygulama notu — A varyantı"* (2026-12-30, kullanıcı kararı "taptime A"))* | `has_database_privilege` / `has_schema_privilege` |
 | Havuz, üretimde superuser / `BYPASSRLS` / RLS'li bir tablonun sahibi / böyle bir rolün **üyesi** olan bir rolle açılmayı reddeder; geliştirmede uyarır | `internal/db/pool.go` `roleRefusal`, `RoleFacts.Privileged` (ADR 0017 §3.1) |
 | Şemadaki bütün hash / anahtar-referansı sütunları (ve iki `bytea` sütunun ikisi): `tags.aes_key_ref`, `tags.app_key_ref`, `admin_users.password_hash`, `sessions.token_hash`, `admin_sessions.token_hash`, `password_resets.token_hash`, `employee_invites.code_hash` | `information_schema.columns` |
 | Deponun süre deyimi `now()`'dır: `db/queries/tags.sql:584` (gerekçesiyle: *"now() is the TRANSACTION's start time"*), `db/queries/invites.sql:232,271` (`now() < expires_at`), `db/queries/sessions.sql:56` | kaynak |
@@ -185,7 +185,7 @@ kalan `zz_probe_*` nesne, fonksiyon ve rol sayısı **0** (ölçüldü).
 | Kim | Nitelik | Tutar | ASLA tutmaz |
 |---|---|---|---|
 | **`tappa_operator`** (rol) | NOSUPERUSER, **NOBYPASSRLS**, NOCREATEDB, NOCREATEROLE; hiçbir tablonun sahibi değil; **hiçbir rolün üyesi değil** | `op_*` üzerinde `EXECUTE`; `platform_admins`'te giriş araması için **yalnız `SELECT`**, dar sütun listesiyle (parola digest'i ve TOTP zarfı dahil — sınır 11; kesin liste OP-5) | hiçbir tenant tablosunda hiçbir yetki · **`platform_admins` üzerinde HİÇBİR yazma** (`INSERT`, `UPDATE`, `DELETE`) ve enrollment token hash'inde `SELECT` · **`platform_sessions`'ta hiçbir fiil** (oturum `op_open_session` ile doğar, `op_touch_session` ile yaşar, `op_close_session` ile biter) · **bilet tablosunda dört fiilin hiçbiri** · `operator_audit_log`'a doğrudan `INSERT` ve **`operator_audit_log` üzerinde `SELECT`** (görüntüleyici iki aşamalı `op_read_audit` ile okur — OP-14) · DEFAULT PRIVILEGE |
-| **`tappa_opdefiner`** (rol) | **NOLOGIN**, **BYPASSRLS**, NOSUPERUSER, NOCREATEDB, NOCREATEROLE — `tappa_resolver`'ın şekli; **üyesi yok** | `op_*`'ların **sahibi**; fonksiyonların gerektirdiği tablolarda **SÜTUN düzeyi** yetkiler; bilet tablosunda `INSERT` **yalnız bağlama sütunlarında** (hash, oturum, tür, hedef, `audit_id`, `expires_at`) ve `UPDATE` **yalnız `consumed_at`**'te; `platform_admins`'te kimlik bilgisi, durum, TOTP adımı, son giriş ve kilit sayacı sütunlarında `UPDATE` (yazar, digest'i ve zarfı **okumaz**) · *(OP-12, 00032)* sahibi olmadığı fonksiyonlarda EXECUTE **yalnız** adlı bir listede: 00016'nın beş fatura fonksiyonu ("OP-12 uygulama notu" md. 10) · *(OP-16, 00034 — tenant tablosunda İLK yazma yetkileri)* `tenants`'ta **yalnız** `vat_verified` ve `vat_checked_at` sütunlarında `UPDATE`; tenant'ın `audit_log`'unda K6'nın altı sütununda `INSERT`, **zaman sütunu `at` dahil** (açıkça duvar saatiyle yazılır — "OP-16 uygulama notu" md. 3) · *(OP-15, 00063)* `tenants`'ta askının iki sütununda — `suspended_at`, `suspension_reason` — `SELECT` ve `UPDATE`, başka hiçbir sütunda yeni bir yetki yok; `audit_log`'a 00034'ün `INSERT`'i yeter, genişlemedi ("OP-15 uygulama notu" md. 5) · *(M17-42, 00166)* `tenants`'ta bağlı işletmenin iki işaretinde — `rms_connected_at`, `feed_corrections_from` — `SELECT` ve `UPDATE`; `audit_log`'a 00034'ün `INSERT`'i yeter · *(M16-55, 00185 — 2026-11-30'da 00121 olarak yazıldı)* `business_deletion_requests` üzerinde `SELECT` ve `UPDATE (approved_at, cancelled_at)` — **yalnız bu tabloda** (ADR 0051 §2.9.4); `tenants`'ta yeni sütun yetkisi yok | aşağıdaki "asla" sütunlarında `SELECT` · **`platform_admins` üzerinde `INSERT`** · bilet tablosunun **`created_at`, `created_xact`, `consumed_at`** sütunlarında `INSERT` (DEFAULT doldurur) ve `consumed_at` dışındaki sütunlarında `UPDATE` · `operator_audit_log`'un **zaman sütununda** `INSERT` (DEFAULT `clock_timestamp()` doldurur) · *(OP-16)* **`tenants.vat_number`'da `UPDATE`** (§3.3'ün adlı kararı) · `audit_log`'da `SELECT`, `UPDATE`, `DELETE` ve `id` sütununda `INSERT` · *(OP-15)* `tenants`'ta askı, hüküm, (00039) API ve (00166) RMS işareti sütunları dışında `UPDATE`, `tenants`'ta `INSERT`/`DELETE`/`TRUNCATE` · DEFAULT PRIVILEGE · LOGIN · üye |
+| **`tappa_opdefiner`** (rol) | **NOLOGIN**, **BYPASSRLS**, NOSUPERUSER, NOCREATEDB, NOCREATEROLE — `tappa_resolver`'ın şekli; **üyesi yok** *(2026-12-30, A varyantı: üretimde tek bir yalnız-ADMIN satırı vardır — üye `tappa_owner`, INHERIT ve SET yanlış, yani rolün hiçbir yetkisini taşımaz — ve deploy başına `tappa_owner`'ın kendine verdiği, aynı deploy'da kapanan pencere; aşağıda *"Uygulama notu — A varyantı"* (2026-12-30, kullanıcı kararı "taptime A"))* | `op_*`'ların **sahibi**; fonksiyonların gerektirdiği tablolarda **SÜTUN düzeyi** yetkiler; bilet tablosunda `INSERT` **yalnız bağlama sütunlarında** (hash, oturum, tür, hedef, `audit_id`, `expires_at`) ve `UPDATE` **yalnız `consumed_at`**'te; `platform_admins`'te kimlik bilgisi, durum, TOTP adımı, son giriş ve kilit sayacı sütunlarında `UPDATE` (yazar, digest'i ve zarfı **okumaz**) · *(OP-12, 00032)* sahibi olmadığı fonksiyonlarda EXECUTE **yalnız** adlı bir listede: 00016'nın beş fatura fonksiyonu ("OP-12 uygulama notu" md. 10) · *(OP-16, 00034 — tenant tablosunda İLK yazma yetkileri)* `tenants`'ta **yalnız** `vat_verified` ve `vat_checked_at` sütunlarında `UPDATE`; tenant'ın `audit_log`'unda K6'nın altı sütununda `INSERT`, **zaman sütunu `at` dahil** (açıkça duvar saatiyle yazılır — "OP-16 uygulama notu" md. 3) · *(OP-15, 00063)* `tenants`'ta askının iki sütununda — `suspended_at`, `suspension_reason` — `SELECT` ve `UPDATE`, başka hiçbir sütunda yeni bir yetki yok; `audit_log`'a 00034'ün `INSERT`'i yeter, genişlemedi ("OP-15 uygulama notu" md. 5) · *(M17-42, 00166)* `tenants`'ta bağlı işletmenin iki işaretinde — `rms_connected_at`, `feed_corrections_from` — `SELECT` ve `UPDATE`; `audit_log`'a 00034'ün `INSERT`'i yeter · *(M16-55, 00185 — 2026-11-30'da 00121 olarak yazıldı)* `business_deletion_requests` üzerinde `SELECT` ve `UPDATE (approved_at, cancelled_at)` — **yalnız bu tabloda** (ADR 0051 §2.9.4); `tenants`'ta yeni sütun yetkisi yok | aşağıdaki "asla" sütunlarında `SELECT` · **`platform_admins` üzerinde `INSERT`** · bilet tablosunun **`created_at`, `created_xact`, `consumed_at`** sütunlarında `INSERT` (DEFAULT doldurur) ve `consumed_at` dışındaki sütunlarında `UPDATE` · `operator_audit_log`'un **zaman sütununda** `INSERT` (DEFAULT `clock_timestamp()` doldurur) · *(OP-16)* **`tenants.vat_number`'da `UPDATE`** (§3.3'ün adlı kararı) · `audit_log`'da `SELECT`, `UPDATE`, `DELETE` ve `id` sütununda `INSERT` · *(OP-15)* `tenants`'ta askı, hüküm, (00039) API ve (00166) RMS işareti sütunları dışında `UPDATE`, `tenants`'ta `INSERT`/`DELETE`/`TRUNCATE` · DEFAULT PRIVILEGE · LOGIN · üye *(A varyantının yalnız-ADMIN satırı ve deploy'un penceresi dışında — aşağıda *"Uygulama notu — A varyantı"* (2026-12-30, kullanıcı kararı "taptime A"))* |
 | **`tappa_app`** (rol) | değişmez | **hiçbir yeni yetki** | yeni tablolarda ve dizilerde hiçbir fiil · `op_*` üzerinde `EXECUTE` |
 | **`op_record_auth_event`** (oturumsuz istisna 1 — fonksiyon) | sahibi `tappa_opdefiner`, `EXECUTE` yalnız `tappa_operator`; **oturum parametresi YOK** | kapalı bir tür kümesinden **oturum öncesi** satır yazar: beş başarısızlık — `login_failed`, `unknown_email`, `totp_failed`, `locked`, `enrollment_failed` — ve *(OP-14, 00031)* `password_ok` (parolası kabul edilmiş, ikinci faktörü henüz tamamlanmamış girişin izi; hesabı **yalnız id ile** adlandırır, kilit sayacına dokunmaz); `RETURNS void` | aktör iddiası · tenant verisi / `tenant_id` · e-posta metni ya da e-postanın herhangi bir hash'i · oturum doğuran başarı satırı (`login`/`enrollment` — onlar `op_open_session`/`op_complete_enrollment`'ındır) · ~~başarı satırı~~ *(OP-14 notu: "yalnız başarısızlık" ve "başarı satırı" `password_ok` ile yanlışlandı; kesin hâl sol hücrede)* |
 | **`op_open_session`** (oturumsuz istisna 2 — fonksiyon) | sahibi `tappa_opdefiner`, `EXECUTE` yalnız `tappa_operator`; **oturum parametresi YOK** (oturumu kendisi doğurur) | **tek ifadede**: TOTP adımını ilerletir (`totp_last_step < $adım` tekrar koruması **ve adımın duvar saatine bağlılığı** — `cur ± 1` — bu ifadededir), **kilit koşulunu** aynı `WHERE`'de sınar, son girişi yazar ve kilit sayacını sıfırlar, oturum satırını (`mfa_verified_at` dolu) ve köken satırını (`login`) yazar; yalnız `active` bir operatör için; `RETURNS void` | parola ya da TOTP doğrulaması (yapamaz — §1 açıklaması) · tenant verisi · duruma bağlı dönüş |
@@ -196,7 +196,9 @@ kalan `zz_probe_*` nesne, fonksiyon ve rol sayısı **0** (ölçüldü).
 yok). Biri ileride `tappa_operator`'ı `tappa_opdefiner`'ın üyesi yaparsa, `roleRefusal`
 üretimde açılışı **reddeder** (*"member_of_a_superuser_or_bypassrls_role"*) — üyelik
 yoluyla BYPASSRLS kazanmanın yapısal freni zaten kodda. `tappa_opdefiner`'ın üye sayısı
-**0**'dır ve katalog testiyle tutulur (§6).
+**0**'dır ve katalog testiyle tutulur (§6). *(2026-12-30, A varyantı: üretimde `tappa_owner`'ın
+yalnız-ADMIN satırı bu sayıya girmez — INHERIT ve SET yanlışken ne miras ne `SET ROLE` ile bir yetki
+taşır; katalog testi tam o şekli kabul eder, başka her üyeyi bulgu sayar; aşağıda *"Uygulama notu — A varyantı"* (2026-12-30, kullanıcı kararı "taptime A").)*
 
 **`tappa_operator` NOLOGIN ve parolasız doğar**, `tappa_app`'in ölçülmüş fail-open
 düzeltmesiyle aynı şekilde (`scripts/db-init/01-roles.sql` başlığı: parolayı veren
@@ -836,7 +838,8 @@ hangi testin hangi karta düştüğü plan bloğunda):
   - `prosecdef` olan **her** fonksiyonun sahibi {`tappa_resolver`, `tappa_opdefiner`}
     içinde ve o sahip `rolsuper = f` (bugün: altı fonksiyon, altısı `tappa_resolver`,
     `f` — ölçüldü, yani test ilk gün yeşil doğar);
-  - `pg_auth_members`'ta `tappa_opdefiner`'ın üye sayısı **0**.
+  - `pg_auth_members`'ta `tappa_opdefiner`'ın üye sayısı **0** *(2026-12-30, A varyantı:
+    `tappa_owner`'ın yalnız-ADMIN satırı — INHERIT ve SET yanlış — hariç; aşağıda *"Uygulama notu — A varyantı"* (2026-12-30, kullanıcı kararı "taptime A"))*.
 - **Katalog — roller ve tablolar:**
   - `has_column_privilege('tappa_operator', 'platform_sessions', 'token_hash',
     'SELECT') = false`; `tappa_operator` `platform_sessions`'ta dört fiilde yetkisiz;
@@ -1331,7 +1334,10 @@ da onu keskinleştirdiği yerler, adıyla (ayrıntı ve ölçümler:
   `tags.aes_key_ref` ile `admin_users.password_hash`'i okur hâle geliyordu (ölçüldü).
   **3. tur:** `tappa_operator`'ın **üyelerini** de sınar — `GRANT tappa_operator TO
   tappa_app` ön koşulu geçiyordu ve `tappa_app` `op_record_auth_event`'i çağırdı
-  (ölçüldü); dört üyelik yönünün dördü de artık reddedilir.
+  (ölçüldü); dört üyelik yönünün dördü de artık reddedilir. *(2026-12-30, A varyantı: 00026
+  uygulanmış bir migration'dır ve değişmez; sonraki gövde dosyalarının ön koşulları — 00166,
+  00185 — `tappa_owner`'ın yalnız-ADMIN satırını ve açık pencerenin `tappa_owner`'ın kendi verdiği
+  satırını kabul eder, başka her üyeliği yine reddeder; aşağıda *"Uygulama notu — A varyantı"* (2026-12-30, kullanıcı kararı "taptime A").)*
 - **§6'nın "asla" sütunları ve definer'ın tenant erişimi pinli (3. tur):** yedi sır
   sütununda `tappa_opdefiner` SELECT'i `false`; OP-5 itibarıyla definer'ın dört operatör
   tablosu dışındaki hiçbir tabloda ve dizide yetkisi yok (`TestOperator00026_PrivilegeMatrix`).
@@ -6173,3 +6179,66 @@ Bu ADR'nin sözleşmesi (§1–§6) `op_*` için aynen geçerlidir. Değişenler
 - **Havuz operatör tarafında kalır:** operatör handler'ı onaydan ve *"Run the erasure"*dan sonra `ErasureNotice` arayüzüne
   yalnız bir `(tenant_id, request_id)` çifti verir; `run()` → `operator.New` kenarı `LegalTexts` gibi pinlidir
   (`TestOperatorWiring_ThePoolReachesOnlyTheAuthenticator`); M16-61 gerçek uygulamayı verene dek nil-güvenli boş varsayılan.
+
+## Uygulama notu — A varyantı: NOSUPERUSER `tappa_owner` altında migration penceresi (2026-12-30, kullanıcı kararı "taptime A")
+
+**Neden.** Üretim veritabanı paylaşılan veritabanı sunucusundadır ve orada superuser yoktur: migration rolü
+`tappa_owner` NOSUPERUSER BYPASSRLS'dir. Bu yüzden bir definer rolünün sahibi olduğu nesneye dokunan migration
+(`ALTER FUNCTION … OWNER TO`, bir `op_*` / `resolve_*` / `identity_*` gövdesinin yeniden tanımı, definer'ın
+sütun matrisine GRANT) 42501 *"must be owner"* ile düşer. Üretim şeması 00139'dadır; bekleyen dosyalardan on biri
+böyledir: 00140, 00166, 00167, 00168, 00173, 00175, 00176, 00177, 00182, 00185, 00186. Kullanıcı A varyantını seçti
+("taptime A", 2026-12-30): kalıcı bir superuser ya da kalıcı bir üyelik yerine, yetkisiz bir kalıcı satır ve her
+deploy'da açılıp aynı deploy'da kapanan bir pencere.
+
+1. **Tek seferlik üyelik (ops, bant dışı, superuser ya da rolleri yönetebilen bir oturumla).** Beş satır:
+   `GRANT <rol> TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;` — `<rol>` ∈ {`tappa_opdefiner`,
+   `tappa_resolver`, `tappa_identitydefiner`, `tappa_feedwriter`, `tappa_holdingdefiner`}. Bu satır **yetki
+   değildir**: INHERIT ve SET yanlışken `tappa_owner` rolün hiçbir hakkını miras almaz ve `SET ROLE` ile o role
+   geçemez; ADMIN yalnız rolü vermeye — kendine de — izin verir. Rollerin nitelikleri (NOLOGIN, BYPASSRLS,
+   NOSUPERUSER …), sahiplikleri, sütun matrisi ve kapalı fonksiyon listeleri değişmez.
+2. **Deploy başına pencere.** Migration Job'u (`deploy/k8s/30-migrate-job.yaml`) goose'tan önce iki init
+   container koşar, ikisi de `tappa_owner`'ın kendi DSN'iyle (yeni sır yok) ve superuser'sız:
+   - `migrate-window` (`scripts/migrate-window-job.sh open`): bekleyen dosyaların istediği rollerde
+     `tappa_owner`'a `INHERIT TRUE, SET TRUE … GRANTED BY tappa_owner` verir ve bir nesne devrettikleri rollere
+     `public`'te `CREATE` verir — tek işlemde. Hangi dosyanın hangi rolü istediği,
+     `scripts/migrate-definer-guard.sh table`'ın `db/migrations`'tan çıkardığı statik tablodur; tablo deploy
+     koşucusunda commit'ten üretilir (migration imajı kabuksuzdur ve dizin bir ConfigMap'e sığmaz;
+     `verify-image.sh` imajın aynı migration'ları taşıdığını kanıtlar) ve `tappa-migrate-window` ConfigMap'iyle
+     pod'a gelir. Zaten açık bir pencere görürse **açmaz** (exit 3, hiçbir şey değişmez).
+   - `definer-guard` (`… guard`): superuser değilken bekleyen bir dosya definer'ın nesnesine dokunuyor ve pencere
+     onu kapsamıyorsa tek satırla durur (exit 3) — goose hiç koşmaz, hiçbir şey değişmez.
+   - goose koşar. Ardından `deploy.yml`'in Migrate'ten hemen sonraki adımı *"Close the migration window"*
+     `if: always()` ile — Migrate kırmızıysa ve koşu iptal edildiyse de, ama yalnız Job yaratıldıysa — çalışır:
+     hâlâ koşan migration Job'unu önce siler (sonradan çekilen bir pod kapanıştan sonra pencere açmasın), sonra
+     `deploy/k8s/31-migrate-window-close-job.yaml` (`… close`) pencerenin her satırını geri alır ve geri okur.
+     ADMIN satırlarına dokunmaz. Migration Job'u tek denemedir (`backoffLimit: 0`): ikinci bir pod ilk pod'un
+     açık bıraktığı pencerede her zaman durur.
+3. **Üç alarm katmanı** (pencere açık kalırsa):
+   - **(a) deploy:** kapanış adımı pencerenin kapandığını geri okuyamazsa koşu kırmızı biter; GitHub onaycıya
+     bildirir.
+   - **(b) gece yedeği:** `scripts/pg-backup.sh` salt okuma bir sorguyla bakar — beş rolden birinde
+     `tappa_owner`'ın INHERIT ya da SET satırı, ya da beşinden birinde `public`'te `CREATE` — ve bulursa yedek yine
+     gönderilir ama healthchecks'e `/fail` gider.
+   - **(c) sonraki deploy:** `migrate-window` açık pencereyi görünce açmayı reddeder (exit 3); goose koşmaz,
+     pencere kapatılana dek hiçbir migration uygulanmaz.
+   Ne yapılacağı: `deploy/README.md`, *"Migration penceresi — A varyantı"*.
+4. **Ops geri alması (on satır) ve iki doğrulama sorgusu.** A varyantından tamamen çıkmak ya da açık kalmış bir
+   pencereyi superuser'la kapatmak için: beş kez `REVOKE <rol> FROM tappa_owner CASCADE;` ve beş kez
+   `REVOKE CREATE ON SCHEMA public FROM <rol>;`. İki doğrulama sorgusu da 0 satır döndürmelidir: `tappa_owner`'ın
+   bir `tappa_` rolündeki üyelikleri ve beş rolden `public`'te `CREATE` taşıyanlar. Metin ve ölçümü
+   `scripts/migrate-prod-roles-check.sh`'nin R bölümündedir (önce ölçüldü, sonra ops'a verildi; CASCADE yalnız
+   beş ADMIN satırını alır).
+5. **Ne değişmedi.** CLAUDE.md §4.5'in dört istisnası ve sayımı aynıdır: `tappa_owner` migration rolüdür, uygulama
+   onunla asla bağlanmaz (havuzun ret kapısı). Pencere dışında `tappa_owner` hiçbir definer rolünün hakkını
+   taşımaz; pencere içinde taşıdığı, migration'ın zaten yazdığı nesnelerdir. Uygulanmış migration'lar (≤ 00139)
+   değişmez; 00166 ve 00185'in ön koşulları bu iki şekli zaten kabul eder.
+6. **Pinler.** `make migrate-prod-roles-variants`'ın J vakası pencereyi Job'un kendi giriş betiğiyle, üretimin rol
+   düzeninde açar, denetler, goose'u koşar ve kapatır (açık kalmış pencereyi reddetmesi ve yedeğin sorgusu dahil);
+   `internal/db`'nin ters katalog pini (`TestOperator00026_ReverseCatalogPin`) yalnız-ADMIN satırını kabul eder,
+   INHERIT ya da SET taşıyan her satırı ve başka her üyeyi bulgu sayar; `cmd/tappa`'nın paketleme testleri
+   manifestleri, iş akışını ve giriş betiğinin DSN'i (parola asla argüman değil) pinler.
+7. **Adlandırılmış bedeller.** Bir restore hedefi beş ADMIN satırı olmadan `pg-restore-verify.sh`'nin rol
+   envanterinde üretimden farklı görünür (envanter `tappa_owner`'ın üyeliklerini kaydeder) — hedefe önce beş satır
+   uygulanır. Deploy gece yedeğiyle aynı anda koşarsa yedek, açık pencereyi görüp yanlış bir `/fail` gönderebilir.
+   ADR 0027, 0028 ve 0031'in definer rollerini *"üyesiz"* diye anan cümleleri bu notla okunur; o ADR'ler bu
+   değişiklikte düzenlenmedi.
