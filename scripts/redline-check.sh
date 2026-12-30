@@ -1410,7 +1410,8 @@ done
 # (dort op_*, tetikleyici fonksiyonu, 00167/00063'ten birebir kopyalanan op_begin_read / op_read_audit /
 # op_reinstate_tenant ve tanik DO bloklari dahil) ozetidir. Pin 2026-12-26'da yenilendi (M16-55'in son denetimi, Q13-S2): onay
 # tenants satirini suzgecsiz kilitler; alter sayisi (8) degismedi, 00185 kalici hicbir yerde uygulanmadi.
-# 00166 + 00185 pinleri 2026-12-29'da yenilendi (yalniz dal ci-prod-role-migrate, A varyanti DENEYI): "uyesi var"
+# 00166 + 00185 pinleri 2026-12-29'da yenilendi (dal ci-prod-role-migrate; A varyanti, 2026-12-30'dan beri deploy yolu --
+# ADR 0021'in 2026-12-30 notu, kullanici karari "taptime A"): "uyesi var"
 # on kosulu tappa_owner'in iki satirini kabul eder -- ops'un ADMIN-only satiri ve tappa_owner'in kendi verdigi
 # INHERIT/SET pencere satiri; baska her uye ayni 55000 ile reddedilir. Alter sayilari degismedi; iki dosya da
 # uretimde uygulanmadi (uretim 00139'da durdu).

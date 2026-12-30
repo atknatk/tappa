@@ -12,8 +12,9 @@
 #   migrate-window.sh open  DSN "MEMBER ROLES" "CREATE ROLES"
 #   migrate-window.sh close DSN
 #
-# `open` refuses (exit 3, nothing changed) when a window is already open: a self-granted INHERIT/SET row
-# outside a run means an earlier close did not happen. `close` takes every window grant back, whatever
+# `open` refuses (exit 3, nothing changed) when a window is already open: an INHERIT/SET row of tappa_owner in
+# one of the five definer roles, or one of them holding CREATE on public, outside a run means an earlier close
+# did not happen. Memberships in other roles (pg_monitor, say) are not the window's and are left alone. `close` takes every window grant back, whatever
 # list opened it, and exits 3 unless tappa_owner then holds no INHERIT/SET membership in a definer role
 # and no definer role holds CREATE on public. Both are idempotent.
 #
@@ -26,15 +27,22 @@ IN="'tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwri
 q() { psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
 open_rows() { q "$1" "SELECT coalesce(string_agg(r.rolname, ' ' ORDER BY r.rolname), '') FROM pg_catalog.pg_auth_members m
                        JOIN pg_catalog.pg_roles r ON r.oid = m.roleid
-                      WHERE m.member = 'tappa_owner'::pg_catalog.regrole AND (m.inherit_option OR m.set_option)"; }
+                      WHERE m.member = 'tappa_owner'::pg_catalog.regrole AND r.rolname IN ($IN)
+                        AND (m.inherit_option OR m.set_option)"; }
 creators() { q "$1" "SELECT coalesce(string_agg(r.rolname, ' ' ORDER BY r.rolname), '') FROM pg_catalog.pg_roles r
                       WHERE r.rolname IN ($IN) AND pg_catalog.has_schema_privilege(r.oid, 'public', 'CREATE')"; }
 
 open() {
   dsn=$1; members=$2; creates=$3
-  left=$(open_rows "$dsn") || { echo "migrate-window: STOP: could not read the window's state; nothing changed." >&2; exit 3; }
+  left=$(open_rows "$dsn") && crt=$(creators "$dsn") \
+    || { echo "migrate-window: STOP: could not read the window's state; nothing changed." >&2; exit 3; }
   if [ -n "$left" ]; then
     echo "migrate-window: STOP: tappa_owner already holds INHERIT/SET membership in $left: a window was left open; close it first. Nothing changed." >&2
+    exit 3
+  fi
+  # The window's other half left behind: a definer that can still create in public is as open as a member row.
+  if [ -n "$crt" ]; then
+    echo "migrate-window: STOP: $crt already holds CREATE on public: a window was left open; close it first. Nothing changed." >&2
     exit 3
   fi
   sql=''

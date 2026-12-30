@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Tappa -- run the goose migrations under PRODUCTION's role layout.
 #
-#   migrate-prod-roles-check.sh [red]    `make migrate-prod-roles-check`: the layout as it is; red while a
-#                                        pending migration needs a superuser
+#   migrate-prod-roles-check.sh [repro]  `make migrate-prod-roles-check`: the layout as it is, WITHOUT a
+#                                        window -- a living reproduction of production's failure. Green
+#                                        only when goose stops exactly as the deploy of 91dead3e did:
+#                                        version 139, 00140, SQLSTATE 42501. Any other outcome is red --
+#                                        goose passing (the reproduction no longer reproduces: the layout
+#                                        or the migrations changed, so this step must be re-read), a stop
+#                                        at another version, or another error.
 #   migrate-prod-roles-check.sh variants `make migrate-prod-roles-variants`: the guard's proof, variant A
-#                                        (experiment: ADMIN once, a self-opened window per run) with its
-#                                        five checks, a stop midway and the negative cases, and the ops
+#                                        (the deploy's answer, ADR 0021's note of 2026-12-30: ADMIN once, a
+#                                        self-opened window per run) with its five checks, a stop midway
+#                                        and the negative cases, the deploy's own shape (J), and the ops
 #                                        rollback of its ADMIN rows (REVOKE ... CASCADE, window closed and
 #                                        left open: what CASCADE takes, what remains); red on any miss
 #
@@ -26,7 +32,12 @@
 set -euo pipefail
 
 : "${GOOSE:?GOOSE is not set: run this through make, which passes the pinned goose of the Makefile}"
-MODE="${1:-red}"
+MODE="${1:-repro}"
+# The stop that production measured (run 52374008909): the last version applied and the file and SQLSTATE
+# it stopped on. A reproduction, not a hope: the step is green only while these three hold.
+REPRO_REACHED=139
+REPRO_FILE=00140_
+REPRO_SQLSTATE=42501
 IMAGE=postgres:17-alpine
 SUPER_UNTIL=117
 DEFINERS="tappa_opdefiner tappa_resolver tappa_identitydefiner tappa_feedwriter tappa_holdingdefiner"
@@ -173,20 +184,26 @@ probe() {
   fi
 }
 
-# ---------------------------------------------------------------------------------------------- red --
-if [ "$MODE" = red ]; then
-  base red 1
+# -------------------------------------------------------------------------------------------- repro --
+if [ "$MODE" = repro ]; then
+  base repro 1
   rc=0
   $GOOSE -dir db/migrations postgres "$OWNER_URL" up >"$WORK/goose.log" 2>&1 || rc=$?
   cat "$WORK/goose.log"
   reached="$(version)"
-  say "goose reached $reached (newest file: $NEWEST)"
-  [ "$rc" -eq 0 ] || die "goose up exited $rc under production's role layout, at version $reached"
-  [ "$reached" -eq "$NEWEST" ] || die "goose up exited 0 but stopped at $reached, not $NEWEST"
-  say "OK: every migration applies under production's role layout"
+  say "goose reached $reached (newest file: $NEWEST), exit $rc"
+  [ "$rc" -ne 0 ] || die "goose up PASSED without a window under production's role layout (version $reached): the reproduction of production's 42501 no longer reproduces -- the layout or the migrations changed; re-read this step and ADR 0021's note of 2026-12-30 before trusting it"
+  [ "$reached" -eq "$REPRO_REACHED" ] || die "goose stopped at version $reached, not $REPRO_REACHED as production did: a different failure than the one reproduced -- $(lasterr "$WORK/goose.log")"
+  stop="$(grep -E "ERROR ${REPRO_FILE}[^ ]*\.sql" "$WORK/goose.log" | tail -1 || true)"
+  [ -n "$stop" ] || die "goose did not stop on ${REPRO_FILE}*.sql: a different failure than the one reproduced -- $(lasterr "$WORK/goose.log")"
+  case "$stop" in
+    *"(SQLSTATE $REPRO_SQLSTATE)"*) ;;
+    *) die "goose stopped on ${REPRO_FILE}*.sql but not with SQLSTATE $REPRO_SQLSTATE: a different failure than the one reproduced -- $(lasterr "$WORK/goose.log")" ;;
+  esac
+  say "OK: production's failure reproduced -- without a window goose stops at $REPRO_REACHED, on ${REPRO_FILE}*.sql, SQLSTATE $REPRO_SQLSTATE (must be owner); the deploy's answer is variant A's window (make migrate-prod-roles-variants)"
   exit 0
 fi
-[ "$MODE" = variants ] || die "unknown mode '$MODE' (red | variants)"
+[ "$MODE" = variants ] || die "unknown mode '$MODE' (repro | variants)"
 
 # ----------------------------------------------------------------------------------------- variants --
 BAD=0
@@ -241,7 +258,7 @@ say "measured files that need more:$NEEDS"
 say "the guard's static list above $SUPER_UNTIL:$WANT"
 if [ "$NEEDS" = "$WANT" ]; then say "guard list = measured set (precise)"; else say "GUARD LIST DIFFERS from the measured set"; BAD=1; fi
 
-# 3. VARIANT A (experiment): no superuser in any migrating session. A superuser runs OPS_BLOCK once, out of
+# 3. VARIANT A (the deploy's path, ADR 0021's note of 2026-12-30): no superuser in any migrating session. A superuser runs OPS_BLOCK once, out of
 # band; each run, tappa_owner opens its own window (scripts/migrate-window.sh), runs goose, and a trap closes
 # it. 00166 and 00185 admit exactly those two tappa_owner rows and nothing else.
 ship_window() { ship_guard; docker cp scripts/migrate-window.sh "$C:/tmp/window.sh" >/dev/null; }
@@ -345,14 +362,15 @@ else
 fi
 docker exec "$C" sh /tmp/window.sh close "$GUARD_DSN" || { say "FAIL: close after the leftover"; BAD=1; }
 
-# R. THE OPS ROLLBACK of variant A (measured before it is handed to ops): the one-time ADMIN rows taken back with
+# R. THE OPS ROLLBACK of variant A -- the runbook's ten lines (deploy/README.md, "Migration penceresi"), measured
+# here as they are handed to ops: first the five REVOKE ... CASCADE lines, the one-time ADMIN rows taken back with
 # CASCADE, run by a superuser as ops would, on A at the tip with its window closed. The only change it may make
 # to the catalog is the five ADMIN rows going; anything else CASCADE takes with them is printed and is a FAIL.
 # Then the same five lines with a window left open (R2): what remains is recorded, and when CREATE on public
-# remains, the proposed addition is measured apart -- the ops text itself is not changed here.
+# remains, the runbook's other five lines (REVOKE CREATE ON SCHEMA public) are measured after them.
 OPS_ROLLBACK="$(for r in $DEFINERS; do echo "REVOKE $r FROM tappa_owner CASCADE;"; done)"
 OPS_CREATE_ADD="$(for r in $DEFINERS; do echo "REVOKE CREATE ON SCHEMA public FROM $r;"; done)"
-# The two verification queries of the ops text, verbatim; both must return no row.
+# The runbook's two verification queries, verbatim; both must return no row.
 VERIFY_Q1="SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = 'tappa_owner'::regrole AND r.rolname LIKE 'tappa\_%';"
 VERIFY_Q2="SELECT n FROM unnest(ARRAY['tappa_opdefiner','tappa_resolver','tappa_identitydefiner','tappa_feedwriter','tappa_holdingdefiner']) AS n WHERE has_schema_privilege(n, 'public', 'CREATE');"
 # snapshot: dump_catalog plus the extension members, every pg_auth_members row a tappa_ role is on either side
@@ -473,17 +491,17 @@ r2d="$(diff "$WORK/R-after.snap" "$WORK/R2-after.snap" | grep -E '^[<>]' || true
   echo "  (o1) open state: pg_auth_members $o_rows"
   echo "       public's ACL: $o_acl"
   if [ "$o_err" -eq 0 ]; then echo "  (o2) five revoke lines: PASS (5 of 5 exit 0)"; else echo "  (o2) five revoke lines: FAIL ($o_err exited non-zero)"; fi
-  echo "  (o3) what remains after the ops text as written: pg_auth_members $t_rows"
+  echo "  (o3) what remains after the runbook's first five lines: pg_auth_members $t_rows"
   echo "       public's ACL: $t_acl"
   if [ "$o_v1" = 0 ] && [ "$o_v2" = 0 ]; then echo "  (o3) verification queries: INFO complete (0 and 0 rows)"
   else echo "  (o3) verification queries: INFO INCOMPLETE ($o_v1 rows: '$o_v1r'; $o_v2 rows: '$o_v2r')"; fi
   if [ -n "$add" ]; then
-    echo "  (o4) proposed addition, measured apart (ops text unchanged):"; printf '%s\n' "$OPS_CREATE_ADD" | sed 's/^/          /'
-    if [ "$add_err" -eq 0 ] && [ "$add_v1" = 0 ] && [ "$add_v2" = 0 ]; then echo "  (o4) with the addition: PASS (5 of 5 exit 0; verification 0 and 0 rows)"
-    else echo "  (o4) with the addition: FAIL ($add_err exited non-zero; $add_v1 rows: '$add_v1r'; $add_v2 rows: '$add_v2r')"; fi
-    echo "  (o5) the addition a second time: INFO $add_again_err exited non-zero, $add_again_warn WARNING lines"
+    echo "  (o4) the runbook's other five lines (REVOKE CREATE ON SCHEMA public):"; printf '%s\n' "$OPS_CREATE_ADD" | sed 's/^/          /'
+    if [ "$add_err" -eq 0 ] && [ "$add_v1" = 0 ] && [ "$add_v2" = 0 ]; then echo "  (o4) all ten lines: PASS (5 of 5 exit 0; verification 0 and 0 rows)"
+    else echo "  (o4) all ten lines: FAIL ($add_err exited non-zero; $add_v1 rows: '$add_v1r'; $add_v2 rows: '$add_v2r')"; fi
+    echo "  (o5) the other five lines a second time: INFO $add_again_err exited non-zero, $add_again_warn WARNING lines"
   else
-    echo "  (o4) proposed addition: not needed (CREATE on public did not remain)"
+    echo "  (o4) the runbook's other five lines: nothing to take (CREATE on public did not remain)"
   fi
   if [ -z "$r2d" ]; then echo "  (o6) catalog after R2 = catalog after R: PASS (0 lines)"
   else echo "  (o6) catalog after R2 = catalog after R: FAIL ($(printf '%s\n' "$r2d" | wc -l | tr -d ' ') lines)"; printf '%s\n' "$r2d" | sed -n '1,40s/^/          /p'; fi
@@ -542,7 +560,8 @@ red "narrowed member check still refuses a real member (00185, tappa_app in tapp
 # (j1) the table equals the in-container static reading; (j2) the guard stops before the window opens; (j3) open,
 # guard, goose, then close as the deploy's `if: always()` step does -- the five checks; (j4) the next deploy with
 # nothing pending; (j5) a window left open: the Job's open refuses it, the backup's query (alarm layer b) sees it, the
-# close Job closes it and the query sees nothing.
+# close Job closes it and the query sees nothing; (j6) the same for CREATE on public left alone; (j7) a membership in
+# an unrelated role is not a window.
 norm() { while read -r k rest; do printf '%s %s\n' "$k" "$(printf '%s\n' $rest | sort | tr '\n' ' ')"; done; }
 jpass() { say "PASS: $*" | tee -a "$SUMMARY"; }
 jfail() { say "FAIL: $*" | tee -a "$SUMMARY"; BAD=1; }
@@ -599,6 +618,28 @@ rc=0; job close >"$WORK/J5c.out" 2>&1 || rc=$?
 after="$(ask "$WINDOW_LEFT_SQL")"
 if [ "$rc" -eq 0 ] && [ -z "$after" ] && [ "$(auth_rows)" = "$FIVE_ADMIN" ]; then jpass "(j5) the close Job closes it and the backup's query then answers nothing"
 else jfail "(j5) close exit $rc, the backup's query '$after', pg_auth_members $(auth_rows)"; fi
+# (j6) the window's other half left behind alone: a definer still holding CREATE on public, no member row.
+as postgres <<<'GRANT CREATE ON SCHEMA public TO tappa_resolver;' >/dev/null || die "could not leave CREATE on public in J"
+left="$(ask "$WINDOW_LEFT_SQL")"
+rc=0; job open >"$WORK/J6.out" 2>&1 || rc=$?
+if [ "$rc" -eq 3 ] && grep -q 'CREATE on public' "$WORK/J6.out" && [ "$left" = "create:tappa_resolver" ]; then
+  jpass "(j6) a definer's CREATE on public left alone: the Job's open refuses it and the backup's query names it: $(cat "$WORK/J6.out")"
+else jfail "(j6) CREATE on public left alone: open exit $rc ($(cat "$WORK/J6.out")), the backup's query '$left'"; fi
+rc=0; job close >"$WORK/J6c.out" 2>&1 || rc=$?
+after="$(ask "$WINDOW_LEFT_SQL")"
+if [ "$rc" -eq 0 ] && [ -z "$after" ]; then jpass "(j6) the close Job takes it back"
+else jfail "(j6) close exit $rc, the backup's query '$after'"; fi
+# (j7) a membership that is not the window's: tappa_owner holding INHERIT/SET in an unrelated role (pg_monitor) blocks
+# neither open nor close, close leaves it alone, and the backup's query does not count it.
+as postgres <<<'GRANT pg_monitor TO tappa_owner WITH INHERIT TRUE, SET TRUE;' >/dev/null || die "could not grant pg_monitor in J"
+left="$(ask "$WINDOW_LEFT_SQL")"
+rc=0; { job open && job guard && job close; } >"$WORK/J7.out" 2>&1 || rc=$?
+mon="$(ask "SELECT count(*) FROM pg_auth_members m WHERE m.roleid = 'pg_monitor'::regrole AND m.member = 'tappa_owner'::regrole AND m.inherit_option AND m.set_option")"
+if [ "$rc" -eq 0 ] && [ -z "$left" ] && [ "$mon" = 1 ]; then
+  jpass "(j7) an INHERIT/SET row in pg_monitor blocks neither open nor close, close keeps it, the backup's query ignores it"
+else jfail "(j7) with pg_monitor: open/guard/close exit $rc ($(tr '\n' ' ' <"$WORK/J7.out")), the backup's query '$left', pg_monitor rows $mon"; fi
+as postgres <<<'REVOKE pg_monitor FROM tappa_owner;' >/dev/null || die "could not revoke pg_monitor in J"
+[ "$(auth_rows)" = "$FIVE_ADMIN" ] || jfail "(j7) after the probe pg_auth_members is $(auth_rows), not the five ADMIN rows"
 
 echo
 say "summary"
