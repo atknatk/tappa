@@ -30,6 +30,16 @@
 # the directory (about 3.7 MB) does not fit a ConfigMap (1 MiB). The static reading depends on the files only,
 # so deploy.yml runs `table` on the runner, from the commit verify-image.sh proved the migrate image carries,
 # and ships the result beside this script; only "which of them are pending" needs the database, in the pod.
+#
+# A NAMED LIMIT OF THE STATIC READING (b), kept on purpose. (b) recognises a change to a definer-owned object by
+# an object-type keyword: REPLACE/ALTER/DROP/COMMENT ON/ON FUNCTION|PROCEDURE|TABLE|VIEW|SEQUENCE name. Statements
+# that need the object's ownership WITHOUT such a keyword -- CREATE INDEX/POLICY/TRIGGER ... ON t, GRANT ... ON t
+# without TABLE, COMMENT ON COLUMN t.c -- are not read. Widening the pattern is not cheap to make exact (an over-
+# match is a version in the table that needs nothing, which the ground truth in (1) would also refuse), and a miss
+# is safe and caught: (1) CI's `make migrate-prod-roles-variants` measures every file above 00117 one by one in
+# production's role layout and is red when this list differs from that ground truth, so a missed file does not
+# reach main; (2) if one did, goose stops on it with 42501 inside the file's own transaction -- nothing of it is
+# applied -- and deploy.yml's close step closes the window all the same.
 set -eu
 
 DEFINERS='tappa_(opdefiner|resolver|identitydefiner|feedwriter|holdingdefiner)'
