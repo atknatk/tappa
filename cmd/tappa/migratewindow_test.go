@@ -140,13 +140,17 @@ func TestPackaging_TheWindowCloseJobRunsTheClose(t *testing.T) {
 
 // TestPackaging_TheDeployShipsTheWindowAndAlwaysClosesIt: "Apply configuration" builds the
 // tappa-migrate-window ConfigMap from the three scripts and the table it derives from db/migrations on the
-// runner; the Migrate step (id migrate) records `created=yes` right after it applies the Job; the step
-// right after it closes the window -- `if: always() && steps.migrate.outputs.created == 'yes'`, applies
-// 31-migrate-window-close-job.yaml once, ends red (`exit 1`) when the close is not known, carries no
-// continue-on-error -- and the rollout comes after both.
+// runner, and comes before the Migrate step; the Migrate step (id migrate) records `created=yes` on the line
+// right BEFORE it applies the Job and treats one failed pod as the Job's failure (`bad >= 1`, backoffLimit 0);
+// the step right after it (id closewindow) closes the window -- `if: always() && steps.migrate.outputs.created
+// == 'yes'`, deletes a still-running migration Job and waits for its pods to settle before it applies
+// 31-migrate-window-close-job.yaml once, records `closed=yes`, carries no continue-on-error; the rollout comes
+// after it with no `if:` of its own; and the LAST step is the alarm -- red whenever `created` is set and
+// `closed` is not.
 func TestPackaging_TheDeployShipsTheWindowAndAlwaysClosesIt(t *testing.T) {
 	steps := deploySteps(t)
-	apply := runBlockOf(t, steps[stepIndex(t, steps, "Apply configuration")])
+	ac := stepIndex(t, steps, "Apply configuration")
+	apply := runBlockOf(t, steps[ac])
 	for _, want := range []string{
 		`sh scripts/migrate-definer-guard.sh table db/migrations > "$window_table"`,
 		"kubectl -n tappa create configmap " + windowConfigMap + ` \`,
@@ -161,6 +165,9 @@ func TestPackaging_TheDeployShipsTheWindowAndAlwaysClosesIt(t *testing.T) {
 	}
 
 	m := stepIndex(t, steps, migrateStepName)
+	if ac >= m {
+		t.Errorf("\"Apply configuration\" is step %d, the Migrate step %d: the window's ConfigMap must exist before the Job that mounts it", ac, m)
+	}
 	if steps[m].id != "migrate" {
 		t.Errorf("the Migrate step's id is %q, want migrate (the close step reads its output)", steps[m].id)
 	}
@@ -169,13 +176,24 @@ func TestPackaging_TheDeployShipsTheWindowAndAlwaysClosesIt(t *testing.T) {
 		return strings.Contains(l, "deploy/k8s/30-migrate-job.yaml | kubectl apply -f -")
 	})
 	created := slices.Index(body, `echo "created=yes" >> "${GITHUB_OUTPUT:-/dev/null}"`)
-	if applied < 0 || created != applied+1 {
-		t.Errorf("the Migrate step applies the Job at line %d and records created=yes at %d; want it on the next line", applied, created)
+	if applied < 0 || created < 0 || created != applied-1 {
+		t.Errorf("the Migrate step applies the Job at line %d and records created=yes at %d; want it on the line before", applied, created)
+	}
+	if n := countTrimmed(body, `if [ "${bad:-0}" -ge 1 ] 2>/dev/null; then`); n != 1 {
+		t.Errorf("the Migrate step carries the one-failed-pod threshold %d time(s), want once (backoffLimit 0: a retry would stop on the window)", n)
+	}
+	for _, l := range body {
+		if strings.Contains(l, `"${bad:-0}" -ge`) && !strings.Contains(l, "-ge 1 ") {
+			t.Errorf("the Migrate step waits for more than one failed pod: %q", strings.TrimSpace(l))
+		}
 	}
 
 	c := stepIndex(t, steps, closeWindowStepName)
 	if c != m+1 {
 		t.Errorf("%q is step %d, want %d (right after the Migrate step)", closeWindowStepName, c, m+1)
+	}
+	if steps[c].id != "closewindow" {
+		t.Errorf("the close step's id is %q, want closewindow (the alarm reads its output)", steps[c].id)
 	}
 	tc := trimmedCode(steps[c])
 	if countTrimmed(tc, `if: always() && steps.migrate.outputs.created == 'yes'`) != 1 {
@@ -183,18 +201,124 @@ func TestPackaging_TheDeployShipsTheWindowAndAlwaysClosesIt(t *testing.T) {
 	}
 	for _, l := range tc {
 		if strings.HasPrefix(l, "continue-on-error:") {
-			t.Errorf("%q carries %q: a close that cannot fail the run is no alarm", closeWindowStepName, l)
+			t.Errorf("%q carries %q", closeWindowStepName, l)
 		}
 	}
 	cb := strings.Split(runBlockOf(t, steps[c]), "\n")
-	if n := countTrimmed(cb, "kubectl apply -f deploy/k8s/"+closeWindowJobFile); n != 1 {
-		t.Errorf("%q applies %s %d time(s), want once", closeWindowStepName, closeWindowJobFile, n)
+	at := func(want string) int {
+		return slices.IndexFunc(cb, func(l string) bool { return strings.TrimSpace(l) == want })
 	}
-	if countTrimmed(cb, "exit 1") < 1 {
-		t.Errorf("%q never ends red: a close that fails must fail the run (alarm layer a)", closeWindowStepName)
+	del := at("kubectl -n tappa delete job tappa-migrate --ignore-not-found --cascade=foreground --wait=false || return 1")
+	settle := at("migrate_pods_settled || return 1")
+	apply31 := at("kubectl apply -f deploy/k8s/" + closeWindowJobFile + " || return 1")
+	if del < 0 || settle < 0 || apply31 < 0 || !(del < settle && settle < apply31) {
+		t.Errorf("%q: the still-running Job's delete at %d, the pods' settling at %d, the close Job's apply at %d; want all three, in that order",
+			closeWindowStepName, del, settle, apply31)
 	}
-	if r := stepIndex(t, steps, "Roll out the server"); r <= c {
+	if n := countTrimmed(cb, `echo "closed=yes" >> "${GITHUB_OUTPUT:-/dev/null}"`); n != 1 {
+		t.Errorf("%q records closed=yes %d time(s), want once", closeWindowStepName, n)
+	}
+	r := stepIndex(t, steps, "Roll out the server")
+	if r <= c {
 		t.Errorf("\"Roll out the server\" is step %d, the close %d; want the rollout after the close", r, c)
+	}
+	for _, l := range trimmedCode(steps[r]) {
+		if strings.HasPrefix(l, "if:") {
+			t.Errorf("\"Roll out the server\" carries %q: the close step records instead of failing, so the rollout needs no condition of its own", l)
+		}
+	}
+
+	last := steps[len(steps)-1]
+	if !strings.HasPrefix(last.name, "Alarm") {
+		t.Fatalf("the last step of deploy.yml is %q, want the migration window's alarm", last.name)
+	}
+	lc := trimmedCode(last)
+	if countTrimmed(lc, `if: always() && steps.migrate.outputs.created == 'yes' && steps.closewindow.outputs.closed != 'yes'`) != 1 ||
+		countTrimmed(lc, "exit 1") != 1 {
+		t.Errorf("the alarm step does not end red whenever the window is not known to be closed: %v", lc)
+	}
+}
+
+// stubCloseKubectl answers the close step's kubectl calls from files in $STUB_DIR and records each call.
+// active, pods (or pods.fail), close.ok and close.bad are the scenario.
+const stubCloseKubectl = `#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_DIR/calls"
+rd() { cat "$STUB_DIR/$1" 2>/dev/null || true; }
+case "$*" in
+  *"get job tappa-migrate -o jsonpath={.status.active}"*) rd active ;;
+  *"get job tappa-migrate --ignore-not-found -o name"*) ;;
+  *"get pod -l job-name=tappa-migrate"*) [ -e "$STUB_DIR/pods.fail" ] && { echo "forbidden" >&2; exit 1; }; rd pods ;;
+  *"get job tappa-migrate-window-close --ignore-not-found -o name"*) ;;
+  *"get job tappa-migrate-window-close -o jsonpath={.status.succeeded}"*) rd close.ok ;;
+  *"get job tappa-migrate-window-close -o jsonpath={.status.failed}"*) rd close.bad ;;
+  *delete*|*apply*|*logs*) ;;
+  *) echo "stub kubectl: unexpected call: $*" >&2; exit 97 ;;
+esac
+exit 0
+`
+
+// TestPackaging_TheCloseStepNeverClosesUnderARunningPod RUNS the close step's body under bash with stub
+// kubectl, sleep and date (date advances 10 s a call, so the 120 s and 180 s bounds end at once). The step
+// exits 0 in every case -- the alarm step fails the run --, and records closed=yes only when the close Job
+// succeeded with no migration pod left running. A still-active Job is deleted before the close Job is
+// applied; a pod list that cannot be read, or a pod still Running, means no close Job at all.
+func TestPackaging_TheCloseStepNeverClosesUnderARunningPod(t *testing.T) {
+	steps := deploySteps(t)
+	body := runBlockOf(t, steps[stepIndex(t, steps, closeWindowStepName)])
+	stubs := t.TempDir()
+	for name, content := range map[string]string{
+		"kubectl": stubCloseKubectl,
+		"sleep":   "#!/bin/sh\nexit 0\n",
+		"date":    "#!/bin/sh\nn=$(cat \"$STUB_DIR/clock\" 2>/dev/null || echo 1000)\nn=$((n + 10))\necho $n > \"$STUB_DIR/clock\"\necho $n\n",
+	} {
+		if err := os.WriteFile(filepath.Join(stubs, name), []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name                           string
+		files                          map[string]string
+		wantClosed, wantDel, wantApply bool
+	}{
+		{"settled, the close succeeds", map[string]string{"pods": "Succeeded ", "close.ok": "1"}, true, false, true},
+		{"the Job still active: deleted first", map[string]string{"active": "1", "close.ok": "1"}, true, true, true},
+		{"the pod list cannot be read: no close", map[string]string{"pods.fail": "", "close.ok": "1"}, false, false, false},
+		{"a pod still running: no close", map[string]string{"pods": "Running ", "close.ok": "1"}, false, false, false},
+		{"the close Job fails", map[string]string{"close.bad": "1"}, false, false, true},
+	} {
+		sd := t.TempDir()
+		for f, v := range tc.files {
+			if err := os.WriteFile(filepath.Join(sd, f), []byte(v), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out := filepath.Join(sd, "github_output")
+		cmd := exec.CommandContext(t.Context(), "bash", "-c", body)
+		cmd.Dir = repoRoot
+		cmd.Env = []string{"PATH=" + stubs + string(os.PathListSeparator) + "/usr/bin:/bin", "STUB_DIR=" + sd, "GITHUB_OUTPUT=" + out, "LC_ALL=C"}
+		got, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Errorf("%s: the step exited %v; it must record, not fail:\n%s", tc.name, err, got)
+			continue
+		}
+		b, _ := os.ReadFile(out)
+		calls, _ := os.ReadFile(filepath.Join(sd, "calls"))
+		closed := strings.Contains(string(b), "closed=yes")
+		del := strings.Contains(string(calls), "delete job tappa-migrate --ignore-not-found --cascade=foreground")
+		ap := strings.Contains(string(calls), "apply -f deploy/k8s/"+closeWindowJobFile)
+		if closed != tc.wantClosed || del != tc.wantDel || ap != tc.wantApply {
+			t.Errorf("%s: closed=%v delete=%v apply=%v, want %v %v %v\ncalls:\n%s\noutput:\n%s", tc.name, closed, del, ap,
+				tc.wantClosed, tc.wantDel, tc.wantApply, calls, got)
+		}
+		if tc.wantDel {
+			c := string(calls)
+			if strings.Index(c, "delete job tappa-migrate --ignore-not-found --cascade=foreground") > strings.Index(c, "apply -f deploy/k8s/"+closeWindowJobFile) {
+				t.Errorf("%s: the close Job was applied before the still-running migration Job was deleted:\n%s", tc.name, c)
+			}
+		}
+		if !tc.wantClosed && !strings.Contains(string(got), "::error::the migration window is NOT known to be closed") {
+			t.Errorf("%s: no error annotation:\n%s", tc.name, got)
+		}
 	}
 }
 
