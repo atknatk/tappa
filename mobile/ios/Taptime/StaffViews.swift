@@ -409,7 +409,7 @@ private struct HoursView: View {
 
     private func current(_ h: HoursResponse) -> String? {
         if let c = chosen, h.days.contains(where: { $0.date == c }) { return c }
-        let today = StaffModel.dayString(Date())
+        let today = staff.hoursToday
         if h.days.contains(where: { $0.date == today }) { return today }
         let byDay = Set(staff.records.map(\.date))
         return h.days.last(where: { byDay.contains($0.date) })?.date ?? h.days.first?.date
@@ -443,14 +443,14 @@ private struct HoursView: View {
     }
 
     private func dayChips(_ h: HoursResponse) -> some View {
-        let today = StaffModel.dayString(Date())
+        let today = staff.hoursToday
         let sel = current(h)
         return HStack(spacing: 6) {
             ForEach(h.days, id: \.date) { d in
                 let on = d.date == sel
                 let recs = staff.records.filter { $0.date == d.date }
                 let open = !recs.isEmpty && d.workedMinutes == 0 && recs.contains { $0.direction == "in" }
-                let future = d.date > today
+                let future = StaffModel.isFuture(d.date, today: today)
                 Button { chosen = d.date } label: {
                     VStack(spacing: 5) {
                         Text(weekday(d.date, "EEE")).font(Typeface.display(11)).opacity(0.7)

@@ -72,6 +72,7 @@
 		0A00000000000000000002B1 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0A00000000000000000002A1 /* PrivacyInfo.xcprivacy */; };
 		0A00000000000000000002B2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0A00000000000000000002A2 /* PrivacyInfo.xcprivacy */; };
 		0A00000000000000000002C3 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0A00000000000000000002C2 /* InfoPlist.strings */; };
+		0A0000000000000000000321 /* StaffHoursTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000320 /* StaffHoursTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -177,6 +178,7 @@
 		0A00000000000000000002A2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0A00000000000000000002C0 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		0A00000000000000000002C1 /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		0A0000000000000000000320 /* StaffHoursTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaffHoursTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -292,6 +294,7 @@
 				0A000000000000000000010E /* ActivationModelTests.swift */,
 				0A000000000000000000010F /* TapModelTests.swift */,
 				0A0000000000000000000310 /* StaffAppearanceTests.swift */,
+				0A0000000000000000000320 /* StaffHoursTests.swift */,
 				0A0000000000000000000148 /* PresenceSyncTests.swift */,
 				0A0000000000000000000149 /* LiveViewsRenderTests.swift */,
 				0A0000000000000000000180 /* appdevice_vectors.json */,
@@ -558,6 +561,7 @@
 				0A000000000000000000020E /* ActivationModelTests.swift in Sources */,
 				0A000000000000000000020F /* TapModelTests.swift in Sources */,
 				0A0000000000000000000311 /* StaffAppearanceTests.swift in Sources */,
+				0A0000000000000000000321 /* StaffHoursTests.swift in Sources */,
 				0A0000000000000000000253 /* PresenceSyncTests.swift in Sources */,
 				0A0000000000000000000254 /* LiveViewsRenderTests.swift in Sources */,
 			);

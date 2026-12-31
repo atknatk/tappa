@@ -196,6 +196,61 @@ final class StaffModel: ObservableObject {
         return f.string(from: d)
     }
 
+    // MARK: The business's day (build 4)
+
+    /// My hours' "today": the day it opens on while none is chosen, and the last day that is not
+    /// greyed out as future. It is the BUSINESS's day -- the server dates every record and every day
+    /// on the business's own calendar (apphours.go) -- read at the server's clock, never the phone's
+    /// calendar or time zone.
+    var hoursToday: String {
+        let offset = me?.presence.flatMap { StaffModel.businessOffset(inSince: $0.inSince, inSinceLocal: $0.inSinceLocal) }
+        return StaffModel.businessToday(now: tap.api.clock.now(), offsetMinutes: offset, hours: hours, records: records)
+    }
+
+    /// The business's offset from UTC in minutes, read off /me's presence: `inSince` is the open
+    /// check-in's instant, `inSinceLocal` the business's wall clock at it ("HH:MM", or "HH:MM UTC" for
+    /// a business without a zone -- then 0). The pair names the offset modulo a day; real offsets lie
+    /// in -12 h ... +14 h, so a remainder above +14 h is the negative one (the 12-14 h overlap is read
+    /// as east). nil when either field does not read.
+    nonisolated static func businessOffset(inSince: String, inSinceLocal: String) -> Int? {
+        guard let at = Presence.instant(inSince) else { return nil }
+        let p = inSinceLocal.prefix(5).split(separator: ":").compactMap { Int($0) }
+        guard p.count == 2, (0..<24).contains(p[0]), (0..<60).contains(p[1]) else { return nil }
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC") ?? utc.timeZone
+        let c = utc.dateComponents([.hour, .minute], from: at)
+        guard let h = c.hour, let m = c.minute else { return nil }
+        let d = ((p[0] * 60 + p[1] - (h * 60 + m)) % 1440 + 1440) % 1440
+        return d > 14 * 60 ? d - 1440 : d
+    }
+
+    /// The business's today, from what the server said:
+    ///   - with the offset (the person is clocked in), the server's clock moved by it;
+    ///   - without, the UTC date: /hours carries no zone and no date of today (the server is not
+    ///     changed for this), so it is the best guess the app has;
+    ///   - never before the latest day the server dated a record on: a record is never in the
+    ///     future, so its day has begun -- this is what puts the 23:00-24:00 UTC tap of a business
+    ///     east of UTC on its own day;
+    ///   - inside this week's seven days when the answer is this week (hasNext false): the server
+    ///     chose that week by the business's today (ownhours.go), so today is one of them.
+    /// Left over: a business east of UTC, between its midnight and UTC's, with the person not
+    /// clocked in and no record yet that day -- "today" is still the day before, and the day itself,
+    /// empty, reads as future.
+    nonisolated static func businessToday(now: Date, offsetMinutes: Int?, hours: HoursResponse?,
+                                          records: [HoursResponse.Record]) -> String {
+        var today = dayString(now.addingTimeInterval(TimeInterval((offsetMinutes ?? 0) * 60)))
+        if let latest = records.map(\.date).max(), latest > today {
+            today = latest
+        }
+        if let h = hours, !h.hasNext, let first = h.days.first?.date, let last = h.days.last?.date {
+            today = min(max(today, first), last)
+        }
+        return today
+    }
+
+    /// The day chip's cut-off: a day after the business's today is not selectable yet.
+    nonisolated static func isFuture(_ date: String, today: String) -> Bool { date > today }
+
     // MARK: The missing-time sheet
 
     func openMissing() async {
