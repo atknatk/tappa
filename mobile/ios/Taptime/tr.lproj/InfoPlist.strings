@@ -1,4 +1,0 @@
-/* USER approval pending (2026-12-31) -- do not ship before approval */
-/* The two permission prompts, Turkish. With this folder iOS lists Turkish in the app's own Settings page (per-app language). */
-"NSLocationWhenInUseUsageDescription" = "Taptime, işte olduğunun kanıtı olarak konumuna yalnız dokunduğun anda bir kez bakar. Seni arka planda asla izlemez.";
-"NFCReaderUsageDescription" = "Taptime, giriş ve çıkış saatini kaydetmek için iş yerindeki plaketi okur.";

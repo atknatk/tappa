@@ -1,3 +1,0 @@
-/* The two permission prompts, English: Info.plist's own values, word for word (InfoPlistTests holds them equal). */
-"NSLocationWhenInUseUsageDescription" = "Taptime checks your location once, only at the moment you tap, as proof that you are at work. It never tracks you in the background.";
-"NFCReaderUsageDescription" = "Taptime reads the plaque at your workplace to record when you clock in and out.";

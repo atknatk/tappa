@@ -71,7 +71,6 @@
 		0A00000000000000000002B0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0A00000000000000000002A0 /* Assets.xcassets */; };
 		0A00000000000000000002B1 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0A00000000000000000002A1 /* PrivacyInfo.xcprivacy */; };
 		0A00000000000000000002B2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0A00000000000000000002A2 /* PrivacyInfo.xcprivacy */; };
-		0A00000000000000000002C3 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0A00000000000000000002C2 /* InfoPlist.strings */; };
 		0A0000000000000000000321 /* StaffHoursTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000320 /* StaffHoursTests.swift */; };
 		0A0000000000000000000323 /* SettingsFootUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000322 /* SettingsFootUITests.swift */; };
 /* End PBXBuildFile section */
@@ -177,8 +176,6 @@
 		0A00000000000000000002A0 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0A00000000000000000002A1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0A00000000000000000002A2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		0A00000000000000000002C0 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		0A00000000000000000002C1 /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		0A0000000000000000000320 /* StaffHoursTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaffHoursTests.swift; sourceTree = "<group>"; };
 		0A0000000000000000000322 /* SettingsFootUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsFootUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -278,7 +275,6 @@
 				0A0000000000000000000188 /* OFL-IBMPlexMono.txt */,
 				0A00000000000000000002A0 /* Assets.xcassets */,
 				0A00000000000000000002A1 /* PrivacyInfo.xcprivacy */,
-				0A00000000000000000002C2 /* InfoPlist.strings */,
 				0A0000000000000000000013 /* Info.plist */,
 				0A0000000000000000000014 /* Taptime.entitlements */,
 			);
@@ -452,7 +448,6 @@
 			knownRegions = (
 				en,
 				Base,
-				tr,
 			);
 			mainGroup = 0A0000000000000000000002;
 			productRefGroup = 0A0000000000000000000003 /* Products */;
@@ -482,7 +477,6 @@
 				0A0000000000000000000288 /* OFL-IBMPlexMono.txt in Resources */,
 				0A00000000000000000002B0 /* Assets.xcassets in Resources */,
 				0A00000000000000000002B1 /* PrivacyInfo.xcprivacy in Resources */,
-				0A00000000000000000002C3 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -610,18 +604,6 @@
 			targetProxy = 0A000000000000000000030A /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
-
-/* Begin PBXVariantGroup section */
-		0A00000000000000000002C2 /* InfoPlist.strings */ = {
-			isa = PBXVariantGroup;
-			children = (
-				0A00000000000000000002C0 /* en */,
-				0A00000000000000000002C1 /* tr */,
-			);
-			name = InfoPlist.strings;
-			sourceTree = "<group>";
-		};
-/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		0A0000000000000000000070 /* Debug */ = {
