@@ -73,6 +73,7 @@
 		0A00000000000000000002B2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0A00000000000000000002A2 /* PrivacyInfo.xcprivacy */; };
 		0A0000000000000000000321 /* StaffHoursTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000320 /* StaffHoursTests.swift */; };
 		0A0000000000000000000323 /* SettingsFootUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000322 /* SettingsFootUITests.swift */; };
+		0A0000000000000000000325 /* MyHoursTabUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000324 /* MyHoursTabUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -178,6 +179,7 @@
 		0A00000000000000000002A2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0A0000000000000000000320 /* StaffHoursTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaffHoursTests.swift; sourceTree = "<group>"; };
 		0A0000000000000000000322 /* SettingsFootUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsFootUITests.swift; sourceTree = "<group>"; };
+		0A0000000000000000000324 /* MyHoursTabUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyHoursTabUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -336,6 +338,7 @@
 			children = (
 				0A0000000000000000000302 /* ReviewPathUITests.swift */,
 				0A0000000000000000000322 /* SettingsFootUITests.swift */,
+				0A0000000000000000000324 /* MyHoursTabUITests.swift */,
 			);
 			path = TaptimeUITests;
 			sourceTree = "<group>";
@@ -582,6 +585,7 @@
 			files = (
 				0A0000000000000000000303 /* ReviewPathUITests.swift in Sources */,
 				0A0000000000000000000323 /* SettingsFootUITests.swift in Sources */,
+				0A0000000000000000000325 /* MyHoursTabUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

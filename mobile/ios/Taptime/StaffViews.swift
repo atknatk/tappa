@@ -161,16 +161,21 @@ struct StaffRootView: View {
             .tabItem { Label(StaffCopy.tabToday, systemImage: "house") }
             .tag(StaffModel.Tab.today)
 
-            // M16-33: with My hours off (hoursWeeks 0) there is no way into it at all.
-            if StaffModel.hoursOn(me) {
-                NavigationView {
-                    HoursView(staff: staff)
-                        .navigationTitle(StaffCopy.tabHours)
+            // Build 4: the tab is always there; with My hours off (hoursWeeks 0, M16-33) it says so
+            // and reads nothing.
+            NavigationView {
+                Group {
+                    if StaffModel.hoursOn(me) {
+                        HoursView(staff: staff)
+                    } else {
+                        HoursOffView()
+                    }
                 }
-                .navigationViewStyle(.stack)
-                .tabItem { Label(StaffCopy.tabHours, systemImage: "clock") }
-                .tag(StaffModel.Tab.hours)
+                .navigationTitle(StaffCopy.tabHours)
             }
+            .navigationViewStyle(.stack)
+            .tabItem { Label(StaffCopy.tabHours, systemImage: "clock") }
+            .tag(StaffModel.Tab.hours)
 
             NavigationView {
                 SettingsView(staff: staff, me: me, name: name)
@@ -182,7 +187,7 @@ struct StaffRootView: View {
         }
         .tint(Palette.green)
         .preferredColorScheme(.light)
-        // My hours turned off while its tab was showing (a fresh /me): the tab is gone, so is the screen.
+        // My hours turned off while its tab was showing (a fresh /me): nothing of it stays, Today shows.
         .onChange(of: StaffModel.hoursOn(me)) { on in
             if !on { staff.hoursTurnedOff() }
         }
@@ -357,6 +362,18 @@ private func weekday(_ date: String, _ pattern: String) -> String {
     f.locale = Locale(identifier: StaffCopy.turkish ? "tr_TR" : "en_GB")
     f.setLocalizedDateFormatFromTemplate(pattern)
     return f.string(from: d)
+}
+
+/// My hours while the employer has it off: one line, nothing else, nothing read.
+private struct HoursOffView: View {
+    var body: some View {
+        Text(StaffCopy.hoursNotOn)
+            .font(Typeface.display(17, .medium)).foregroundColor(Palette.ink)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Palette.porcelain.ignoresSafeArea())
+    }
 }
 
 private struct HoursView: View {

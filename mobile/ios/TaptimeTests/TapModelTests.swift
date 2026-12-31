@@ -1170,22 +1170,41 @@ final class TapModelTests: XCTestCase {
 
     // MARK: My hours off (M16-33)
 
-    /// With hoursWeeks 0 there is no way into My hours: the tab cannot be chosen and nothing is read.
-    func testMyHoursOffHasNoWayIn() async throws {
+    /// Build 4: with hoursWeeks 0 the My hours tab is still there and can be chosen; its screen says
+    /// only StaffCopy.hoursNotOn and nothing is read -- neither by the tab nor by Today's card.
+    func testMyHoursOffKeepsTheTabAndReadsNothing() async throws {
         server.meBody["hoursWeeks"] = 0
         await app.launch()
         XCTAssertFalse(StaffModel.hoursOn(tap.me))
         let staff = app.staff
         staff.show(.hours)
-        XCTAssertEqual(staff.tab, .today)
+        XCTAssertEqual(staff.tab, .hours, "the tab is there and stays chosen")
         await staff.loadHours(week: nil, after: nil)
+        await staff.refreshToday()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(staff.tab, .hours)
+        XCTAssertNil(staff.hours)
+        XCTAssertNil(staff.week, "Today's card stays hidden")
+        XCTAssertFalse(staff.hoursFailed)
         XCTAssertTrue(server.hoursBodies.isEmpty, "nothing is read")
         XCTAssertFalse(server.seen.contains { $0.path == AppClient.Path.hours })
+        XCTAssertEqual(StaffCopy.hoursNotOn, "Your employer has not turned this on.")
         XCTAssertFalse(StaffModel.hoursOn(nil), "an older server's /me: off")
     }
 
+    /// With hoursWeeks > 0 the tab reads the week as it always did.
+    func testMyHoursOnReadsTheWeekWhenChosen() async throws {
+        server.meBody["hoursWeeks"] = 4
+        await app.launch()
+        let staff = app.staff
+        staff.show(.hours)
+        XCTAssertEqual(staff.tab, .hours)
+        try await waitFor { server.seen.contains { $0.path == AppClient.Path.hours } }
+        XCTAssertTrue(server.seen.contains { $0.path == AppClient.Path.hours }, "the week is read")
+    }
+
     /// The employer turns it off while it is open: not_found closes the screen, Today says why, and
-    /// /me is read again so the tab goes too.
+    /// /me is read again so the tab says it is off.
     func testNotFoundClosesMyHoursAndReadsMeAgain() async {
         server.meBody["hoursWeeks"] = 4
         await app.launch()

@@ -59,12 +59,12 @@ final class StaffModel: ObservableObject {
 
     // MARK: Tabs
 
-    /// M16-33: My hours exists only while the employer has it on (hoursWeeks > 0); off, the app has
-    /// no way into it -- no tab, no card.
+    /// M16-33: My hours is read only while the employer has it on (hoursWeeks > 0). Off, Today has
+    /// no card and the tab -- always there since build 4, so a reviewer does not meet a hidden
+    /// feature -- says only StaffCopy.hoursNotOn and reads nothing.
     nonisolated static func hoursOn(_ me: MeResponse?) -> Bool { (me?.hoursWeeks ?? 0) > 0 }
 
     func show(_ t: Tab) {
-        if t == .hours && !StaffModel.hoursOn(me) { return }
         tab = t
         switch t {
         case .today: Task { await refreshToday() }
@@ -112,7 +112,7 @@ final class StaffModel: ObservableObject {
     func loadHours(week: String?, after: String?) async {
         guard let id = tap.identity else { return }
         guard StaffModel.hoursOn(me) else {
-            hoursTurnedOff()
+            clearHours()
             return
         }
         hoursBusy = true
@@ -134,7 +134,7 @@ final class StaffModel: ObservableObject {
             hours = r
         } catch AppAPIError.refused(.notFound, _) {
             // The employer turned My hours off while it was open (M16-33): the screen closes, it
-            // says why, and /me is read again so the tab goes too.
+            // says why, and /me is read again so the tab says it is off.
             hoursTurnedOff()
             notice = StaffCopy.hoursOff
             await tap.syncPresence()
@@ -147,12 +147,17 @@ final class StaffModel: ObservableObject {
 
     /// My hours is off: nothing of it is kept and its screen, if showing, gives way to Today.
     func hoursTurnedOff() {
-        hours = nil
-        records = []
-        week = nil
+        clearHours()
         if tab == .hours {
             tab = .today
         }
+    }
+
+    /// Nothing of My hours is kept; the tab showing stays.
+    private func clearHours() {
+        hours = nil
+        records = []
+        week = nil
     }
 
     /// "No records this day" is true only when the loaded pages hold the whole week (the browser's

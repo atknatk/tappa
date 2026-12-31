@@ -48,6 +48,9 @@ enum StaffCopy {
     // My hours
     /// Said on Today when the employer turned My hours off while it was open (M16-33).
     static var hoursOff: String { t("Your employer has turned My hours off.", "İşvereniniz Saatlerim özelliğini kapattı.") }
+    /// My hours' screen while the employer has it off (hoursWeeks 0): its one line, English only.
+    // USER text approval pending (2026-12-31)
+    static let hoursNotOn = "Your employer has not turned this on."
     static func openChip(_ n: Int) -> String { t("\(n) open", "Açık giriş: \(n)") }
     static func awaiting(_ d: String) -> String { t("Waiting for your manager, not counted yet: \(d).", "Müdür onayı bekleyen, henüz sayılmayan: \(d).") }
     static func openNote(_ n: Int) -> String {

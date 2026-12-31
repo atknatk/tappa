@@ -50,6 +50,8 @@ enum ScreenshotMode {
     }
 
     static let argument = "-screenshotMode"
+    /// With a shot: the employer has My hours off (hoursWeeks 0) -- for the UI test of the tab.
+    static let hoursOffArgument = "-hoursOff"
 
     /// The shot the launch arguments ask for, or nil (the app then starts as always).
     static func requested(_ args: [String] = ProcessInfo.processInfo.arguments) -> Shot? {
@@ -65,6 +67,7 @@ enum ScreenshotMode {
             return nil
         }
         DemoServer.shot = shot
+        DemoServer.hoursOff = ProcessInfo.processInfo.arguments.contains(hoursOffArgument)
         let client = AppClient(baseURL: baseURL, session: AppClient.makeSession(protocolClasses: [DemoServer.self]))
         let reader = DemoReader()
         let browser = SystemBrowser()
@@ -213,6 +216,8 @@ private final class NoReminder: ReminderScheduling {
 /// Answers every request of the demo session in memory, in the wire contract's shapes.
 private final class DemoServer: URLProtocol {
     static var shot: ScreenshotMode.Shot = .today
+    /// The employer has My hours off: /me says hoursWeeks 0 (ScreenshotMode.hoursOffArgument).
+    static var hoursOff = false
     /// The press was answered: /me says "at work" from then on (the tap and result shots).
     private static var clockedIn = false
 
@@ -252,7 +257,7 @@ private final class DemoServer: URLProtocol {
         let now = Date()
         switch path {
         case AppClient.Path.me:
-            return (200, DemoData.me(atWork: atWork, missing: shot == .missing, now: now))
+            return (200, DemoData.me(atWork: atWork, missing: shot == .missing, hoursOff: hoursOff, now: now))
         case AppClient.Path.tapStart:
             return (200, DemoData.tapStart)
         case AppClient.Path.nonce:
@@ -327,11 +332,11 @@ private enum DemoData {
          "businessType": "other", "practice": false]
     }
 
-    static func me(atWork: Bool, missing: Bool, now: Date) -> [String: Any] {
+    static func me(atWork: Bool, missing: Bool, hoursOff: Bool, now: Date) -> [String: Any] {
         // No "shift": the usual shift is sent only while the owner marked shifts real (M16-48).
         var me: [String: Any] = [
             "employeeName": person, "brand": brand, "direction": atWork ? "out" : "in",
-            "missingTimes": missing ? 1 : 0, "hoursWeeks": 8, "businessName": business,
+            "missingTimes": missing ? 1 : 0, "hoursWeeks": hoursOff ? 0 : 8, "businessName": business,
         ]
         if atWork {
             let since = now.addingTimeInterval(-Double(minutesIn * 60))
