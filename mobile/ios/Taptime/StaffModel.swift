@@ -251,6 +251,23 @@ final class StaffModel: ObservableObject {
     /// The day chip's cut-off: a day after the business's today is not selectable yet.
     nonisolated static func isFuture(_ date: String, today: String) -> Bool { date > today }
 
+    /// The green duration chip between two records of the timeline: only for a pair the hours
+    /// COUNT -- an in, then an out, both "approved" (counted). A pair waiting for the manager, or
+    /// with a record not counted (rejected, a repeat), draws no chip: its minutes are not hours yet
+    /// (the summary says "Waiting for your manager, not counted yet" for them). nil otherwise.
+    nonisolated static func countedPairMinutes(_ a: HoursResponse.Record, _ b: HoursResponse.Record) -> Int? {
+        guard a.direction == "in", b.direction == "out", a.state == "approved", b.state == "approved" else {
+            return nil
+        }
+        func hm(_ s: String) -> Int? {
+            let p = s.split(separator: ":").compactMap { Int($0) }
+            return p.count == 2 ? p[0] * 60 + p[1] : nil
+        }
+        guard let x = hm(a.at), let y = hm(b.at) else { return nil }
+        let m = y - x + (b.date != a.date ? 24 * 60 : 0)
+        return m >= 0 ? m : nil
+    }
+
     // MARK: The missing-time sheet
 
     func openMissing() async {

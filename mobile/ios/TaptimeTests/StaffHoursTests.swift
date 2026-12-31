@@ -197,4 +197,32 @@ final class StaffHoursTests: XCTestCase {
         let staff = StaffModel(tap: tap)
         XCTAssertEqual(staff.hoursToday, "2027-01-07")
     }
+
+    // MARK: The duration chip (build 4)
+
+    private func rec(_ date: String, _ at: String, _ direction: String, _ state: String, channel: String = "qr") -> HoursResponse.Record {
+        HoursResponse.Record(date: date, at: at, venue: "Front door", direction: direction, channel: channel, state: state, claim: nil)
+    }
+
+    /// The green "0 h 41 min" chip is drawn only between an in and an out that both count. Build 3
+    /// drew it for any in-out pair: two QR records waiting for the manager showed minutes as if counted.
+    func testTheChipIsDrawnOnlyForACountedPair() {
+        let d = "2027-01-07"
+        XCTAssertEqual(StaffModel.countedPairMinutes(rec(d, "08:56", "in", "approved", channel: "manual"),
+                                                     rec(d, "17:03", "out", "approved", channel: "manual")), 8 * 60 + 7)
+        XCTAssertNil(StaffModel.countedPairMinutes(rec(d, "08:56", "in", "waiting"), rec(d, "09:37", "out", "waiting")),
+                     "both waiting for the manager")
+        XCTAssertNil(StaffModel.countedPairMinutes(rec(d, "08:56", "in", "approved"), rec(d, "09:37", "out", "waiting")),
+                     "the out still waiting")
+        XCTAssertNil(StaffModel.countedPairMinutes(rec(d, "08:56", "in", "waiting"), rec(d, "09:37", "out", "approved")),
+                     "the in still waiting")
+        XCTAssertNil(StaffModel.countedPairMinutes(rec(d, "08:56", "in", "rejected"), rec(d, "09:37", "out", "rejected")),
+                     "both rejected")
+        XCTAssertNil(StaffModel.countedPairMinutes(rec(d, "08:56", "in", "approved"), rec(d, "09:37", "out", "repeat")),
+                     "a repeat tap is not counted")
+        XCTAssertNil(StaffModel.countedPairMinutes(rec(d, "08:56", "out", "approved"), rec(d, "09:37", "in", "approved")),
+                     "an out then an in is no pair")
+        XCTAssertEqual(StaffModel.countedPairMinutes(rec(d, "22:00", "in", "approved"), rec("2027-01-08", "02:15", "out", "approved")),
+                       4 * 60 + 15, "a night shift's pair crosses midnight")
+    }
 }

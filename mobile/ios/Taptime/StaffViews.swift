@@ -494,7 +494,7 @@ private struct HoursView: View {
                         let pair = r.direction == "in" && next.direction == "out"
                         HStack(spacing: 12) {
                             Rectangle().fill(pair ? Palette.green : Palette.line).frame(width: 2, height: 36).frame(width: 24)
-                            if pair, let m = minutes(r.at, next.at, nextDay: next.date != r.date) {
+                            if let m = StaffModel.countedPairMinutes(r, next) {
                                 Text(StaffCopy.duration(m)).font(Typeface.mono(12, bold: true)).foregroundColor(Palette.green)
                                     .padding(.horizontal, 9).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 8).fill(Color.greenLite))
                             }
@@ -536,15 +536,6 @@ private struct HoursView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func minutes(_ a: String, _ b: String, nextDay: Bool) -> Int? {
-        func hm(_ s: String) -> Int? {
-            let p = s.split(separator: ":").compactMap { Int($0) }
-            return p.count == 2 ? p[0] * 60 + p[1] : nil
-        }
-        guard let x = hm(a), let y = hm(b) else { return nil }
-        let m = y - x + (nextDay ? 24 * 60 : 0)
-        return m >= 0 ? m : nil
-    }
 }
 
 // MARK: - The missing-time drawer
