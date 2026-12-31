@@ -26,7 +26,7 @@
 |---|---|
 | Name (≤ 30) | Taptime: Clock In — "Taptime" is taken on the App Store (measured 2026-11-27, user decision the same day); the home-screen name stays Taptime |
 | Subtitle (≤ 30) | Tap the plaque. You're in. |
-| Primary language | English (U.K.); Turkish localisation |
+| Primary language | English (U.K.) only — build 4 ships English only; Turkish is planned for a later version |
 | Category | Business |
 | Price | Free |
 | Support URL | https://taptime.mt |
