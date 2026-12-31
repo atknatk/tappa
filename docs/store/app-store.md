@@ -13,12 +13,12 @@
 | Item | Value | Where |
 |---|---|---|
 | Bundle ids | `mt.taptime.app`, widget `mt.taptime.app.widgets` | `Taptime.xcodeproj` |
-| Version | `MARKETING_VERSION` 1.0.0, `CURRENT_PROJECT_VERSION` 1 (project level, both targets) | |
+| Version | `MARKETING_VERSION` 1.0.0, `CURRENT_PROJECT_VERSION` 4 (project level, both targets) | |
 | App icon | `Taptime/Assets.xcassets/AppIcon.appiconset`, one 1024 px universal image, no alpha — the launcher plaque on tappa-green | product: `Assets.car`, `CFBundleIconName = AppIcon` |
 | Privacy manifests | `Taptime/PrivacyInfo.xcprivacy`, `TaptimeWidgets/PrivacyInfo.xcprivacy` | both copied into the product |
 | Export compliance | `ITSAppUsesNonExemptEncryption = false` — HTTPS and the device-key signature only (authentication, exempt) | `Taptime/Info.plist` |
 | Entitlements | associated domains `applinks:taptime.mt`, NFC reader formats `TAG` (App Store Connect refuses `NDEF` for a 15.0 target, ITMS-90778, measured 2026-11-27; the app opens only the NDEF reader session), App Group `group.mt.taptime.app`; no push | `Taptime/Taptime.entitlements` |
-| AASA | live: `P6PM935BK2.mt.taptime.app`, paths `/t`, `/q` | `https://taptime.mt/.well-known/apple-app-site-association` |
+| AASA | live: `P6PM935BK2.mt.taptime.app`, paths `/t`, `/q`, and `/activate` only with a non-empty `code` query item | `https://taptime.mt/.well-known/apple-app-site-association` |
 
 ## 2. Metadata
 
@@ -47,8 +47,10 @@ word, both languages, with one line added after the feature list:
 - en: `• On iPhone, a home-screen widget and a lock-screen counter (iOS 16.2 or later) show your time at work`
 - tr: `• iPhone'da ana ekran widget'ı ve kilit ekranı sayacı (iOS 16.2 ve sonrası) işteki süreni gösterir`
 
-**Screenshots** — required: 6.9" iPhone (1320 × 2868) or 6.5" (1284 × 2778). Taken on a device
-with a **demo business**, never a real employee (user decision 2026-11-25). Not taken yet.
+**Screenshots** — required: 6.9" iPhone (1320 × 2868) or 6.5" (1284 × 2778). Shown with a
+**demo business**, never a real employee (user decision 2026-11-25). Rendered by CI from the DEBUG screenshot
+mode (`.github/workflows/ios-ui.yml`, `scripts/mobile-ios-storeshots.sh`): five shots — tap, result, today, My hours,
+settings — at 6.9" (1320 × 2868) and 6.7" (1290 × 2796), in the run's artifact; not uploaded yet.
 
 ## 3. App Privacy (the label)
 
