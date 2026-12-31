@@ -621,7 +621,7 @@ ediyorsa **dur ve sor**, sessizce uygulama.
    tenant holding dışı bir tenant'ın anahtarını (plaket uid'i, lokasyon id'si) veremez. Saha
    görünürlüğü `site_punches` izdüşümüdür (append-only); onu yalnız `holding_feed` tetikleyicisi
    yazar, sahanın okumaları sıradan RLS'li sorgulardır. Bu üç istisnanın dışında kalan dış akış
-   yazıcısı `tappa_feedwriter`'dır (NOLOGIN, **NOBYPASSRLS**, üyesiz; ADR 0028 §4): kendi-tenant
+   yazıcısı `tappa_feedwriter`'dır (NOLOGIN, **NOBYPASSRLS**, üyesiz — üretimde `tappa_owner`'ın yalnız-ADMIN satırı ve deploy'un kendi kapattığı migration penceresi dışında, ADR 0021 A varyantı notu, 2026-12-30; ADR 0028 §4): kendi-tenant
    olay tetikleyicisinin sahibidir, tenant sınırını aşmaz; holding punch'ının iki olayını holding
    tetikleyicisi yazar (K-31). Bir işlem tek bir sayaç kümesine olay yazar — sayaç kilit sırası
    buna dayanır ve kural mekaniktir: kümenin dışında olay yazan ikinci satır kilitten önce
@@ -640,7 +640,7 @@ ediyorsa **dur ve sor**, sessizce uygulama.
    `admin_identity_verifications`, `admin_signup_claims`, `admin_identity_events`); `tappa_app`'ın
    bunlarda hiçbir yetkisi yoktur; `admin_users.identity_id` / `linked_via` / `linked_at` /
    `unlinked_at`'i yazamaz, `linked_via` / `linked_at` / `unlinked_at`'i okuyamaz. Erişim yalnız ADR 0031 §5.2'deki **kapalı** `identity_*`
-   listesiyle (sahibi `tappa_identitydefiner`: NOLOGIN, BYPASSRLS, NOSUPERUSER, üyesiz, varsayılan
+   listesiyle (sahibi `tappa_identitydefiner`: NOLOGIN, BYPASSRLS, NOSUPERUSER, üyesiz — üretimde `tappa_owner`'ın yalnız-ADMIN satırı ve deploy'un kendi kapattığı migration penceresi dışında, ADR 0021 A varyantı notu, 2026-12-30 —, varsayılan
    yetkisi yok, yalnız sütun düzeyi GRANT) ve salt okuma `resolve_identity_*` / `resolve_admin_invite_*`
    / `resolve_signup_claim_*` çözümleyicileriyle (`tappa_resolver`, ADR 0002 md.7) ve işletmenin kendi
    bağlamında oturum alabilen owner'larının yalnız id'lerini veren `resolve_admin_owners_by_tenant`'la

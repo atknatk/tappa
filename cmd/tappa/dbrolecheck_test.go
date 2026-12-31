@@ -269,7 +269,7 @@ func secretRefOf(t *testing.T, file, env string) (name, key string) {
 //     the first marker, the summary (likewise), the second marker -- in that order, fed to
 //     `exec psql -X -v ON_ERROR_STOP=1 -At -d "$conn"`, one session;
 //   - the owner DSN comes from the SAME secretKeyRef as 30-migrate-job.yaml's GOOSE_DBSTRING;
-//     the image is 30's wait-for-postgres image; nodeSelector and toleration are 30's; one attempt
+//     the image is 30's wait-for-postgres image (and its two window containers'); nodeSelector and toleration are 30's; one attempt
 //     (backoffLimit 0), restartPolicy Never, no ServiceAccount token, an activeDeadlineSeconds
 //     shorter than the script's 36 x 5 s;
 //   - and the deploy path no longer carries the in-cluster database: deploy.yml applies no
@@ -335,14 +335,21 @@ func TestPackaging_TheDBRoleCheckJobRunsTheGatesSQL(t *testing.T) {
 	}
 	migrate := codeLinesOf(readK8s(t, "30-migrate-job.yaml"))
 	imageRe := regexp.MustCompile(`^\s*image: (postgres:\S+)$`)
-	var images []string
-	for _, l := range append(slices.Clone(migrate), code...) {
-		if m := imageRe.FindStringSubmatch(l); m != nil {
-			images = append(images, m[1])
+	postgresImages := func(lines []string) []string {
+		var images []string
+		for _, l := range lines {
+			if m := imageRe.FindStringSubmatch(l); m != nil {
+				images = append(images, m[1])
+			}
 		}
+		return images
 	}
-	if len(images) != 2 || images[0] != images[1] {
-		t.Errorf("postgres images (30's wait-for-postgres, then the check Job's): %v; want the same one, once each", images)
+	// 30 carries three since variant A (wait-for-postgres, migrate-window, definer-guard; ADR 0021's note of
+	// 2026-12-30), the check Job one: one image, the same pin, in all four.
+	mImages, cImages := postgresImages(migrate), postgresImages(code)
+	if len(mImages) != 3 || len(cImages) != 1 || slices.ContainsFunc(append(mImages, cImages...), func(i string) bool { return i != cImages[0] }) {
+		t.Errorf("postgres images: 30's %v (want three: wait-for-postgres, migrate-window, definer-guard), the check Job's %v "+
+			"(want one); want the same one in all", mImages, cImages)
 	}
 	placement := []string{"nodeSelector:", "tier: prod", "tolerations:", "- key: tier", "operator: Equal", "value: prod",
 		"effect: NoSchedule"}

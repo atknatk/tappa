@@ -98,7 +98,10 @@ alert_ping() { # $1 = this run's exit status
   # itself then ends 0 — the trap would have told healthchecks.io "success" for a run that
   # shipped nothing. busybox, dash and bash 5 see 2/2/1 there; the marker makes the
   # signal right in all four without touching the exit status any of them produce.
-  if [ "$1" -eq 0 ] && [ "${ship_complete:-no}" = yes ]; then
+  # And a third (variant A's alarm layer b, ADR 0021 note of 2026-12-30): the dump container found the
+  # migration window open outside a deploy, or could not read it (scripts/pg-backup.sh section 6). The
+  # backup's own result is unchanged; only the signal says /fail.
+  if [ "$1" -eq 0 ] && [ "${ship_complete:-no}" = yes ] && [ ! -e "${STAGE:-/staging}/.migrate-window-left-open" ]; then
     _what=success
   else
     _what=failure
@@ -477,6 +480,11 @@ if rclone lsf "$BACKUP_REMOTE" --dirs-only > "$STAGE/.kept" 2>"$STAGE/.kept.err"
   say "done: $kept backup(s) retained at the destination"
 else
   say "done: tonight's backup IS uploaded and verified, but the destination could not be listed afterwards, so the retained count is UNKNOWN (not zero). rclone said: $(tr '\n' ' ' < "$STAGE/.kept.err" | cut -c1-200)"
+fi
+
+# The dump container's marker (scripts/pg-backup.sh section 6): said here, judged by alert_ping.
+if [ -e "$STAGE/.migrate-window-left-open" ]; then
+  echo "pg-backup-ship: WARNING: the dump container found the migration window open outside a deploy, or could not read it ($(tr '\n' ' ' < "$STAGE/.migrate-window-left-open" | cut -c1-200)). Tonight's backup IS shipped; healthchecks.io is told /fail for this. deploy/README.md, 'Migration penceresi'." >&2
 fi
 
 # The last line on purpose: the EXIT trap's "success" signal needs it (section 0).

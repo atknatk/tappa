@@ -226,8 +226,8 @@ func NewActivation(inv inviteManager, sess sessionManager, verifier activationVe
 //
 // GET /activate/logo/{sha} (M10 WL-13) is the wizard's logo: activationbrand.go.
 func (a *Activation) Mount(r chi.Router) {
-	r.Get("/activate", a.Page)
-	r.Post("/activate", a.Continue)
+	r.Get(ActivationPath, a.Page)
+	r.Post(ActivationPath, a.Continue)
 	r.Get(ActivationStatusPath, a.Status)
 	r.Get(ActivationCompletePath, a.Complete)
 	r.Get(activationLogoRoute, a.Logo)
@@ -238,6 +238,12 @@ func (a *Activation) Mount(r chi.Router) {
 	r.Post(ActivationApprovalCollectPath, a.CollectApproval)
 	r.Get(ActivationApprovalStatusPath, a.ApprovalStatus)
 }
+
+// ActivationPath is the invitation link's page (GET: the wizard; POST: its same-site
+// confirmation). A constant because the app association files link exactly this route, and
+// only with the invitation's code (invite.ActivationCodeParam) in its query (applinks.go,
+// appLinkPaths), and must not drift from it.
+const ActivationPath = "/activate"
 
 // ActivationStatusPath is what the waiting screen's script polls. A constant
 // because the template, the script's data attribute and the route must agree.
@@ -420,7 +426,7 @@ func (a *Activation) Page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if raw := r.URL.Query().Get("code"); raw != "" {
+	if raw := r.URL.Query().Get(invite.ActivationCodeParam); raw != "" {
 		ictx, err := a.invites.Lookup(r.Context(), invite.ParseCode(raw))
 		if a.overInviteBudget(w, r, ip, ictx) {
 			return

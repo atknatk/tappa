@@ -1,0 +1,16 @@
+SET lc_messages = 'C'; SET lock_timeout = '5s'; SET statement_timeout = '30s';
+BEGIN;
+DO $$ BEGIN IF current_database() <> 'tappa' OR current_setting('port') <> '5432' THEN RAISE EXCEPTION 'DUR: hedef yanlis'; END IF; END $$;
+REVOKE tappa_opdefiner FROM tappa_owner CASCADE;
+REVOKE tappa_resolver FROM tappa_owner CASCADE;
+REVOKE tappa_identitydefiner FROM tappa_owner CASCADE;
+REVOKE tappa_feedwriter FROM tappa_owner CASCADE;
+REVOKE tappa_holdingdefiner FROM tappa_owner CASCADE;
+REVOKE CREATE ON SCHEMA public FROM tappa_opdefiner;
+REVOKE CREATE ON SCHEMA public FROM tappa_resolver;
+REVOKE CREATE ON SCHEMA public FROM tappa_identitydefiner;
+REVOKE CREATE ON SCHEMA public FROM tappa_feedwriter;
+REVOKE CREATE ON SCHEMA public FROM tappa_holdingdefiner;
+COMMIT;
+SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = 'tappa_owner'::regrole;
+SELECT n FROM unnest(ARRAY['tappa_opdefiner','tappa_resolver','tappa_identitydefiner','tappa_feedwriter','tappa_holdingdefiner']) n WHERE has_schema_privilege(n, 'public', 'CREATE');

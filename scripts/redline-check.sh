@@ -1410,6 +1410,11 @@ done
 # (dort op_*, tetikleyici fonksiyonu, 00167/00063'ten birebir kopyalanan op_begin_read / op_read_audit /
 # op_reinstate_tenant ve tanik DO bloklari dahil) ozetidir. Pin 2026-12-26'da yenilendi (M16-55'in son denetimi, Q13-S2): onay
 # tenants satirini suzgecsiz kilitler; alter sayisi (8) degismedi, 00185 kalici hicbir yerde uygulanmadi.
+# 00166 + 00185 pinleri 2026-12-29'da yenilendi (dal ci-prod-role-migrate; A varyanti, 2026-12-30'dan beri deploy yolu --
+# ADR 0021'in 2026-12-30 notu, kullanici karari "taptime A"): "uyesi var"
+# on kosulu tappa_owner'in iki satirini kabul eder -- ops'un ADMIN-only satiri ve tappa_owner'in kendi verdigi
+# INHERIT/SET pencere satiri; baska her uye ayni 55000 ile reddedilir. Alter sayilari degismedi; iki dosya da
+# uretimde uygulanmadi (uretim 00139'da durdu).
 # 00189 (Q13 Parti 28, koordinator karari kullanici adina, 2026-12-28; yalniz yeni iki tablo -- 00147, 00185 -- ve iki ops
 # rolu): 00182'nin sekli, iki farkla -- Up'ta iki DO blogu; ilkinin govdesinde 8 `revoke` ve 4 `grant`, ikincisi (oz denetim,
 # 55000) DDL'siz. Her rol kendi `IF EXISTS (rolname = ...)` dalinda (rol yoksa hicbir sey yapmaz); her tabloda once,
@@ -1436,10 +1441,10 @@ R5B_BODY_DDL='
 00107_register_oauth_clients_from_the_operator.sql 36c1c7060e2d19e7fbed91b069804a292189b2a65a39abc7c0608836cbbee456
 00123_add_the_employee_card_tables.sql 5c5b8d0a583e46e61d696ef8c437e47c6d5b2f373bbf15c8e897f09b58a77b2c
 00144_record_leave_in_one_model.sql ff4680e6f865ad5a7eb3415f867b9eca5914c4f2e1a79a7fdbed78d651bd71a8
-00166_mark_a_connected_business.sql 25a85d14d1065d00b9d54fd38085aaf3c5434514cd029006c4c3603283261a5f
+00166_mark_a_connected_business.sql 93a56c0639abad6d18e389265f0b77ec749700913f3b3efe7e856ab16bea7318
 00167_write_employment_from_the_api.sql 89644e7cd7b81e906e516c621dbe5f78329d0cd502da2c2c98fa07913927da3f
 00182_add_staff_passwords.sql 41ce83449823d3101a94c3c6eb31d842b18b18ffda5dde9004e059b3f5d6c61d
-00185_create_business_deletion_requests.sql 278d8892b7da0633460d051237e5ae58e1ae4c1be5a82a021500d06167bd75c7
+00185_create_business_deletion_requests.sql b0ef67c101e4e25017d2e4579e501698b65cbddfca6a54e95e4d574ae914498e
 00189_keep_two_free_text_columns_from_the_ops_roles.sql ca343e82f3132a26427a68fda95f7192c5624e5c77b3d37589e0a33569419d51
 '
 

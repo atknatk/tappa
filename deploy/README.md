@@ -36,7 +36,8 @@ Hedef: `https://taptime.mt` · küme: k3s v1.35.4, tek node
 | `k8s/12-networkpolicy.yaml` | 5432'ye yalnız Tappa pod'ları | `deploy.yml` |
 | `k8s/10-postgres.yaml` | StatefulSet + PVC (`local-path`) + headless Service — **küme içi eski DB** | **hiç kimse** — 2026-12-11'den beri deploy yolunda **değil**: DB db1'de (`10.0.0.20:5432`, sunucu planı Faz 2), StatefulSet 0'a indirildi ve silinecek; dosya kayıt için duruyor. 🔴 Elle `apply` etme: eski DB'yi 1 replikayla geri getirir |
 | `k8s/20-app.yaml` | Deployment + Service | `deploy.yml` |
-| `k8s/30-migrate-job.yaml` | goose Job (`tappa_owner`) | `deploy.yml` |
+| `k8s/30-migrate-job.yaml` | goose Job (`tappa_owner`); goose'tan önce iki init container migration penceresini açar ve denetler (A varyantı — *"Migration penceresi"*) | `deploy.yml` |
+| `k8s/31-migrate-window-close-job.yaml` | migration penceresini kapatan kısa ömürlü Job (`tappa_owner`, migration Job'ının `secretKeyRef`'i) — A varyantı | `deploy.yml`, Migrate'ten hemen sonra, `if: always()` (sil → yarat → bekle → oku → sil) |
 | `k8s/36-db-role-check-job.yaml` | `db-role` kapısının kısa ömürlü Job'ı — `pg_stat_activity` sorgusu db1'e **ağdan**, sahibin DSN'iyle (migration Job'ının `secretKeyRef`'i); bkz. *"db-role kapısı (db1)"* | `scripts/verify-deployment.sh db-role` (sil → yarat → bekle → oku → sil) |
 | `k8s/40-ingress.yaml` | Ingress (`nginx`, `letsencrypt-prod`) — `taptime.mt` (`tappa`, `tappa-panel`) | `deploy.yml` |
 | `k8s/41-operator-ingress.yaml` | operatör host'u `ops.taptime.mt`'nin iki Ingress'i (`/` 24k, `/operator/legal` Exact 320k; K4: IP kısıtı **yok** — karar 2026-10-14) — T112 | `deploy.yml`, **yalnız yüzey yapılandırılmışken** (`tappa-secrets`'ta `TAPPA_OPERATOR_HOST` 0 bayttan büyükken; değeri okunmaz) ve rollout beklendikten **sonra** — T119 (silmek **operatör**: deploy kimliğinde `delete` yok; yüzey kapanırken — *"Geri alma — yüzeyi kapat"*) |
@@ -48,6 +49,7 @@ Hedef: `https://taptime.mt` · küme: k3s v1.35.4, tek node
 | `k8s/postgres-init/02-app-password.sh` | `tappa_app`'e **girişi açan** üretim script'i | ConfigMap içinde |
 | `../scripts/pg-backup.sh` | dump **ve içeriğinin doğrulanması** (satır sayısı, tablo kümesi, RLS/GRANT) | ConfigMap içinde (`deploy.yml` `--from-file`) |
 | `../scripts/pg-backup-ship.sh` | dump'ı **node dışına** taşır + saklama süresini uygular + sonucu healthchecks.io'ya bildirir (T116; bildirim yedeğin sonucunu **değiştirmez**) | ConfigMap içinde (`deploy.yml` `--from-file`) |
+| `../scripts/migrate-window-job.sh`, `../scripts/migrate-window.sh`, `../scripts/migrate-definer-guard.sh` | migration penceresinin giriş betiği, penceresi ve ön-goose bekçisi; yanlarında koşucunun `db/migrations`'tan ürettiği `definers.table` | ConfigMap `tappa-migrate-window` içinde (`deploy.yml` `--from-file`, *"Apply configuration"*) |
 | `../scripts/pg-restore-verify.sh` | 🔴 geri yüklenmiş bir veritabanının **kaynakla aynı** olduğunu ölçer | operatör, geri yüklemenin son adımı |
 | `../scripts/verify-image.sh` | push öncesi imaj kapısı (izlenebilirlik/tzdata/goose/uid); push sonrası `--access`: CI kimliğiyle çekilir, kimliksiz reddedilir (OPS-2) | `deploy.yml` |
 
@@ -92,7 +94,8 @@ küme kapsamlı olanlar **hâlâ 3**, çünkü `CronJob` namespace'li):
 > ⚠️ 2026-10-26 (M14-10a): `40-ingress.yaml`'ın üçüncü `Ingress`'i (`tappa-panel`, namespace'li) →
 > ⚠️ 2026-12-11 (db1): `36-db-role-check-job.yaml`'ın `Job`'ı (namespace'li) →
 > ⚠️ 2026-11-17 (ADR 0048): `02-viewer-rbac.yaml`'ın `ServiceAccount`'u, `Role`'ü ve `RoleBinding`'i (üçü de namespace'li; token Secret'ı alt dizinde, `k8s/viewer/`) →
-> **Güncel sayım: 25/3/22** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
+> ⚠️ 2026-12-30 (A varyantı): `31-migrate-window-close-job.yaml`'ın `Job`'ı (namespace'li) →
+> **Güncel sayım: 26/3/23** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
 > tutulmuyor: `TestPackaging_TheReadmeCountsTheManifestObjects` dosyalardaki sütun-0 `kind:`
 > satırlarını sayar (yukarıdaki `grep`'in aynısı), türleri kapsamına göre ayırır ve bu çapayı
 > arar — bir manifest eklenip sayı güncellenmezse kırmızı. `--dry-run=client` ölçümü yine
@@ -1748,7 +1751,7 @@ and deliberately does not create them. Run the one-time step in deploy/README.md
 
 **Sıra ters olursa ne olur** (`.github/workflows/deploy.yml` ve `deploy/k8s/`'ten okundu):
 Job `backoffLimit: 2` ile üç kez aynı mesajla düşer → *"Migrate (its own step, its own
-role, before any new binary serves)"* adımı `failed >= 3` görünce `exit 1` verir →
+role, before any new binary serves)"* adımı `failed >= 3` görünce `exit 1` verir *(2026-12-30'den beri, A varyantı: `backoffLimit: 0`, eşik `failed >= 1` — tek deneme; *"Migration penceresi"*)* →
 *"Roll out the server"* adımı **koşmaz** (varsayılan `if: success()`), yani
 `deploy/k8s/20-app.yaml` uygulanmaz ve **eski pod servis vermeye devam eder** (Deployment'a
 hiç dokunulmaz); goose her migration'ı kendi transaction'ında koştuğu için şema **25'te**
@@ -7744,6 +7747,158 @@ manifestte yoktur. Her işletmenin açılışı ayrı, tarihli bir kullanıcı k
 ölçümün sayısı, kapı 5: manifest bağlantısı, kapı 10: üretimde açılma kararı; duyuru D1 ve rehber notu D2 kullanıcının onayıdır ve
 en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
 
+## Migration penceresi — A varyantı (2026-12-30, kullanıcı kararı "taptime A")
+
+Kararın kendisi ve gerekçesi: ADR 0021, *"Uygulama notu — A varyantı"*. Kısaca: üretim veritabanı paylaşılan
+veritabanı sunucusundadır, orada superuser yoktur ve migration rolü `tappa_owner` NOSUPERUSER'dır; definer rollerinin
+sahibi olduğu nesneye dokunan migration (00140'tan beri on bir dosya) penceresiz 42501 *"must be owner"* ile düşer.
+
+**Bir kez, ops (bant dışı, rolleri yönetebilen bir oturumla — deploy bunu yapmaz).** İki blok da `psql -X -v
+ON_ERROR_STOP=1` ile koşar: ilk hata bloğu durdurur. Çıktıdaki her `WARNING` satırı da başarısızlıktır (ör. *"no
+privileges were granted"*) — o zaman devam edilmez, çıktı koordinatöre yazılır. Bloklar sunucu adı ya da adres taşımaz;
+bağlantı ops'un kendi oturumudur.
+
+**Hedef kontrolü — her iki bloğun ilk satırları.** `SELECT current_database(), inet_server_port();` tam olarak `tappa`
+ve `5432` döndürmelidir. Döndürmüyorsa **dur**: yanlış sunucu ya da yanlış veritabanı. Hemen ardından gelen `DO` bloğu
+aynı şeyi sınar ve uyuşmazlıkta hata verir (`ON_ERROR_STOP` ile psql orada durur).
+
+**Önceki durum — beş satırdan önce, kaydedilir.** İlk sorgu `tappa_owner`'ın bütün üyelik satırlarını (grantor dahil)
+dökümler; çıktı olduğu gibi koordinatöre yazılır. İkinci sorgu beş rolün `public`'te `CREATE` taşıyıp taşımadığını
+gösterir (beşi de `f` beklenir; `t` varsa açık kalmış bir pencere vardır — **dur**). Üçüncü sorgu beş rolden herhangi
+birinin `tappa_owner`'a **herhangi bir biçimde** (ADMIN, INHERIT ya da SET) zaten verilmiş olup olmadığını sorar:
+**0 satır beklenir**; satır varsa **dur** (beş satır bir kez verilir, üstüne yazılmaz). Ardından gelen `DO` bloğu üçüncü
+sorguyu sınar ve satır varsa hata verir; yalnız o geçerse beş `GRANT` koşar.
+
+```sql
+SELECT current_database(), inet_server_port();
+DO $$ BEGIN IF current_database() <> 'tappa' OR inet_server_port() IS DISTINCT FROM 5432 THEN RAISE EXCEPTION 'STOP: wrong server or database'; END IF; END $$;
+SELECT r.rolname AS role, m.admin_option, m.inherit_option, m.set_option, pg_get_userbyid(m.grantor) AS grantor
+  FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+ WHERE m.member = 'tappa_owner'::regrole ORDER BY 1, 5;
+SELECT rol, has_schema_privilege(rol, 'public', 'CREATE') AS create_on_public
+  FROM unnest(ARRAY['tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner']::name[]) AS rol ORDER BY 1;
+SELECT r.rolname AS role, m.admin_option, m.inherit_option, m.set_option, pg_get_userbyid(m.grantor) AS grantor
+  FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+ WHERE m.member = 'tappa_owner'::regrole
+   AND r.rolname IN ('tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner');
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = 'tappa_owner'::regrole AND r.rolname IN ('tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner')) THEN RAISE EXCEPTION 'STOP: a definer role is already granted to tappa_owner'; END IF; END $$;
+GRANT tappa_opdefiner       TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+GRANT tappa_resolver        TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+GRANT tappa_identitydefiner TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+GRANT tappa_feedwriter      TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+GRANT tappa_holdingdefiner  TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+```
+
+Bu beş satır yetki vermez (INHERIT ve SET yanlış): `tappa_owner` yalnız bu rolleri kendine verebilir hâle gelir.
+Satırlar yokken ilk definer dosyasında deploy durur (`migrate-window` init container'ı GRANT'i yapamaz, exit 3; goose
+koşmaz, hiçbir şey değişmez). **Sıra:** bu beş satır ve aşağıdaki ölçüm, A varyantını taşıyan dal `main`'e
+birleştirilmeden ve deploy onaylanmadan **önce** gelir (*"Faz F — deploy günü"*).
+
+**Şartlar:** PostgreSQL ≥ 16 (`WITH ADMIN … INHERIT … SET` ve `pg_auth_members.inherit_option` / `set_option` 16'da
+geldi) ve `PUBLIC`'in `public` şemasında `CREATE` taşımaması (15'ten beri varsayılan; taşırsa her definer `CREATE`'li
+görünür, `migrate-window` pencereyi hiç açmaz).
+
+**Ölçüm — beş satırdan hemen sonra, ilk deploy'un onayından önce; geri alınan bir deneme, hiçbir şey bırakmaz** (salt
+okuma değildir: blok `BEGIN` içinde **beş** rolün penceresini dener ve `ROLLBACK` ile geri alır; `tappa_owner`'ın kendi
+oturumuyla, parola `PGPASSWORD`'de, `psql -X -v ON_ERROR_STOP=1` ile). Beklenenler sırasıyla: hedef `tappa` ve `5432`;
+`server_version_num` ≥ 160000; `PUBLIC`'in `public`'te `CREATE` sayısı 0; `tappa_owner`'ın üyelik satırları arasında beş
+definer `t, f, f` (başka satır varsa not edilir); `BEGIN`'den sonraki on `GRANT` hatasız ve **`WARNING`'siz**; son
+`SELECT` **beş satır, hepsi `t`** — ardından gelen `DO` bloğu aynı şeyi sınar ve tutmazsa hata verir.
+
+```sql
+SELECT current_database(), inet_server_port();
+DO $$ BEGIN IF current_database() <> 'tappa' OR inet_server_port() IS DISTINCT FROM 5432 THEN RAISE EXCEPTION 'STOP: wrong server or database'; END IF; END $$;
+SHOW server_version_num;
+SELECT count(*) FROM pg_namespace n, aclexplode(n.nspacl) a
+ WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE';
+SELECT r.rolname, m.admin_option, m.inherit_option, m.set_option, pg_get_userbyid(m.grantor)
+  FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+ WHERE m.member = 'tappa_owner'::regrole ORDER BY 1;
+BEGIN;
+GRANT tappa_opdefiner       TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT tappa_resolver        TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT tappa_identitydefiner TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT tappa_feedwriter      TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT tappa_holdingdefiner  TO tappa_owner WITH INHERIT TRUE, SET TRUE GRANTED BY tappa_owner;
+GRANT CREATE ON SCHEMA public TO tappa_opdefiner;
+GRANT CREATE ON SCHEMA public TO tappa_resolver;
+GRANT CREATE ON SCHEMA public TO tappa_identitydefiner;
+GRANT CREATE ON SCHEMA public TO tappa_feedwriter;
+GRANT CREATE ON SCHEMA public TO tappa_holdingdefiner;
+SELECT rol, pg_has_role('tappa_owner', rol, 'USAGE') AND has_schema_privilege(rol, 'public', 'CREATE') AS ok
+  FROM unnest(ARRAY['tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner']::name[]) AS rol ORDER BY 1;
+DO $$ BEGIN IF (SELECT count(*) FROM unnest(ARRAY['tappa_opdefiner', 'tappa_resolver', 'tappa_identitydefiner', 'tappa_feedwriter', 'tappa_holdingdefiner']::name[]) AS rol WHERE pg_has_role('tappa_owner', rol, 'USAGE') AND has_schema_privilege(rol, 'public', 'CREATE')) <> 5 THEN RAISE EXCEPTION 'STOP: the window could not be opened for all five roles'; END IF; END $$;
+ROLLBACK;
+```
+
+Bu beklenenlerden biri tutmazsa — ya da çıktıda bir `WARNING` satırı varsa — deploy onaylanmaz; sonuç koordinatöre
+yazılır. (Blok bir hatada durursa açık işlem bağlantı kapanınca geri alınır; hiçbir şey kalmaz.)
+
+**Her deploy, kendiliğinden:**
+
+1. *"Apply configuration"*: koşucu `sh scripts/migrate-definer-guard.sh table db/migrations` ile tabloyu üretir ve
+   üç betikle birlikte `tappa-migrate-window` ConfigMap'ine koyar.
+2. *"Migrate"*: Job'ın init container'ları — `wait-for-postgres` → `migrate-window` (pencereyi bekleyen dosyaların
+   istediği kadar açar; açık kalmış bir pencere görürse **açmaz**, exit 3) → `definer-guard` (pencere bekleyenleri
+   kapsamıyorsa tek satır, exit 3) → `goose`. Job tek denemedir (`backoffLimit: 0`).
+3. *"Close the migration window"*: `if: always()`, Migrate adımı Job'u uygulamadan önce `created` yazdıysa; hâlâ
+   koşan migration Job'unu önce siler — `.status.active`'e bakmadan: Job var ve `Complete`/`Failed` koşulu yoksa (koşu
+   uygulamadan saniyeler sonra iptal edildiyse pod henüz yoktur ama gelecektir), pod'larından biri bitmemişse ya da ikisinden
+   biri okunamıyorsa —, Job'un hiçbir pod'u bitmemiş bir fazda kalmayana dek en çok 120 sn bekler (pod listesi okunamazsa
+   **kapatmaz** — o pod pencereyi yeniden açabilir), sonra `31-migrate-window-close-job.yaml`
+   pencerenin her satırını geri alır ve geri okur. ADMIN satırlarına dokunmaz. Adım sonucu **kaydeder**, kendisi düşmez.
+4. Migration başarılıysa sunucu yayılır ve kapılar koşar — **kapanış düşmüş olsa da** (orkestratörün — ana oturumun —
+   kararı, 2026-12-30; kullanıcıya koordinatör üzerinden gösterilecek; adlandırılmış bedel: şema tamamdır, yeni ikili ona ihtiyaç duyar, yeni şemada eski ikili bırakılmaz;
+   pencere açıkken yeni sürüm servis eder ve koşu kırmızı biter). Migration düştüyse yayılma atlanır.
+5. *"Alarm — the migration window is not known to be closed"*: işin son adımı; kapanış kaydedilmediyse koşuyu kırmızı
+   bitirir.
+
+**Üç alarm katmanı ve ne yapılacağı.** Üçü de aynı şeyi söyler: pencere açık kalmış olabilir.
+
+- **(a) deploy kırmızı, son adım *"Alarm — the migration window is not known to be closed"*** (*"Close the migration
+  window"* adımında `::error::the migration window is NOT known to be closed`): GitHub onaycıya bildirir. Migration
+  başarılıysa sunucu yine yayılmıştır (yukarıda 4.).
+- **(b) gece yedeği healthchecks'te `/fail`, yedek yine gönderilmiş:** yedek Job'ının günlüğünde `pg-backup: WARNING: the
+  migration window is open outside a deploy` satırı; `pg-backup.sh` salt okuma sorgusuyla beş rolden birinde `tappa_owner`'ın INHERIT ya da SET
+  satırını ya da `public`'te `CREATE`'i gördü. Deploy yedekle aynı anda koşuyorsa bu yanlış bir alarm olabilir —
+  önce sonraki gecenin sonucuna değil, aşağıdaki iki sorguya bak.
+- **(c) sonraki deploy'un Migrate adımı `migrate-window`'da exit 3** (`a window was left open; close it first` — üyelik
+  satırı ya da `CREATE on public` kalıntısı): goose koşmaz; pencere kapatılana dek hiçbir migration uygulanmaz.
+
+Ne yapılır: pencereyi kapat — ya `tappa_owner`'ın kendi oturumuyla `scripts/migrate-window.sh close <DSN>` (parola
+`PGPASSWORD`'de, DSN'de değil; DSN ve parola hiçbir yere yazılmaz), ya da ops aşağıdaki on satırı koşar (ikincisi ADMIN
+satırlarını da alır; A varyantına dönmek için yukarıdaki beş satır yeniden verilir). Sonra iki sorgu da **0 satır**
+döndürmelidir. Bir sonraki deploy ancak o zaman geçer.
+
+**Ops geri alması — on satır (A varyantından tam çıkış ya da açık kalmış pencereyi superuser'la kapatma):**
+
+```sql
+REVOKE tappa_opdefiner       FROM tappa_owner CASCADE;
+REVOKE tappa_resolver        FROM tappa_owner CASCADE;
+REVOKE tappa_identitydefiner FROM tappa_owner CASCADE;
+REVOKE tappa_feedwriter      FROM tappa_owner CASCADE;
+REVOKE tappa_holdingdefiner  FROM tappa_owner CASCADE;
+REVOKE CREATE ON SCHEMA public FROM tappa_opdefiner;
+REVOKE CREATE ON SCHEMA public FROM tappa_resolver;
+REVOKE CREATE ON SCHEMA public FROM tappa_identitydefiner;
+REVOKE CREATE ON SCHEMA public FROM tappa_feedwriter;
+REVOKE CREATE ON SCHEMA public FROM tappa_holdingdefiner;
+```
+
+**İki doğrulama sorgusu** (ikisi de 0 satır; geri almadan sonra):
+
+```sql
+SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = 'tappa_owner'::regrole AND r.rolname LIKE 'tappa\_%';
+SELECT n FROM unnest(ARRAY['tappa_opdefiner','tappa_resolver','tappa_identitydefiner','tappa_feedwriter','tappa_holdingdefiner']) AS n WHERE has_schema_privilege(n, 'public', 'CREATE');
+```
+
+(Yalnız pencere kapatıldıysa birinci sorgu beş ADMIN satırının rollerini döndürür — beklenen budur; ikinci sorgu yine 0.)
+On satır ve iki sorgu `scripts/migrate-prod-roles-check.sh`'nin R bölümünde ölçülür: CASCADE yalnız beş ADMIN satırını alır,
+satırlar ikinci kez koşulunca da hata vermez.
+
+**Geri yükleme.** `pg-backup.sh`'nin rol envanteri `tappa_owner`'ın üyeliklerini kaydeder: üretimde beş ADMIN satırı varken
+alınan bir yedeğin hedefi, `pg-restore-verify.sh`'den önce aynı beş GRANT'i alır — yoksa rol envanteri farkı kırmızıdır.
+
 ## Faz F — deploy günü: sıra, sıcak tablolar, anahtarlar ve geri dönüş (00122–00180; B12, B15)
 
 > Yazıldı 2026-12-25 (hazırlık engeli B12). İddialar ortak dalın `9c0ba03e`'ındaki migration'lar ve kod okunarak kuruldu; `main:`
@@ -7755,7 +7910,14 @@ en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, g
 > 2026-12-26'da `main` öncesi yenilemede `5def2ecf`'in ağacı okunarak eklendi; bu geçişte de hiçbir DB, test ya da ölçüm koşulmadı.
 > "Eski binary" = `main`'in binary'si (son migration 00117).
 
+**0. Her şeyden önce — birleştirmeden ve deploy onayından önce (2026-12-30, A varyantı).** Üretimin migration rolü NOSUPERUSER
+olduğu için (00140'taki 42501) ops'un beş tek seferlik `GRANT … WITH ADMIN TRUE, INHERIT FALSE, SET FALSE` satırı ve hemen
+ardından geri alınan ölçüm (hiçbir şey bırakmaz) yapılmış olmalıdır: *"Migration penceresi — A varyantı"*. Satırlar yokken deploy ilk definer
+dosyasında hiçbir şey değiştirmeden durur.
+
 ### Migration'lar — sıra ve biçim
+
+**Üretimin rol düzeni (CI adımı).** `make migrate-prod-roles-check` (`scripts/migrate-prod-roles-check.sh`) kendi konteynerinde 00117'ye dek superuser `tappa_owner` ile, sonra `NOSUPERUSER BYPASSRLS` ile migrate eder; varsayımı üretimin 00117 sonrası düzeninin bu olduğudur (91dead3e deploy'unun 00140'taki 42501'i).
 
 **Sıra.** `main` 00117'dedir (`git ls-tree --name-only origin/main db/migrations/ | tail -1`). Faz F'nin ağacı 00122–00180 arasında 41
 dosya taşır; 00145–00146 ve 00148–00159 boştur, 00169–00172 M16 Faz H'ye ayrılmıştı, bırakıldı ve ağaçta yoktur (*"Migration numarası ayırma
@@ -11086,7 +11248,7 @@ koşusu bekliyor) ve yukarıdaki yarış hâlâ canlıdır.
 | `dial tcp …` / `i/o timeout` / `connection refused` / `no such host` (`registry.everva.com.tr`) | Harbor ya da k8s-2 kapalı — sınır **[Harbor k8s-2'ye bağlı]** | k8s-2'yi / Harbor'ı ayağa kaldır. Çalışan pod etkilenmez (imaj düğümde); yeni imaj o güne dek **çekilemez** — deploy'u ertele |
 | `manifest unknown` / `not found` | etiket yok — `:deploy-placeholder` kalmış (dizini toptan `apply` etmişsin), push başarısız olmuş, ya da etiket **son 30 push'tan eski** ve saklama onu silmiş | **Yeni bir deploy koşusu** — doğru etiketi o yazar. Eski bir etikete dönüyorsan Harbor'da (Projects → `tappa` → depo → Artifacts) var olduğunu ölç; manifestleri elle `apply` etme |
 | `pull access denied` / `repository does not exist` (`docker.io/atknatk/...`) | OPS-2 öncesi bir ReplicaSet'e dönülmüş ve Docker Hub deposu **private** yapılmış ya da silinmiş | Docker Hub'da depoyu public yap **ya da** o commit'i Harbor üzerinden yeniden sevk et (*"OPS-2 geri dönüş"*) |
-| `toomanyrequests` / `429` ⚠️ *bu kümede hiç görülmedi; yalnız başlık ölçüldü* | Docker Hub'ın anonim bütçesi doldu (`x-ratelimit-limit: 100;w=3600`, IP başına) — OPS-2'den sonra **yalnız** `postgres:17-alpine`, `rclone`, `curlimages/curl` ve OPS-2 öncesi imajlar oradan çekilir | **Pencerenin dolmasını bekle** — Deployment pod'u kendiliğinden toparlar. 🔴 **Ama migration `Job`'ı beklemeyle KURTULMAZ:** `activeDeadlineSeconds: 600` + `backoffLimit: 2`, saatlik pencereden **çok önce** kalıcı `Failed` olur → pencere dolduktan sonra yeni bir koşu |
+| `toomanyrequests` / `429` ⚠️ *bu kümede hiç görülmedi; yalnız başlık ölçüldü* | Docker Hub'ın anonim bütçesi doldu (`x-ratelimit-limit: 100;w=3600`, IP başına) — OPS-2'den sonra **yalnız** `postgres:17-alpine`, `rclone`, `curlimages/curl` ve OPS-2 öncesi imajlar oradan çekilir | **Pencerenin dolmasını bekle** — Deployment pod'u kendiliğinden toparlar. 🔴 **Ama migration `Job`'ı beklemeyle KURTULMAZ:** `activeDeadlineSeconds: 600` + `backoffLimit: 2` *(2026-12-30'den beri, A varyantı: `backoffLimit: 0`, eşik `failed >= 1` — tek deneme; *"Migration penceresi"*)*, saatlik pencereden **çok önce** kalıcı `Failed` olur → pencere dolduktan sonra yeni bir koşu |
 
 > 🔴 **BU TABLO BİR TUR BOYUNCA *"Çare (her üçünde de) yeni bir deploy koşusudur"* DİYORDU VE
 > İLK İKİ SATIRDA GARANTİLİ BAŞARISIZDI** — güvenlik denetimi bunu §4.6'nın altyapı yüzü olarak
@@ -11111,7 +11273,7 @@ sonra** pod'un dakikalarca beklemesini engeller.
 | pod | `delete` sonucu |
 |---|---|
 | `tappa-<hash>-<hash>` (Deployment) | **zararsız** — ReplicaSet yerine yenisini koyar, `maxUnavailable: 0` ile diğer replika servis verir |
-| `tappa-migrate-<hash>` (**Job**) | 🔴 **`.status.failed`'ı ARTIRIR.** `backoffLimit: 2` olduğu için **üç silme Job'ı kalıcı `Failed`** yapar; sonra yalnız yeni bir deploy koşusu (Job'ı silip yeniden yaratır) kurtarır |
+| `tappa-migrate-<hash>` (**Job**) | 🔴 **`.status.failed`'ı ARTIRIR.** `backoffLimit: 2` olduğu için **üç silme Job'ı kalıcı `Failed`** yapar *(2026-12-30'den beri, A varyantı: `backoffLimit: 0`, eşik `failed >= 1` — tek deneme; *"Migration penceresi"*)* — bugün **tek** silme; sonra yalnız yeni bir deploy koşusu (Job'ı silip yeniden yaratır) kurtarır |
 | `tappa-postgres-0` (**StatefulSet**) | 🔴 **VERİTABANINI YENİDEN BAŞLATIR.** Açık bağlantılar kopar, uygulama `/readyz` 503 verir. Bunu yalnız Postgres'in kendi imajı çekilemiyorsa yap |
 
 - `kubectl -n tappa get pod -o wide`: ÖNCE hangi tip olduğuna bak (ada göre)
@@ -11143,7 +11305,8 @@ gönderir, parola sormaz.
 **Belirti.** Deploy `::error::the migration Job failed; the deployment is NOT rolled
 out` ile durur; canlı pod eski imajla **çalışmaya devam eder**.
 
-**Sebep ve neden böyle.** `deploy.yml` Job'ı bekler ve `failed >= 3` görünce çıkar.
+**Sebep ve neden böyle.** `deploy.yml` Job'ı bekler ve `failed >= 3` görünce çıkar *(2026-12-30'den beri, A varyantı: `backoffLimit: 0`, eşik `failed >= 1` — tek deneme; *"Migration penceresi"*)*;
+`migrate-window` ya da `definer-guard` exit 3 verdiyse goose hiç koşmamıştır ve hiçbir şey değişmemiştir.
 Yeni ikili şema ilerlemeden **servis edilmez**: aksi hâlde henüz var olmayan bir
 sütuna yazan bir sürüm 04:00 vardiyasına açılırdı ve §4.6 (*"kayıt asla
 kaybolmaz"*) altyapı katmanında karşılıksız kalırdı. **Yani bu bir kesinti
@@ -11151,11 +11314,19 @@ değildir** — ürün ayakta, yalnız yeni sürüm sevk edilmedi. `/healthz` + 
 ile doğrula, sonra Job'ın logunu oku:
 
 - `kubectl -n tappa logs job/tappa-migrate -c wait-for-postgres`: ulaşabildi mi
+- `kubectl -n tappa logs job/tappa-migrate -c migrate-window`: pencere açıldı mı (*"migrate-window: open …"*), ya da
+  açık kalmış bir pencere yüzünden mi durdu (*"STOP: … a window was left open"* → *"Migration penceresi"*)
+- `kubectl -n tappa logs job/tappa-migrate -c definer-guard`: pencere bekleyenleri kapsıyor mu (*"STOP: … does not
+  cover them (missing …)"* → ops'un beş tek seferlik satırı eksik ya da tablo eski)
 - `kubectl -n tappa logs job/tappa-migrate -c goose`: DDL ne dedi
+- `kubectl -n tappa logs job/tappa-migrate-window-close -c close`: deploy'un kapanış Job'ı, varsa (600 sn yaşar)
 
 ```bash
 kubectl -n tappa logs job/tappa-migrate -c wait-for-postgres
+kubectl -n tappa logs job/tappa-migrate -c migrate-window
+kubectl -n tappa logs job/tappa-migrate -c definer-guard
 kubectl -n tappa logs job/tappa-migrate -c goose
+kubectl -n tappa logs job/tappa-migrate-window-close -c close
 ```
 
 ⚠️ Birincisi `container wait-for-postgres is not valid for pod … out of: goose` derse o Job

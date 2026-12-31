@@ -528,6 +528,12 @@ func opReverseFindings(ctx context.Context, q opQuerier) ([]string, error) {
 		}
 		return rows.Err()
 	}
+	// Variant A (ADR 0021, note of 2026-12-30, USER decision "taptime A"): production's NOSUPERUSER
+	// tappa_owner holds ADMIN on the definer roles, granted once by ops, with INHERIT and SET false -- it
+	// holds none of their privileges and is one self-granted window, not one SET ROLE, away. That row is
+	// the shape 00166's and 00185's member checks admit outside a window; every other member is still a
+	// finding here. CI's layout has no such row, so there these checks still read 0 rows.
+	const definerAdminOnlyRow = `(m.member = (SELECT o.oid FROM pg_roles o WHERE o.rolname = 'tappa_owner') AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option)`
 	checks := []struct{ label, sql string }{
 		{"an op_* not owned by tappa_opdefiner", `
 			SELECT p.oid::regprocedure::text || ' owned by ' || pg_get_userbyid(p.proowner)
@@ -549,25 +555,25 @@ func opReverseFindings(ctx context.Context, q opQuerier) ([]string, error) {
 			   AND (r.rolname NOT IN ('tappa_resolver', 'tappa_opdefiner', 'tappa_holdingdefiner', 'tappa_feedwriter', 'tappa_identitydefiner') OR r.rolsuper)`},
 		{"tappa_identitydefiner has a member (one SET ROLE from BYPASSRLS and every identity_*)", `
 			SELECT pg_get_userbyid(m.member) FROM pg_auth_members m
-			 WHERE m.roleid = 'tappa_identitydefiner'::regrole`},
+			 WHERE m.roleid = 'tappa_identitydefiner'::regrole AND NOT ` + definerAdminOnlyRow},
 		{"tappa_identitydefiner is a member of a role (its identity_* would inherit that role's reach)", `
 			SELECT pg_get_userbyid(m.roleid) FROM pg_auth_members m
 			 WHERE m.member = 'tappa_identitydefiner'::regrole`},
 		{"tappa_feedwriter has a member (it would write the feed with no trigger in the way)", `
 			SELECT pg_get_userbyid(m.member) FROM pg_auth_members m
-			 WHERE m.roleid = 'tappa_feedwriter'::regrole`},
+			 WHERE m.roleid = 'tappa_feedwriter'::regrole AND NOT ` + definerAdminOnlyRow},
 		{"tappa_feedwriter is a member of a role (its triggers would inherit that role's reach)", `
 			SELECT pg_get_userbyid(m.roleid) FROM pg_auth_members m
 			 WHERE m.member = 'tappa_feedwriter'::regrole`},
 		{"tappa_holdingdefiner has a member (one SET ROLE from BYPASSRLS)", `
 			SELECT pg_get_userbyid(m.member) FROM pg_auth_members m
-			 WHERE m.roleid = 'tappa_holdingdefiner'::regrole`},
+			 WHERE m.roleid = 'tappa_holdingdefiner'::regrole AND NOT ` + definerAdminOnlyRow},
 		{"tappa_holdingdefiner is a member of a role (its holding_* would inherit that role's reach)", `
 			SELECT pg_get_userbyid(m.roleid) FROM pg_auth_members m
 			 WHERE m.member = 'tappa_holdingdefiner'::regrole`},
 		{"tappa_opdefiner has a member (one SET ROLE from BYPASSRLS)", `
 			SELECT pg_get_userbyid(m.member) FROM pg_auth_members m
-			 WHERE m.roleid = 'tappa_opdefiner'::regrole`},
+			 WHERE m.roleid = 'tappa_opdefiner'::regrole AND NOT ` + definerAdminOnlyRow},
 		{"tappa_operator is a member of a role (ADR 0021 §1: member of nothing)", `
 			SELECT pg_get_userbyid(m.roleid) FROM pg_auth_members m
 			 WHERE m.member = 'tappa_operator'::regrole`},
@@ -644,6 +650,11 @@ func TestOperator00026_ReverseCatalogPin(t *testing.T) {
 			LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS 'SELECT 1'`,
 			"SECURITY DEFINER owned outside"},
 		{"a member of tappa_opdefiner", `GRANT tappa_opdefiner TO tappa_app`, "has a member"},
+		// Variant A's narrowing admits the owner's ADMIN-only row and nothing wider: the same row with
+		// INHERIT (an open window's shape) is still a finding.
+		{"the owner's row on tappa_opdefiner with INHERIT", `GRANT tappa_opdefiner TO tappa_owner WITH ADMIN TRUE, INHERIT TRUE, SET FALSE`, "tappa_opdefiner has a member"},
+		{"the owner's row on tappa_feedwriter with SET", `GRANT tappa_feedwriter TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET TRUE`, "tappa_feedwriter has a member"},
+		{"an ADMIN-only row on tappa_identitydefiner for a role other than the owner", `GRANT tappa_identitydefiner TO tappa_app WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`, "tappa_identitydefiner has a member"},
 		{"tappa_operator made a member", `GRANT tappa_resolver TO tappa_operator`, "tappa_operator is a member of a role"},
 		{"tappa_opdefiner made a member of the owner", `GRANT tappa_owner TO tappa_opdefiner`, "tappa_opdefiner is a member of a role"},
 		{"tappa_app made a member of tappa_operator", `GRANT tappa_operator TO tappa_app`, "tappa_operator has a member"},
@@ -700,6 +711,39 @@ func TestOperator00026_ReverseCatalogPin(t *testing.T) {
 			}
 		})
 	}
+	// The narrowed shape itself: ops's one-time ADMIN-only rows for the owner (ADR 0021, note of
+	// 2026-12-30) are not a finding -- otherwise a database in production's layout could never pass.
+	t.Run("control/the owner's ADMIN-only rows are admitted", func(t *testing.T) {
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			t.Fatalf("savepoint: %v", err)
+		}
+		defer func() {
+			if err := sp.Rollback(ctx); err != nil {
+				t.Fatalf("rollback probe: %v", err)
+			}
+		}()
+		for _, r := range []string{"tappa_opdefiner", "tappa_identitydefiner", "tappa_feedwriter", "tappa_holdingdefiner"} {
+			if _, err := sp.Exec(ctx, `GRANT `+r+` TO tappa_owner WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`); err != nil {
+				t.Fatalf("apply probe: %v", err)
+			}
+		}
+		if n := opInt(t, ctx, sp, `SELECT count(*) FROM pg_auth_members m
+			  WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = 'tappa_owner') AND m.admin_option
+			    AND NOT m.inherit_option AND NOT m.set_option
+			    AND m.roleid IN ('tappa_opdefiner'::regrole, 'tappa_identitydefiner'::regrole, 'tappa_feedwriter'::regrole, 'tappa_holdingdefiner'::regrole)`); n != 4 {
+			t.Fatalf("CONTROL FAILED: %d ADMIN-only owner rows after the probe, want 4", n)
+		}
+		got, err := opReverseFindings(ctx, sp)
+		if err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		for _, f := range got {
+			if strings.Contains(f, "has a member") {
+				t.Errorf("an ADMIN-only owner row was flagged: %s", f)
+			}
+		}
+	})
 }
 
 // ---------------------------------------------------------- frozen-clock scan --

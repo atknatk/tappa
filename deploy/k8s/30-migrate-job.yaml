@@ -44,11 +44,16 @@ metadata:
     app.kubernetes.io/name: tappa
     app.kubernetes.io/component: migrate
 spec:
-  # goose records what it has applied, so a retry re-runs only what did not land.
-  # Two attempts covers a transient dial failure while the database finishes
-  # starting; it does not paper over a migration that is genuinely wrong, because a
-  # broken statement fails identically the second time and the deploy stops.
-  backoffLimit: 2
+  # 🔴 ONE ATTEMPT SINCE THE MIGRATION WINDOW (variant A, ADR 0021's note of 2026-12-30).
+  # It used to be two retries: goose records what it has applied, so a retry re-ran only
+  # what had not landed and covered a transient dial failure. But the init container
+  # migrate-window below opens a window that only deploy.yml's close step takes back, and
+  # its open REFUSES a window it finds open (alarm layer c). A second pod after a failed
+  # goose would therefore always stop on the first pod's window, with a line that blames
+  # an earlier deploy. A failure is now the deploy's failure; the close step runs either
+  # way, and a re-run of the deploy is the retry (36-db-role-check-job.yaml's rule).
+  # wait-for-postgres still absorbs a database that is not up yet, inside this one pod.
+  backoffLimit: 0
   # A migration that has not finished in ten minutes is stuck (most likely behind a
   # lock), and a deploy hanging forever is worse than a deploy that fails.
   activeDeadlineSeconds: 600
@@ -218,6 +223,76 @@ spec:
             limits:
               cpu: 200m
               memory: 64Mi
+        # 🔴 THE MIGRATION WINDOW (variant A, ADR 0021's note of 2026-12-30; deploy/README.md,
+        # "Migration penceresi"). Production's tappa_owner is NOSUPERUSER on a database server
+        # it shares, so it cannot change an object a definer role owns (42501 "must be owner",
+        # the deploy of 91dead3e at 00140). Ops gave it, once, ADMIN on the five definer roles
+        # with INHERIT and SET false: it holds none of their privileges. Here tappa_owner opens
+        # its own window for this run only -- INHERIT/SET membership in the roles whose objects
+        # the pending files touch, CREATE on public for the roles they hand an object to -- and
+        # deploy.yml's step after this Job closes it, whatever this Job did. Nothing pending
+        # opens nothing; a window already open is refused (exit 3, nothing changed: alarm
+        # layer c). The scripts and the static table of the definer-touching migrations
+        # (definers.table) come from the tappa-migrate-window ConfigMap, which deploy.yml
+        # rebuilds from this commit on every run -- the pod cannot read db/migrations (the
+        # migrate image has no shell, and the directory does not fit a ConfigMap).
+        # The image is wait-for-postgres's: psql and awk come from it (no new image).
+        # 🔴 THE DSN IS AN ENVIRONMENT VARIABLE, the goose container's secretKeyRef; the script
+        # splits it so the password is never an argument (scripts/migrate-window-job.sh).
+        - name: migrate-window
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/window/migrate-window-job.sh", "open"]
+          env:
+            - name: TAPPA_MIGRATE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: tappa-secrets
+                  key: DATABASE_MIGRATE_URL
+          volumeMounts:
+            - { name: window, mountPath: /window, readOnly: true }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+        # 🔴 THE PRE-GOOSE GUARD, AFTER THE WINDOW AND BEFORE goose. It reads the catalog as it is
+        # now, not what migrate-window meant to do: for a tappa_owner that is not a superuser, a
+        # pending definer-touching migration whose roles the window does not cover (a member role
+        # it cannot use and SET to, or a create role without CREATE on public) stops the pod here
+        # with one line, exit 3 -- goose is never created and nothing is changed
+        # (scripts/migrate-definer-guard.sh check-window). Read-only.
+        - name: definer-guard
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/window/migrate-window-job.sh", "guard"]
+          env:
+            - name: TAPPA_MIGRATE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: tappa-secrets
+                  key: DATABASE_MIGRATE_URL
+          volumeMounts:
+            - { name: window, mountPath: /window, readOnly: true }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
       containers:
         - name: goose
           image: registry.everva.com.tr/tappa/tappa-migrate:deploy-placeholder
@@ -261,3 +336,11 @@ spec:
             limits:
               cpu: "1"
               memory: 256Mi
+      volumes:
+        # Built by deploy.yml's "Apply configuration" from scripts/migrate-window.sh,
+        # scripts/migrate-definer-guard.sh, scripts/migrate-window-job.sh and the table it
+        # derives from db/migrations. Read with `sh`, so the mode cannot matter.
+        - name: window
+          configMap:
+            name: tappa-migrate-window
+            defaultMode: 0444

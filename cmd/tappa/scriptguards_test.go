@@ -138,6 +138,11 @@ func TestCarrierScripts_ParseUnderBash(t *testing.T) {
 		// run under busybox ash (postgres:17-alpine, rclone/rclone).
 		"pg-backup.sh":      "sh",
 		"pg-backup-ship.sh": "sh",
+		// Variant A's migration window (ADR 0021, note of 2026-12-30): run under busybox ash in
+		// postgres:17-alpine (30-migrate-job.yaml's init containers, 31-migrate-window-close-job.yaml).
+		"migrate-window.sh":        "sh",
+		"migrate-definer-guard.sh": "sh",
+		"migrate-window-job.sh":    "sh",
 	}
 	for name, shell := range scripts {
 		path := scriptPathIn(t, name)

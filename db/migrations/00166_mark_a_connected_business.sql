@@ -151,7 +151,7 @@ BEGIN
 
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m
                  JOIN pg_catalog.pg_roles r ON r.oid = m.roleid
-                WHERE r.rolname = 'tappa_opdefiner') THEN
+                WHERE r.rolname = 'tappa_opdefiner' AND NOT (m.member = 'tappa_owner'::pg_catalog.regrole AND ((m.admin_option AND NOT m.inherit_option AND NOT m.set_option) OR (m.grantor = m.member AND NOT m.admin_option)))) THEN
         RAISE EXCEPTION 'migration 00166 (M17-42): role tappa_opdefiner has members; membership is one SET ROLE away from BYPASSRLS (ADR 0021 §1). Revoke them, then migrate again. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;

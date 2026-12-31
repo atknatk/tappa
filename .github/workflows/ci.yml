@@ -415,6 +415,38 @@ jobs:
         timeout-minutes: 10
         run: make restore-check
 
+      - name: Production's failure reproduced without a window (NOSUPERUSER owner from 00117)
+        # CI's tappa_owner is initdb's bootstrap superuser; production's is NOSUPERUSER BYPASSRLS since the
+        # database moved (2026-12-10), and the deploy of 91dead3e stopped at 00140 with 42501 "must be owner
+        # of function op_read_tenant_billing". scripts/migrate-prod-roles-check.sh migrates its own container
+        # as a superuser up to 00117, demotes tappa_owner, then runs the rest WITHOUT a migration window: an
+        # expected-failure check, a living reproduction of that stop. GREEN only when goose stops at version
+        # 139, on 00140, with SQLSTATE 42501; RED when it passes (the reproduction no longer reproduces), stops
+        # elsewhere or with another error. The deploy's answer, variant A's window (ADR 0021's note of
+        # 2026-12-30), is measured by the next step. Placed after `make check` and under `!cancelled()` so a
+        # red here hides no other step and none hides it; blocking -- deploy.yml starts only on a green run.
+        if: ${{ !cancelled() }}
+        run: make migrate-prod-roles-check
+
+      - name: Pre-goose guard and variant A (a self-opened window), measured under production's role layout
+        # The same layout, in fresh containers: the guard (scripts/migrate-definer-guard.sh) must fire for a
+        # NOSUPERUSER owner with a definer-touching file pending and stay silent for a superuser, and its
+        # static list must equal the files measured one by one. Variant A (the deploy's path, ADR 0021's
+        # note of 2026-12-30): ADMIN on the definer roles once, then scripts/migrate-window.sh opens and a
+        # trap closes a window around goose, and case J runs the deploy's own shape (the migration Job's
+        # entrypoint: open, guard, goose, close); red when a check misses, the window stays open after a
+        # stop, or a negative case is not refused. It also runs the runbook's ops rollback (the ten lines of
+        # deploy/README.md, "Migration penceresi") as a superuser: red when CASCADE takes anything beyond
+        # the five ADMIN rows or a role stops working after it. Then, in the same step, the ops team's four SQL
+        # blocks for the one-time step (scripts/ops-a-blocks/, sha256-pinned), run as ops will in the order
+        # 1, 2, 3, 4, 1 on production's state of today; both run, and the step is red when either is.
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          make migrate-prod-roles-variants || rc=1
+          make migrate-prod-roles-opsblocks || rc=1
+          exit "$rc"
+
       - name: make audit (govulncheck + redline-check)
         # govulncheck@v1.6.0 (pinli) + scripts/redline-check.sh (kirmizi cizgi
         # taramasi). rg yukarida kuruldu, tarama gercekten kosar.

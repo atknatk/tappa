@@ -70,7 +70,7 @@ BEGIN
                        OR rolcreaterole OR rolcreatedb OR rolreplication))
        OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m
                     JOIN pg_catalog.pg_roles r ON r.oid = m.roleid OR r.oid = m.member
-                   WHERE r.rolname = 'tappa_opdefiner') THEN
+                   WHERE r.rolname = 'tappa_opdefiner' AND NOT (m.roleid = r.oid AND m.member = 'tappa_owner'::pg_catalog.regrole AND ((m.admin_option AND NOT m.inherit_option AND NOT m.set_option) OR (m.grantor = m.member AND NOT m.admin_option)))) THEN
         RAISE EXCEPTION 'migration 00185 (M16-55): role tappa_opdefiner must be NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION, with no member and a member of nothing (ADR 0021 §1). Re-run the OPERATOR ROLES block of scripts/db-init/01-roles.sql. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
