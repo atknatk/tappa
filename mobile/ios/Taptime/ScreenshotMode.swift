@@ -1,6 +1,7 @@
 #if DEBUG
 import Combine
 import Foundation
+import UIKit
 
 // STORE SCREENSHOTS, DEBUG BUILDS ONLY. The whole file is inside `#if DEBUG`: a Release build --
 // the one App Store Connect receives -- compiles none of it, and TaptimeApp reaches it only from
@@ -41,7 +42,8 @@ enum ScreenshotMode {
         /// My hours: this week -- the manager's entries on the earlier days, today's two QR records
         /// "Waiting for your manager" and no duration chip between them (they are not counted yet).
         case hours
-        /// Settings, with the privacy policy row.
+        /// Settings scrolled to its foot: "Delete my account", "Signs you out everywhere…" and the
+        /// version, clear of the floating tab bar -- where App Review looks for account deletion.
         case settings
         /// Today with one missing clock-out, its drawer open.
         case missing
@@ -114,11 +116,48 @@ private final class ScreenshotDriver {
                     guard let staff = app?.staff else { return }
                     switch shot {
                     case .hours: staff.show(.hours)
-                    case .settings: staff.show(.settings)
+                    case .settings:
+                        staff.show(.settings)
+                        // Twice: the list may still grow once its switches' state is read.
+                        for _ in 0..<2 {
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            ScreenshotDriver.scrollToFoot()
+                        }
                     default: await staff.openMissing()
                     }
                 }
             }.store(in: &bag)
+        }
+    }
+}
+
+extension ScreenshotDriver {
+    /// Scrolls the showing list (Settings) to its foot, where a person's swipe up comes to rest: the
+    /// largest list on screen, set to its furthest offset -- the list's own bottom inset included, the
+    /// room StaffViews leaves under the floating tab bar. Nothing in the screens is changed for it.
+    static func scrollToFoot() {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard let window = windows.first(where: \.isKeyWindow) ?? windows.first else { return }
+        var lists: [UIScrollView] = []
+        func walk(_ v: UIView) {
+            if let sv = v as? UIScrollView, sv is UICollectionView || sv is UITableView, !sv.isHidden, sv.window != nil,
+               sv.convert(sv.bounds, to: window).intersects(window.bounds) {
+                lists.append(sv)
+            }
+            v.subviews.forEach(walk)
+        }
+        walk(window)
+        guard let list = lists.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else { return }
+        // A list sizes its rows as they come on screen, so its height is an estimate until the foot
+        // is laid out (measured at the largest type size: one jump landed short): jump again until
+        // the foot stops moving.
+        for _ in 0..<12 {
+            list.layoutIfNeeded()
+            let foot = max(-list.adjustedContentInset.top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+            if abs(list.contentOffset.y - foot) < 0.5 {
+                break
+            }
+            list.setContentOffset(CGPoint(x: list.contentOffset.x, y: foot), animated: false)
         }
     }
 }
