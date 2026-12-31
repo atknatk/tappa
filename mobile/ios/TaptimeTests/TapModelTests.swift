@@ -188,6 +188,54 @@ final class TapModelTests: XCTestCase {
         XCTAssertEqual(server.seen.map(\.path), ["/app/v1/me"])
     }
 
+    /// Build 4: on a phone whose location permission is still undecided, the scan sheet opens only
+    /// after the person answered the permission question -- never on top of it, and with no
+    /// deadline that would open it anyway. Then the reading and the read run together as before.
+    func testAnUndecidedPermissionIsAnsweredBeforeTheScanSheetOpens() async throws {
+        location.undecided = true
+        await app.launch()
+        let pressing = Task { await tap.press(want: "in") }
+        try await waitFor { location.permissionQuestions == 1 }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(reader.alerts.isEmpty, "no scan sheet while the question is open")
+        XCTAssertTrue(location.reads.isEmpty)
+        XCTAssertTrue(tap.pressing)
+
+        location.answerPermission()
+        try await waitFor { reader.pending != nil }
+        XCTAssertEqual(reader.alerts, [TapCopy.Screen.sheet])
+        XCTAssertEqual(location.reads, [local], "the one reading still starts with the press")
+        reader.deliver(.url(plaque))
+        await pressing.value
+        XCTAssertEqual(server.taps.count, 1)
+        XCTAssertEqual(server.taps.first?["lat"] as? Double, 35.9189)
+    }
+
+    /// An already-decided permission changes nothing: the sheet opens at once, no question asked.
+    func testADecidedPermissionOpensTheScanSheetAtOnce() async throws {
+        await app.launch()
+        let pressing = Task { await tap.press(want: "in") }
+        try await waitFor { reader.pending != nil }
+        XCTAssertEqual(location.permissionQuestions, 0)
+        XCTAssertEqual(reader.alerts, [TapCopy.Screen.sheet])
+        XCTAssertEqual(location.reads, [local])
+        reader.deliver(.url(plaque))
+        await pressing.value
+        XCTAssertEqual(server.taps.count, 1)
+    }
+
+    /// A plaque link opens no scan sheet, so it does not wait for the question: the press goes out
+    /// as it always did (the reading asks its own question, as before).
+    func testAPlaqueLinkDoesNotWaitForThePermission() async throws {
+        location.undecided = true
+        await app.launch()
+        await app.open(plaque)
+        await tap.press(want: "in")
+        XCTAssertEqual(location.permissionQuestions, 0)
+        XCTAssertEqual(location.reads.count, 1)
+        XCTAssertEqual(server.taps.count, 1)
+    }
+
     /// M16-15 hand-off 1: without a reader no session is ever opened -- and the press that finds
     /// none asks for no location either (nothing could be recorded).
     func testWithoutAReaderNoSessionIsOpened() async {

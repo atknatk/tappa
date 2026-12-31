@@ -62,6 +62,27 @@ final class FakeLocation: TapLocating {
     var hold = false
     private(set) var reads: [Date] = []
     private var pending: ((TapLocationReport) -> Void)?
+    /// The permission is still undecided: whenAuthorizationDecided waits for answerPermission().
+    var undecided = false
+    private(set) var permissionQuestions = 0
+    private var waitingForAnswer: [() -> Void] = []
+
+    func whenAuthorizationDecided(_ done: @escaping () -> Void) {
+        guard undecided else {
+            done()
+            return
+        }
+        permissionQuestions += 1
+        waitingForAnswer.append(done)
+    }
+
+    /// The person answered the permission question (either way).
+    func answerPermission() {
+        undecided = false
+        let w = waitingForAnswer
+        waitingForAnswer = []
+        w.forEach { $0() }
+    }
 
     func readOnce(pressedAt: Date, timeout: TimeInterval, completion: @escaping (TapLocationReport) -> Void) {
         reads.append(pressedAt)

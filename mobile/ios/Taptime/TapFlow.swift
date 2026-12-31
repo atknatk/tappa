@@ -59,6 +59,17 @@ protocol TapLocating: AnyObject {
     /// Starts ONE reading now, for the press made at `pressedAt`, and calls `completion` exactly
     /// once on the main queue -- with what came, or with .none when nothing came within `timeout`.
     func readOnce(pressedAt: Date, timeout: TimeInterval, completion: @escaping (TapLocationReport) -> Void)
+    /// Calls `done` once on the main queue when the app's location permission is no longer
+    /// undecided: at once when it already was, otherwise after the person answered the permission
+    /// question this asks. No deadline -- nothing may open on top of the question (build 4).
+    func whenAuthorizationDecided(_ done: @escaping () -> Void)
+}
+
+extension TapLocating {
+    /// A reader without a permission of its own (the DEBUG screenshot and review fixtures).
+    func whenAuthorizationDecided(_ done: @escaping () -> Void) {
+        done()
+    }
 }
 
 /// Core Location, When-In-Use, one `requestLocation` per press. Used on the main thread only.
@@ -73,6 +84,17 @@ final class OneShotLocation: NSObject, TapLocating, CLLocationManagerDelegate {
     private var completion: ((TapLocationReport) -> Void)?
     private var pressedAt = Date.distantPast
     private var awaitingPermission = false
+    /// Presses waiting for the permission question's answer before their scan sheet opens.
+    private var decided: [() -> Void] = []
+
+    func whenAuthorizationDecided(_ done: @escaping () -> Void) {
+        guard manager.authorizationStatus == .notDetermined else {
+            done()
+            return
+        }
+        decided.append(done)
+        askPermission()
+    }
 
     func readOnce(pressedAt: Date, timeout: TimeInterval, completion: @escaping (TapLocationReport) -> Void) {
         finish(.none) // a press still waiting gives way to this one
@@ -87,7 +109,7 @@ final class OneShotLocation: NSObject, TapLocating, CLLocationManagerDelegate {
             // The question is asked at the press, as the browser asks at its first fix; the reading
             // starts only if the answer comes while THIS press still waits.
             awaitingPermission = true
-            manager.requestWhenInUseAuthorization()
+            askPermission()
         case .authorizedWhenInUse, .authorizedAlways:
             manager.requestLocation()
         default:
@@ -96,6 +118,11 @@ final class OneShotLocation: NSObject, TapLocating, CLLocationManagerDelegate {
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if manager.authorizationStatus != .notDetermined, !decided.isEmpty {
+            let waiting = decided
+            decided = []
+            waiting.forEach { $0() }
+        }
         guard awaitingPermission, completion != nil else {
             return // no press is waiting: a permission change never starts a reading by itself
         }
@@ -145,6 +172,11 @@ final class OneShotLocation: NSObject, TapLocating, CLLocationManagerDelegate {
         }
         let simulated = reading.sourceInformation?.isSimulatedBySoftware == true
         return TapLocationReport(lat: c.latitude, lng: c.longitude, mock: simulated ? true : nil)
+    }
+
+    /// The app's one permission request, asked only from a press.
+    private func askPermission() {
+        manager.requestWhenInUseAuthorization()
     }
 
     private func finishIfStill(_ press: Date) {
@@ -377,6 +409,13 @@ final class TapModel: ObservableObject {
         pressing = true
         let pressedAt = now()
         let fix = FixWait()
+        if view.source == .home {
+            // Build 4: the location question is answered BEFORE the scan sheet opens -- shown
+            // together, the sheet covered the question (or the question the sheet). Already decided,
+            // this calls back at once; a plaque link opens no sheet and keeps the old order.
+            await authorizationDecided()
+            guard gen == generation else { return }
+        }
         location.readOnce(pressedAt: pressedAt, timeout: TapModel.fixTimeout) { fix.arrive($0) }
 
         let context: String
@@ -527,6 +566,12 @@ final class TapModel: ObservableObject {
     }
 
     // MARK: Internals
+
+    private func authorizationDecided() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            location.whenAuthorizationDecided { c.resume() }
+        }
+    }
 
     private func readPlaque() async -> PlaqueReadResult {
         await withCheckedContinuation { (c: CheckedContinuation<PlaqueReadResult, Never>) in
