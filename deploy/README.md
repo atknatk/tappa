@@ -7315,6 +7315,10 @@ kararıdır (CLAUDE.md §10).
       kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.
 - [ ] **Deploy günü (M17-07, M17-08):** önce 00138 sorgusu (beklenen 0). Rollout biter bitmez M17-08'in kapsama sorgusu (1).
       0 değilse (2) koşulur.
+  - [x] **M17-08'in yarısı kapandı (2026-12-31).** 00127'yi taşıyan deploy (run 52926439112, goose 189) sonrası ops, 09:50Z'de
+        `tappa_owner` ile koştu. Kapsama sorgusu (1) **0** döndü, bu yüzden (2) koşmadı ve veri değişmedi. Yukarıdaki rollout
+        penceresinin iki salt okuma sayımı da **0** döndü: ilk satırı kendi ekleme haftasından sonra başlayan çalışan yok, bugünkü
+        yerleşimi hiçbir satırda görünmeyen çalışan yok. 00138 sorgusunun sonucu bu kayıtta yok; o yarı açık kalır.
 
 ## M17-12 — vardiya planı şeması (00142)
 
