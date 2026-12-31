@@ -33,6 +33,30 @@ final class InfoPlistTests: XCTestCase {
         }
     }
 
+    // Build 4: iOS shows the per-app language picker (Settings -> Taptime -> Language, the row the
+    // app's own Settings opens) only for an app with more than one localization. The bundle carries
+    // en and tr; each lproj holds the two permission prompts -- English word for word Info.plist's,
+    // Turkish the two sentences given for approval -- and nothing else.
+    func testTheBundleIsLocalizedInEnglishAndTurkish() throws {
+        let langs = Set(Bundle.main.localizations)
+        XCTAssertTrue(langs.isSuperset(of: ["en", "tr"]), "\(langs)")
+        let keys: Set<String> = ["NFCReaderUsageDescription", "NSLocationWhenInUseUsageDescription"]
+        func table(_ lang: String) throws -> [String: String] {
+            let url = try XCTUnwrap(Bundle.main.url(forResource: "InfoPlist", withExtension: "strings", subdirectory: nil, localization: lang), lang)
+            return try XCTUnwrap(NSDictionary(contentsOf: url) as? [String: String], lang)
+        }
+        let en = try table("en")
+        XCTAssertEqual(Set(en.keys), keys)
+        for k in keys {
+            XCTAssertEqual(en[k], info[k] as? String, k)
+        }
+        let tr = try table("tr")
+        XCTAssertEqual(Set(tr.keys), keys)
+        XCTAssertEqual(tr["NSLocationWhenInUseUsageDescription"],
+                       "Taptime, işte olduğunun kanıtı olarak konumuna yalnız dokunduğun anda bir kez bakar. Seni arka planda asla izlemez.")
+        XCTAssertEqual(tr["NFCReaderUsageDescription"], "Taptime, giriş ve çıkış saatini kaydetmek için iş yerindeki plaketi okur.")
+    }
+
     // M16-22 (Q36 (c)): a venue screen's live QR is read by the SYSTEM camera and opens the app as a
     // Universal Link; the app has no QR reader, so it asks for no camera. The allow-list above already
     // refuses the key; this names it.
