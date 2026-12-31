@@ -39,13 +39,11 @@
 **Promotional text (≤ 170)**
 
 - en: `Clock in by tapping the plaque at your workplace. No fingerprints, no tracking — your location is read only at the moment you tap.`
-- tr: `İş yerindeki plakete dokunarak giriş yap. Parmak izi yok, takip yok — konumun yalnız dokunduğun anda okunur.`
 
 **Description** — the Google Play full description (`docs/store/google-play.md` §1), word for
-word, both languages, with one line added after the feature list:
+word, in English only for build 4 (Turkish comes in a later version), with one line added after the feature list:
 
 - en: `• On iPhone, a home-screen widget and a lock-screen counter (iOS 16.2 or later) show your time at work`
-- tr: `• iPhone'da ana ekran widget'ı ve kilit ekranı sayacı (iOS 16.2 ve sonrası) işteki süreni gösterir`
 
 **Screenshots** — required: 6.9" iPhone (1320 × 2868) or 6.5" (1284 × 2778). Shown with a
 **demo business**, never a real employee (user decision 2026-11-25). Rendered by CI from the DEBUG screenshot
