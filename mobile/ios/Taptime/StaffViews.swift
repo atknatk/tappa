@@ -165,10 +165,10 @@ struct StaffRootView: View {
             // and reads nothing.
             NavigationView {
                 Group {
-                    if StaffModel.hoursOn(me) {
-                        HoursView(staff: staff)
-                    } else {
-                        HoursOffView()
+                    switch StaffModel.hoursTab(me) {
+                    case .on: HoursView(staff: staff)
+                    case .off: HoursOffView()
+                    case .unknown: HoursUnknownView(tap: tap)
                     }
                 }
                 .navigationTitle(StaffCopy.tabHours)
@@ -189,7 +189,12 @@ struct StaffRootView: View {
         .preferredColorScheme(.light)
         // My hours turned off while its tab was showing (a fresh /me): nothing of it stays, Today shows.
         .onChange(of: StaffModel.hoursOn(me)) { on in
-            if !on { staff.hoursTurnedOff() }
+            if !on {
+                staff.hoursTurnedOff()
+            } else if staff.tab == .hours {
+                // /me answered "on" while the tab showed it unknown or off: read the week now.
+                Task { await staff.loadHours(week: nil, after: nil) }
+            }
         }
         .sheet(isPresented: Binding(get: { staff.claims != nil }, set: { if !$0 { staff.closeSheet() } })) {
             if let list = staff.claims, staff.claimIndex < list.count {
@@ -373,6 +378,21 @@ private struct HoursOffView: View {
             .padding(.horizontal, 32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.porcelain.ignoresSafeArea())
+    }
+}
+
+/// My hours with no /me answer (home()'s read failed): My hours' own failure banner, and the pull
+/// that reads /me again, as Today's does. Never the "off" line -- nothing says it is off.
+private struct HoursUnknownView: View {
+    @ObservedObject var tap: TapModel
+
+    var body: some View {
+        ScrollView {
+            Banner(text: StaffCopy.network, tone: .alert)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+        }
+        .background(Palette.porcelain.ignoresSafeArea())
+        .refreshable { await tap.home() }
     }
 }
 

@@ -1192,6 +1192,31 @@ final class TapModelTests: XCTestCase {
         XCTAssertFalse(StaffModel.hoursOn(nil), "an older server's /me: off")
     }
 
+    /// No /me answer (offline at launch): the tab knows nothing, so it is "unknown" -- never "off",
+    /// whose line would say the employer turned My hours off -- and nothing is read.
+    func testNoMeIsNeverMyHoursOff() async throws {
+        offline(paths: [AppClient.Path.me])
+        await app.launch()
+        XCTAssertNil(tap.me)
+        guard case .tap(let v, _) = tap.screen, v.source == .home else {
+            return XCTFail("the staff shell is drawn without /me: \(tap.screen)")
+        }
+        XCTAssertEqual(StaffModel.hoursTab(tap.me), .unknown)
+        XCTAssertNotEqual(StaffModel.hoursTab(tap.me), .off, "no \"not turned on\" line without /me")
+        let staff = app.staff
+        staff.show(.hours)
+        await staff.loadHours(week: nil, after: nil)
+        XCTAssertFalse(server.seen.contains { $0.path == AppClient.Path.hours }, "nothing is read")
+
+        server.meBody["hoursWeeks"] = 0
+        offline(paths: [])
+        await tap.home()
+        XCTAssertEqual(StaffModel.hoursTab(tap.me), .off, "off only once /me said so")
+        server.meBody["hoursWeeks"] = 4
+        await tap.home()
+        XCTAssertEqual(StaffModel.hoursTab(tap.me), .on)
+    }
+
     /// With hoursWeeks > 0 the tab reads the week as it always did.
     func testMyHoursOnReadsTheWeekWhenChosen() async throws {
         server.meBody["hoursWeeks"] = 4

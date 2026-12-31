@@ -52,6 +52,8 @@ enum ScreenshotMode {
     static let argument = "-screenshotMode"
     /// With a shot: the employer has My hours off (hoursWeeks 0) -- for the UI test of the tab.
     static let hoursOffArgument = "-hoursOff"
+    /// With a shot: /me answers a server error, so the staff screens have no /me (UI test).
+    static let meFailsArgument = "-meFails"
 
     /// The shot the launch arguments ask for, or nil (the app then starts as always).
     static func requested(_ args: [String] = ProcessInfo.processInfo.arguments) -> Shot? {
@@ -68,6 +70,7 @@ enum ScreenshotMode {
         }
         DemoServer.shot = shot
         DemoServer.hoursOff = ProcessInfo.processInfo.arguments.contains(hoursOffArgument)
+        DemoServer.meFails = ProcessInfo.processInfo.arguments.contains(meFailsArgument)
         let client = AppClient(baseURL: baseURL, session: AppClient.makeSession(protocolClasses: [DemoServer.self]))
         let reader = DemoReader()
         let browser = SystemBrowser()
@@ -218,6 +221,8 @@ private final class DemoServer: URLProtocol {
     static var shot: ScreenshotMode.Shot = .today
     /// The employer has My hours off: /me says hoursWeeks 0 (ScreenshotMode.hoursOffArgument).
     static var hoursOff = false
+    /// /me fails (ScreenshotMode.meFailsArgument).
+    static var meFails = false
     /// The press was answered: /me says "at work" from then on (the tap and result shots).
     private static var clockedIn = false
 
@@ -257,6 +262,9 @@ private final class DemoServer: URLProtocol {
         let now = Date()
         switch path {
         case AppClient.Path.me:
+            if meFails {
+                return (500, ["error": "server_error"])
+            }
             return (200, DemoData.me(atWork: atWork, missing: shot == .missing, hoursOff: hoursOff, now: now))
         case AppClient.Path.tapStart:
             return (200, DemoData.tapStart)

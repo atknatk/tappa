@@ -64,6 +64,16 @@ final class StaffModel: ObservableObject {
     /// feature -- says only StaffCopy.hoursNotOn and reads nothing.
     nonisolated static func hoursOn(_ me: MeResponse?) -> Bool { (me?.hoursWeeks ?? 0) > 0 }
 
+    /// What the My hours tab shows. "Off" needs /me's own answer: without one (the shell is drawn
+    /// with no /me only when home()'s read failed) nothing is known, and the tab says it could not
+    /// reach the server -- never that the employer has it off.
+    enum HoursTab: Equatable { case unknown, off, on }
+
+    nonisolated static func hoursTab(_ me: MeResponse?) -> HoursTab {
+        guard let me = me else { return .unknown }
+        return (me.hoursWeeks ?? 0) > 0 ? .on : .off
+    }
+
     func show(_ t: Tab) {
         tab = t
         switch t {
