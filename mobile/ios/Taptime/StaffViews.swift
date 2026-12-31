@@ -694,16 +694,8 @@ private struct SettingsView: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+            // No "Language" row in build 4: the app ships English only (coordinator, 2026-12-31).
             Section(StaffCopy.thisPhone) {
-                Button {
-                    if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
-                } label: {
-                    HStack {
-                        Label { Text(StaffCopy.language).foregroundColor(Palette.ink) } icon: { IconSquare(symbol: "globe", fill: Palette.ink.opacity(0.7)) }
-                        Spacer()
-                        Chevron()
-                    }
-                }
                 Button(role: .destructive) { staff.confirm = .signOut } label: {
                     Label { Text(StaffCopy.signOut) } icon: { IconSquare(symbol: "rectangle.portrait.and.arrow.right", fill: Palette.tomato) }
                 }

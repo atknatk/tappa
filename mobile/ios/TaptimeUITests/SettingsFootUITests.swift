@@ -23,6 +23,20 @@ final class SettingsFootUITests: XCTestCase {
         try checkTheFoot(typeSize: "UICTContentSizeCategoryAccessibilityXXXL", name: "ax-xxxl")
     }
 
+    /// Build 4 ships English only: a phone in Turkish gets the English screens, and Settings has no
+    /// "Language" row.
+    func testATurkishPhoneGetsTheEnglishScreens() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-screenshotMode", "settings", "-AppleLanguages", "(tr-TR)", "-AppleLocale", "tr_TR"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Delete my account"].waitForExistence(timeout: wait), "English Settings")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Remind me to clock out")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["My hours"].firstMatch.exists, "English tabs")
+        XCTAssertFalse(app.buttons["Language"].exists, "no Language row")
+        XCTAssertFalse(app.staticTexts["Language"].exists, "no Language row")
+        shot("settings-turkish-phone")
+    }
+
     private func checkTheFoot(typeSize: String?, name: String) throws {
         let app = XCUIApplication()
         app.launchArguments = ["-screenshotMode", "settings", "-AppleLanguages", "(en-GB)", "-AppleLocale", "en_GB"]

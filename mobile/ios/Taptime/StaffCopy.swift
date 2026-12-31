@@ -5,7 +5,14 @@ import UserNotifications
 // first language is Turkish -- the Android app's two languages (M16-49), here as pairs so the app
 // adds no localisation machinery. Names (a person, a business, a venue) are never translated.
 enum StaffCopy {
-    static var turkish: Bool { Locale.preferredLanguages.first?.lowercased().hasPrefix("tr") ?? false }
+    /// Build 4 ships English only (coordinator, 2026-12-31): a half-Turkish app is not what the store
+    /// page promises. The Turkish words stay for the next version, which needs the user's text
+    /// approval; turning this on brings back the rule below (the phone's first language).
+    static let turkishShips = false
+    static var turkish: Bool { isTurkish(Locale.preferredLanguages) }
+    static func isTurkish(_ preferred: [String]) -> Bool {
+        turkishShips && (preferred.first?.lowercased().hasPrefix("tr") ?? false)
+    }
     static func t(_ en: String, _ tr: String) -> String { turkish ? tr : en }
     /// The design's stamps are capitals; the words are the Android app's, capitalised by the
     /// language's own rules (Turkish i -> İ), as Android's uppercase(locale) does.

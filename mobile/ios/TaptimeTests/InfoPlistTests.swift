@@ -1,4 +1,5 @@
 import XCTest
+@testable import Taptime
 
 // The test bundle is hosted by the app, so Bundle.main is the BUILT Taptime.app and these
 // tests read the Info.plist the build produced, not the source file. That is the point: a
@@ -111,5 +112,27 @@ final class InfoPlistTests: XCTestCase {
             XCTAssertFalse(app.isEmpty, key)
             XCTAssertEqual(ext.infoDictionary?[key] as? String, app, key)
         }
+    }
+}
+
+/// Build 4 ships English only (coordinator, 2026-12-31): on a phone whose first language is Turkish,
+/// the staff screens and the lock screen and widget still say English. The Turkish words stay in the
+/// source for the next version; the switch that would pick them is off.
+final class EnglishOnlyTests: XCTestCase {
+    func testATurkishPhoneGetsTheEnglishWords() {
+        XCTAssertFalse(StaffCopy.turkishShips)
+        XCTAssertFalse(LiveCopy.turkishShips)
+        for preferred in [["tr-TR"], ["tr"], ["tr-MT", "en-GB"]] {
+            XCTAssertFalse(StaffCopy.isTurkish(preferred), "\(preferred)")
+            XCTAssertFalse(LiveCopy.isTurkish(preferred), "\(preferred)")
+        }
+        XCTAssertFalse(StaffCopy.turkish)
+        XCTAssertFalse(LiveCopy.turkish)
+        XCTAssertEqual(StaffCopy.tabHours, "My hours")
+        XCTAssertEqual(StaffCopy.delete, "Delete my account")
+        XCTAssertEqual(StaffCopy.atWork, "AT WORK")
+        XCTAssertEqual(StaffCopy.duration(61), "1 h 01 min")
+        XCTAssertEqual(LiveCopy.atWork, "AT WORK")
+        XCTAssertEqual(LiveCopy.tapIn, "Tap a plaque to clock in")
     }
 }

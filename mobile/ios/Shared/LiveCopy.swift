@@ -7,7 +7,12 @@ import Foundation
 // got ("Open Taptime to check": Android's timer simply ends at showUntil) is named there. No name
 // of any kind: the lock screen is seen by whoever stands next to the phone (Q53 (2) (a)).
 enum LiveCopy {
-    static var turkish: Bool { Locale.preferredLanguages.first?.lowercased().hasPrefix("tr") ?? false }
+    /// Build 4 ships English only, as StaffCopy (coordinator, 2026-12-31); the Turkish words stay.
+    static let turkishShips = false
+    static var turkish: Bool { isTurkish(Locale.preferredLanguages) }
+    static func isTurkish(_ preferred: [String]) -> Bool {
+        turkishShips && (preferred.first?.lowercased().hasPrefix("tr") ?? false)
+    }
     static func t(_ en: String, _ tr: String) -> String { turkish ? tr : en }
     /// The design's stamps are capitals; the words are Android's, capitalised by the language's
     /// own rules (Turkish i -> İ).
