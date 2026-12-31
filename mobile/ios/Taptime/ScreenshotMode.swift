@@ -16,6 +16,15 @@ import Foundation
 // nothing leaves the simulator. A made-up person ("Alex Morgan") at a made-up business ("Taptime
 // Demo", place "Front door"): never a real employee or venue (user decision 2026-11-25).
 //
+// WHAT THE SHOTS SHOW IS WHAT APP REVIEW CAN SEE (build 4). The reviewer has no plaque: they clock in
+// with the printed QR, which the server flags for the manager (CLAUDE.md §5, the QR channel), and the
+// earlier records they find are the ones the demo business's manager entered by hand. So the press
+// comes from the printed QR's /t link, is answered "flag" -- "Clocked in", "You can close the app.",
+// no warm line --, today's records are QR and wait for the manager, the week's earlier days are
+// manual. No "Shift until" and no usual shift: those need the owner to have marked shifts real
+// (M16-48), which nothing here can show the reviewer has. Every word on screen is the app's own,
+// from TapCopy and StaffCopy, in the state the data puts it in.
+//
 // WHAT IT DOES NOT DO. It weakens no check of the live path: the stand-ins (key, store, reader,
 // location) are separate types used only here. The demo signer signs nothing -- it holds no key
 // (DeviceKey.swift's "no software key" rule, SourceGuardTests). No location is read: the press's
@@ -23,13 +32,14 @@ import Foundation
 // written: the demo's presence goes to a store of its own.
 enum ScreenshotMode {
     enum Shot: String, CaseIterable {
-        /// A plaque link's tap screen: "Hello Alex Morgan", "Front door", "Clock in".
+        /// The printed QR's tap screen: "Hello Alex Morgan", "Front door", "Clock in".
         case tap
-        /// The same press, answered: "Clocked in".
+        /// The same press, answered as a QR press is -- flagged: "Clocked in", "You can close the app."
         case result
-        /// Today: at work since 08:56, the usual shift 09:00-17:00, this week's hours.
+        /// Today: at work since 08:56 (the QR clock-in), this week's counted hours.
         case today
-        /// My hours: last week, day by day (this week's open clock-in reads as "not counted yet").
+        /// My hours: this week -- the manager's entries on the earlier days, today's two QR records
+        /// "Waiting for your manager" and no duration chip between them (they are not counted yet).
         case hours
         /// Settings, with the privacy policy row.
         case settings
@@ -108,14 +118,6 @@ private final class ScreenshotDriver {
                     default: await staff.openMissing()
                     }
                 }
-            }.store(in: &bag)
-            guard shot == .hours else {
-                return
-            }
-            // This week holds today's open clock-in; the shot is last week, reached with the
-            // screen's own "Previous week" button, so every day reads whole.
-            app.staff.$hours.compactMap { $0 }.first().sink { [weak app] _ in
-                Task { app?.staff.shiftWeek(-7) }
             }.store(in: &bag)
         }
     }
@@ -197,15 +199,20 @@ private final class DemoServer: URLProtocol {
 
     override func stopLoading() {}
 
+    /// At work: since the press in the tap and result shots; in My hours clocked out again (in and
+    /// out by QR, the reviewer's path); at work since 08:56 everywhere else.
+    private static var atWork: Bool {
+        switch shot {
+        case .tap, .result: return clockedIn
+        case .hours: return false
+        default: return true
+        }
+    }
+
     private static func answer(path: String, body: Data) -> (Int, Any) {
         let now = Date()
         switch path {
         case AppClient.Path.me:
-            let atWork: Bool
-            switch shot {
-            case .tap, .result: atWork = clockedIn
-            default: atWork = true
-            }
             return (200, DemoData.me(atWork: atWork, missing: shot == .missing, now: now))
         case AppClient.Path.tapStart:
             return (200, DemoData.tapStart)
@@ -217,7 +224,7 @@ private final class DemoServer: URLProtocol {
             return (200, DemoData.tapAnswer)
         case AppClient.Path.hours:
             let week = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
-            return (200, DemoData.hours(week: week?["week"] as? String, missing: shot == .missing, now: now))
+            return (200, DemoData.hours(week: week?["week"] as? String, shot: shot, now: now))
         case AppClient.Path.claims:
             return (200, DemoData.claims(missing: shot == .missing, now: now))
         default:
@@ -250,47 +257,50 @@ private final class DemoServer: URLProtocol {
 
 // MARK: - The demo data
 
-/// One made-up person's morning. The status bar of the shots says 9:41: in at 08:56, so Today's
-/// counter reads 0:45; the usual shift is 09:00-17:00. Days and instants follow the real clock, so
-/// the week is always the current one.
+/// One made-up person's morning. The status bar of the shots says 9:41: in at 08:56 with the printed
+/// QR, so Today's counter reads 0:45; in My hours out again at 09:37. Days and instants follow the
+/// real clock, so the week is always the current one (on a Monday it has no earlier day to show).
 private enum DemoData {
     static let person = "Alex Morgan"
     static let business = "Taptime Demo"
     static let place = "Front door"
     static let deviceID = "6f1c2a4e-8b3d-4c5a-9e7f-1a2b3c4d5e6f"
-    /// A plaque URL's query in the chip's shape; it goes to the demo server only.
-    static let plaqueQuery = "tag=04DEMO00000000&ctr=000042&cmac=0000000000000000"
+    /// The printed QR's query (a plaque's static QR: the /t route with its UID only); it goes to the
+    /// demo server only.
+    static let plaqueQuery = "tag=04DEMO00000000"
 
-    /// The minutes between "in at 08:56" and the status bar's 9:41, and from 9:41 to 17:00.
+    /// The minutes between "in at 08:56" and the status bar's 9:41.
     static let minutesIn = 45
-    static let minutesToShiftEnd = 7 * 60 + 19
+    /// Today's QR records: in, and in My hours out again.
+    static let todayIn = "08:56"
+    static let todayOut = "09:37"
 
     static var brand: [String: Any] { ["name": business, "logo": NSNull(), "accent": NSNull()] }
 
     static var tapStart: [String: Any] {
-        ["employeeName": person, "locationName": place, "brand": brand, "direction": "in", "qr": false,
+        ["employeeName": person, "locationName": place, "brand": brand, "direction": "in", "qr": true,
          "context": "screenshot-demo-context"]
     }
 
     static var tapAnswer: [String: Any] {
-        ["outcome": "recorded", "verdict": "ok", "direction": "in", "venue": place, "at": "08:56",
+        // A printed QR proves no presence at the venue: the server flags the record for the manager.
+        ["outcome": "recorded", "verdict": "flag", "direction": "in", "venue": place, "at": todayIn,
          "businessType": "other", "practice": false]
     }
 
     static func me(atWork: Bool, missing: Bool, now: Date) -> [String: Any] {
+        // No "shift": the usual shift is sent only while the owner marked shifts real (M16-48).
         var me: [String: Any] = [
             "employeeName": person, "brand": brand, "direction": atWork ? "out" : "in",
-            "shift": ["start": "09:00", "end": "17:00", "overnight": false, "venue": place],
             "missingTimes": missing ? 1 : 0, "hoursWeeks": 8, "businessName": business,
         ]
         if atWork {
             let since = now.addingTimeInterval(-Double(minutesIn * 60))
-            // Fifty seconds over, so "7 h 19 min left" still reads so when the shot is taken.
-            let end = now.addingTimeInterval(Double(minutesToShiftEnd * 60 + 50))
+            // No shiftEndsAt either (no "Shift until"): the reminder is the 10-hour one.
             me["presence"] = [
-                "inSince": instant(since), "inSinceLocal": "08:56",
-                "shiftEndsAt": instant(end), "shiftEndsAtLocal": "17:00",
-                "remindAt": instant(end.addingTimeInterval(30 * 60)),
+                "inSince": instant(since), "inSinceLocal": todayIn,
+                "shiftEndsAt": NSNull(), "shiftEndsAtLocal": NSNull(),
+                "remindAt": instant(since.addingTimeInterval(10 * 3600)),
                 "showUntil": instant(since.addingTimeInterval(12 * 3600)),
                 "staleAt": instant(since.addingTimeInterval(18 * 3600)),
             ]
@@ -298,32 +308,46 @@ private enum DemoData {
         return me
     }
 
-    /// A week's clocks, Monday first: nil is a day off.
+    /// The manager's entries for a week, Monday first (round clocks, as typed by hand): nil is a day
+    /// off.
     private static let pattern: [(String, String)?] = [
-        ("08:57", "17:04"), ("08:59", "17:01"), nil, ("08:55", "17:10"), ("09:02", "16:58"), nil, ("08:58", "17:03"),
+        ("09:00", "17:00"), ("09:00", "17:30"), nil, ("08:30", "16:30"), ("09:00", "17:00"), nil, ("10:00", "16:00"),
     ]
 
-    static func hours(week: String?, missing: Bool, now: Date) -> [String: Any] {
+    /// The week as /hours answers it: the earlier days entered by the manager and counted; today the
+    /// QR clock-in (and in My hours the QR clock-out), both waiting for the manager -- so the day's
+    /// minutes are the summary's "not counted yet" and no day total, and the week's waiting count.
+    static func hours(week: String?, shot: ScreenshotMode.Shot, now: Date) -> [String: Any] {
         let today = StaffModel.dayString(now)
         let thisMonday = monday(of: now)
         let first = week.flatMap(StaffModel.day) ?? thisMonday
+        let missing = shot == .missing
         var days: [[String: Any]] = []
         var records: [[String: Any]] = []
         var worked = 0
+        var awaiting = 0
         var open = 0
+        var waiting = 0
         for i in 0..<7 {
             guard let d = calendar.date(byAdding: .day, value: i, to: first) else { continue }
             let date = StaffModel.dayString(d)
             var minutes = 0
             if date == today {
-                records.append(record(date, "08:56", "in"))
-                open += 1
+                records.append(record(date, todayIn, "in", channel: "qr", state: "waiting"))
+                waiting += 1
+                if shot == .hours {
+                    records.append(record(date, todayOut, "out", channel: "qr", state: "waiting"))
+                    waiting += 1
+                    awaiting += clock(todayOut) - clock(todayIn)
+                } else {
+                    open += 1
+                }
             } else if missing && date == yesterday(now) {
-                records.append(record(date, "08:58", "in"))
+                records.append(record(date, "08:58", "in", channel: "nfc", state: "approved"))
                 open += 1
             } else if date < today, case let (a, b)? = pattern[i] {
-                records.append(record(date, a, "in"))
-                records.append(record(date, b, "out"))
+                records.append(record(date, a, "in", channel: "manual", state: "approved"))
+                records.append(record(date, b, "out", channel: "manual", state: "approved"))
                 minutes = clock(b) - clock(a)
             }
             worked += minutes
@@ -331,9 +355,9 @@ private enum DemoData {
         }
         return [
             "week": StaffModel.dayString(first), "weeksVisible": 8, "hasPrev": true, "hasNext": first < thisMonday,
-            "totals": ["workedMinutes": worked, "awaitingMinutes": 0, "openEntries": open, "checkInMissing": 0,
-                       "truncated": false, "complete": open == 0],
-            "days": days, "records": records, "nextCursor": NSNull(), "waiting": ["records": 0, "claims": 0],
+            "totals": ["workedMinutes": worked, "awaitingMinutes": awaiting, "openEntries": open, "checkInMissing": 0,
+                       "truncated": false, "complete": open == 0 && awaiting == 0],
+            "days": days, "records": records, "nextCursor": NSNull(), "waiting": ["records": waiting, "claims": 0],
         ]
     }
 
@@ -349,8 +373,8 @@ private enum DemoData {
         return ["open": [open], "sent": []]
     }
 
-    private static func record(_ date: String, _ at: String, _ direction: String) -> [String: Any] {
-        ["date": date, "at": at, "venue": place, "direction": direction, "channel": "nfc", "state": "approved",
+    private static func record(_ date: String, _ at: String, _ direction: String, channel: String, state: String) -> [String: Any] {
+        ["date": date, "at": at, "venue": place, "direction": direction, "channel": channel, "state": state,
          "claim": NSNull()]
     }
 
