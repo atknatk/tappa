@@ -142,3 +142,15 @@ const (
   keeps the request in its existing state "Approved, not completed — N days left" with its existing "Run the erasure"
   button; the refusal is a trail row (`tenant.deletion_refused`, class `member_cap`) and an error log line, neither
   shown to a user.
+
+## Staff app — My hours off line (iOS/Android)
+- APPROVED (USER, 2027-01-01, question window: "İşveren cümlesi uygun"; relayed by the coordinator's 2027-01-01
+  07:33:53Z message "USER KARARLARI (1 Oca)" and confirmed in the coordinator's 2027-01-02 line): "Your employer has not turned this on."
+- iOS: mobile/ios/Taptime/StaffCopy.swift, `StaffCopy.hoursNotOn` (English only), the one line of `HoursOffView`
+  (mobile/ios/Taptime/StaffViews.swift): the My hours tab's screen while the employer has My hours off (`/me` says
+  `hoursWeeks` 0). Added in commit 5c143e77 (branches ios-build4-prep, ios-build5-cleanup, android-build5; not on main)
+  with the mark "USER text approval pending (2026-12-31)"; it was pending until this approval.
+- Android: NOT covered. mobile/android/app/src/main/res/values/strings.xml has no byte-identical string; its nearest
+  key, `hours_off` ("Your employer has turned My hours off."), is a different sentence (the notice when My hours is
+  turned off while open, M16-33) and is not part of this approval.
+- The approval covers exactly this sentence and nothing else: no other word, translation or screen around it.
