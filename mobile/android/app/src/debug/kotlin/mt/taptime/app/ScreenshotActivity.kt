@@ -94,6 +94,7 @@ class ScreenshotActivity : ComponentActivity() {
                         Tab.TODAY -> TodayContent(me, hasReader = true, offsetMs = 0, week = d.thisWeek, weekLoading = false,
                             notice = null, onMissing = { shot = Shot.MISSING }, onHours = { shot = Shot.HOURS })
                         Tab.HOURS -> HoursContent(d.lastWeek, d.lastWeek.records, busy = false, network = false,
+                            offsetMs = 0, presence = me.presence,
                             onPrev = {}, onNext = {}, onMore = {}, onRetry = {})
                         Tab.SETTINGS -> SettingsContent(me, remind = false, timer = false, notificationsOff = false,
                             BuildConfig.VERSION_NAME, canPickLanguage = android.os.Build.VERSION.SDK_INT >= 33,

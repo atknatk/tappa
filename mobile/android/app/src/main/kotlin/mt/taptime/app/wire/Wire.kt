@@ -181,6 +181,11 @@ data class HoursReply(
     val week: String, val weeksVisible: Int, val hasPrev: Boolean, val hasNext: Boolean,
     val totals: HoursTotals, val days: List<HoursDay>, val records: List<HoursRecord>,
     val nextCursor: String?, val waitingRecords: Int, val waitingClaims: Int,
+    /**
+     * The business's calendar date now (YYYY-MM-DD), the day My hours opens on (versionCode 5). An
+     * older server omits it: null, and the app infers the day (staff.HoursToday).
+     */
+    val today: String? = null,
 )
 
 data class NonceReply(val nonce: String, val expiresAt: String) {
@@ -356,6 +361,7 @@ object Replies {
             nextCursor = optString("nextCursor"),
             waitingRecords = w?.optInt("records") ?: 0,
             waitingClaims = w?.optInt("claims") ?: 0,
+            today = optString("today"),
         )
     }
 

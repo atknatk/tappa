@@ -46,12 +46,14 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import mt.taptime.app.R
 import mt.taptime.app.staff.ClaimWords
+import mt.taptime.app.staff.HoursToday
 import mt.taptime.app.staff.ShiftWords
 import mt.taptime.app.staff.StaffFlow
 import mt.taptime.app.wire.HoursRecord
 import mt.taptime.app.wire.HoursReply
 import mt.taptime.app.wire.MeReply
 import mt.taptime.app.wire.OpenClaim
+import mt.taptime.app.wire.Presence
 import mt.taptime.app.wire.SentClaim
 import mt.taptime.app.wire.UsualShift
 
@@ -346,6 +348,7 @@ private fun toneOf(state: String): Tone? = when (state) {
 @Composable
 fun HoursContent(
     reply: HoursReply?, records: List<HoursRecord>, busy: Boolean, network: Boolean,
+    offsetMs: Long, presence: Presence?,
     onPrev: () -> Unit, onNext: () -> Unit, onMore: () -> Unit, onRetry: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -399,9 +402,10 @@ fun HoursContent(
     }
 
     // Seven day chips; the chosen day's records below. Today (or the week's last day with a
-    // record) is chosen first.
+    // record) is chosen first. Today is the business's day at the server's clock, not the phone's
+    // calendar (HoursToday).
     val byDay = records.groupBy { it.date }
-    val today = java.time.LocalDate.now().toString()
+    val today = HoursToday.onScreen(System.currentTimeMillis(), offsetMs, presence, reply, records)
     var chosen by remember(reply.week) {
         mutableStateOf(reply.days.firstOrNull { it.date == today }?.date ?: reply.days.lastOrNull { byDay.containsKey(it.date) }?.date ?: reply.days.firstOrNull()?.date)
     }
@@ -410,7 +414,7 @@ fun HoursContent(
             val on = d.date == chosen
             val recs = byDay[d.date].orEmpty()
             val open = recs.isNotEmpty() && d.workedMinutes == 0 && recs.any { it.direction == "in" }
-            val future = d.date > today
+            val future = HoursToday.isFuture(d.date, today)
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
                     .background(if (on) Palette.Ink else if (future) Palette.Paper.copy(alpha = 0.5f) else Palette.Paper)

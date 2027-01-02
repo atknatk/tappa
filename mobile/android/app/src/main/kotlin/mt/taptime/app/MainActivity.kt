@@ -400,6 +400,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler { goHome(s.me) }
                 StaffShell(Tab.HOURS, tabLabels(hours = s.me.hoursWeeks > 0), onTab = { goTab(it, s.me) }, wordmark = getString(R.string.wordmark), business = s.me.businessName.ifEmpty { s.me.brand.name.orEmpty() }, initials = initialsOf(s.me.employeeName)) {
                     HoursContent(s.reply, s.records, s.busy, s.network,
+                        offsetMs = appClient.clock.offsetMillis(), presence = s.me.presence,
                         onPrev = { s.reply?.let { loadHours(s.copy(week = shiftWeek(it.week, -7)), null, append = false) } },
                         onNext = { s.reply?.let { loadHours(s.copy(week = shiftWeek(it.week, 7)), null, append = false) } },
                         onMore = { s.reply?.nextCursor?.let { loadHours(s, it, append = true) } },
