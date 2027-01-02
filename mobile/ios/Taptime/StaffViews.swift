@@ -731,15 +731,6 @@ private struct SettingsView: View {
                 Button(role: .destructive) { staff.confirm = .signOut } label: {
                     Label { Text(StaffCopy.signOut) } icon: { IconSquare(symbol: "rectangle.portrait.and.arrow.right", fill: Palette.tomato) }
                 }
-                // Each confirmation hangs on its own button, never two on one view: chained on the
-                // list, the delete alert was once measured not opening on an iOS 18.6 simulator (build 4).
-                .confirmationDialog(StaffCopy.signOutTitle, isPresented: Binding(get: { staff.confirm == .signOut }, set: { if !$0 { staff.confirm = nil } }),
-                                    titleVisibility: .visible) {
-                    Button(StaffCopy.signOutConfirm, role: .destructive) { Task { await staff.perform(.signOut) } }
-                    Button(StaffCopy.cancel, role: .cancel) { staff.confirm = nil }
-                } message: {
-                    Text(staff.confirmFailed ? StaffCopy.failed : StaffCopy.signOutBody)
-                }
             }
             // App Store 5.1.1(i): the privacy notice is reachable inside the app (M16-38), in Safari.
             Section {
@@ -757,12 +748,6 @@ private struct SettingsView: View {
                 Button(role: .destructive) { staff.confirm = .delete } label: {
                     Text(StaffCopy.delete).frame(maxWidth: .infinity)
                 }
-                .alert(StaffCopy.deleteTitle, isPresented: Binding(get: { staff.confirm == .delete }, set: { if !$0 { staff.confirm = nil } })) {
-                    Button(StaffCopy.deleteConfirm, role: .destructive) { Task { await staff.perform(.delete) } }
-                    Button(StaffCopy.cancel, role: .cancel) { staff.confirm = nil }
-                } message: {
-                    Text(staff.confirmFailed ? StaffCopy.failed : StaffCopy.deleteBody(me?.business ?? "", deactivated: staff.notActive))
-                }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(StaffCopy.deleteSub)
@@ -773,8 +758,23 @@ private struct SettingsView: View {
         .listStyle(.insetGrouped)
         .porcelainList()
         // The floating tab bar covers the list's foot: room so "Delete my account" and the version
-        // scroll fully clear of it (App Store 5.1.1(v): account deletion easy to find).
-        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) }
+        // scroll fully clear of it (App Store 5.1.1(v): account deletion easy to find). The room is
+        // only room: it takes no touch, so a button drawn under it still gets its tap (build 5 --
+        // on an iPhone 16 Pro a press on "Delete my account" opened nothing).
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72).allowsHitTesting(false) }
         .task { await staff.refreshNotificationState() }
+        .confirmationDialog(StaffCopy.signOutTitle, isPresented: Binding(get: { staff.confirm == .signOut }, set: { if !$0 { staff.confirm = nil } }),
+                            titleVisibility: .visible) {
+            Button(StaffCopy.signOutConfirm, role: .destructive) { Task { await staff.perform(.signOut) } }
+            Button(StaffCopy.cancel, role: .cancel) { staff.confirm = nil }
+        } message: {
+            Text(staff.confirmFailed ? StaffCopy.failed : StaffCopy.signOutBody)
+        }
+        .alert(StaffCopy.deleteTitle, isPresented: Binding(get: { staff.confirm == .delete }, set: { if !$0 { staff.confirm = nil } })) {
+            Button(StaffCopy.deleteConfirm, role: .destructive) { Task { await staff.perform(.delete) } }
+            Button(StaffCopy.cancel, role: .cancel) { staff.confirm = nil }
+        } message: {
+            Text(staff.confirmFailed ? StaffCopy.failed : StaffCopy.deleteBody(me?.business ?? "", deactivated: staff.notActive))
+        }
     }
 }
