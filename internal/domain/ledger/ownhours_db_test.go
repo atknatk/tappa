@@ -219,3 +219,38 @@ func TestOwnHours_PagesKeepTheTotals(t *testing.T) {
 		t.Fatalf("another week's cursor: %v", err)
 	}
 }
+
+// TestOwnHours_TodayIsTheBusinesssCalendarDate: Today is the business's calendar date at the reader's
+// clock, in Malta -- on both sides of Malta's midnight in winter (UTC+1) and summer (UTC+2), and on both
+// sides of UTC midnight, where the UTC date and Malta's differ. It is a calendar date, not a business
+// day: 00:00 local is already the new day although the 05:00 cut-off has not passed. Each midnight is a
+// Sunday's, so this week's Monday turns with it.
+func TestOwnHours_TodayIsTheBusinesssCalendarDate(t *testing.T) {
+	w := cpNewWorld(t)
+	w.setWeeks(weeksPtr(13))
+	me := w.employee("Me")
+	for _, tc := range []struct {
+		name        string
+		now         time.Time
+		today, week Date
+	}{
+		{"winter, a second before Malta's midnight", time.Date(2026, 1, 18, 22, 59, 59, 0, time.UTC), Date{Year: 2026, Month: 1, Day: 18}, Date{Year: 2026, Month: 1, Day: 12}},
+		{"winter, Malta's midnight", time.Date(2026, 1, 18, 23, 0, 0, 0, time.UTC), Date{Year: 2026, Month: 1, Day: 19}, Date{Year: 2026, Month: 1, Day: 19}},
+		{"winter, a second before UTC midnight", time.Date(2026, 1, 18, 23, 59, 59, 0, time.UTC), Date{Year: 2026, Month: 1, Day: 19}, Date{Year: 2026, Month: 1, Day: 19}},
+		{"winter, UTC midnight", time.Date(2026, 1, 19, 0, 0, 0, 0, time.UTC), Date{Year: 2026, Month: 1, Day: 19}, Date{Year: 2026, Month: 1, Day: 19}},
+		{"summer, a second before Malta's midnight", time.Date(2026, 7, 19, 21, 59, 59, 0, time.UTC), Date{Year: 2026, Month: 7, Day: 19}, Date{Year: 2026, Month: 7, Day: 13}},
+		{"summer, Malta's midnight", time.Date(2026, 7, 19, 22, 0, 0, 0, time.UTC), Date{Year: 2026, Month: 7, Day: 20}, Date{Year: 2026, Month: 7, Day: 20}},
+		{"summer, a second before UTC midnight", time.Date(2026, 7, 19, 23, 59, 59, 0, time.UTC), Date{Year: 2026, Month: 7, Day: 20}, Date{Year: 2026, Month: 7, Day: 20}},
+		{"summer, UTC midnight", time.Date(2026, 7, 20, 0, 0, 0, 0, time.UTC), Date{Year: 2026, Month: 7, Day: 20}, Date{Year: 2026, Month: 7, Day: 20}},
+	} {
+		now := tc.now
+		w.r.now = func() time.Time { return now }
+		got, err := w.ownWeek(me, Date{})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got.Today != tc.today || got.Period.FirstDay != tc.week {
+			t.Errorf("%s: today %s week %s, want %s and %s", tc.name, got.Today, got.Period.FirstDay, tc.today, tc.week)
+		}
+	}
+}

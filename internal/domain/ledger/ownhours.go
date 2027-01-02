@@ -72,6 +72,9 @@ type OwnRecord struct {
 type OwnWeek struct {
 	Period Period
 	Zone   *time.Location
+	// Today is the business's calendar date now, in its zone -- the calendar the records' and the days'
+	// dates are written in, not a business day (no cut-off): ADR 0050's note of 2027-01-02.
+	Today Date
 	// Weeks is the business's window (1, 2, 4 or 13).
 	Weeks            int
 	HasPrev, HasNext bool
@@ -114,7 +117,8 @@ func (r *Reader) OwnHours(ctx context.Context, tenantID uuid.UUID, q OwnQuery) (
 		out.Zone = zone
 		now := r.now()
 		local := now.In(zone)
-		this := WeekOf(Date{Year: local.Year(), Month: local.Month(), Day: local.Day()}, zone)
+		out.Today = Date{Year: local.Year(), Month: local.Month(), Day: local.Day()}
+		this := WeekOf(out.Today, zone)
 		first := WeekOf(dateOf(this.From.AddDate(0, 0, -7*(out.Weeks-1))), zone)
 
 		week := this

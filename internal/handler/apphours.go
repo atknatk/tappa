@@ -75,6 +75,7 @@ type appHoursWaiting struct {
 
 type appHoursResponse struct {
 	Week         string           `json:"week"`
+	Today        string           `json:"today"`
 	WeeksVisible int              `json:"weeksVisible"`
 	HasPrev      bool             `json:"hasPrev"`
 	HasNext      bool             `json:"hasNext"`
@@ -215,6 +216,7 @@ func (a *App) appHoursOf(ctx context.Context, w ledger.OwnWeek, bind string) app
 	}
 	out := appHoursResponse{
 		Week:         w.Period.FirstDay.String(),
+		Today:        w.Today.String(),
 		WeeksVisible: w.Weeks,
 		HasPrev:      w.HasPrev,
 		HasNext:      w.HasNext,

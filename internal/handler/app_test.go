@@ -112,12 +112,12 @@ func TestAppContract_ResponseShapes(t *testing.T) {
 				`"sent":[{"kind":"out","anchorDate":"2026-11-20","anchorAt":"10:00","claimedAt":"18:00","state":"pending","approvedAt":null}]}`},
 		"claims/send": {appClaimSendResponse{Result: "still_open"}, `{"result":"still_open"}`},
 		// M16-31: My hours, every field named.
-		"hours": {appHoursResponse{Week: "2026-11-23", WeeksVisible: 4, HasPrev: true,
+		"hours": {appHoursResponse{Week: "2026-11-23", Today: "2026-11-25", WeeksVisible: 4, HasPrev: true,
 			Totals:  appHoursTotals{WorkedMinutes: 480, Complete: true},
 			Days:    []appHoursDay{{Date: "2026-11-23", WorkedMinutes: 480}},
 			Records: []appHoursRecord{{Date: "2026-11-23", At: "09:00", Venue: "V", Direction: "in", Channel: "nfc", State: "approved"}},
 			Waiting: appHoursWaiting{Records: 1}},
-			`{"week":"2026-11-23","weeksVisible":4,"hasPrev":true,"hasNext":false,` +
+			`{"week":"2026-11-23","today":"2026-11-25","weeksVisible":4,"hasPrev":true,"hasNext":false,` +
 				`"totals":{"workedMinutes":480,"awaitingMinutes":0,"openEntries":0,"checkInMissing":0,"truncated":false,"complete":true},` +
 				`"days":[{"date":"2026-11-23","workedMinutes":480}],` +
 				`"records":[{"date":"2026-11-23","at":"09:00","venue":"V","direction":"in","channel":"nfc","state":"approved","claim":null}],` +

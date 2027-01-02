@@ -301,6 +301,17 @@ yanıtının talep kartını taşıması (M16-07 devri (3), *Sonra*) · §3'ün 
   (ADR 0032 *M17-33 notu*); tarayıcının kartıyla aynı çapadır, `Open`'ın K4'süz kuralı aynen kalır. Uygulama tarafında metin ve biçim
   değişmez.
 
+- **Saatlerim `today` notu (2027-01-02):** `POST /app/v1/hours` yanıtı bir alan kazanır: `"today":"YYYY-MM-DD"` — işletmenin
+  **şu anki takvim tarihi**, işletmenin diliminde (`ledger.OwnWeek.Today`; okuyucunun zaten hesapladığı `local := r.now().In(zone)`'dan,
+  `internal/domain/ledger/ownhours.go`). **Ek alandır:** var olan hiçbir alan değişmez; eski uygulamalar tanımadıkları alanı yok sayar
+  (iOS `Codable`, Android'in `Map` tabanlı alan okuması), yeni sunucu eski uygulamayı kırmaz. **Neden iş günü değil takvim tarihi:**
+  `records[].date` ve `days[].date` aynı takvimle yazılır — kaydın anı işletmenin diliminde, kesimsiz (`internal/handler/apphours.go`,
+  `appHoursOf`); `today` onlarla karşılaştırılacağı için aynı takvimde olmalıdır. Kesimli bir iş günü (05:00) gece 00:00–05:00 arasında
+  dünün tarihini verir ve listedeki *"bugün"* satırıyla ayrışırdı. Sözleşme testi `TestAppContract_ResponseShapes`; Malta gece
+  yarısının (kış UTC+1, yaz UTC+2) ve UTC gece yarısının iki yanı `TestOwnHours_TodayIsTheBusinesssCalendarDate`. Alanı iOS ve Android
+  uygulamaları bir sonraki derlemelerinde okur (telefonun saatine değil sunucunun işletme takvimine göre *"bugün"*); bu notla yalnız
+  sunucu değişir. Hiçbir şey loglanmaz.
+
 ## 11. Kabul
 
 **2026-11-28 — kullanıcı kabul etti** (ana oturumun sorusu: *"ADR 0050'yi kodda zaten olan üç ekle birlikte kabul ediyor musun?"* → *"kabul ediyorum"*).
