@@ -316,16 +316,19 @@ func TestShiftsWrite_EachAdjacentPairAnswersTheEarlierRefusal(t *testing.T) {
 		dates    []workweek.Date
 		cells    [][2]string
 		inWindow func()
-		before   func()
-		status   int
-		want     *Problem
+		// suspendInWindow: the operator suspends the business in the window too, after inWindow -- armed before the
+		// request (armSuspend), so the operator-tables lock's wait is the test's, not the request's 30 s.
+		suspendInWindow bool
+		before          func()
+		status          int
+		want            *Problem
 	}{
 		{name: "B1-B2: the mark cleared and the business suspended after the gate", person: b.code + "-EMP", loc: venue, dates: open,
-			cells: [][2]string{nine}, inWindow: func() { clearMark(); suspend() }, status: http.StatusNotFound, want: problemNotFound},
+			cells: [][2]string{nine}, inWindow: clearMark, suspendInWindow: true, status: http.StatusNotFound, want: problemNotFound},
 		{name: "B1 alone: the mark cleared after the gate", person: b.code + "-EMP", loc: venue, dates: open,
 			cells: [][2]string{nine}, inWindow: clearMark, status: http.StatusNotFound, want: problemNotFound},
 		{name: "B1-B2 CONTROL: suspended after the gate, the mark kept", person: b.code + "-EMP", loc: venue, dates: open,
-			cells: [][2]string{nine}, inWindow: suspend, status: http.StatusForbidden, want: problemTenantSuspended},
+			cells: [][2]string{nine}, suspendInWindow: true, status: http.StatusForbidden, want: problemTenantSuspended},
 		{name: "B2-B3: suspended, and no venue under the ref", person: b.code + "-EMP", loc: nowhere, dates: open,
 			cells: [][2]string{nine}, before: suspend, status: http.StatusForbidden, want: problemTenantSuspended},
 		{name: "B2-B3 CONTROL: no venue under the ref", person: b.code + "-EMP", loc: nowhere, dates: open,
@@ -369,8 +372,20 @@ func TestShiftsWrite_EachAdjacentPairAnswersTheEarlierRefusal(t *testing.T) {
 		if c.before != nil {
 			c.before()
 		}
-		if c.inWindow != nil {
-			fn := c.inWindow
+		var fire func()
+		if c.suspendInWindow {
+			fire = r.armSuspend(b.id)
+		}
+		if c.inWindow != nil || fire != nil {
+			change := c.inWindow
+			fn := func() {
+				if change != nil {
+					change()
+				}
+				if fire != nil {
+					fire()
+				}
+			}
 			w.after.Store(&fn)
 		}
 		trail := w.planTrail()

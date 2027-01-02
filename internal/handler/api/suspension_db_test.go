@@ -30,6 +30,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -72,8 +73,13 @@ func (r *dbRig) asOperator(lockTimeout string, fn func(ctx context.Context, tx p
 // 9-12 s, once 30.6 s, and that one's three writes failed "context deadline exceeded"). So the lock
 // is taken first and the writes are held only while it is.
 func (r *dbRig) asOperatorLocked(lockTimeout string, locked func(), fn func(ctx context.Context, tx pgx.Tx) error) error {
+	return asOperatorOn(r.owner, lockTimeout, locked, fn)
+}
+
+// asOperatorOn is asOperatorLocked on the owner connection conn (armSuspend opens its own).
+func asOperatorOn(conn *pgx.Conn, lockTimeout string, locked func(), fn func(ctx context.Context, tx pgx.Tx) error) error {
 	ctx := context.Background()
-	tx, err := r.owner.Begin(ctx)
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -168,6 +174,62 @@ func (r *dbRig) trySuspendBeside(biz uuid.UUID, lockTimeout string, hold func())
 		return db.SuspendTenant(ctx, tx, hash, biz, db.SuspensionSecurityHold)
 	})
 	return took, err
+}
+
+// errArmedUnfired is an armed suspension's answer when the test ended before it was fired: rolled back, nothing landed.
+var errArmedUnfired = errors.New("armed suspension never fired")
+
+// armSuspend is suspend at a moment the caller picks, the operator-tables lock's wait spent NOW, on the test's time:
+// it takes that lock on a goroutine of its own, over an owner connection of its own (r.owner is one *pgx.Conn, and the
+// caller goes on using it meanwhile), and returns once the lock is held. fire -- from any goroutine, a request's
+// included -- has the operator suspend biz and commit, and returns once the call has settled (a failure is the test's
+// Errorf: fire may run off the test's goroutine). A request that suspends inside its own window fires there; waiting
+// there for the lock instead would spend the request's 30 s (asOperatorLocked, T155) and answer 503 unavailable.
+// Armed and never fired, the call is rolled back when the test ends and no suspension lands; the lift (liftAtEnd)
+// runs after it either way.
+func (r *dbRig) armSuspend(biz uuid.UUID) (fire func()) {
+	r.t.Helper()
+	hash := r.operatorSession()
+	r.liftAtEnd(biz) // registered first: cleanups run last-registered first, so the armed call settles before the lift
+	conn, err := pgx.Connect(context.Background(), os.Getenv("DATABASE_MIGRATE_URL"))
+	if err != nil {
+		r.t.Fatalf("armSuspend: connect as the owner: %v", err)
+	}
+	held, shot, finished := make(chan struct{}), make(chan bool, 1), make(chan struct{})
+	var callErr error
+	go func() {
+		defer close(finished)
+		callErr = asOperatorOn(conn, "", func() { close(held) }, func(ctx context.Context, tx pgx.Tx) error {
+			if !<-shot {
+				return errArmedUnfired
+			}
+			return db.SuspendTenant(ctx, tx, hash, biz, db.SuspensionSecurityHold)
+		})
+	}()
+	var once sync.Once
+	settle := func(fired bool) error {
+		once.Do(func() { shot <- fired }) // buffered: never blocks, and a call that ended early never reads it
+		<-finished
+		return callErr
+	}
+	r.t.Cleanup(func() {
+		if err := settle(false); err != nil && !errors.Is(err, errArmedUnfired) {
+			r.t.Errorf("armSuspend: op_suspend_tenant: %v", err)
+		}
+		if err := conn.Close(context.Background()); err != nil {
+			r.t.Logf("armSuspend: close the owner connection: %v", err)
+		}
+	})
+	select {
+	case <-held:
+	case <-finished:
+		r.t.Fatalf("armSuspend: the operator's call ended before the operator-tables lock was held: %v", callErr)
+	}
+	return func() {
+		if err := settle(true); err != nil {
+			r.t.Errorf("armSuspend: op_suspend_tenant: %v", err)
+		}
+	}
 }
 
 // liftAtEnd registers, once per business, the t.Cleanup that has the operator lift biz's suspension.
