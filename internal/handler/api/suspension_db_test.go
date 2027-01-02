@@ -185,9 +185,12 @@ var errArmedUnfired = errors.New("armed suspension never fired")
 // included -- has the operator suspend biz and commit, and returns once the call has settled (a failure is the test's
 // Errorf: fire may run off the test's goroutine). A request that suspends inside its own window fires there; waiting
 // there for the lock instead would spend the request's 30 s (asOperatorLocked, T155) and answer 503 unavailable.
-// Armed and never fired, the call is rolled back when the test ends and no suspension lands; the lift (liftAtEnd)
-// runs after it either way.
-func (r *dbRig) armSuspend(biz uuid.UUID) (fire func()) {
+// disarm settles the call on the test's goroutine and says whether it was fired: a call armed and never fired is rolled
+// back there, nothing lands, and the lock is let go at once. The caller disarms right after the request, so the lock is
+// never held past it -- held on, a later shared taker (another armSuspend, suspend, reinstate) would queue behind
+// internal/db's waiting EXCLUSIVE one, which waits on this call, which waits on the test's cleanup: a hang until go
+// test's -timeout. The test's cleanup disarms too; the lift (liftAtEnd) runs after it either way.
+func (r *dbRig) armSuspend(biz uuid.UUID) (fire func(), disarm func() (fired bool)) {
 	r.t.Helper()
 	hash := r.operatorSession()
 	r.liftAtEnd(biz) // registered first: cleanups run last-registered first, so the armed call settles before the lift
@@ -207,8 +210,9 @@ func (r *dbRig) armSuspend(biz uuid.UUID) (fire func()) {
 		})
 	}()
 	var once sync.Once
+	var wasFired bool
 	settle := func(fired bool) error {
-		once.Do(func() { shot <- fired }) // buffered: never blocks, and a call that ended early never reads it
+		once.Do(func() { wasFired = fired; shot <- fired }) // buffered: never blocks, and a call that ended early never reads it
 		<-finished
 		return callErr
 	}
@@ -225,11 +229,18 @@ func (r *dbRig) armSuspend(biz uuid.UUID) (fire func()) {
 	case <-finished:
 		r.t.Fatalf("armSuspend: the operator's call ended before the operator-tables lock was held: %v", callErr)
 	}
-	return func() {
+	fire = func() {
 		if err := settle(true); err != nil {
 			r.t.Errorf("armSuspend: op_suspend_tenant: %v", err)
 		}
 	}
+	disarm = func() bool {
+		if err := settle(false); err != nil && !errors.Is(err, errArmedUnfired) {
+			r.t.Errorf("armSuspend: op_suspend_tenant: %v", err)
+		}
+		return wasFired
+	}
+	return fire, disarm
 }
 
 // liftAtEnd registers, once per business, the t.Cleanup that has the operator lift biz's suspension.

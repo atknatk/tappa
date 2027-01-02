@@ -373,8 +373,9 @@ func TestShiftsWrite_EachAdjacentPairAnswersTheEarlierRefusal(t *testing.T) {
 			c.before()
 		}
 		var fire func()
+		var disarm func() bool
 		if c.suspendInWindow {
-			fire = r.armSuspend(b.id)
+			fire, disarm = r.armSuspend(b.id)
 		}
 		if c.inWindow != nil || fire != nil {
 			change := c.inWindow
@@ -390,8 +391,14 @@ func TestShiftsWrite_EachAdjacentPairAnswersTheEarlierRefusal(t *testing.T) {
 		}
 		trail := w.planTrail()
 		got := r.do(http.MethodPut, planWritePath(c.person), b.raw, planWriteBody(c.loc, c.dep, c.dates, c.cells...))
+		// Disarmed at once, whatever the request did: the gate takes its change even when it answers an error or
+		// closed (and then does not run it), and an unfired suspension must not hold the operator-tables lock on.
+		fired := disarm == nil || disarm()
 		if w.after.Load() != nil {
 			t.Fatalf("%s: PREMISE: the gate's change did not run -- the write never reached the window", c.name)
+		}
+		if !fired {
+			t.Fatalf("%s: PREMISE: the suspension did not land in the window -- the gate did not answer open", c.name)
 		}
 		wantPlanProblem(t, c.name, got, c.status, c.want)
 		if after := w.planTrail(); after != trail {
