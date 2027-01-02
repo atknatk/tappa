@@ -1228,6 +1228,50 @@ final class TapModelTests: XCTestCase {
         XCTAssertTrue(server.seen.contains { $0.path == AppClient.Path.hours }, "the week is read")
     }
 
+    /// The employer turns My hours on while its tab shows "off": the next /me says so, and the week
+    /// is read and shown at once -- the tab is not left on "not turned on" until the person leaves it.
+    func testMyHoursTurnedOnWhileItsTabShowsLoadsTheWeek() async throws {
+        server.meBody["hoursWeeks"] = 0
+        server.hoursPages = ["": hoursPage("2026-11-16", next: nil)]
+        await app.launch()
+        let staff = app.staff
+        staff.show(.hours)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(StaffModel.hoursTab(tap.me), .off)
+        XCTAssertNil(staff.hours)
+        XCTAssertTrue(server.hoursBodies.isEmpty, "off: nothing is read")
+
+        server.meBody["hoursWeeks"] = 4
+        await tap.home()
+        XCTAssertEqual(StaffModel.hoursTab(tap.me), .on, "the fresh /me says on")
+        await staff.hoursOnChanged(StaffModel.hoursOn(tap.me))
+        XCTAssertEqual(staff.tab, .hours, "the tab stays")
+        XCTAssertEqual(server.hoursBodies.count, 1, "the week is read once")
+        XCTAssertNil(server.hoursBodies.first?["week"], "this week: no week asked")
+        XCTAssertEqual(staff.hours?.week, "2026-11-16", "the week is shown")
+        XCTAssertEqual(staff.records.count, 2)
+        XCTAssertFalse(staff.hoursFailed)
+        XCTAssertEqual(activation.screen, .activated)
+    }
+
+    /// Off again from a fresh /me: nothing of My hours stays and its tab gives way to Today.
+    func testMyHoursTurnedOffFromMeClearsTheWeek() async throws {
+        server.meBody["hoursWeeks"] = 4
+        server.hoursPages = ["": hoursPage("2026-11-16", next: nil)]
+        await app.launch()
+        let staff = app.staff
+        staff.tab = .hours
+        await staff.loadHours(week: nil, after: nil)
+        XCTAssertEqual(staff.records.count, 2)
+        server.meBody["hoursWeeks"] = 0
+        await tap.home()
+        await staff.hoursOnChanged(StaffModel.hoursOn(tap.me))
+        XCTAssertEqual(staff.tab, .today)
+        XCTAssertNil(staff.hours)
+        XCTAssertTrue(staff.records.isEmpty)
+        XCTAssertEqual(server.hoursBodies.count, 1, "nothing more is read")
+    }
+
     /// The employer turns it off while it is open: not_found closes the screen, Today says why, and
     /// /me is read again so the tab says it is off.
     func testNotFoundClosesMyHoursAndReadsMeAgain() async {

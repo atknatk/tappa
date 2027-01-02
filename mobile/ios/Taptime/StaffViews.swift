@@ -187,14 +187,9 @@ struct StaffRootView: View {
         }
         .tint(Palette.green)
         .preferredColorScheme(.light)
-        // My hours turned off while its tab was showing (a fresh /me): nothing of it stays, Today shows.
+        // A fresh /me turned My hours off or on (StaffModel.hoursOnChanged).
         .onChange(of: StaffModel.hoursOn(me)) { on in
-            if !on {
-                staff.hoursTurnedOff()
-            } else if staff.tab == .hours {
-                // /me answered "on" while the tab showed it unknown or off: read the week now.
-                Task { await staff.loadHours(week: nil, after: nil) }
-            }
+            Task { await staff.hoursOnChanged(on) }
         }
         .sheet(isPresented: Binding(get: { staff.claims != nil }, set: { if !$0 { staff.closeSheet() } })) {
             if let list = staff.claims, staff.claimIndex < list.count {

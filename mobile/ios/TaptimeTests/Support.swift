@@ -287,7 +287,8 @@ final class FakeAppServer {
     /// The paths of every revoke / account/delete whose nonce'd signature verified (M16-38).
     private(set) var forgets: [String] = []
     /// My hours (M16-31): the one week this twin knows and its pages by cursor ("" is page one).
-    /// Empty keeps the 404 (My hours off). Another week, or a cursor not issued, is 400.
+    /// Empty keeps the 404 (My hours off). No week is this week (the server's default), which this
+    /// twin says is hoursWeek. Another week, or a cursor not issued, is 400.
     var hoursWeek = "2026-11-16"
     var hoursPages: [String: [String: Any]] = [:]
     private(set) var hoursBodies: [[String: Any]] = []
@@ -498,7 +499,7 @@ final class FakeAppServer {
             }
             let j = json(body)
             hoursBodies.append(j)
-            guard j["week"] as? String == hoursWeek, let page = hoursPages[j["after"] as? String ?? ""] else {
+            guard (j["week"] as? String ?? hoursWeek) == hoursWeek, let page = hoursPages[j["after"] as? String ?? ""] else {
                 return reply(400, error: "bad_request")
             }
             return reply(200, object: page)

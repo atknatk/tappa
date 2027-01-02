@@ -155,6 +155,17 @@ final class StaffModel: ObservableObject {
         }
     }
 
+    /// A fresh /me changed whether My hours is on (the staff shell's onChange, here so a unit test
+    /// can drive it). Off: nothing of it stays and Today shows. On while the tab shows (it said
+    /// "unknown" or "off" until now): the week is read at once, not at the next tab change.
+    func hoursOnChanged(_ on: Bool) async {
+        if !on {
+            hoursTurnedOff()
+        } else if tab == .hours {
+            await loadHours(week: nil, after: nil)
+        }
+    }
+
     /// My hours is off: nothing of it is kept and its screen, if showing, gives way to Today.
     func hoursTurnedOff() {
         clearHours()

@@ -131,7 +131,9 @@ class IosCopyTest {
         "claim_state_pending", "claim_state_approved", "claim_state_approved_at", "claim_state_rejected",
         "settings_connected", "settings_notifications", "settings_remind", "settings_remind_hint",
         "settings_notifications_off", "settings_timer", "settings_shift_label", "settings_usual",
-        "settings_account", "settings_language", "settings_language_sub", "settings_signout",
+        // No settings_language / settings_language_sub: iOS has no Language row since build 4 (English
+        // only, StaffViews.swift; SettingsFootUITests), so those two lines are Android's alone.
+        "settings_account", "settings_signout",
         "signout_title", "signout_body", "signout_confirm", "cancel", "settings_privacy", "settings_version",
         "settings_delete", "settings_delete_sub", "delete_title", "delete_body", "delete_confirm",
         "delete_your_employer",

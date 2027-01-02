@@ -48,8 +48,9 @@ enum StaffCopy {
     // My hours
     /// Said on Today when the employer turned My hours off while it was open (M16-33).
     static var hoursOff: String { t("Your employer has turned My hours off.", "İşvereniniz Saatlerim özelliğini kapattı.") }
-    /// My hours' screen while the employer has it off (hoursWeeks 0): its one line, English only.
-    // USER text approval pending (2026-12-31)
+    /// My hours' screen while the employer has it off (hoursWeeks 0): its one line. A plain literal,
+    /// not a t() pair: the line is new in build 4, which ships English only, so it has no Turkish
+    /// half yet, and Android has no twin to hold it to (Android hides its tab when off).
     static let hoursNotOn = "Your employer has not turned this on."
     static func openChip(_ n: Int) -> String { t("\(n) open", "Açık giriş: \(n)") }
     static func awaiting(_ d: String) -> String { t("Waiting for your manager, not counted yet: \(d).", "Müdür onayı bekleyen, henüz sayılmayan: \(d).") }
@@ -209,8 +210,6 @@ enum StaffCopy {
     /// Settings' row: "(next day)" under the clocks, for a night shift only.
     static func nextDay(_ s: UsualShift) -> String? { s.overnight ? t("(next day)", "(ertesi gün)") : nil }
     static var thisPhone: String { t("This phone", "Bu telefon") }
-    static var language: String { t("Language", "Dil") }
-    static var languageSub: String { t("The phone's language, or one you choose", "Telefonun dili ya da seçtiğin bir dil") }
     static var signOut: String { t("Sign this phone out", "Bu telefonun bağlantısını kaldır") }
     static var signOutTitle: String { t("Sign this phone out?", "Bağlantı kaldırılsın mı?") }
     static var signOutBody: String {
