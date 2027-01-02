@@ -224,7 +224,8 @@ func TestOwnHours_PagesKeepTheTotals(t *testing.T) {
 // clock, in Malta -- on both sides of Malta's midnight in winter (UTC+1) and summer (UTC+2), and on both
 // sides of UTC midnight, where the UTC date and Malta's differ. It is a calendar date, not a business
 // day: 00:00 local is already the new day although the 05:00 cut-off has not passed. Each midnight is a
-// Sunday's, so this week's Monday turns with it.
+// Sunday's, so this week's Monday turns with it. A past week asked keeps today's date: Today comes from
+// the reader's clock, not from the week shown.
 func TestOwnHours_TodayIsTheBusinesssCalendarDate(t *testing.T) {
 	w := cpNewWorld(t)
 	w.setWeeks(weeksPtr(13))
@@ -251,6 +252,18 @@ func TestOwnHours_TodayIsTheBusinesssCalendarDate(t *testing.T) {
 		}
 		if got.Today != tc.today || got.Period.FirstDay != tc.week {
 			t.Errorf("%s: today %s week %s, want %s and %s", tc.name, got.Today, got.Period.FirstDay, tc.today, tc.week)
+		}
+	}
+
+	now := time.Date(2026, 7, 20, 0, 0, 0, 0, time.UTC) // Malta Mon 02:00
+	w.r.now = func() time.Time { return now }
+	for _, past := range []Date{{Year: 2026, Month: 7, Day: 13}, {Year: 2026, Month: 6, Day: 1}} {
+		got, err := w.ownWeek(me, past)
+		if err != nil {
+			t.Fatalf("the past week %s: %v", past, err)
+		}
+		if got.Today != (Date{Year: 2026, Month: 7, Day: 20}) || got.Period.FirstDay != past {
+			t.Errorf("the past week %s: today %s week %s, want 2026-07-20 and %s", past, got.Today, got.Period.FirstDay, past)
 		}
 	}
 }

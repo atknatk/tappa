@@ -304,11 +304,11 @@ yanıtının talep kartını taşıması (M16-07 devri (3), *Sonra*) · §3'ün 
 - **Saatlerim `today` notu (2027-01-02):** `POST /app/v1/hours` yanıtı bir alan kazanır: `"today":"YYYY-MM-DD"` — işletmenin
   **şu anki takvim tarihi**, işletmenin diliminde (`ledger.OwnWeek.Today`; okuyucunun zaten hesapladığı `local := r.now().In(zone)`'dan,
   `internal/domain/ledger/ownhours.go`). **Ek alandır:** var olan hiçbir alan değişmez; eski uygulamalar tanımadıkları alanı yok sayar
-  (iOS `Codable`, Android'in `Map` tabanlı alan okuması), yeni sunucu eski uygulamayı kırmaz. **Neden iş günü değil takvim tarihi:**
+  (iOS `Codable`; Android yanıtı platformun org.json'uyla çözer ve yalnız adını bildiği alanları `Fields`'in `string` / `opt*` okumalarıyla alır — tanımadığı alan okunmaz, yok sayılır), yeni sunucu eski uygulamayı kırmaz. **Neden iş günü değil takvim tarihi:**
   `records[].date` ve `days[].date` aynı takvimle yazılır — kaydın anı işletmenin diliminde, kesimsiz (`internal/handler/apphours.go`,
   `appHoursOf`); `today` onlarla karşılaştırılacağı için aynı takvimde olmalıdır. Kesimli bir iş günü (05:00) gece 00:00–05:00 arasında
   dünün tarihini verir ve listedeki *"bugün"* satırıyla ayrışırdı. Sözleşme testi `TestAppContract_ResponseShapes`; Malta gece
-  yarısının (kış UTC+1, yaz UTC+2) ve UTC gece yarısının iki yanı `TestOwnHours_TodayIsTheBusinesssCalendarDate`. Alanı iOS ve Android
+  yarısının (kış UTC+1, yaz UTC+2) ve UTC gece yarısının iki yanı `TestOwnHours_TodayIsTheBusinesssCalendarDate`. **Geçmiş hafta sorulduğunda da** `today` bugünün tarihidir, gösterilen haftanın bir günü değil: alan sorulan `week`'ten değil okuyucunun saatinden gelir (aynı test, geçmiş hafta vakası). Alanı iOS ve Android
   uygulamaları bir sonraki derlemelerinde okur (telefonun saatine değil sunucunun işletme takvimine göre *"bugün"*); bu notla yalnız
   sunucu değişir. Hiçbir şey loglanmaz.
 
