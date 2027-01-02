@@ -239,7 +239,8 @@ class HoursTodayTest {
 
     /**
      * The reply's `today` wins: in every phone zone and at every instant, with no presence and no
-     * record, it is the answer -- and it beats an offset or a record that would say otherwise.
+     * record, it is the answer -- and it beats an offset, or a phone's date, that would say otherwise.
+     * Only a record dated after it moves it (the next test).
      */
     @Test
     fun theFieldWins() {
@@ -256,7 +257,28 @@ class HoursTodayTest {
         val recs = listOf(record(instant("2027-01-06T21:00:00Z"), "in"))
         assertEquals("build 4's day on this phone", "2027-01-07", oldRule(now))
         assertEquals("2027-01-06", HoursToday.businessToday(now, null, thisWeek(now, recs, today = "2027-01-06"), recs))
-        assertEquals("over an offset", "2027-01-05", HoursToday.businessToday(now, 60, thisWeek(now, recs, today = "2027-01-05"), recs))
+        assertEquals("over an offset", "2027-01-06", HoursToday.businessToday(now, 14 * 60, thisWeek(now, recs, today = "2027-01-06"), recs))
+        val earlier = listOf(record(instant("2027-01-05T09:00:00Z"), "in"))
+        assertEquals("over an earlier record", "2027-01-06", HoursToday.businessToday(now, null, thisWeek(now, earlier, today = "2027-01-06"), earlier))
+    }
+
+    /**
+     * The record floor applies after the field too. A right field is never below a record's day, so
+     * this moves nothing in practice -- except the minute manual.FutureGrace allows: a manual record
+     * entered at 23:59:30 for 00:00:20 is on the business's tomorrow while the field still says
+     * today, and no record may sit on a greyed day.
+     */
+    @Test
+    fun aRecordDatedAfterTheFieldLiftsIt() {
+        for (p in phones) {
+            phone(p)
+            val now = instant("2027-01-06T22:59:30Z") // Malta Wed 23:59:30
+            val recs = listOf(record(instant("2027-01-06T23:00:20Z"), "in")) // Malta Thu 00:00:20
+            assertEquals("2027-01-07", recs[0].date)
+            val today = HoursToday.businessToday(now, null, thisWeek(now, recs, today = "2027-01-06"), recs)
+            assertEquals(p, "2027-01-07", today)
+            assertFalse(recs.any { HoursToday.isFuture(it.date, today) })
+        }
     }
 
     /**
@@ -325,12 +347,14 @@ class HoursTodayTest {
     }
 
     /**
-     * The fallback's promise: whatever the signals (none, a presence, a record today, an earlier
-     * record only), in every phone zone and at every instant, when build 4's rule was right the new
-     * one is right too.
+     * The promise, for a Malta business: whatever the signals (none, a presence, a record today, an
+     * earlier record only), in every phone zone and at every instant, when build 4's rule was right
+     * the new one is right too. For ANY business it holds on the fallback branch only -- with a
+     * presence the offset decides, and a business at UTC-10 ... -12 reads it a day east (the next
+     * test).
      */
     @Test
-    fun neverWorseThanBuildFourInAnyPhoneZone() {
+    fun forAMaltaBusinessNeverWorseThanBuildFourInAnyPhoneZone() {
         for (p in phones) {
             phone(p)
             for (iso in instants) {
@@ -350,6 +374,30 @@ class HoursTodayTest {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * The presence pair's known limit, pinned (HoursToday.businessOffset): the offset is read mod
+     * 24 h, so a business at UTC-10, -11, -12 reads as +14, +13, +12 -- as iOS reads it -- and its
+     * clocked-in person's today is the business's tomorrow. +14 (Kiribati) itself reads right; the
+     * reply's `today` closes the limit.
+     */
+    @Test
+    fun aBusinessAtUtcMinusTenToTwelveReadsADayEast() {
+        val now = instant("2027-01-06T22:00:00Z") // Honolulu (-10) Wed 12:00, Niue (-11) 11:00, -12 10:00
+        assertEquals(14 * 60, HoursToday.businessOffset(now, "12:00"))
+        assertEquals(13 * 60, HoursToday.businessOffset(now, "11:00"))
+        assertEquals(12 * 60, HoursToday.businessOffset(now, "10:00"))
+        assertEquals("Kiribati (+14) at Thu 12:00 is the same pair", 14 * 60, HoursToday.businessOffset(now, "12:00"))
+        assertEquals("-9 still reads west", -9 * 60, HoursToday.businessOffset(now, "13:00"))
+        for (p in phones) {
+            phone(p)
+            for (o in listOf(14 * 60, 13 * 60, 12 * 60)) {
+                assertEquals("$p, offset $o: the business's Wednesday opens as Thursday", "2027-01-07", HoursToday.businessToday(now, o, null, emptyList()))
+            }
+            val fixed = HoursToday.businessToday(now, 14 * 60, thisWeek(now, emptyList(), today = "2027-01-06"), emptyList())
+            assertEquals("$p: the field closes it", "2027-01-06", fixed)
         }
     }
 }
