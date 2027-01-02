@@ -3,12 +3,12 @@ import XCTest
 // SETTINGS' FOOT CLEAR OF THE FLOATING TAB BAR (build 4). App Review looks for account deletion: at
 // the foot of Settings, "Delete my account", "Signs you out everywhere and tells your employer" and the
 // version must each sit whole above the tab bar -- at the default type size and at the largest
-// accessibility size. The room is StaffViews' bottom inset under the list (safeAreaInset, 72 pt).
+// accessibility size. The room is the foot's own footer padding (72 pt), inside the list (build 5).
 //
 // Runs the DEBUG app with `-screenshotMode settings` (Taptime/ScreenshotMode.swift: the real Settings
 // over canned answers). That shot scrolls itself to the foot (the store screenshot); the test checks
 // it there, then swipes up as a person would and checks the foot again where the swipe comes to rest.
-// Build 5 adds that the foot's two buttons take a press anywhere on them (the inset takes no touch).
+// Build 5 adds that the foot's two buttons take a press anywhere on them (no layer lies over them).
 final class SettingsFootUITests: XCTestCase {
     private let wait: TimeInterval = 30
 

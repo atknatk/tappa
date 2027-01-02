@@ -139,7 +139,7 @@ private final class ScreenshotDriver {
 
 extension ScreenshotDriver {
     /// Scrolls the showing list (Settings) to its foot, where a person's swipe up comes to rest: the
-    /// largest list on screen, set to its furthest offset -- the list's own bottom inset included, the
+    /// largest list on screen, set to its furthest offset -- the list's own foot room included, the
     /// room StaffViews leaves under the floating tab bar. Nothing in the screens is changed for it.
     static func scrollToFoot() {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)

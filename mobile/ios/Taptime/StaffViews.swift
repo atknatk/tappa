@@ -753,15 +753,15 @@ private struct SettingsView: View {
                     Text(StaffCopy.deleteSub)
                     if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String { Text(StaffCopy.version(v)) }
                 }
+                // The floating tab bar covers the list's foot: room so "Delete my account" and the
+                // version scroll fully clear of it (App Store 5.1.1(v): account deletion easy to find).
+                // The room is the list's own last content, below every button -- never a layer over
+                // them (build 5: under a safeAreaInset band the button took no press on an iPhone 16 Pro).
+                .padding(.bottom, 72)
             }
         }
         .listStyle(.insetGrouped)
         .porcelainList()
-        // The floating tab bar covers the list's foot: room so "Delete my account" and the version
-        // scroll fully clear of it (App Store 5.1.1(v): account deletion easy to find). The room is
-        // only room: it takes no touch, so a button drawn under it still gets its tap (build 5 --
-        // on an iPhone 16 Pro a press on "Delete my account" opened nothing).
-        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72).allowsHitTesting(false) }
         .task { await staff.refreshNotificationState() }
         .confirmationDialog(StaffCopy.signOutTitle, isPresented: Binding(get: { staff.confirm == .signOut }, set: { if !$0 { staff.confirm = nil } }),
                             titleVisibility: .visible) {
